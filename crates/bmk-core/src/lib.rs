@@ -8,9 +8,9 @@
 //! * `EXPOSED_AT_REST`: a public key the output depends on is on the chain;
 //! * `EXPOSED_ON_SPEND`: the output commits only to a hash, and the derived
 //!   condition was checked against every confirmed transaction and is not met;
-//! * `NOT_EXPOSED`: reserved for output types whose consensus rules require a
-//!   post-quantum signature on every path. No output type known today
-//!   qualifies, so this crate never assigns it;
+//! * `NOT_EXPOSED`: reserved for output types whose consensus rules require, on
+//!   every spending path, a signature scheme other than ECDSA or Schnorr over
+//!   secp256k1. No output type known today qualifies, so this crate never assigns it;
 //! * `UNDETERMINED`: the data do not establish another level (fail-closed).
 //!
 //! A level describes only what the chain shows. `EXPOSED_ON_SPEND` means "no

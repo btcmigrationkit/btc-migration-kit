@@ -145,7 +145,7 @@ test('INVERSE: each address classified alone gets the level the scan gives it; t
     assert.deepEqual(toolsDiffer({ tools: { a: '1', b: '2' } }, { b: '2', a: '1' }), []);
 });
 
-test('DERIVED: no artifact names a path of this machine; the manifest records the pinned tools, fetch-llvm.sh\'s clang among them', () => {
+test('DERIVED: no artifact names a path of this machine; the manifest records the pinned tools, fetch-llvm.sh\'s clang among them; the module carries the workspace\'s version', () => {
     const leaks = findLeaks(PKG_DIR, machinePaths(KIT_DIR, join(KIT_DIR, 'target', 'wasm-build')));
     assert.deepEqual(leaks, []);
     for (const file of ARTIFACTS) assert.ok(!readFileSync(join(PKG_DIR, file)).toString('latin1').includes('/Users/'), file);
@@ -161,4 +161,7 @@ test('DERIVED: no artifact names a path of this machine; the manifest records th
     assert.equal(manifest.cargo_lock_sha256, sha256(readFileSync(join(KIT_DIR, 'Cargo.lock'))));
     assert.ok(existsSync(join(PKG_DIR, `${STEM}.d.ts`)));
     assert.equal(JSON.parse(glue.kit_info()).small_tables, true);
+    // The module was built at the workspace's version: a release rebuilds it.
+    const workspace = readFileSync(join(KIT_DIR, 'Cargo.toml'), 'utf8').split(/^\[/m).find((x) => x.startsWith('workspace.package]'));
+    assert.equal(JSON.parse(glue.kit_info()).module_version, workspace.match(/^version = "([^"]+)"$/m)[1]);
 });

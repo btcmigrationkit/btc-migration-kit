@@ -6,8 +6,8 @@ Classification" (version 0.8.1), and that move the outputs whose key is visible 
 with the signer their owner already uses. The kit holds no wallet key, signs no transaction and
 broadcasts nothing.
 
-Status: version 0.1.0-dev, built from source. No release has been published yet; the first signed,
-reproducible release is planned.
+Status: version 0.1.0, the first release, built from source ([CHANGELOG.md](CHANGELOG.md)). It is
+not signed; the first signed, reproducible release is planned.
 
 ## What it does today
 

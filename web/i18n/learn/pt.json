@@ -22,7 +22,7 @@
       "## Por que os níveis importam",
       "O BIP 362 se apoia em dois termos do [BIP 360](learn:bip-360-p2mr): a exposição longa, para chaves públicas que estão na blockchain, e a exposição curta, para chaves que só aparecem enquanto um gasto espera confirmação. Uma chave que já está na blockchain pode ser estudada por todo o tempo em que houver moedas atrás dela. Por isso o kit lista essas saídas primeiro, e por isso as move para [endereços comprometidos com um hash, como bc1q](learn:why-bc1q-not-bc1p). O contexto está em [computação quântica e chaves do Bitcoin](learn:quantum-risk-bitcoin).",
       "## Código aberto e verificável",
-      "O kit é de código aberto, sob a licença MIT ou Apache-2.0, e [o código está no GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Ele está numa versão inicial, 0.1.0-dev. Passa em todos os vetores de teste do BIP 362 e nos 145 vetores da implementação de referência do BIP, e a página confere o SHA-256 do seu módulo WebAssembly antes de executá-lo. Este site é construído a partir do mesmo repositório: qualquer pessoa pode reconstruí-lo e comparar os arquivos byte a byte."
+      "O kit é de código aberto, sob a licença MIT ou Apache-2.0, e [o código está no GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Ele está numa versão inicial, 0.1.0. Passa em todos os vetores de teste do BIP 362 e nos 145 vetores da implementação de referência do BIP, e a página confere o SHA-256 do seu módulo WebAssembly antes de executá-lo. Este site é construído a partir do mesmo repositório: qualquer pessoa pode reconstruí-lo e comparar os arquivos byte a byte."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: uma carteira somente de observação do seu Bitcoin Core (25 ou mais recente), reescaneada a partir de uma data de nascimento que você informa. Seus scripts ficam no seu nó, e o histórico anterior a essa data não é visto.",
       "- **utxos**: o conjunto de saídas não gastas do nó, sem histórico, então as saídas comprometidas com um hash saem `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "O kit está na versão 0.1.0-dev, e o seu código aponta um limite do modo full: cada consulta repassa na memória a cadeia armazenada, o que por enquanto serve mais a uma cadeia de teste do que à cadeia principal.",
+      "O kit está na versão 0.1.0, e o seu código aponta um limite do modo full: cada consulta repassa na memória a cadeia armazenada, o que por enquanto serve mais a uma cadeia de teste do que à cadeia principal.",
       "## Depois, classificar offline",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",

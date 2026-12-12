@@ -15,8 +15,9 @@ pub enum Level {
     /// against every confirmed transaction and is not met (BIP 360 short exposure).
     #[serde(rename = "EXPOSED_ON_SPEND")]
     ExposedOnSpend,
-    /// Reserved for output types that require a post-quantum signature on every
-    /// spending path. No output type known to this implementation qualifies.
+    /// Reserved for output types that require, on every spending path, a signature
+    /// scheme other than ECDSA or Schnorr over secp256k1. No output type known to
+    /// this implementation qualifies.
     #[serde(rename = "NOT_EXPOSED")]
     NotExposed,
     /// The data establish no other level (fail-closed rule).

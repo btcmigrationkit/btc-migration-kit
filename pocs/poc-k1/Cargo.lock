@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-core"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "serde",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-inputs"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",

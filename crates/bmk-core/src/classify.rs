@@ -14,11 +14,11 @@
 //!    checked against every confirmed transaction up to the tip; else
 //!    `UNDETERMINED` (fail-closed rule).
 //!
-//! `NOT_EXPOSED` is never assigned: no output type listed in BIP 362 requires a
-//! post-quantum signature on every spending path. Under the consensus rules this
-//! version implements (BIP 360 0.13.0, whose leaves verify only BIP 340
-//! signatures), no leaf can require a post-quantum signature either, so every
-//! revealed leaf discloses the P2MR outputs it matches.
+//! `NOT_EXPOSED` is never assigned: no output type listed in BIP 362 requires,
+//! on every spending path, a signature scheme other than ECDSA or Schnorr over
+//! secp256k1. Under the consensus rules this version implements (BIP 360 0.13.0,
+//! whose leaves verify only BIP 340 signatures), no leaf can require another
+//! scheme either, so every revealed leaf discloses the P2MR outputs it matches.
 
 use bitcoin::Script;
 

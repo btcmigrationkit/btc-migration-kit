@@ -101,7 +101,8 @@ pub struct Options {
 /// Why an output stays.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeptReason {
-    /// `EXPOSED_ON_SPEND`: it moves when it is spent, to a post-quantum output once one exists.
+    /// `EXPOSED_ON_SPEND`: it moves when it is spent (BIP 362, Appendix A), to a `NOT_EXPOSED` output
+    /// once a type qualifies.
     ExposedOnSpend,
     /// `NOT_EXPOSED`.
     NotExposed,

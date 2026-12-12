@@ -22,7 +22,7 @@
       "## 等级为什么重要",
       "BIP 362 建立在 [BIP 360](learn:bip-360-p2mr) 的两个术语之上：长期暴露，指位于链上的公钥；短期暴露，指只在一笔花费等待确认期间出现的公钥。已经在链上的公钥，只要背后还有币，就可以一直被研究。这就是本工具先列出这些输出，并把它们转到[像 bc1q 这样承诺哈希的地址](learn:why-bc1q-not-bc1p)的原因。背景见[量子计算与比特币密钥](learn:quantum-risk-bitcoin)。",
       "## 开源，并且可以核验",
-      "本工具以 MIT 或 Apache-2.0 许可证开源，[代码在 GitHub 上](https://github.com/btcmigrationkit/btc-migration-kit)。它处于早期版本 0.1.0-dev。它通过 BIP 362 的全部测试向量，以及该 BIP 参考实现的 145 个向量；页面在运行 WebAssembly 模块之前会检查其 SHA-256。本站由同一个代码库构建，任何人都可以重新构建并逐字节比较文件。"
+      "本工具以 MIT 或 Apache-2.0 许可证开源，[代码在 GitHub 上](https://github.com/btcmigrationkit/btc-migration-kit)。它处于早期版本 0.1.0。它通过 BIP 362 的全部测试向量，以及该 BIP 参考实现的 145 个向量；页面在运行 WebAssembly 模块之前会检查其 SHA-256。本站由同一个代码库构建，任何人都可以重新构建并逐字节比较文件。"
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**：你的 Bitcoin Core（25 或更高版本）中的一个只读观察钱包，从你给出的起始日期重新扫描。你的脚本留在你的节点上，起始日期之前的历史看不到。",
       "- **utxos**：节点的未花费输出集合，没有历史，所以承诺哈希的输出会得到 `UNDETERMINED`。",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "本工具版本为 0.1.0-dev，它的代码注明了 full 模式的一个限制：每次查询都会在内存中重放存储的链，目前更适合测试链，而不是主链。",
+      "本工具版本为 0.1.0，它的代码注明了 full 模式的一个限制：每次查询都会在内存中重放存储的链，目前更适合测试链，而不是主链。",
       "## 然后离线扫描",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",

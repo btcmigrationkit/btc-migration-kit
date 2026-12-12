@@ -1,25 +1,36 @@
-# Threat model (first draft)
+# Threat model
 
-Version covered: 0.1.0-dev, the offline core of the exposure scanner. This draft will be revised
-with every version, and first when live data sources arrive.
+Version covered: 0.1.0, the first release: the exposure scanner, the sources of chain facts, the
+migration, the custodian mode, the local API, the custodian's window and the address-check page.
+This document is revised with every version.
 
 ## What the tool does
 
-It reads public wallet data (output descriptors, extended public keys, address lists, Bitcoin Core
-`listdescriptors` exports), a JSON file of chain facts, and optional declarations of off-chain
-disclosure. It classifies each unspent output under BIP 362 and writes a JSON report. It holds no
-key, signs nothing, opens no network connection and runs no other program.
+`bmk scan` reads public wallet data (output descriptors, extended public keys, address lists,
+Bitcoin Core and Coldcard exports), a JSON file of chain facts, and optional declarations of
+off-chain disclosure; it classifies each unspent output under BIP 362 and writes a JSON report and
+a PDF. `bmk-facts` writes the facts from a source the user names. `bmk plan`, `bmk psbt`,
+`bmk finalize` and `bmk after` plan the migration of the outputs whose key is visible, write
+unsigned PSBTs for the user's own signers, verify what the signers return against the plan, and
+check the result on chain. `bmk-custody` adds a signed policy, approvals and an audit log for a
+custodian; `bmk-api` serves the same operations on this machine; `desktop/` is a window over that
+API; `web/` is a static page that runs the classification in a browser. None of them holds a wallet
+key, signs a transaction or broadcasts one.
 
 ## Assets
 
 1. **The correctness of each level.** The worst failure is a level that understates exposure, for
-   example `EXPOSED_ON_SPEND` for an output whose key is on the chain: it would tell a holder that
-   nothing is urgent when it is.
+   example `EXPOSED_ON_SPEND` for an output whose key is on the chain: it would give a holder a
+   false assurance.
 2. **The confidentiality of the user's wallet data.** Descriptors and extended public keys link
    every address of a wallet; address lists and reports link addresses and amounts.
 3. **The integrity and reproducibility of the report.** A reviewer must be able to recompute the
    same report, byte for byte, from the same inputs and facts.
 4. **The reader's understanding.** Wording must not suggest more than the chain shows.
+5. **The coins moved.** A migration transaction must pay what the plan says, to the user's own
+   destination, at a bounded fee.
+6. **A custodian's controls.** Nothing outside the policy, or without its quorums, may be written,
+   and the record of what was done must be checkable.
 
 ## Adversaries and failure sources
 
@@ -28,7 +39,7 @@ key, signs nothing, opens no network connection and runs no other program.
 | Wrong or partial chain facts (a source hides a spend, a published key or a revealed script) | Levels lower than the truth | Fail-closed rule: without `history: complete`, hash-committed outputs with no positive evidence are `UNDETERMINED`. `complete` also asserts that every confirmed spend of the scanned P2PKH, P2WPKH, P2SH and P2WSH scripts is counted, and the spends of listed transactions are counted whether or not they published a key. Every raw transaction's id is recomputed; heights above the tip, entries listed twice, malformed entries, and listed transactions that contradict the unspent outputs, each other or the per-script counts refuse the whole file, with the location. The report carries the facts file's SHA-256 and tip. | The tool cannot verify offline that transactions are confirmed, in the best chain, or that a `complete` claim is true. A Merkle proof shows a transaction exists, never that another does not. `bmk-facts` writes facts from the user's own node (full mode) and adds the records of a chain-wide index (tables); cross-checking two sources is not done yet. |
 | Hostile input files (descriptors, address lists, facts, signed messages) | Crash, memory exhaustion, endless run, wrong parse | Strict parsers: unknown or repeated JSON members refused, nesting limited by `serde_json`, file sizes capped (facts 256 MiB, lists 64 MiB, messages 1 MiB), transactions decoded by rust-bitcoin with its allocation limits. The gap limit is capped at 100,000; derivation stops at the last unhardened index with a warning; only scripts holding unspent outputs are kept in memory. Randomized tests run the script decoder and classifier on tens of thousands of generated scripts. | A facts file that marks ever further scripts as used makes a ranged descriptor derive that far, up to the last unhardened index: a long run, not a wrong level. Coverage-guided fuzzing: the targets of the facts parser, the input parsers (Coldcard files included) and the classifier ran 20 minutes each under AddressSanitizer on 2026-12-10 (39.1, 14.7 and 22.8 million inputs), with no crash; longer and continuous runs are not done yet. |
 | A secret pasted by mistake (private key material, a recovery phrase) | Secret written to a terminal, a log or a report | Extended private keys and WIF keys are detected before parsing and refused, anywhere in an input; so is what looks like a recovery phrase (12 or more words of 3 to 8 letters in a row) where a descriptor, an extended key, an address or a signature is expected. Error messages are fixed texts with at most a position; no parser's own message is shown, since it may quote the input; facts errors name a location, never a value. A command line that cannot be read is shown back only when no argument looks like a secret; a path that does is not shown. | Detection is by form: a phrase of fewer than 12 words, or in a script other than ASCII letters, is not named as a secret, but it is not repeated either. Comment lines and the text of a signed message are prose and are not checked for a phrase. |
-| Supply chain (a dependency or a binary is altered) | Anything | `Cargo.lock` pins the workspace's 102 packages (the WebAssembly module's included), all listed in it; a test fails if a networking crate enters it, another if a source file outside `bmk-sources` uses a socket API or runs another program, if `bmk-sources` runs any program but `curl` or from any file but its Esplora source, or if a library crate performs I/O. No build script of ours. | `cargo-deny` runs in the CI (licences, advisories, the banned networking crates), and the WebAssembly module is rebuilt there and compared byte for byte; `cargo-vet`, reproducible builds of the command-line tools and signed releases by several maintainers are later milestones. |
+| Supply chain (a dependency or a binary is altered) | Anything | `Cargo.lock` pins the workspace's 102 packages (the WebAssembly module's included), all listed in it; a test fails if a networking crate enters it, another if a source file outside `bmk-sources` uses a socket API or runs another program, if `bmk-sources` runs any program but `curl` or from any file but its Esplora source, or if a library crate performs I/O. No build script of ours. | `cargo-deny` runs in the CI on the workspace (licences, advisories, the banned networking crates), and the WebAssembly module is rebuilt there and compared byte for byte. The window (`desktop/src-tauri`) is a workspace of its own, with Tauri and a web view in its own `Cargo.lock`; `cargo-deny` does not run on it yet. `cargo-vet`, reproducible builds of the command-line tools and signed releases are not done yet: 0.1.0 is not signed. |
 | Network observer | Linking the user's addresses | The scanner (`bmk`) opens no connection. `bmk-facts` connects only to the server named, only on this machine unless `--allow-remote` is given; a remote server is then recorded in the facts, the report warns, and the Esplora source prints a warning before it starts. | A remote server, or an observer of plain `http://` traffic, sees every script asked. Tor or another proxy is the user's choice: `curl` honours its proxy variables for an `https://` Esplora, but the kit resolves the name once itself, to check whether the server is on this machine. |
 | Misreading the report | False assurance | `EXPOSED_ON_SPEND` is described as "no exposure found on chain"; a fixed notice says what levels do not cover; no score; `NOT_EXPOSED` is never assigned; attributes never change a level. Tests check that the tool's prose carries no word of assurance. | `bmk report-pdf` renders the report as a PDF after checking its digest, with the same levels and notice; [docs/GUIDE.md](docs/GUIDE.md) explains each level to the person who checks. |
 | Consensus changes (soft fork, BIP 360 activation, new leaf versions or signature schemes) | Levels that no longer match the rules in force | The rules implemented are stated (BIP 362 0.8.1, BIP 360 0.13.0); the P2MR pre-activation flag is reported; reports carry the tool and standard versions. | Re-release when the rules change; BIP 362 itself notes that an older implementation can report `EXPOSED_AT_REST` where newer rules give another level. |
@@ -38,19 +49,29 @@ key, signs nothing, opens no network connection and runs no other program.
 * The facts file: that its transactions are confirmed in the best chain up to the stated tip, that
   its unspent outputs are unspent there, and that `history: complete` is true.
 * Its libraries: `bitcoin` (rust-bitcoin) and the libsecp256k1 C library it wraps, `miniscript`,
-  `serde_json`, `clap`; for an `https://` Esplora, the system's `curl` and its TLS library.
-* The operating system, the file system and the Rust toolchain that built it.
+  `serde_json`, `clap`; for an `https://` Esplora, the system's `curl` and its TLS library; for the
+  window, Tauri and the system's web view.
+* The operating system, the file system and the Rust toolchain that built it; for the custodian's
+  hours, the machine's clock.
+* For a migration: the user's signer, to sign only what its owner approves on it, and the user's
+  node, to broadcast.
+* For the address-check page: the host and the domain that serve it, the visitor's browser, and the
+  public server the visitor picks, if any.
 
 ## What the tool never does
 
-* Receive, derive, store or print a private key, an extended private key or a recovery phrase.
-* Sign anything.
-* Open a network connection from the scanner (`bmk`), send telemetry, or run another program.
+* Receive, derive, store or print a wallet's private key, an extended private key or a recovery
+  phrase.
+* Sign a transaction, or broadcast one. Two commands sign with a key that moves no coin:
+  `bmk-custody`, with an approver's key, for approvals and log checkpoints, and
+  `bmk-facts filter-manifest`, with a publisher's key, for a filter's manifest.
+* Open a network connection from `bmk` (scan, plan, PSBTs, finalization, the check after) or from
+  `bmk-api`, which only listens on this machine; send telemetry; or run another program.
   `bmk-facts` connects to the one server the user names (see below), and runs one program, `curl`,
-  only for an `https://` Esplora.
+  only for an `https://` Esplora. The page connects only to the public server the visitor picks.
 * Use unconfirmed transactions, stale blocks or the mempool for a level.
-* Write any file other than the paths the user gives (`--out`; `bmk-facts` also keeps its index in
-  `--index-dir`).
+* Write any file other than the paths the user gives (`--out`, `--out-dir`, `--approvals`, `--log`,
+  `--cookie-file`; `bmk-facts` also keeps its index in `--index-dir`).
 
 ## What a report cannot say
 
@@ -62,8 +83,8 @@ chain, without changing the level.
 
 ## Data at rest
 
-The report contains addresses, amounts and key fingerprints. It is the user's file: the tool does
-not encrypt it and keeps no copy. Labels in the report are generic (`descriptor 1`, `address list
+The report contains addresses, amounts and key fingerprints; so do the plan, the PSBTs, the audit
+log and the exports. They are the user's files: the tool does not encrypt them and keeps no copy. Labels in the report are generic (`descriptor 1`, `address list
 1`); file paths are not recorded, so that a report can be shared without them.
 
 ## Sources of facts (`bmk-facts`)
@@ -109,53 +130,144 @@ not encrypt it and keeps no copy. Labels in the report are generic (`descriptor 
   script with more than 100,000 transactions in its history fails an Esplora reading (full mode
   reads it).
 
+## The migration (`bmk plan`, `bmk psbt`, `bmk finalize`, `bmk after`)
+
+* **Assets.** The coins moved, their destination and the fee; the privacy of the scripts moved
+  together.
+* **Adversaries and failures.** A plan file altered between two steps; a signer, faulty or
+  compromised, or an answer file that returns another transaction than the plan's; a destination
+  descriptor that is not the user's (replaced on the machine); facts that make a destination look
+  fresh when it is not; an oversized or malformed PSBT or QR answer; an observer who links the
+  outputs moved in one transaction.
+* **What the kit defends.** `bmk plan` refuses facts without a complete history, since only the
+  whole chain proves a destination fresh; each migrated script gets its own destination index, with
+  no history and no published key in the facts; `tr()` and destinations that commit to a key are
+  refused; every output of one script moves together; outputs of 1,000 sats or less stay (they may
+  carry an inscription). The fee is computed on an upper bound of the signed weight, under
+  `--max-fee`. The plan carries its SHA-256, and every later step refuses a plan whose digest does
+  not match. The PSBTs carry the derivations of the inputs and of the destination, so that a signer
+  can show the destination as its own. `bmk finalize` keeps nothing of an answer but its signatures,
+  verifies each against a sighash recomputed from the plan, and holds the transaction to the plan:
+  its inputs, sequences and outputs, its fee under the cap and, when every input is segwit, the txid
+  the plan fixed before signing. Every QR decoder is bounded before it allocates. `bmk after`
+  checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
+  kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,
+  a transaction that links several is reported, and `--per-cluster` makes one transaction per label.
+* **What it does not.** It does not sign: the signer does. It does not broadcast: the user's node
+  does. It cannot know that the destination descriptor is the user's: the signer's display of its
+  own derivation is the check, on a signer that shows it. The plan's digest is a SHA-256, not a
+  signature: it catches an accidental change, not someone who rewrites the plan and its digest
+  (in the custodian mode, approvals sign that digest). One transaction shows that the outputs it
+  spends belong together.
+* **Residual risks.** From the broadcast to the confirmation, the keys of the spent outputs are in
+  the mempool, as for any spend. A destination is fresh as of the facts' tip, on chain: an address
+  of the same descriptor handed out elsewhere can be paid later. The QR formats of Keystone,
+  Passport, Jade and SeedSigner follow the vendors' documentation and have not been tried on the
+  devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
+  signing; `bmk after` then finds the outputs by script and amount.
+
 ## Custodian mode (`bmk-custody`)
 
-* **Approver keys.** `bmk-custody` reads an approver's secret key from a file only its owner can
-  read (refused otherwise), to sign an approval or a log checkpoint; the key is never printed and
-  moves no coin. `bmk` verifies approvals with public keys only.
-* **The policy's trust anchor.** A policy lists its own approvers, so a quorum of its approvers'
-  signatures proves only that whoever wrote it agreed. The set of approvers, or the policy's digest,
-  must be known out of band; the log records the digest in force at each entry, and
-  `bmk-custody log-verify` lists every change.
-* **The gate.** With `--policy`, `bmk psbt` and `bmk finalize` refuse unless every limit holds at
-  the time of the run and both quorums are met; without `--policy`, nothing of the custodian mode
-  runs. The time is the machine's clock: whoever controls the clock controls the hours check.
-* **The log.** Alteration detectable, not unalterable: a line changed, removed, inserted or
-  reordered breaks the chain at that place, but whoever holds the file can rewrite it whole from
-  some line on. Checkpoints signed by other approvers, and heads published elsewhere (an external
-  anchoring is not built yet), are what show such a rewrite.
+* **Assets.** The limits of the policy (amounts, fees, hours, destinations, approvers), and a record
+  of what was done that can be checked.
+* **Adversaries and failures.** An operator acting alone, writing PSBTs or transactions outside the
+  policy; a forged or reused approval; an altered policy; a rewritten audit log; a doctored export;
+  whoever controls the machine's clock.
+* **What the kit defends.** A policy counts only once a quorum of its own approvers has signed the
+  SHA-256 of its file. Approvals are BIP 340 signatures over a tagged hash of the policy's or the
+  plan's digest, the kind signed too, so an approval of one never counts for the other. With
+  `--policy`, `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless the plan holds to
+  every limit at the time of the run and both quorums are met; every check is printed and a refusal
+  is logged. Each line of the log carries the SHA-256 of the line before it and the policy's digest;
+  checkpoints signed by an approver vouch for everything before them, and
+  `bmk-custody log-verify` names the first line that breaks the chain. An export's JSON carries its
+  own digest, every CSV row the plan's digest and the log's head, which must verify, and no CSV
+  field can be read as a spreadsheet formula. An approver's secret key is read from a file only its
+  owner can read (refused otherwise), never printed, and moves no coin; `bmk` verifies approvals
+  with public keys only.
+* **What it does not.** A policy lists its own approvers, so their signatures prove only that
+  whoever wrote it agreed: the set of approvers, or the policy's digest, must be known out of band
+  (the log records the digest in force at each entry, and `log-verify` lists every change). Without
+  `--policy`, nothing of the custodian mode runs: the gate binds the runs that ask for it, and the
+  custodian's procedures must make every run ask. The log is alteration detectable, not
+  unalterable: whoever holds the file can rewrite it whole from some line on; checkpoints signed by
+  other approvers, and heads published elsewhere, are what show such a rewrite (an external
+  anchoring is not built yet). The hours are checked against the machine's clock.
+* **Residual risks.** A quorum of approvers acting together can approve any plan within the policy,
+  and sign a new policy. Approver keys on disk are their owners' to protect. The digests of an
+  export are SHA-256, not signatures.
 
 ## The local API (`bmk-api`)
 
-* **Reach.** It listens on a loopback address (any other is refused at start) or on a Unix socket
-  readable by its owner only, and drops a connection from any other address. It connects nowhere
-  and runs no program (a test checks its sources).
-* **Authentication.** HTTP basic authentication by a cookie of 32 random bytes written at each start
-  into a file only its owner can read, as Bitcoin Core does: any process of the same user can read
-  it, and so call the API; another user cannot. Without `/dev/urandom` the cookie file must be made
-  by the user.
-* **What a call can do.** Compute and return, as the command line does on the same texts. It never
-  holds a key and never broadcasts. The one state it changes is the custodian's audit log, and only
-  when started with `--log`; a call whose events cannot be appended to it returns nothing.
-* **Bounds.** One request per connection, headers of 16 KiB and bodies of 300 MiB at most, a read
-  timeout of 60 seconds; requests are served one at a time, so a slow or large call delays the next
-  (a local denial of service by a process of the same user, which could stop the server anyway).
+* **Assets.** The same as the command line's, the audit log when the server is started with
+  `--log`, and the cookie.
+* **Adversaries and failures.** Another user of the machine, or another host, calling it; a process
+  of the same user; oversized or slow requests.
+* **What the kit defends.** It listens on a loopback address (any other is refused at start) or on a
+  Unix socket readable by its owner only, and drops a connection from any other address. HTTP basic
+  authentication by a cookie of 32 random bytes, written at each start into a file only its owner
+  can read, as Bitcoin Core does. It connects nowhere and runs no program (a test checks its
+  sources), never holds a key and never broadcasts. A call computes and returns what the command
+  line would on the same texts; the one state it changes is the audit log, and a call whose events
+  cannot be appended to it returns nothing. One request per connection, headers of 16 KiB and
+  bodies of 300 MiB at most, a read timeout of 60 seconds.
+* **What it does not.** It does not tell apart the processes of the same user: any of them can read
+  the cookie and call the API. Requests are served one at a time.
+* **Residual risks.** A slow or large call delays the next: a local denial of service by a process
+  of the same user, which could stop the server anyway. Without `/dev/urandom` the cookie file must
+  be made by the user.
 
 ## The custodian's window (`desktop/`)
 
-* **What it holds.** No key: approvals and checkpoints are signed with `bmk-custody`, transactions
-  on the signers. It reads the files the custodian opens and writes only where the custodian saves,
-  and the audit log the custodian chose.
-* **Reach.** The page calls the kit through three commands of its own (`rpc`, `choose_log`,
-  `save_text`), answered in the same process: no socket is opened, no program run (a test checks
-  its sources). Its CSP allows its own files and those commands only, no inline script or style;
-  everything it shows is set as text, never read as HTML. Its rights are Tauri's core defaults and
-  no plugin's.
-* **Trust.** The window shows what the kit answers; what it shows is only as good as the files
-  opened. The policy's approvers must still be known by other means ([docs/CUSTODY.md](docs/CUSTODY.md)),
-  and the log's head published elsewhere.
+* **Assets.** The files the custodian opens and saves, and the audit log the custodian chose.
+* **Adversaries and failures.** The content of an opened file, read as code; the page reaching the
+  network or another program.
+* **What the kit defends.** The window holds no key: approvals and checkpoints are signed with
+  `bmk-custody`, transactions on the signers. Its page calls the kit through three commands of its
+  own (`rpc`, `choose_log`, `save_text`), answered in the same process: no socket is opened and no
+  program run (a test checks its sources). Its CSP allows its own files and those commands only, no
+  inline script or style; everything it shows is set as text, never read as HTML. Its rights are
+  Tauri's core defaults and no plugin's. It writes only where the custodian saves, and to the audit
+  log the custodian chose.
+* **What it does not.** It shows what the kit answers, so what it shows is only as good as the files
+  opened; the policy's approvers must still be known by other means
+  ([docs/CUSTODY.md](docs/CUSTODY.md)), and the log's head published elsewhere.
+* **Residual risks.** Its builds are not signed: the custodian builds it from source. It relies on
+  Tauri and the system's web view.
+
+## The address-check page (`web/`, btcmigrationkit.com)
+
+* **Assets.** The visitor's addresses (who checks which addresses, and that they belong together),
+  the correctness of what the page says, and any secret a visitor pastes by mistake.
+* **Adversaries and failures.** The public server the visitor picks, which sees the addresses and
+  could hide or invent history; an observer of the network; whoever controls the host or the
+  domain; a visitor who pastes a private key or a recovery phrase.
+* **What the kit defends.** By default the page reads the addresses alone and sends nothing (the
+  smoke test checks that no request leaves). A server is asked only after the visitor picks one of
+  the public Esplora servers the page lists and ticks that it will see the addresses; the page's
+  Content-Security-Policy opens its own files and those servers only, and nothing is loaded from
+  elsewhere. The module's SHA-256 is checked by the page before it runs. The facts it reads are
+  always partial, so a hash-committed output without evidence stays `UNDETERMINED`, never
+  `EXPOSED_ON_SPEND`; everything is read at one tip and the tip read again, and a tip that moved or
+  an answer that cannot be read concludes nothing; an address the server refuses is left out and
+  shown from the address alone; the module's facts parser recomputes every raw transaction's id. A
+  private key or a recovery phrase is refused, not repeated and not kept in the field. The site is
+  built from this repository, reproducibly (`node web/build.mjs --check`), with a manifest of every
+  file's SHA-256, and published from `main` only once every CI job passed on the same commit.
+* **What it does not.** It does not hide the addresses from the server picked: that server sees
+  them, the visitor's IP address, when they were checked and that they were checked together. It
+  does not check that a transaction the server lists is in a block (no Merkle proof in the page): a
+  server can invent a transaction showing a key, which overstates a level, or hide history, which
+  leaves it `UNDETERMINED`. The SHA-256 check guards the module against a mismatch with its page,
+  not against a page and a module replaced together by whoever controls the host or the domain.
+* **Residual risks.** Trust in the host and the domain, which a visitor can lower by building the
+  site and comparing it with the published `manifest.json`; the server's logs; the visitor's browser
+  and its extensions.
 
 ## Open items
 
-* Continuous fuzzing (bounded runs only so far: 20 minutes per target, `fuzz/`); reproducible, signed builds (none published yet).
+* Continuous fuzzing (bounded runs only so far: 20 minutes per target, `fuzz/`).
+* Reproducible, signed builds of the command-line tools and of the window: 0.1.0 is built from
+  source and not signed.
+* `cargo-deny` on the window's own workspace; cross-checking two sources of facts; an external
+  anchoring of the audit log's head.

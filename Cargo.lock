@@ -141,7 +141,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "bmk-api"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -152,7 +152,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-cli"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-core"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "num-bigint",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-custody"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-finalize"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "miniscript",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-inputs"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -214,7 +214,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-ops"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -231,7 +231,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-plan"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -242,7 +242,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-psbt"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "proptest",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-scan"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-sources"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -274,7 +274,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-transport"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bbqr",
  "bitcoin",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-wasm"
-version = "0.1.0-dev"
+version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-core",

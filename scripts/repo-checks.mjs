@@ -8,7 +8,11 @@
 //             file a reader meets (all but the proofs of concept's notes in pocs/) say what the chain
 //             shows and claim no protection against an attacker of the future; those Markdown files
 //             name none of the authors' internal work units (lot M2g, M4d, POC-K4);
-//   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other.
+//   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other;
+//   version   the documents that state the kit's version (the README, the threat model, the API
+//             stability page, the changelog's first entry, the release notes, the window's
+//             Cargo.toml) state the workspace's, and a release leaves no development version of
+//             itself in a text (the notes of pocs/ keep their history).
 //
 //   node scripts/repo-checks.mjs      every check, one line per finding (exit 1 if any)
 //
@@ -67,6 +71,45 @@ export const PUBLIC_DOCS = (file) => file.endsWith('.md') && !file.startsWith('p
 /** The names of the authors' internal work units (lot M2g, M4d, POC-K4): they mean nothing to a reader. */
 export const LOT_NAMES = /\blots? [A-Z]\d|\b[MPKWLE]\d[a-h]?\b|\bPOC-K\d\b/;
 
+/** The kit's version, as the workspace declares it (`[workspace.package]` of Cargo.toml), or null. */
+export function kitVersion(cargoToml) {
+    const section = cargoToml.split(/^\[/m).find((s) => s.startsWith('workspace.package]'));
+    const m = section && section.match(/^version = "([^"]+)"$/m);
+    return m ? m[1] : null;
+}
+
+/** Where the kit states its version `v`, each with the test its text must pass. */
+export const VERSION_STATED = (v) => [
+    ['desktop/src-tauri/Cargo.toml', (t) => t.includes(`\nversion = "${v}"\n`)],
+    ['README.md', (t) => t.includes(`Status: version ${v},`)],
+    ['docs/API-STABILITY.md', (t) => t.includes(`The kit is version ${v}.`)],
+    ['THREAT-MODEL.md', (t) => t.includes(`Version covered: ${v},`)],
+    ['CHANGELOG.md', (t) => t.match(/^## (\S+)/m)?.[1] === v],
+    [`docs/release-notes-${v}.md`, (t) => t.startsWith(`# btc-migration-kit ${v}\n`)],
+];
+
+/**
+ * The faults of the version: no version declared, a document missing or stating another version,
+ * and, for a release, a development version of it left in a text outside pocs/.
+ */
+export function versionFindings(files, read, version) {
+    if (!version) return ['version: Cargo.toml declares no version in [workspace.package]'];
+    const out = [];
+    for (const [file, states] of VERSION_STATED(version)) {
+        if (!files.includes(file)) out.push(`version: ${file} is missing`);
+        else if (!states(read(file))) out.push(`version: ${file} does not state ${version}`);
+    }
+    if (!version.includes('-')) {
+        const dev = new RegExp(`${version.replace(/\./g, '\\.')}-(dev|alpha|beta|rc)\\b`);
+        for (const file of files) {
+            if (file.startsWith('pocs/') || !isText(file)) continue;
+            const m = read(file).match(dev);
+            if (m) out.push(`version: ${file} names ${m[0]}, a development version of the release ${version}`);
+        }
+    }
+    return out;
+}
+
 /** A field left for the maintainer: nothing of it may remain once the repository is opened. */
 export const PLACEHOLDER = /TO BE FILLED/;
 
@@ -108,10 +151,11 @@ export function workflowSteps(text) {
     return [...new Set(steps)].sort();
 }
 
-/** Every finding of the four checks, one sentence each. */
+/** Every finding of the checks, one sentence each. */
 export function findings(root = ROOT) {
     const out = [];
-    for (const file of repoFiles(root)) {
+    const files = repoFiles(root);
+    for (const file of files) {
         if (!isText(file)) continue;
         const text = readFileSync(join(root, file), 'utf8');
         if (file.endsWith('.md')) for (const t of brokenLinks(file, text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
@@ -127,13 +171,14 @@ export function findings(root = ROOT) {
     const workflow = workflowSteps(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'));
     for (const s of script) if (!workflow.includes(s)) out.push(`ci: the workflow does not run the step ${s} of scripts/ci.sh`);
     for (const s of workflow) if (!script.includes(s)) out.push(`ci: the workflow runs ${s}, which scripts/ci.sh does not declare`);
+    out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     return out;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = findings();
     for (const f of found) console.error(`repo-checks: ${f}`);
-    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts and the CI's steps all hold`);
+    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, the CI's steps and version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} all hold`);
     process.exit(found.length === 0 ? 0 : 1);
 }
 

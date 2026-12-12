@@ -1,7 +1,7 @@
 [package]
 name = "bmk-desktop"
-description = "The custodian's window of the migration kit (lot M4d): the window of desktop/ui, the kit's local API in the same process, the audit log the custodian chooses. Holds no key and connects nowhere."
-version = "0.1.0-dev"
+description = "The custodian's window of the migration kit: the window of desktop/ui, the kit's local API in the same process, the audit log the custodian chooses. Holds no key and connects nowhere."
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
