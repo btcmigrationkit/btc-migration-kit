@@ -26,9 +26,9 @@ added: the new case falls into the `_` arm, silently. That is acceptable for err
 report members. It is not acceptable where the variant decides a level: a new evidence rule, a new
 disclosure, a new output type must be handled on purpose by every consumer, or a level could come
 out wrong. Those enums stay exhaustive, and adding a variant to them is a breaking release
-(`0.(y+1).0`). POC-K0 shows why: when M1b added `Disclosure::Indexed`, its exhaustive `match`
-stopped compiling, and its author had to decide how to show the new disclosure, which is the
-point.
+(`0.(y+1).0`). The proof of concept in `pocs/poc-k0` shows why: when the records of a chain-wide
+index added `Disclosure::Indexed`, its exhaustive `match` stopped compiling, and its author had to
+decide how to show the new disclosure, which is the point.
 
 Plain records that callers build themselves (a tip, a transaction reference, a leaf) stay
 exhaustive too: a new field there is a breaking release.
@@ -51,7 +51,7 @@ ignore needs a new format name.
 | `bmk-core` | `KeyEncoding` | enum | exhaustive | the six SEC encodings of a key, fixed |
 | `bmk-core` | `Evidence` | enum | exhaustive | each rule that sets a level; a new rule must be mapped by every consumer (report, PDF, bench) |
 | `bmk-core` | `DerivedVia` | enum | exhaustive | each commitment the derived condition reads; same reason |
-| `bmk-core` | `Disclosure` | enum | exhaustive | what discloses a commitment; same reason (POC-K0 broke on Indexed, as it should) |
+| `bmk-core` | `Disclosure` | enum | exhaustive | what discloses a commitment; same reason (`pocs/poc-k0` broke on Indexed, as it should) |
 | `bmk-core` | `Lookup` | enum | exhaustive | each commitment looked up; same reason |
 | `bmk-core` | `IndexTable` | enum | exhaustive | the tables of btc-exposure-index, part of the facts format |
 | `bmk-core` | `ScriptType` | enum | exhaustive | each recognised output type; a new one changes levels |
@@ -69,7 +69,7 @@ ignore needs a new format name.
 | `bmk-core` | `EvidenceIndex` | struct | opaque | no public field |
 | `bmk-core` | `Classification` | struct | non_exhaustive | may carry more than a level and its evidence |
 | `bmk-core` | `ParsedFacts` | struct | non_exhaustive | grows with the facts format |
-| `bmk-core` | `FactsMeta` | struct | non_exhaustive | grows with the facts format (provenance was added in M1b) |
+| `bmk-core` | `FactsMeta` | struct | non_exhaustive | grows with the facts format (provenance was added with the sources of facts) |
 | `bmk-core` | `FactsCounts` | struct | non_exhaustive | one count per member of the facts format |
 | `bmk-core` | `Provenance` | struct | non_exhaustive | grows with the sources |
 | `bmk-core` | `FactsError` | struct | non_exhaustive | an error that may say more |

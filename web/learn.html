@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="{{lang}}" dir="{{dir}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{csp}}">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+{{head_links}}
+<meta property="og:type" content="{{og_type}}">
+<meta property="og:site_name" content="BTC Migration Kit">
+<meta property="og:title" content="{{og_title}}">
+<meta property="og:description" content="{{description}}">
+{{og_url}}
+<meta property="og:image" content="{{site}}/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="BTC Migration Kit">
+<meta property="og:locale" content="{{og_locale}}">
+{{og_more}}
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0a0d14">
+<link rel="icon" href="{{root}}logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="{{root}}touch-icon.png">
+<link rel="preload" href="{{root}}fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{root}}style.css">
+{{jsonld}}
+</head>
+<body class="learn">
+<a class="skip" href="#content">{{t:learn.skip}}</a>
+<a class="gh-ribbon" href="{{repo}}" aria-label="{{t:header.github}}"><span>{{icon:github:14}}GitHub</span></a>
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="40" height="40"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
+    <details class="langs">
+      <summary aria-label="{{t:header.language}}">{{icon:languages:16}} <span class="lang-name">{{t:lang_name}}</span><span class="lang-code">{{lang_code}}</span></summary>
+      <ul>{{langs_menu}}</ul>
+    </details>
+  </div>
+</header>
+
+<main id="content">
+{{main}}
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="26" height="26"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
+    <span>{{t:footer.line}}</span>
+    <a class="foot-learn" href="{{hub}}">{{t:learn.nav}}</a>
+    <a class="foot-repo" href="{{repo}}">{{icon:github:14}} {{t:header.github}}</a>
+  </div>
+</footer>
+</body>
+</html>

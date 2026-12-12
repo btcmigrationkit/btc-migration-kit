@@ -1,20 +1,30 @@
-// The address-check site in a real browser (lot W1), on this machine only: builds web/dist, serves
-// it on 127.0.0.1, opens it in a headless Chrome driven over the DevTools protocol, and checks:
+// The address-check site in a real browser (lots W1 and W3), on this machine only: builds web/dist,
+// serves it on 127.0.0.1 (an address it does not hold gets 404.html, as GitHub Pages does), opens it
+// in a headless Chrome driven over the DevTools protocol, and checks:
 //
 //   PASSING  the module loads after its SHA-256 is checked; the three steps run with the example
 //            addresses on this computer: the Taproot key is visible, the two others need the chain;
-//            in every language the address field is on the first screen of a laptop and a phone;
-//   BREAKING  a request to an origin the CSP does not list is refused by the browser;
-//   NEUTRAL   the check on this computer sends no request beyond the site's own files;
+//            in every language the address field is on the first screen of a laptop and a phone; in
+//            every language the list of articles and three articles open, in their language; an
+//            address the site does not hold answers the 404 page, styled, at any depth;
+//   BREAKING  a request to an origin the CSP does not list is refused by the browser; an Ethereum
+//            address is refused with its network named, a near miss with the plain refusal;
+//   NEUTRAL   the check on this computer sends no request beyond the site's own files; a Bitcoin
+//            address typed after them is still read as Bitcoin;
 //   INVERSE  a private key typed as an address is refused, and the page does not repeat it; in
 //            the sixteen languages the module loads, Arabic and Hebrew run right to left;
 //   DERIVED   a new step takes the focus to its heading and brings the wizard on screen; no page
 //            is wider than a desktop window or a phone, in any language, with the example
-//            addresses in step one; the pages write nothing to the console.
+//            addresses in step one, and nothing of a learn page (a code, a command, a list) runs off
+//            the screen, and in Hebrew no line ends with a prefix cut from its word (ל-Taproot); on a
+//            laptop the footer holds on one row; the open language menu stays inside the screen; the
+//            pages write nothing to the console.
 //
 //   CHROME_BIN=/path/to/chrome node web/smoke.mjs
 //     SMOKE_SHOTS=dir  also saves pictures: the three steps in English, then each language's first
-//                      screen on a desktop and its whole page on a phone
+//                      screen on a desktop and its whole page on a phone; the learn pages (first
+//                      screen on a desktop, first screen, first command and whole page on a phone),
+//                      the 404 page, the home page's articles and the refusal naming another network
 //     SMOKE_LIVE=1     also checks, against every public server the page offers, the example addresses
 //                      and the genesis block's address (which public servers refuse): a result each time
 //
@@ -25,8 +35,10 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
-import { REPO, build } from './build.mjs';
-import { LANGUAGES, RTL } from './i18n/check.mjs';
+import { REPO, build, learnPath } from './build.mjs';
+import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
+import { plainOf } from './learn.mjs';
+import { fill, isolate } from './model.js';
 
 const CHROME = process.env.CHROME_BIN;
 if (!CHROME || !existsSync(CHROME)) {
@@ -46,7 +58,8 @@ const server = createServer((req, res) => {
   served.push(path);
   const file = join(dist, path);
   if (!file.startsWith(dist) || !existsSync(file)) {
-    res.writeHead(404).end();
+    // As GitHub Pages does: the site's own 404 page, at any depth.
+    res.writeHead(404, { 'content-type': 'text/html' }).end(readFileSync(join(dist, '404.html')));
     return;
   }
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
@@ -121,6 +134,9 @@ await send('Network.enable');
 await send('Runtime.enable');
 const t = JSON.parse(readFileSync(join(dist, 'index.html'), 'utf8').match(/id="page-data">(.*?)<\/script>/s)[1]);
 const shots = process.env.SMOKE_SHOTS;
+// Widths are measured against the html element's clientWidth: on a phone the window's innerWidth
+// grows with a page wider than the screen, and would hide it (the home page was 685 px wide on a
+// 390 px phone, from the glow behind its title, and the check passed).
 const viewport = async (width) => {
   await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 1000, deviceScaleFactor: 1, mobile: width < 600 });
   await sleep(250);
@@ -141,6 +157,10 @@ const open = async (path) => {
 const example = () => evaluate(`(() => { const label = JSON.parse(document.getElementById('page-data').textContent).wizard.example;
   const el = [...document.querySelectorAll('#wizard-body button')].find((b) => b.textContent.includes(label)); if (!el) return false; el.click(); return true; })()`);
 const click = (selector) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`);
+// On a laptop the footer holds on one row: an item below or above the logo's row is named.
+const FOOT_ROW = `(() => { const items = [...document.querySelectorAll('.site-foot .wrap > *')]; const a = items[0].getBoundingClientRect();
+  const off = items.find((el) => { const r = el.getBoundingClientRect(); return r.top >= a.bottom || r.bottom <= a.top; }); return off ? (off.className || off.tagName) + ' on another row' : ''; })()`;
+const footWrapped = [];
 const clickText = (text) => evaluate(`(() => { const el = [...document.querySelectorAll('#wizard-body button')].find((b) => b.textContent.includes(${JSON.stringify(text)})); if (!el) return false; el.click(); return true; })()`);
 
 await open('index.html');
@@ -180,7 +200,7 @@ const onServer = await waitFor(`document.querySelector('.choice.on')?.textConten
 check('PASSING: after the offline check, the addresses left to the chain go to a server in one click, the list kept', offlineFoot.every(Boolean) && onServer, JSON.stringify([offlineFoot, onServer]));
 // Step two with the server picker open fits a phone: nothing wider than the screen, nothing cut.
 await viewport(390);
-const fits = await evaluate(`(() => { const b = document.querySelector('.server-box'); return document.documentElement.scrollWidth <= window.innerWidth && b.scrollWidth <= b.clientWidth
+const fits = await evaluate(`(() => { const b = document.querySelector('.server-box'); return document.documentElement.scrollWidth <= document.documentElement.clientWidth && b.scrollWidth <= b.clientWidth
   && [...document.querySelectorAll('.srv')].every((x) => x.getBoundingClientRect().right <= b.getBoundingClientRect().right + 0.5); })()`);
 check('DERIVED: step two with the server picker fits a phone, nothing wider than the screen or cut', fits);
 await viewport(1280);
@@ -281,7 +301,9 @@ for (const lang of LANGUAGES) {
   await sleep(150);
   for (const width of [1280, 390]) {
     await viewport(width);
-    if (!(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth`))) wide.push(`${lang}@${width}`);
+    if (!(await evaluate(`document.documentElement.scrollWidth <= document.documentElement.clientWidth`))) wide.push(`${lang}@${width}`);
+    const foot = width === 1280 ? await evaluate(FOOT_ROW) : '';
+    if (foot) footWrapped.push(`${lang} home: ${foot}`);
     // The header holds on one line: the language button is no taller than the logo's row.
     if (!(await evaluate(`document.querySelector('.langs summary').getBoundingClientRect().height <= 40`))) wide.push(`${lang}@${width}: language button`);
     // The corner ribbon covers no point of the language button, its band answers a click with the
@@ -294,7 +316,7 @@ for (const lang of LANGUAGES) {
       const b = document.querySelector('.gh-ribbon span').getBoundingClientRect();
       const hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
       const link = hit && hit.closest('.gh-ribbon');
-      const left = (b.left + b.right) / 2 < window.innerWidth / 2;
+      const left = (b.left + b.right) / 2 < document.documentElement.clientWidth / 2;
       return [free, !!link && link.href === ${JSON.stringify(REPO)}, left === (document.documentElement.dir === 'rtl')];
     })()`);
     if (!corner.every(Boolean)) ribbon.push(`${lang}@${width}: ${JSON.stringify(corner)}`);
@@ -306,6 +328,153 @@ check('INVERSE: in the sixteen languages the module loads, Arabic and Hebrew rig
 check('DERIVED: no page is wider than a desktop window or a phone, and its header holds on one line, in any language', wide.length === 0, wide.join(' '));
 check('PASSING: in every language the address field is on the first screen of a laptop (1280 by 800) and of a phone', low.length === 0, low.join(' '));
 check('DERIVED: in every language, on a laptop and a phone, the GitHub ribbon covers nothing of the language button, opens the repository, and sits on the button\'s side', ribbon.length === 0, ribbon.join(' '));
+
+// Addresses of other networks (lot W3), in every language: an Ethereum address is refused with its
+// network named, beside the field and once added; a near miss (a wrong EIP-55 checksum) keeps the
+// plain refusal; a Bitcoin address typed after them is read as before.
+const EVM = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+const EVM_TYPO = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD';
+const otherWrong = [];
+const typeIn = (text, enter = false) => evaluate(`(() => { const i = document.querySelector('.field input'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input'));
+  ${enter ? "i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));" : ''} return true; })()`);
+for (const lang of LANGUAGES) {
+  const dyn = load(lang).dyn;
+  await viewport(1280);
+  await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
+  await typeIn(EVM);
+  await sleep(100);
+  const badge = await evaluate(`document.querySelector('.detect')?.textContent ?? ''`);
+  await typeIn(EVM, true);
+  await sleep(150);
+  const refusals = await evaluate(`[...document.querySelectorAll('.refusal')].map((r) => r.textContent)`);
+  const kept = await evaluate(`document.querySelector('.field input').value`);
+  if (shots && (lang === 'en' || lang === 'ar')) {
+    await evaluate(`document.querySelector('.wizard').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    await shoot(`other-chain-${lang}`, 1280, false);
+    await shoot(`other-chain-${lang}-phone`, 390, false);
+    await viewport(1280);
+  }
+  await typeIn(EVM_TYPO);
+  await sleep(100);
+  const typoBadge = await evaluate(`document.querySelector('.detect')?.textContent ?? ''`);
+  await typeIn('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
+  await sleep(100);
+  const btcBadge = await evaluate(`document.querySelector('.detect')?.textContent ?? ''`);
+  const want = [fill(dyn.other_chain_short, { chain: isolate('Ethereum/EVM') }), fill(dyn.other_chain, { chain: isolate('Ethereum/EVM') }), EVM, dyn.not_address, dyn.type_p2wpkh];
+  const got = [badge, refusals.join('|'), kept, typoBadge, btcBadge];
+  if (got.some((g, i) => g !== want[i])) otherWrong.push(`${lang}: ${JSON.stringify(got)}`);
+}
+check('BREAKING: in every language an Ethereum address is refused with its network named, a near miss with the plain refusal, and a Bitcoin address is still read', otherWrong.length === 0, otherWrong.join(' '));
+
+// The language menu, open, in every language: inside the screen of a laptop and of a phone (on a
+// phone it once ran 12 px off the screen, on the left, or on the right in Arabic and Hebrew).
+const menuOff = [];
+for (const lang of LANGUAGES) {
+  await viewport(1280);
+  await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
+  for (const width of [1280, 390, 320]) {
+    await viewport(width);
+    const r = await evaluate(`(() => { window.scrollTo(0, 0); const d = document.querySelector('.langs'); d.open = true; const r = d.querySelector('ul').getBoundingClientRect(); d.open = false;
+      return [Math.round(r.left), Math.round(r.right), document.documentElement.clientWidth]; })()`);
+    if (r[0] < 0 || r[1] > r[2]) menuOff.push(`${lang}@${width}: ${r[0]} to ${r[1]}`);
+  }
+  if (shots && (lang === 'en' || lang === 'he')) {
+    await viewport(390);
+    await evaluate(`document.querySelector('.langs').open = true`);
+    await shoot(`menu-${lang}-phone`, 390, false);
+    await evaluate(`document.querySelector('.langs').open = false`);
+  }
+}
+check('DERIVED: the open language menu stays inside the screen of a laptop and of a phone, in every language', menuOff.length === 0, menuOff.join(' '));
+
+// The learn pages (lot W3), in every language: the list of articles and three articles (commands, long
+// addresses, descriptors), in their language and direction, and nothing of them wider than a laptop
+// or a phone: no code, no command, no list runs off the screen.
+const LEARN_OPENED = ['check-with-your-own-node', 'public-key-vs-address', 'why-bc1q-not-bc1p'];
+const learnWrong = [];
+const learnWide = [];
+const prefixCut = [];
+for (const lang of LANGUAGES) {
+  for (const slug of [null, ...LEARN_OPENED]) {
+    const name = `learn-${lang}-${slug ?? 'list'}`;
+    await viewport(1280);
+    await send('Page.navigate', { url: `${origin}/${learnPath(lang, slug ?? undefined)}` });
+    await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
+    const seen = await evaluate(`[document.documentElement.lang, document.documentElement.dir, document.querySelector('h1')?.textContent ?? '', document.querySelectorAll('.learn-cards li').length]`);
+    const want = [lang, RTL.has(lang) ? 'rtl' : 'ltr', slug ? plainOf(loadLearn(lang)[slug].title) : load(lang).learn.hub_title, slug ? 4 : 12];
+    if (seen.some((v, i) => v !== want[i])) learnWrong.push(`${name}: ${JSON.stringify(seen)}`);
+    for (const width of [1280, 390]) {
+      await viewport(width);
+      const off = await evaluate(`(() => {
+        const w = document.documentElement.clientWidth;
+        if (document.documentElement.scrollWidth > w) return 'the page is ' + document.documentElement.scrollWidth + ' wide';
+        for (const el of document.querySelectorAll('main *, header *, footer *')) {
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && (r.right > w + 0.5 || r.left < -0.5)) return el.tagName.toLowerCase() + '.' + el.className + ' from ' + Math.round(r.left) + ' to ' + Math.round(r.right);
+        }
+        for (const pre of document.querySelectorAll('pre')) if (pre.scrollWidth > pre.clientWidth + 1) return 'a command scrolls: ' + pre.textContent.slice(0, 40);
+        return '';
+      })()`);
+      if (off) learnWide.push(`${name}@${width}: ${off}`);
+      const foot = width === 1280 ? await evaluate(FOOT_ROW) : '';
+      if (foot) footWrapped.push(`${name}: ${foot}`);
+      // Hebrew: a one-letter prefix joined to a Latin word or a code by a hyphen (ל-Taproot) stays
+      // on the line of its word. Each such hyphen is measured against the character after it, in
+      // its text or the next one (a code, a link).
+      if (lang === 'he') {
+        const cut = await evaluate(`(() => {
+          const nodes = []; const walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.data.trim() !== '') nodes.push(n);
+          const box = (node, at) => { const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + 1); return r.getClientRects()[0]; };
+          for (const [k, n] of nodes.entries()) {
+            for (const m of n.data.matchAll(/\\p{Script=Hebrew}[-\\u2011]/gu)) {
+              const at = m.index + 1;
+              const next = at + 1 < n.data.length ? [n, at + 1] : nodes[k + 1] ? [nodes[k + 1], 0] : null;
+              if (!next || /[\\s\\p{Script=Hebrew}]/u.test(next[0].data[next[1]])) continue;
+              const a = box(n, at); const b = box(next[0], next[1]);
+              if (a && b && Math.abs(a.top - b.top) > a.height / 2) return n.data.slice(Math.max(0, at - 12), at + 1) + ' | ' + next[0].data.slice(next[1], next[1] + 12);
+            }
+          }
+          return '';
+        })()`);
+        if (cut) prefixCut.push(`${name}@${width}: ${cut}`);
+      }
+    }
+    if (shots) {
+      await shoot(name, 1280, false);
+      await shoot(`${name}-phone-top`, 390, false);
+      if (await evaluate(`(() => { const p = document.querySelector('.prose pre, .prose ul'); if (!p) return false; p.scrollIntoView({ block: 'center', behavior: 'instant' }); return true; })()`)) await shoot(`${name}-phone-code`, 390, false);
+      await shoot(`${name}-phone`, 390, true);
+    }
+  }
+}
+check('PASSING: in every language the list of articles and three articles open in their language and direction', learnWrong.length === 0, learnWrong.join(' '));
+check('DERIVED: no learn page is wider than a laptop or a phone, and none of its codes, commands or lists runs off the screen', learnWide.length === 0, learnWide.join(' '));
+check('DERIVED: in Hebrew, on a laptop and a phone, no line of a learn page ends with a prefix cut from its word', prefixCut.length === 0, prefixCut.join(' '));
+check('DERIVED: on a laptop the footer holds on one row, on the home page and the learn pages, in every language', footWrapped.length === 0, footWrapped.join(' '));
+
+// An address the site does not hold, at any depth: the 404 page, styled, its links leading home.
+await viewport(1280);
+await send('Page.navigate', { url: `${origin}/no/such/page/` });
+await waitFor(`document.readyState === 'complete'`);
+const notFound = await evaluate(`[document.querySelector('h1')?.textContent ?? '', document.querySelectorAll('.nf-list li').length, getComputedStyle(document.querySelector('h1')).fontWeight,
+  document.querySelector('.logo img').naturalWidth > 0, [...document.querySelectorAll('.nf-list a')].every((a) => a.getAttribute('href').startsWith('/'))]`);
+const backHome = await evaluate(`fetch(document.querySelector('.nf-list a').href).then((r) => r.status)`);
+check('PASSING: an address the site does not hold answers the 404 page, styled at any depth, in the sixteen languages, leading back to the check',
+  notFound[0] === load('en').learn.notfound_title && notFound[1] === LANGUAGES.length && notFound[2] === '850' && notFound[3] && notFound[4] && backHome === 200, JSON.stringify([notFound, backHome]));
+if (shots) {
+  await shoot('404', 1280, true);
+  await shoot('404-phone', 390, true);
+  for (const lang of ['en', 'ar', 'ja']) {
+    await viewport(1280);
+    await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
+    await evaluate(`document.getElementById('learn').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    await shoot(`home-learn-${lang}`, 1280, false);
+    await evaluate(`document.getElementById('learn').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    await shoot(`home-learn-${lang}-phone`, 390, false);
+  }
+}
+
 const consoleAfter = events.filter((e) => e.method === 'Runtime.consoleAPICalled' || e.method === 'Runtime.exceptionThrown');
 check('DERIVED: the pages write nothing to the console', consoleCalls.length === 0 && consoleAfter.length === consoleCalls.length,
   consoleAfter.map((e) => JSON.stringify(e.params).slice(0, 200)).join(' '));

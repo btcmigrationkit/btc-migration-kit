@@ -1,7 +1,7 @@
 {
   "lang_name": "Español",
   "meta": {
-    "title": "¿Tu clave pública de Bitcoin está expuesta? Comprobación gratis",
+    "title": "BTC Migration Kit: ¿tu clave pública de Bitcoin está expuesta?",
     "description": "Pega una dirección de Bitcoin y mira si su clave pública ya está en la blockchain (BIP 362). Funciona en tu navegador; nada se envía si no eliges un servidor.",
     "og_title": "¿Tu clave pública de Bitcoin ya está en la blockchain?",
     "og_description": "Una comprobación gratuita y de código abierto para direcciones de Bitcoin, según BIP 362. Se ejecuta en tu navegador."
@@ -136,6 +136,26 @@
     "q7": "¿Dónde encuentro mis direcciones?",
     "a7": "En tu monedero: su pantalla Recibir muestra una dirección, y la mayoría de los monederos listan las direcciones que ya usaron, a menudo en el detalle de cada transacción. Comprueba las que tienen o tuvieron monedas. Esta página solo necesita direcciones, nunca una frase de recuperación."
   },
+  "learn": {
+    "nav": "Aprender",
+    "skip": "Saltar al contenido",
+    "crumbs": "Ruta de navegación",
+    "hub_title": "Claves públicas de Bitcoin, exposición y migración",
+    "hub_description": "Artículos sobre claves públicas de Bitcoin: qué muestra cada tipo de dirección, los niveles de BIP 362 y cómo comprobar y mover tus monedas.",
+    "hub_lead": "Qué muestra la blockchain de las claves detrás de tus monedas, cómo comprobarlo y cómo mover las monedas cuya clave es visible. Cada artículo sigue la documentación del kit y las propuestas de Bitcoin que cita.",
+    "related": "Artículos relacionados",
+    "updated": "Actualizado el",
+    "cta_title": "Comprueba tus propias direcciones",
+    "cta_text": "Pega tus direcciones de Bitcoin: para cada una, la página indica si su clave pública ya está en la blockchain. Funciona en tu navegador.",
+    "cta_button": "Comprobar tus direcciones",
+    "home_eyebrow": "Aprender",
+    "home_title": "Entiende lo que muestra la comprobación",
+    "home_text": "Artículos breves sobre claves públicas, direcciones y BIP 362, y sobre cómo mover las monedas cuya clave es visible.",
+    "home_all": "Todos los artículos",
+    "notfound_title": "Página no encontrada",
+    "notfound_text": "No hay ninguna página en esta dirección del sitio.",
+    "notfound_tool": "Comprueba tus direcciones de Bitcoin"
+  },
   "footer": {
     "line": "BTC Migration Kit es de código abierto, con licencia MIT o Apache-2.0.",
     "follows": "Sigue BIP 362"
@@ -157,6 +177,8 @@
     "type_p2mr": "Dirección Pay-to-Merkle-root",
     "type_unknown": "Otra dirección",
     "not_address": "No es una dirección de Bitcoin",
+    "other_chain": "Es una dirección de otra red ({chain}). Esta página solo comprueba direcciones de Bitcoin.",
+    "other_chain_short": "{chain}, no Bitcoin",
     "secret": "Esto parece una clave privada o una frase de recuperación. Se rechazó y no se conserva. Solo se necesitan direcciones.",
     "other_network": "Todas las direcciones deben ser de la misma red.",
     "duplicate": "Ya está en la lista.",

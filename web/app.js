@@ -7,7 +7,7 @@
 import init, { classify_address, kit_info, parse_addresses, scan_address_list } from './pkg/bmk_wasm.js';
 import { esploraFacts } from './esplora-facts.js';
 import { iconSvg } from './icons.js';
-import { GROUPS, btc, chainRows, counts, emptyFacts, fill, networkOf, offlineRows, plural, shorten, typeOf } from './model.js';
+import { GROUPS, btc, chainRows, counts, emptyFacts, fill, offlineRows, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
 
 const data = JSON.parse(document.getElementById('page-data').textContent);
 const { lang, wizard: t, levels: lv, dyn: d } = data;
@@ -54,17 +54,7 @@ function icon(name, size = 18, flip = false) {
 /** Reads one address with the kit's rules: its type and network, or why it is refused. */
 function read(text) {
   if (!state.ready) return null;
-  // A text of no known prefix still goes through the kit's parser, which names a private key or a
-  // recovery phrase without repeating it.
-  const network = networkOf(text) ?? 'bitcoin';
-  try {
-    const [entry] = JSON.parse(parse_addresses(text, network));
-    if (!entry) return { refusal: 'not_address' };
-    return { address: entry.address, type: typeOf(entry.script_pubkey), network };
-  } catch (e) {
-    const m = String(e?.message ?? e);
-    return { refusal: /private key|recovery phrase|secret/i.test(m) ? 'secret' : 'not_address' };
-  }
+  return readAddress(text, parse_addresses);
 }
 
 /**
@@ -110,7 +100,7 @@ function stepsBar() {
 }
 
 function refusalBox(key, count = 1) {
-  return h('div', { class: 'refusal', role: 'alert' }, icon('triangle-alert', 16), h('span', {}, d[key]), count > 1 ? h('b', { class: 'times' }, `× ${count}`) : null);
+  return h('div', { class: 'refusal', role: 'alert' }, icon('triangle-alert', 16), h('span', {}, refusalText(d, key)), count > 1 ? h('b', { class: 'times' }, `× ${count}`) : null);
 }
 
 function stepOne() {
@@ -132,7 +122,7 @@ function stepOne() {
     if (!r) return;
     badge.hidden = false;
     badge.className = r.refusal ? 'detect ko' : 'detect';
-    badge.textContent = r.refusal ? d.not_address : d[r.type];
+    badge.textContent = r.refusal ? refusalShort(d, r.refusal) : d[r.type];
     field.classList.add(r.refusal ? 'ko' : 'ok');
   };
   input.addEventListener('input', detect);

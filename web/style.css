@@ -119,7 +119,9 @@ h1, h2, h3 { text-wrap: balance; }
 .langs a[aria-current='page'] { color: var(--orange-soft); font-weight: 700; }
 
 /* Hero: one axis for the title, the wizard and every section below, the wizard on the first screen. */
-.hero { position: relative; padding: 40px 0 28px; text-align: center; }
+/* The glow behind the title is 980 px wide: clipped at the screen's sides, so that a phone's page is no
+   wider than the phone (it was 685 px wide on a 390 px screen), and free above, behind the header. */
+.hero { position: relative; padding: 40px 0 28px; text-align: center; overflow-x: clip; }
 .hero::before { content: ''; position: absolute; left: 50%; top: -220px; width: 980px; height: 560px; transform: translateX(-50%); pointer-events: none;
   background: radial-gradient(closest-side, rgba(247, 147, 26, 0.2), transparent 72%); }
 .hero .wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
@@ -320,8 +322,65 @@ h1, h2, h3 { text-wrap: balance; }
 .faq details p { margin: -6px 0 22px; color: var(--muted); font-size: 16px; max-width: 760px; }
 .site-foot { margin-top: 110px; border-top: 1px solid var(--line); }
 .site-foot .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 28px; padding-bottom: 34px; font-size: 14px; color: var(--dim); flex-wrap: wrap; }
+/* The license line takes the room the links leave and wraps inside it, so that on a laptop the footer
+   holds on one row in every language (with Learn added, the GitHub link fell alone to a second row). */
+.site-foot .wrap > span:first-of-type { flex: 1 1 260px; min-width: 0; }
 .site-foot .logo img { width: 26px; height: 26px; }
 .site-foot .wordmark { font-size: 15px; }
+
+/* The learn pages: the list of articles, each article, and the cards that lead to them (also on the
+   home page, under its questions). An article reads in one column of about 70 characters; code
+   (addresses, levels, commands) reads left to right in every language and never widens the page. */
+.learn-wrap { max-width: 860px; padding-top: 30px; }
+.crumbs ol { list-style: none; margin: 0 0 30px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 14px; color: var(--dim); }
+.crumbs li { min-width: 0; }
+.crumbs li + li::before { content: '/'; margin-inline-end: 8px; color: var(--line-2); }
+.crumbs a { color: var(--muted); text-decoration: none; }
+.crumbs a:hover { color: var(--ink); text-decoration: underline; }
+.prose h1, .hub-head h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.035em; font-weight: 850; margin: 0 0 18px; }
+.prose .lead { font-size: 20px; line-height: 1.55; color: var(--muted); margin: 0 0 16px; }
+.prose .dated { font-size: 13.5px; color: var(--dim); margin: 0 0 36px; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
+.prose h2 { font-size: 26px; line-height: 1.2; letter-spacing: -0.025em; font-weight: 800; margin: 44px 0 12px; }
+.prose p, .prose li { font-size: 17px; line-height: 1.7; color: #d6dbe7; }
+.prose p { margin: 0 0 16px; }
+.prose ul, .prose ol { margin: 0 0 18px; padding-inline-start: 24px; }
+.prose li { margin: 7px 0; padding-inline-start: 4px; }
+.prose li::marker { color: var(--orange-soft); font-weight: 700; }
+.prose a, .nf-list a { color: var(--orange-soft); text-decoration: underline; text-decoration-color: rgba(255, 194, 122, 0.45); text-underline-offset: 3px; }
+.prose a:hover, .nf-list a:hover { color: #fff; text-decoration-color: currentColor; }
+.prose strong { color: var(--ink); font-weight: 700; }
+.prose code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em; background: var(--raised); border: 1px solid var(--line); border-radius: 6px;
+  padding: 1px 6px; white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.prose code.long { white-space: normal; overflow-wrap: anywhere; }
+.prose pre { margin: 0 0 18px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; direction: ltr; text-align: left; }
+.prose pre code { background: none; border: 0; padding: 0; font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: #e7ebf3; }
+.prose pre .cmd { display: block; padding-inline-start: 2ch; text-indent: -2ch; }
+.prose pre .cmd::before { content: '$ '; color: var(--dim); user-select: none; }
+.to-check { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin: 52px 0 0; padding: 24px 26px; border-radius: 20px;
+  border: 1px solid rgba(247, 147, 26, 0.32); background: linear-gradient(160deg, rgba(247, 147, 26, 0.12), rgba(247, 147, 26, 0.03)); }
+.to-check h2 { margin: 0 0 4px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.to-check p { margin: 0; color: var(--muted); font-size: 15px; }
+.to-check .btn { flex: none; text-decoration: none; }
+.related { margin-top: 56px; }
+.related h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 16px; }
+.learn-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#learn .learn-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.learn-card { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 20px 22px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line);
+  text-decoration: none; transition: border-color 0.15s, background 0.15s; }
+.learn-card:hover { border-color: rgba(247, 147, 26, 0.5); background: var(--raised); }
+.learn-card b { font-size: 17px; line-height: 1.3; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
+.learn-card span { flex: 1; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.learn-card i { color: var(--orange-soft); margin-top: 4px; }
+.learn-all { text-align: center; margin: 26px 0 0; }
+.hub-head { margin: 0 0 34px; }
+.hub-head h1 { margin: 12px 0 14px; }
+.hub-head p { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
+.foot-learn { color: var(--muted); text-decoration: none; }
+.foot-learn:hover { color: var(--ink); }
+.nf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.nf-list li { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 4px 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 14.5px; }
+.nf-list b { flex-basis: 100%; font-size: 15px; }
+.nf-list span { flex-basis: 100%; color: var(--muted); }
 
 /* Right to left: the address stays left to right, the arrows turn. */
 [dir='rtl'] .flip { transform: scaleX(-1); }
@@ -332,8 +391,10 @@ h1, h2, h3 { text-wrap: balance; }
    letters and crowds Devanagari), their titles get room for marks above and below the line, and no
    line breaks inside a word (Japanese between phrases, Korean between words). */
 html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(h1, h2, h3, b, small, summary, .eyebrow, .summary-n span) { letter-spacing: normal; }
-html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.hero h1, .sec-head h2) { line-height: 1.22; }
-html:lang(ja) :is(h1, h2, h3, summary) { word-break: auto-phrase; }
+html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.hero h1, .sec-head h2, .prose h1, .hub-head h1, .prose h2) { line-height: 1.22; }
+html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.prose h1, .hub-head h1, .prose h2, .to-check h2, .related h2) { letter-spacing: normal; }
+html:is(:lang(ja), :lang(zh)) :is(.prose p, .prose li) { line-height: 1.85; }
+html:lang(ja) :is(h1, h2, h3, summary, .learn-card b) { word-break: auto-phrase; }
 html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
@@ -364,5 +425,17 @@ html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
   .integrity { padding: 10px 16px; }
   .sec { padding-top: 72px; }
   .sec-head h2 { font-size: 31px; }
-  .langs ul { grid-template-columns: 1fr 1fr; width: min(92vw, 340px); }
+  /* The open menu hangs from the language button, 62 px from the screen's edge on a phone: it keeps
+     inside the screen with the page's 18 px margin on the other side. */
+  .langs ul { grid-template-columns: 1fr 1fr; width: min(340px, calc(100vw - 80px)); }
+  .learn-wrap { padding-top: 20px; }
+  .crumbs ol { margin-bottom: 22px; font-size: 13px; }
+  .prose h1, .hub-head h1 { font-size: 31px; }
+  .prose .lead { font-size: 17.5px; }
+  .prose h2 { font-size: 22px; margin-top: 36px; }
+  .prose p, .prose li { font-size: 16px; }
+  .prose pre code { font-size: 12.5px; }
+  .learn-cards, #learn .learn-cards, .nf-list { grid-template-columns: 1fr; }
+  .to-check { flex-direction: column; align-items: stretch; padding: 20px; }
+  .to-check .btn { justify-content: center; }
 }

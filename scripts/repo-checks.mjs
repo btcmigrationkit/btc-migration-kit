@@ -4,8 +4,10 @@
 //             #fragment into a Markdown file, to one of its headings);
 //   neutral   the kit names no product or company of its authors: it is a neutral tool;
 //   texts     no em dash and no emoji in any text file; the documents written for people who check
-//             their addresses (the guide, SECURITY, CONTRIBUTING, the templates) say what the chain
-//             shows and claim no protection against an attacker of the future;
+//             their addresses (the guide, SECURITY, CONTRIBUTING, the templates) and every Markdown
+//             file a reader meets (all but the proofs of concept's notes in pocs/) say what the chain
+//             shows and claim no protection against an attacker of the future; those Markdown files
+//             name none of the authors' internal work units (lot M2g, M4d, POC-K4);
 //   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other.
 //
 //   node scripts/repo-checks.mjs      every check, one line per finding (exit 1 if any)
@@ -59,7 +61,11 @@ export const PEOPLE_DOCS = (file) =>
     ['docs/GUIDE.md', 'docs/MIGRATING.md', 'docs/CUSTODY.md', 'docs/INTEGRATING.md', 'docs/API.md', 'SECURITY.md', 'CONTRIBUTING.md'].includes(file) ||
     file.startsWith('.github/');
 /** What those documents never claim: a protection against an attacker of the future, or a future-proof state. */
-export const CLAIMS = /post-?quant|quantum-(safe|proof|resistant)|future-proof/i;
+export const CLAIMS = /post[- ]?quant|quantum-(safe|proof|resistant)|future-proof/i;
+/** The Markdown files a reader of the repository meets: every one but the notes of the proofs of concept. */
+export const PUBLIC_DOCS = (file) => file.endsWith('.md') && !file.startsWith('pocs/');
+/** The names of the authors' internal work units (lot M2g, M4d, POC-K4): they mean nothing to a reader. */
+export const LOT_NAMES = /\blots? [A-Z]\d|\b[MPKWLE]\d[a-h]?\b|\bPOC-K\d\b/;
 
 /** A field left for the maintainer: nothing of it may remain once the repository is opened. */
 export const PLACEHOLDER = /TO BE FILLED/;
@@ -111,7 +117,8 @@ export function findings(root = ROOT) {
         if (file.endsWith('.md')) for (const t of brokenLinks(file, text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
         if (NAMES.test(text) || NAMES.test(file)) out.push(`neutral: ${file} names a product of the kit's authors`);
         if (TYPOGRAPHY.test(text)) out.push(`texts: ${file} holds an em dash or an emoji`);
-        if (PEOPLE_DOCS(file) && CLAIMS.test(text)) out.push(`texts: ${file} claims a protection the levels do not give`);
+        if ((PEOPLE_DOCS(file) || PUBLIC_DOCS(file)) && CLAIMS.test(text)) out.push(`texts: ${file} claims a protection the levels do not give`);
+        if (PUBLIC_DOCS(file) && LOT_NAMES.test(text)) out.push(`texts: ${file} names an internal work unit (${text.match(LOT_NAMES)[0]})`);
         if (PLACEHOLDER.test(text) && file !== 'scripts/repo-checks.mjs' && file !== 'scripts/repo-checks.test.mjs') out.push(`open: ${file} holds a field to fill before the repository is opened`);
         if (file.startsWith('.github/workflows/')) for (const ref of unpinnedActions(text)) out.push(`ci: ${file} uses ${ref}, which is not pinned to a commit`);
         if (file.startsWith('.github/workflows/')) for (const url of uncheckedDownloads(text)) out.push(`ci: ${file} downloads ${url} without checking its SHA-256`);

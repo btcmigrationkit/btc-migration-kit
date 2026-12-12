@@ -25,8 +25,8 @@ or by other tools. The scanner cannot check offline that the facts are true: see
 | `revealed_scripts` | array | no | Redeem scripts and witness scripts revealed by confirmed spends. |
 | `revealed_leaves` | array | no | Leaves and Merkle paths revealed by confirmed P2TR or P2MR script-path spends. |
 | `transactions` | array | no | Raw confirmed transactions; the scanner extracts their evidence itself. |
-| `indexed_commitments` | array | no | Records of a chain-wide index of published keys (since M1b), see below. |
-| `provenance` | object | no | Where the facts come from (since M1b), see below. Copied into the report. |
+| `indexed_commitments` | array | no | Records of a chain-wide index of published keys, see below. |
+| `provenance` | object | no | Where the facts come from, see below. Copied into the report. |
 
 Unknown members are refused, at every level, so that a misspelt member never passes unnoticed; so
 is a member given twice in one object. Every refusal names its location, such as

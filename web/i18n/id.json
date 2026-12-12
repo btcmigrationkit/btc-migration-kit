@@ -1,7 +1,7 @@
 {
   "lang_name": "Bahasa Indonesia",
   "meta": {
-    "title": "Apakah kunci publik Bitcoin Anda terekspos? Cek alamat gratis",
+    "title": "BTC Migration Kit: apakah kunci publik Bitcoin Anda terekspos?",
     "description": "Tempel alamat Bitcoin: apakah kunci publiknya sudah ada di blockchain (BIP 362)? Berjalan di browser; tak ada yang dikirim kecuali Anda memilih server.",
     "og_title": "Apakah kunci publik Bitcoin Anda sudah ada di blockchain?",
     "og_description": "Pemeriksaan alamat Bitcoin yang gratis dan open source, sesuai BIP 362. Berjalan di browser Anda."
@@ -136,6 +136,26 @@
     "q7": "Di mana saya menemukan alamat saya?",
     "a7": "Di dompet Anda: layar Terima menampilkan sebuah alamat, dan sebagian besar dompet mencantumkan alamat yang pernah dipakai, sering di rincian setiap transaksi. Periksa alamat yang menyimpan atau pernah menyimpan koin. Halaman ini hanya memerlukan alamat, tidak pernah frasa pemulihan."
   },
+  "learn": {
+    "nav": "Pelajari",
+    "skip": "Langsung ke konten",
+    "crumbs": "Jejak navigasi",
+    "hub_title": "Kunci publik Bitcoin, paparan, dan migrasi",
+    "hub_description": "Artikel tentang kunci publik Bitcoin: apa yang ditunjukkan tiap tipe alamat, tingkat BIP 362, serta cara memeriksa alamat dan memindahkan koin.",
+    "hub_lead": "Apa yang ditunjukkan blockchain tentang kunci di balik koin Anda, cara memeriksanya, dan cara memindahkan koin yang kuncinya terlihat. Setiap artikel mengikuti dokumentasi kit dan proposal Bitcoin yang dikutipnya.",
+    "related": "Artikel terkait",
+    "updated": "Diperbarui",
+    "cta_title": "Periksa alamat Anda sendiri",
+    "cta_text": "Tempel alamat Bitcoin Anda: untuk setiap alamat, halaman ini memberi tahu apakah kunci publiknya sudah ada di blockchain. Berjalan di browser Anda.",
+    "cta_button": "Periksa alamat Anda",
+    "home_eyebrow": "Pelajari",
+    "home_title": "Pahami apa yang ditunjukkan pemeriksaan",
+    "home_text": "Artikel singkat tentang kunci publik, alamat, dan BIP 362, serta cara memindahkan koin yang kuncinya terlihat.",
+    "home_all": "Semua artikel",
+    "notfound_title": "Halaman tidak ditemukan",
+    "notfound_text": "Tidak ada halaman di alamat situs ini.",
+    "notfound_tool": "Periksa alamat Bitcoin Anda"
+  },
   "footer": {
     "line": "BTC Migration Kit adalah open source, dengan lisensi MIT atau Apache-2.0.",
     "follows": "Mengikuti BIP 362"
@@ -153,6 +173,8 @@
     "type_p2mr": "Alamat Pay-to-Merkle-root",
     "type_unknown": "Alamat lain",
     "not_address": "Bukan alamat Bitcoin",
+    "other_chain": "Ini alamat jaringan lain ({chain}). Halaman ini hanya memeriksa alamat Bitcoin.",
+    "other_chain_short": "{chain}, bukan Bitcoin",
     "secret": "Ini tampak seperti kunci privat atau frasa pemulihan. Isian ini ditolak dan tidak disimpan. Hanya alamat yang diperlukan.",
     "other_network": "Semua alamat harus dari jaringan yang sama.",
     "duplicate": "Sudah ada di daftar.",

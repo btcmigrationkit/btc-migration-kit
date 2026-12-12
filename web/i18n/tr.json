@@ -1,7 +1,7 @@
 {
   "lang_name": "Türkçe",
   "meta": {
-    "title": "Bitcoin açık anahtarınız görünür mü? Ücretsiz adres kontrolü",
+    "title": "BTC Migration Kit: Bitcoin açık anahtarınız görünür mü?",
     "description": "Bir Bitcoin adresi yapıştırın, açık anahtarının blok zincirinde olup olmadığını görün (BIP 362). Tarayıcıda çalışır; sunucu seçmezseniz veri gönderilmez.",
     "og_title": "Bitcoin açık anahtarınız zaten blok zincirinde mi?",
     "og_description": "Bitcoin adresleri için ücretsiz, açık kaynaklı bir kontrol, BIP 362'ye göre. Tarayıcınızda çalışır."
@@ -136,6 +136,26 @@
     "q7": "Adreslerimi nerede bulurum?",
     "a7": "Cüzdanınızda: Alma ekranı bir adres gösterir ve çoğu cüzdan kullandığı adresleri listeler, çoğu zaman her işlemin ayrıntılarında. Üzerinde bitcoin olan ya da olmuş adresleri kontrol edin. Bu sayfa yalnızca adreslere ihtiyaç duyar, asla kurtarma ifadesine değil."
   },
+  "learn": {
+    "nav": "Öğren",
+    "skip": "İçeriğe geç",
+    "crumbs": "Sayfa yolu",
+    "hub_title": "Bitcoin açık anahtarları, görünürlük ve taşıma",
+    "hub_description": "Bitcoin açık anahtarları üzerine makaleler: her adres türünün gösterdiği, BIP 362 düzeyleri, adres kontrolü ve bitcoinleri taşıma.",
+    "hub_lead": "Blok zincirinin bitcoinlerinizin arkasındaki anahtarlar hakkında ne gösterdiği, bunu nasıl kontrol edeceğiniz ve anahtarı görünür olan bitcoinleri nasıl taşıyacağınız. Her makale kitin belgelerini ve andığı Bitcoin önerilerini izler.",
+    "related": "İlgili makaleler",
+    "updated": "Güncellendi:",
+    "cta_title": "Kendi adreslerinizi kontrol edin",
+    "cta_text": "Bitcoin adreslerinizi yapıştırın: sayfa her biri için açık anahtarının zaten blok zincirinde olup olmadığını söyler. Tarayıcınızda çalışır.",
+    "cta_button": "Adreslerinizi kontrol edin",
+    "home_eyebrow": "Öğren",
+    "home_title": "Kontrolün ne gösterdiğini anlayın",
+    "home_text": "Açık anahtarlar, adresler ve BIP 362 üzerine, anahtarı görünür olan bitcoinlerin nasıl taşınacağına dair kısa makaleler.",
+    "home_all": "Tüm makaleler",
+    "notfound_title": "Sayfa bulunamadı",
+    "notfound_text": "Sitenin bu adresinde bir sayfa yok.",
+    "notfound_tool": "Bitcoin adreslerinizi kontrol edin"
+  },
   "footer": {
     "line": "BTC Migration Kit, MIT veya Apache-2.0 lisansıyla açık kaynaklıdır.",
     "follows": "BIP 362'yi izler"
@@ -155,6 +175,8 @@
     "type_p2mr": "Pay-to-Merkle-root adresi",
     "type_unknown": "Diğer adres",
     "not_address": "Bitcoin adresi değil",
+    "other_chain": "Bu, başka bir ağın adresi ({chain}). Bu sayfa yalnızca Bitcoin adreslerini kontrol eder.",
+    "other_chain_short": "{chain}, Bitcoin değil",
     "secret": "Bu bir özel anahtara veya kurtarma ifadesine benziyor. Reddedildi ve saklanmıyor. Yalnızca adresler gerekir.",
     "other_network": "Tüm adresler aynı ağdan olmalıdır.",
     "duplicate": "Zaten listede.",

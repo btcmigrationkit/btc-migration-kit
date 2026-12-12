@@ -1,7 +1,7 @@
 {
   "lang_name": "Français",
   "meta": {
-    "title": "Clé publique Bitcoin exposée ? Vérification d'adresse gratuite",
+    "title": "BTC Migration Kit : votre clé publique Bitcoin est-elle exposée ?",
     "description": "Collez une adresse Bitcoin et voyez si sa clé publique est déjà sur la blockchain, selon le BIP 362. Tout se passe dans votre navigateur, sauf serveur choisi.",
     "og_title": "Votre clé publique Bitcoin est-elle déjà sur la blockchain ?",
     "og_description": "Une vérification gratuite et open source des adresses Bitcoin, selon le BIP 362. Elle s'exécute dans votre navigateur."
@@ -136,6 +136,26 @@
     "q7": "Où trouver mes adresses ?",
     "a7": "Dans votre portefeuille : son écran Recevoir montre une adresse, et la plupart des portefeuilles listent les adresses déjà utilisées, souvent dans le détail de chaque transaction. Vérifiez celles qui ont ou ont eu des bitcoins. Cette page n'a besoin que d'adresses, jamais d'une phrase de récupération."
   },
+  "learn": {
+    "nav": "Comprendre",
+    "skip": "Aller au contenu",
+    "crumbs": "Fil d'Ariane",
+    "hub_title": "Clés publiques Bitcoin, exposition et migration",
+    "hub_description": "Articles sur les clés publiques Bitcoin : ce que montre chaque type d'adresse, les niveaux du BIP 362, et comment vérifier et déplacer vos bitcoins.",
+    "hub_lead": "Ce que la blockchain montre des clés derrière vos bitcoins, comment le vérifier, et comment déplacer les bitcoins dont la clé est visible. Chaque article suit la documentation du kit et les propositions Bitcoin qu'il cite.",
+    "related": "Articles liés",
+    "updated": "Mis à jour le",
+    "cta_title": "Vérifiez vos propres adresses",
+    "cta_text": "Collez vos adresses Bitcoin : pour chacune, la page dit si sa clé publique est déjà sur la blockchain. Tout se passe dans votre navigateur.",
+    "cta_button": "Vérifier vos adresses",
+    "home_eyebrow": "Comprendre",
+    "home_title": "Comprendre ce que montre la vérification",
+    "home_text": "Des articles courts sur les clés publiques, les adresses et le BIP 362, et sur la façon de déplacer les bitcoins dont la clé est visible.",
+    "home_all": "Tous les articles",
+    "notfound_title": "Page introuvable",
+    "notfound_text": "Aucune page ne se trouve à cette adresse du site.",
+    "notfound_tool": "Vérifier vos adresses Bitcoin"
+  },
   "footer": {
     "line": "BTC Migration Kit est open source, sous licence MIT ou Apache-2.0.",
     "follows": "Suit le BIP 362"
@@ -157,6 +177,8 @@
     "type_p2mr": "Adresse Pay-to-Merkle-root",
     "type_unknown": "Autre adresse",
     "not_address": "Pas une adresse Bitcoin",
+    "other_chain": "C'est une adresse d'un autre réseau ({chain}). Cette page ne vérifie que les adresses Bitcoin.",
+    "other_chain_short": "{chain}, pas Bitcoin",
     "secret": "Ceci ressemble à une clé privée ou à une phrase de récupération. Le texte a été refusé et n'est pas conservé. Seules les adresses sont nécessaires.",
     "other_network": "Toutes les adresses doivent être du même réseau.",
     "duplicate": "Déjà dans la liste.",

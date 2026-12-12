@@ -1,7 +1,7 @@
 # The custodian's window
 
 The custodian mode of the kit ([docs/CUSTODY.md](../docs/CUSTODY.md)) step by step in a desktop
-window (lot M4d): policy, plan, signers, finalize, after, export, audit log. Every step is a call of
+window: policy, plan, signers, finalize, after, export, audit log. Every step is a call of
 the kit's local API ([docs/API.md](../docs/API.md)), answered in the window's own process; the
 window holds no key and connects nowhere.
 

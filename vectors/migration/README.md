@@ -1,7 +1,7 @@
 # End-to-end migration vectors
 
-`migration-vectors-1.json` (format `bmk-migration-vectors/1`) holds the whole migration of
-milestone 2, case by case: what a person gives the kit, and what the kit writes at each step. Another
+`migration-vectors-1.json` (format `bmk-migration-vectors/1`) holds the whole migration, case
+by case: what a person gives the kit, and what the kit writes at each step. Another
 implementation can replay the inputs and compare its outputs; the kit replays them in its tests.
 
 ## What a case holds
@@ -67,7 +67,7 @@ the same ECDSA signatures.
   as a software signer (wallets holding the test keys, `walletprocesspsbt`) its ECDSA signatures are
   the file's, and its answers pass `bmk finalize`.
 
-Not covered here: hardware signers (lot M2f), and a real chain (the regtest bench plays the
+Not covered here: hardware signers, and a real chain (the regtest bench plays the
 migration on Bitcoin Core).
 
 ## Regenerating

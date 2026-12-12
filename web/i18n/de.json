@@ -1,7 +1,7 @@
 {
   "lang_name": "Deutsch",
   "meta": {
-    "title": "Öffentlicher Bitcoin-Schlüssel offengelegt? Kostenlose Prüfung",
+    "title": "BTC Migration Kit: Ist Ihr öffentlicher Bitcoin-Schlüssel offengelegt?",
     "description": "Bitcoin-Adresse einfügen: Steht ihr öffentlicher Schlüssel schon auf der Blockchain (BIP 362)? Läuft im Browser; ohne gewählten Server wird nichts gesendet.",
     "og_title": "Steht Ihr öffentlicher Bitcoin-Schlüssel schon auf der Blockchain?",
     "og_description": "Eine kostenlose Open-Source-Prüfung für Bitcoin-Adressen nach BIP 362. Sie läuft in Ihrem Browser."
@@ -136,6 +136,26 @@
     "q7": "Wo finde ich meine Adressen?",
     "a7": "In Ihrer Wallet: Der Empfangen-Bildschirm zeigt eine Adresse, und die meisten Wallets listen die bereits benutzten Adressen auf, oft in den Details jeder Transaktion. Prüfen Sie die Adressen, auf denen Coins liegen oder lagen. Diese Seite braucht nur Adressen, nie eine Wiederherstellungsphrase."
   },
+  "learn": {
+    "nav": "Wissen",
+    "skip": "Zum Inhalt springen",
+    "crumbs": "Brotkrümelnavigation",
+    "hub_title": "Öffentliche Bitcoin-Schlüssel, Offenlegung, Migration",
+    "hub_description": "Artikel über öffentliche Bitcoin-Schlüssel: was jeder Adresstyp zeigt, die Stufen von BIP 362 und wie Sie Adressen prüfen und Coins verschieben.",
+    "hub_lead": "Was die Blockchain über die Schlüssel hinter Ihren Coins zeigt, wie Sie es prüfen und wie Sie Coins mit sichtbarem Schlüssel verschieben. Jeder Artikel folgt der Dokumentation des Kits und den Bitcoin-Vorschlägen, die er nennt.",
+    "related": "Verwandte Artikel",
+    "updated": "Aktualisiert am",
+    "cta_title": "Prüfen Sie Ihre eigenen Adressen",
+    "cta_text": "Fügen Sie Ihre Bitcoin-Adressen ein: Für jede sagt die Seite, ob ihr öffentlicher Schlüssel schon auf der Blockchain steht. Läuft in Ihrem Browser.",
+    "cta_button": "Adressen prüfen",
+    "home_eyebrow": "Wissen",
+    "home_title": "Verstehen, was die Prüfung zeigt",
+    "home_text": "Kurze Artikel über öffentliche Schlüssel, Adressen und BIP 362 und darüber, wie Sie Coins mit sichtbarem Schlüssel verschieben.",
+    "home_all": "Alle Artikel",
+    "notfound_title": "Seite nicht gefunden",
+    "notfound_text": "Unter dieser Adresse der Website gibt es keine Seite.",
+    "notfound_tool": "Bitcoin-Adressen prüfen"
+  },
   "footer": {
     "line": "BTC Migration Kit ist Open Source, unter der Lizenz MIT oder Apache-2.0.",
     "follows": "Folgt BIP 362"
@@ -155,6 +175,8 @@
     "type_p2mr": "Pay-to-Merkle-Root-Adresse",
     "type_unknown": "Andere Adresse",
     "not_address": "Keine Bitcoin-Adresse",
+    "other_chain": "Das ist eine Adresse eines anderen Netzwerks ({chain}). Diese Seite prüft nur Bitcoin-Adressen.",
+    "other_chain_short": "{chain}, nicht Bitcoin",
     "secret": "Das sieht nach einem privaten Schlüssel oder einer Wiederherstellungsphrase aus. Es wurde zurückgewiesen und wird nicht aufbewahrt. Nur Adressen werden benötigt.",
     "other_network": "Alle Adressen müssen zum selben Netzwerk gehören.",
     "duplicate": "Schon in der Liste.",

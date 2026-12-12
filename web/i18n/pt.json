@@ -1,7 +1,7 @@
 {
   "lang_name": "Português",
   "meta": {
-    "title": "Sua chave pública de Bitcoin está exposta? Verificação grátis",
+    "title": "BTC Migration Kit: sua chave pública de Bitcoin está exposta?",
     "description": "Cole um endereço Bitcoin e veja se a chave pública dele já está na blockchain (BIP 362). Roda no navegador; nada é enviado sem você escolher um servidor.",
     "og_title": "Sua chave pública de Bitcoin já está na blockchain?",
     "og_description": "Uma verificação gratuita e de código aberto para endereços Bitcoin, segundo o BIP 362. Roda no seu navegador."
@@ -136,6 +136,26 @@
     "q7": "Onde encontro meus endereços?",
     "a7": "Na sua carteira: a tela Receber mostra um endereço, e a maioria das carteiras lista os endereços já usados, muitas vezes nos detalhes de cada transação. Verifique os que têm ou tiveram moedas. Esta página só precisa de endereços, nunca de uma frase de recuperação."
   },
+  "learn": {
+    "nav": "Aprender",
+    "skip": "Pular para o conteúdo",
+    "crumbs": "Trilha de navegação",
+    "hub_title": "Chaves públicas de Bitcoin, exposição e migração",
+    "hub_description": "Artigos sobre chaves públicas de Bitcoin: o que cada tipo de endereço mostra, os níveis do BIP 362 e como verificar e mover suas moedas.",
+    "hub_lead": "O que a blockchain mostra sobre as chaves por trás das suas moedas, como verificar isso e como mover moedas cuja chave está visível. Cada artigo segue a documentação do kit e as propostas de Bitcoin que cita.",
+    "related": "Artigos relacionados",
+    "updated": "Atualizado em",
+    "cta_title": "Verifique seus próprios endereços",
+    "cta_text": "Cole seus endereços Bitcoin: para cada um, a página diz se a chave pública dele já está na blockchain. Roda no seu navegador.",
+    "cta_button": "Verificar seus endereços",
+    "home_eyebrow": "Aprender",
+    "home_title": "Entenda o que a verificação mostra",
+    "home_text": "Artigos curtos sobre chaves públicas, endereços e o BIP 362, e sobre como mover moedas cuja chave está visível.",
+    "home_all": "Todos os artigos",
+    "notfound_title": "Página não encontrada",
+    "notfound_text": "Não há nenhuma página neste endereço do site.",
+    "notfound_tool": "Verifique seus endereços Bitcoin"
+  },
   "footer": {
     "line": "BTC Migration Kit é de código aberto, sob a licença MIT ou Apache-2.0.",
     "follows": "Segue o BIP 362"
@@ -157,6 +177,8 @@
     "type_p2mr": "Endereço Pay-to-Merkle-root",
     "type_unknown": "Outro endereço",
     "not_address": "Não é um endereço Bitcoin",
+    "other_chain": "É um endereço de outra rede ({chain}). Esta página verifica apenas endereços Bitcoin.",
+    "other_chain_short": "{chain}, não Bitcoin",
     "secret": "Isto parece uma chave privada ou uma frase de recuperação. Foi recusado e não é guardado. Só os endereços são necessários.",
     "other_network": "Todos os endereços devem ser da mesma rede.",
     "duplicate": "Já está na lista.",

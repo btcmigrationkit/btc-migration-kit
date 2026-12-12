@@ -1,11 +1,51 @@
 # btc-migration-kit
 
-An offline exposure scanner for Bitcoin outputs, following
-[BIP 362](https://github.com/bitcoin/bips/pull/2294), "Output Public Key Exposure Classification".
-This is version 0.1.0-dev: the offline core (lot M1a), the sources of chain facts (M1b), and the
-Coldcard export, the PDF report and the differential bench (M1c).
+Open-source tools that tell, for each Bitcoin output, whether its public key is already on the
+chain, following [BIP 362](https://github.com/bitcoin/bips/pull/2294), "Output Public Key Exposure
+Classification" (version 0.8.1), and that move the outputs whose key is visible to fresh addresses,
+with the signer their owner already uses. The kit holds no wallet key, signs no transaction and
+broadcasts nothing.
 
-## What it does
+Status: version 0.1.0-dev, built from source. No release has been published yet; the first signed,
+reproducible release is planned.
+
+## What it does today
+
+* **Scan** (`bmk scan`): reads a wallet's public data (output descriptors, extended public keys,
+  address lists, Bitcoin Core and Coldcard exports) and a file of chain facts, and gives each
+  unspent output one of the four BIP 362 levels with the evidence behind it, in a JSON report and a
+  PDF. It opens no network connection.
+* **Chain facts** (`bmk-facts`), from a source the person chooses: a local index of every block,
+  read from Bitcoin Core's REST interface (the only complete history), an Electrum or an Esplora
+  server, a watch-only wallet of Bitcoin Core, Bitcoin Core's UTXO set (`scantxoutset`), the
+  published tables of btc-exposure-index, or a compact filter signed by its publisher, for a person
+  without a node. Every transaction an Electrum or Esplora server lists is checked against its block
+  header by a Merkle proof.
+* **Migration** (`bmk plan`, `bmk psbt`, `bmk finalize`, `bmk after`): plans which outputs move and
+  where (one fresh hash-committed address per script, never a Taproot one), writes unsigned PSBTs as
+  files or as the QR parts the signer reads (BBQr or UR), verifies every signature that comes back
+  and holds the transaction to the plan before anything is broadcast, then checks the result on
+  chain. Thirteen end-to-end vectors are replayed byte for byte by the tests and checked against the
+  reference implementation of BIP 362 and against Bitcoin Core. The QR formats follow the vendors'
+  documentation and have not yet been tried on the devices themselves.
+* **Custodian mode** (`bmk-custody`): a policy (limits, hours, destinations, approvers) that counts
+  only once a quorum of its approvers has signed it, approvals of each plan by quorum, no PSBT and
+  no transaction outside the policy, an audit log whose alteration is detectable, and exports of a
+  batch as JSON and CSV.
+* **Local API** (`bmk-api`): the same operations as JSON-RPC 2.0, on this machine only (a loopback
+  address or a Unix socket, with a cookie, as Bitcoin Core does).
+* **The custodian's window** (`desktop/`): the custodian mode step by step in a desktop window, the
+  PSBTs shown as animated QR codes for nine signers, every step a call of the local API.
+* **The site**, [btcmigrationkit.com](https://btcmigrationkit.com/), built from `web/`: an address
+  check that runs the kit's WebAssembly module in the browser (nothing is sent unless the person
+  picks a public server), and 12 [articles](https://btcmigrationkit.com/learn/) on public keys, the
+  BIP 362 levels and moving coins, both in 16 languages.
+
+It never asks for, derives or prints a wallet's private key or recovery phrase, never signs or
+broadcasts a transaction, gives no score, and claims nothing beyond what the chain shows (see
+[What it does not do](#what-it-does-not-do)).
+
+## Scanning
 
 * Reads public wallet data: output descriptors (BIP 380 to 386, multipath `<0;1>` included, and
   the top-level `addr()`, `raw()` (BIP 385), `combo()` (BIP 384) and `rawtr()` (BIP 394) that
@@ -34,7 +74,7 @@ Coldcard export, the PDF report and the differential bench (M1c).
 | --- | --- | --- |
 | `EXPOSED_AT_REST` | A public key the output depends on is on the chain: in its `scriptPubKey` (P2PK, bare multisig, P2TR), or published elsewhere under a hash the output commits to, or its script was revealed, or the same `scriptPubKey` was spent from. | `MIGRATE` |
 | `EXPOSED_ON_SPEND` | The output commits only to a hash, and the facts were checked against every confirmed transaction up to the tip: no exposure found on chain. | `SWEEP_WHEN_SPENDING` |
-| `NOT_EXPOSED` | Reserved for output types that require a post-quantum signature on every path. No type qualifies today, so it is never assigned. | `NONE` |
+| `NOT_EXPOSED` | Reserved for output types that require, on every spending path, a signature scheme other than ECDSA or Schnorr over secp256k1. No type qualifies today, so it is never assigned. | `NONE` |
 | `UNDETERMINED` | The data establish no other level (partial history, unknown output type, invalid key). | `MIGRATE` |
 
 ## The address-check page
@@ -58,8 +98,8 @@ results).
 * **Then the move.** Under the check, the page says how to move coins whose key is visible, in the
   person's own wallet, the page touching no coin and no key: a new SegWit address (`bc1q...`), never
   used, and not a Taproot one, whose key shows once it is paid; everything at once; the new address
-  checked. The results of a key already visible lead there. Planning the move and preparing the
-  transactions for an offline signer is the kit's next milestone.
+  checked. The results of a key already visible lead there. For a whole wallet, the command line
+  plans the move and prepares the transactions for the person's own signer (see Migrating below).
 * **Which servers.** `node web/servers.mjs --check` reads every candidate server as the page would
   (the page's CORS permission on every answer, every route, the example addresses) and passes those
   within one block of the common tip that give the examples the counts the others give; it fails
@@ -78,14 +118,28 @@ alternates of the 15 others, structured data and its texts, so that the page rea
 running anything; then the module from `wasm/pkg/` (its SHA-256 is checked by the page before it
 runs), a sitemap, `robots.txt`, the picture a shared link shows and the icon a phone keeps (both
 drawn by `web/og.mjs` and committed), and a manifest of SHA-256. The same sources give the same
-bytes. Its
-Content-Security-Policy opens the page's own files and the two servers only; the fonts (Inter,
+bytes. Its Content-Security-Policy opens the page's own files and the servers it lists only; the
+fonts (Inter,
 SIL Open Font License) and the icons (Lucide, ISC) are files of the page, nothing is fetched from
 elsewhere. `node --test web/page.test.mjs` holds the 16 pages to the module and to each other;
 `web/smoke.mjs` drives them in a headless Chrome on the developer's machine (`CHROME_BIN=...`;
-`SMOKE_SHOTS=<dir>` keeps screenshots, `SMOKE_LIVE=1` adds one reading from mempool.space).
+`SMOKE_SHOTS=<dir>` keeps screenshots, `SMOKE_LIVE=1` adds a reading from every public server the
+page lists).
 
-## Migrating (milestone 2, in progress)
+An address of another network pasted by mistake is named (Ethereum and the networks that share its
+addresses, Tron, Litecoin, Dogecoin, XRP Ledger, Stellar, Cosmos chains, Monero, Zcash, Solana),
+only when its whole shape and, where it has one, its checksum say so (`web/other-chains.js`);
+anything else stays "not a Bitcoin address".
+
+The learn pages (`web/learn.mjs`, `web/learn.html`) are 12 articles in the same 16 languages, one
+file per language in `web/i18n/learn/<lang>.json`, English being the master: the check holds every
+language to its blocks, links, code and commands. The build writes the list of articles at
+`/learn/` and each article at `/learn/<slug>/` (under `/<lang>/` but English), each with the
+alternates of its 15 translations, structured data and no script; the home page lists six of them;
+the sitemap names every page in every language with its alternates; `404.html` answers an address
+the site does not hold, in the 16 languages.
+
+## Migrating
 
 From the report of a scan, the kit plans the migration of the outputs whose key is visible, writes
 the unsigned transactions for the person's own signers, checks what the signers return, and checks
@@ -126,16 +180,15 @@ bmk after --plan plan.json --before report.json --after report-after.json
 * `bmk after`: the planned outputs arrived and are confirmed, the spent ones are gone, the kept ones
   did not move, the totals per level before and after, and an alert for any payment to a migrated
   script.
-* End-to-end vectors: `vectors/migration/` (lot M2g), thirteen cases from the facts to the check
+* End-to-end vectors: `vectors/migration/`, thirteen cases from the facts to the check
   after the migration (P2WPKH, P2PKH, P2SH-P2WPKH, P2TR, 2-of-3 P2WSH, and the refusals), replayed
   byte for byte by the tests, checked against the reference implementation of BIP 362 in the CI,
   and against Bitcoin Core in the regtest bench (its own finalizer, and as a software signer).
 * Not yet: the signer bench on real devices (Coldcard, Keystone, Passport, Jade, SeedSigner, Krux).
 
-## Custodian mode (milestone 4, in progress)
+## Custodian mode
 
-For a custodian, the migration runs under a policy and leaves a trail (crate `bmk-custody`, lots
-M4a and M4b; study of 2026-12-08, section 4.7).
+For a custodian, the migration runs under a policy and leaves a trail (crate `bmk-custody`).
 
 ```
 bmk-custody pubkey --secret-key-file approver.key           # an approver's x-only key, for the policy
@@ -149,8 +202,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   --log audit.log --out-json export.json --out-csv export.csv
 ```
 
-* **The policy** (`custody-policy/1`, JSON; the study proposed TOML, but the kit already reads JSON
-  and a policy is not worth a second parser in a tool meant to be audited): the network, the most
+* **The policy** (`custody-policy/1`, JSON, which the kit already reads: a policy is not worth a
+  second parser in a tool meant to be audited): the network, the most
   one transaction and one batch may move, the highest fee rate and fee, the hours a plan may run
   (`Mon-Fri 08:00-18:00`, UTC), the destination descriptors allowed, and the approvers (a name and an
   x-only key each) with two quorums: one for the policy itself, one for each plan. Every member is
@@ -164,44 +217,45 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
 * **The gate**: with `--policy`, `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless
   the plan holds to every limit, at the time of the run, and both quorums are met; every check is
   printed, and a refusal is logged. `bmk` itself still holds no key: it only verifies signatures.
-* **The log** (E2): JSON lines appended only, each with the SHA-256 of the line before it and the
+* **The log**: JSON lines appended only, each with the SHA-256 of the line before it and the
   policy's digest; checkpoints signed by an approver vouch for everything before them;
   `bmk-custody log-verify` redoes the chain and names the first line that breaks it. The word is
   "alteration detectable", not "unalterable": whoever holds the file can rewrite it whole from some
   line on; a checkpoint signed by someone else, or a head published elsewhere, is what shows it.
-* **The local API** (M4c, `bmk-api`): JSON-RPC 2.0 over HTTP on a loopback address
+* **The local API** (`bmk-api`): JSON-RPC 2.0 over HTTP on a loopback address
   (`--listen 127.0.0.1:PORT`) or a Unix socket (`--socket PATH`), with HTTP basic authentication by
   a cookie the server writes at each start (`__cookie__:<64 hex>`, readable by its owner only), as
   Bitcoin Core does. Its methods are the command line's (`scan`, `plan`, `psbt`, `finalize`,
   `after`, `custody_policy`, `custody_check`, `log_verify`, `custody_export`, and `getinfo`), on the
   texts the command line would read
-  from its files, through the same code (crate `bmk-ops`): the whole migration of the M2g vectors
+  from its files, through the same code (crate `bmk-ops`): the whole migration of the end-to-end vectors
   through the API gives their outputs byte for byte. `psbt` and `finalize` take the custodian's
   policy and approvals as the command line does. Read-only unless the server is started with
   `--log`; it then appends the custodian's events, refusals included, to that log and to nothing
   else, and a call whose events cannot be appended returns nothing (error -32005), as `bmk` then
   writes nothing. It connects nowhere. Schema: `schema/bmk-api-1.json` (OpenRPC).
-* **Exports for reporting** (M4e): one batch as JSON (`custody-export/1`) and CSV, each output moved
+* **Exports for reporting**: one batch as JSON (`custody-export/1`) and CSV, each output moved
   (its level before, its destination and, with the report after, where it arrived and with how many
   confirmations) and each output kept with its reason, the totals per level before and after, the
   check after the migration, the digests of the policy, the plan and the reports, and the head of
   the audit log, which must verify; the JSON carries its own digest, every CSV row the plan's digest
   and the log's head, and no CSV field can be read as a spreadsheet formula. The export is logged.
   Through the API: `custody_export`.
-* **The window** (M4d, `desktop/`): the custodian mode step by step in a desktop window (Tauri):
+* **The window** (`desktop/`): the custodian mode step by step in a desktop window (Tauri):
   the policy and its approvers, the plan opened or made and held to the policy, the PSBTs as files
   or animated QR codes for nine signers, the signers' answers finalized, the check after, the
   export, and the audit log read entry by entry. Every step is a call of the local API, made in
   the window's own process with the audit log the custodian opens; the window holds no key and
   connects nowhere. See [desktop/README.md](desktop/README.md).
-* Not yet: signed builds of the window (M5b); the follow-up of a pilot custodian (P5).
+* Not yet: signed builds of the window; a pilot with a custodian.
 
 ## What it does not do
 
 * **No keys.** It never receives, derives or prints a private key of a wallet, an extended private
   key or a recovery phrase. The one key any of its commands reads is a custodian approver's, by
-  `bmk-custody`, to sign approvals and log checkpoints: it moves no coin. Input that carries private key material (an extended private key or a WIF key)
-  is refused before parsing, and so is what looks like a recovery phrase (12 or more words of 3 to 8
+  `bmk-custody`, to sign approvals and log checkpoints, and a filter publisher's, by
+  `bmk-facts filter-manifest`, to sign a manifest: neither moves a coin. Input that carries private
+  key material (an extended private key or a WIF key) is refused before parsing, and so is what looks like a recovery phrase (12 or more words of 3 to 8
   letters in a row) where a descriptor, an extended key, an address or a signature is expected.
   Error messages are fixed texts: they name the input and at most a position in it, never repeat
   it, and never show a parser's own message, which may quote it. A command line that cannot be read
@@ -215,7 +269,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   Tests prove it: no networking crate in `Cargo.lock`; no socket API and no way to run another
   program (`std::process` beyond the exit code) in its sources; no I/O at all in the three library
   crates. The facts it reads are written by `bmk-facts` (crate `bmk-sources`, the kit's only crate
-  with sockets, the standard library's), which connects only to the server named on its command
+  that opens a connection, with the standard library's sockets; the local API's server only
+  listens on this machine), which connects only to the server named on its command
   line, and only on this machine unless `--allow-remote` is given; the facts and the report then
   say that a remote server saw the wallet's scripts.
 * **No score**, and no wording beyond what the chain shows: `EXPOSED_ON_SPEND` reads "no exposure
@@ -229,8 +284,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   without positive evidence are then `UNDETERMINED`, never `EXPOSED_ON_SPEND`. The tables of a
   chain-wide index (`btc-exposure-index`) are read locally, after checking their digests, and add
   evidence only where they hold a record.
-* Not yet: an Esplora source (version 0.2, with a warning for any public instance), the speed
-  target for 100,000 addresses, `musig()` key expressions (BIP 390), BIP 322 signed messages.
+* Not yet: the speed target for 100,000 addresses, `musig()` key expressions (BIP 390), BIP 322
+  signed messages.
 
 ## Documentation
 
@@ -269,7 +324,7 @@ bmk report-pdf --report report.json --out report.pdf
 bmk vectors                                   # BIP 362 text vectors and the 145 reference vectors
 ```
 
-Facts from a source you run (lot M1b; inputs as for `bmk scan`):
+Facts from a source you run (inputs as for `bmk scan`):
 
 ```
 bmk-facts full  --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json
@@ -437,8 +492,9 @@ P2WSH output whose witness script was revealed by a P2SH-P2WSH spend of the same
   pushes, `scriptSig` pushes, whole witness elements and pushes of revealed scripts; P2TR output
   keys, control block internal keys, 32-byte pushes of revealed leaves and 32-byte witness
   arguments of script-path spends count as x-only keys; no other 32-byte item does.
-* Under the consensus rules implemented, no leaf can require a post-quantum signature, so every
-  revealed leaf discloses the P2MR outputs it matches (BIP 362, post-quantum leaf exception).
+* Under the consensus rules implemented, no leaf can require a signature scheme other than those
+  over secp256k1, so every revealed leaf discloses the P2MR outputs it matches (the leaf exception
+  of BIP 362 never applies).
 
 ## Tests
 
@@ -498,21 +554,21 @@ workspace.
   JSON digest. No I/O.
 * `crates/bmk-cli`: the `bmk` command. It reads and writes files, and opens no connection.
 * `crates/bmk-plan`, `crates/bmk-psbt`, `crates/bmk-transport`, `crates/bmk-finalize`: the
-  migration of milestone 2 (the plan and the check after it, PSBT versions, files and QR codes,
+  migration (the plan and the check after it, PSBT versions, files and QR codes,
   signatures and the checks before broadcast). No I/O.
 * `crates/bmk-ops`: the operations of the command line on values in memory (scan, plan, PSBTs,
   finalization, the check after, the custodian's check), shared by `bmk` and the local API. No I/O.
 * `crates/bmk-api`: the local API's methods (no I/O but the audit log's module, `local`, which
   reads and appends that one file) and its server, `bmk-api`, which listens on this machine only.
-* `desktop/`: the custodian's window (M4d): its page (`desktop/ui`, no framework, no CDN), its
+* `desktop/`: the custodian's window: its page (`desktop/ui`, no framework, no CDN), its
   native side (`desktop/src-tauri`, a Cargo workspace of its own, since Tauri brings an async
   runtime and a web view the kit's workspace refuses), and its development server and proofs
   (`desktop/dev`).
 * `crates/bmk-custody`: the custodian mode (policy, approvals, the gate's engine, the audit log),
   its library without I/O, and the `bmk-custody` command, which signs with an approver's key.
 * `crates/bmk-sources`: the `bmk-facts` command and its sources (Electrum, Esplora, Bitcoin Core
-  REST, RPC and watch-only wallet, index tables); the only crate with sockets, and the only one that runs `curl` (for
-  an `https://` Esplora).
+  REST, RPC and watch-only wallet, index tables, compact filters); the only crate that connects to
+  a server, and the only one that runs `curl` (for an `https://` Esplora).
 * `crates/bmk-wasm` and `wasm/`: the classification core (bmk-core, bmk-inputs, bmk-scan) as a
   WebAssembly module for a browser page: an address list scanned against a facts document, the
   report byte for byte the one `bmk scan` writes. `node wasm/build.mjs` checks the pinned tools
@@ -524,11 +580,11 @@ workspace.
   compares byte for byte; `node --test wasm/module.test.mjs` holds the module to `bmk scan`. The
   crate is a member of the workspace on purpose: built by a path from outside it, the module would
   change with the folder it is built in.
-* `regtest/`: the scenarios of the study played on Bitcoin Core (its index, its UTXO set and a
+* `regtest/`: scenarios played on Bitcoin Core (its index, its UTXO set and a
   watch-only wallet), electrs and an Esplora server in containers, and the
   comparison of `index-tables` with btc-exposure-index's scanner on the same chain.
-* `web/`: the address-check page, a static page that runs the WebAssembly module in the browser
-  (see "The address-check page" above).
+* `web/`: the kit's site, the address-check page, a static page that runs the WebAssembly module
+  in the browser, and the learn pages (see "The address-check page" above).
 * `bench/differential/`: the kit against the reference implementation of BIP 362.
 * `fuzz/`: libFuzzer targets (nightly, outside the workspace).
 * `schema/`, `vectors/` (`reference/`: the 145 vectors of the reference implementation;

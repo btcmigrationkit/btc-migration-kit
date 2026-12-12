@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, NAMES, PEOPLE_DOCS, PLACEHOLDER, ROOT, TYPOGRAPHY, anchorOf, brokenLinks, ciSteps, findings, headings, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps } from './repo-checks.mjs';
+import { CLAIMS, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, ROOT, TYPOGRAPHY, anchorOf, brokenLinks, ciSteps, findings, headings, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -22,7 +22,9 @@ test('BREAKING: a link to nothing, a heading that does not exist, a product name
     assert.ok(NAMES.test(`a tool of ${['Lo', 'cker'].join('')}`), 'the name, built here so that this file does not carry it');
     assert.ok(TYPOGRAPHY.test(`a${String.fromCodePoint(0x2014)}b`));
     assert.ok(TYPOGRAPHY.test(String.fromCodePoint(0x1f512)));
-    for (const claim of ['post-quantum safety', 'Post-Quantique', 'quantum-safe', 'future-proof']) assert.ok(CLAIMS.test(claim), claim);
+    for (const claim of ['post-quantum safety', 'Post-Quantique', 'post quantum', 'quantum-safe', 'future-proof']) assert.ok(CLAIMS.test(claim), claim);
+    // An internal work unit named in a public document: a lot, a milestone's code, a proof of concept's code.
+    for (const unit of ['lot M2g', 'the window (M4d)', 'signed builds (M5b)', 'POC-K4', 'lots K5 and L4d']) assert.ok(LOT_NAMES.test(unit), unit);
     // Before the repository is opened: an action on a tag, or a field left for the maintainer.
     assert.deepEqual(unpinnedActions('      - uses: actions/checkout@v4\n        uses: a/b@main\n      - uses: c/d@' + 'f'.repeat(40) + '\n'), ['actions/checkout@v4', 'a/b@main']);
     // A download the workflow does not check: piped into tar, or written and never hashed.
@@ -35,6 +37,8 @@ test('BREAKING: a link to nothing, a heading that does not exist, a product name
 
 test('NEUTRAL: external links, code blocks and the build output are not read; listing the steps runs none and writes nothing', () => {
     assert.deepEqual(brokenLinks('README.md', '[web](https://example.org/x) [mail](mailto:a@b.c)\n```\n[code](not-a-file.md)\n```\n', () => false), []);
+    // The names of output types, standards and hashes are not taken for work units.
+    for (const t of ['P2PKH', 'P2WSH', 'P2MR', 'BIP 341', 'SHA-256', 'E2E', '2-of-3', 'secp256k1', 'Mk4', 'BIP 32']) assert.ok(!LOT_NAMES.test(t), t);
     assert.ok(repoFiles().every((f) => !f.startsWith('target/') && !f.includes('__pycache__')));
     const before = statSync(join(ROOT, 'Cargo.lock')).mtimeMs;
     const run = ci('--list');
@@ -65,6 +69,9 @@ test('DERIVED: the guide names the modes bmk-facts has, its links resolve to hea
     assert.equal(anchorOf('BIP 362 version and test vectors'), 'bip-362-version-and-test-vectors');
     assert.ok(headings(readFileSync(join(ROOT, 'README.md'), 'utf8')).includes('build-and-run'));
     assert.ok(PEOPLE_DOCS('docs/GUIDE.md') && PEOPLE_DOCS('.github/ISSUE_TEMPLATE/bug.yml') && !PEOPLE_DOCS('crates/bmk-core/src/level.rs'));
+    // Every Markdown file a reader meets is held to the claims and the work units, the notes of the proofs of concept aside.
+    for (const f of ['README.md', 'THREAT-MODEL.md', 'docs/FACTS-FORMAT.md', 'docs/API-STABILITY.md', 'desktop/README.md', 'vectors/migration/README.md']) assert.ok(PUBLIC_DOCS(f), f);
+    assert.ok(!PUBLIC_DOCS('pocs/poc-k5/README.md') && !PUBLIC_DOCS('crates/bmk-core/src/level.rs'));
     // Ready to open: reports go through GitHub's private reporting (no personal address in a public file), and every
     // action of the workflow is pinned to a commit, its tag in a comment.
     const security = readFileSync(join(ROOT, 'SECURITY.md'), 'utf8');

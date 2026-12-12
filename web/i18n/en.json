@@ -1,8 +1,8 @@
 {
   "lang_name": "English",
   "meta": {
-    "title": "Is your Bitcoin public key exposed? Free address check",
-    "description": "Paste a Bitcoin address and see whether its public key is already on the chain, following BIP 362. Runs in your browser; nothing is sent unless you choose a server.",
+    "title": "BTC Migration Kit: is your Bitcoin public key exposed?",
+    "description": "Paste a Bitcoin address and see if its public key is already on the chain, per BIP 362. It runs in your browser: nothing is sent unless you pick a server.",
     "og_title": "Is your Bitcoin public key already on the chain?",
     "og_description": "A free, open-source check for Bitcoin addresses, following BIP 362. It runs in your browser."
   },
@@ -136,6 +136,26 @@
     "q7": "Where do I find my addresses?",
     "a7": "In your wallet: its Receive screen shows an address, and most wallets list the addresses they have used, often in the details of each transaction. Check those that hold or held coins. This page needs addresses only, never a recovery phrase."
   },
+  "learn": {
+    "nav": "Learn",
+    "skip": "Skip to the content",
+    "crumbs": "Breadcrumb",
+    "hub_title": "Bitcoin public keys, exposure and migration",
+    "hub_description": "Articles on Bitcoin public keys: what each address type shows, the BIP 362 exposure levels, how to check your addresses and how to move coins.",
+    "hub_lead": "What the chain shows about the keys behind your coins, how to check it, and how to move coins whose key is visible. Each article follows the kit's documentation and the Bitcoin proposals it cites.",
+    "related": "Related articles",
+    "updated": "Updated",
+    "cta_title": "Check your own addresses",
+    "cta_text": "Paste your Bitcoin addresses: for each one, the page tells whether its public key is already on the chain. It runs in your browser.",
+    "cta_button": "Check your addresses",
+    "home_eyebrow": "Learn",
+    "home_title": "Understand what the check shows",
+    "home_text": "Short articles on public keys, addresses and BIP 362, and on how to move coins whose key is visible.",
+    "home_all": "All articles",
+    "notfound_title": "Page not found",
+    "notfound_text": "No page lives at this address of the site.",
+    "notfound_tool": "Check your Bitcoin addresses"
+  },
   "footer": {
     "line": "BTC Migration Kit is open source, under the MIT or Apache-2.0 license.",
     "follows": "Follows BIP 362"
@@ -155,6 +175,8 @@
     "type_p2mr": "Pay-to-Merkle-root address",
     "type_unknown": "Other address",
     "not_address": "Not a Bitcoin address",
+    "other_chain": "This is an address of another network ({chain}). This page checks Bitcoin addresses only.",
+    "other_chain_short": "{chain}, not Bitcoin",
     "secret": "This looks like a private key or a recovery phrase. It was refused and is not kept. Only addresses are needed.",
     "other_network": "All addresses must be of the same network.",
     "duplicate": "Already in the list.",

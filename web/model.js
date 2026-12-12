@@ -2,6 +2,8 @@
 // servers it may ask, the group each level falls in, the rows of its results, and the small text
 // helpers. The levels always come from the kit's module; the words come from the page's language.
 
+import { otherChainOf } from './other-chains.js';
+
 /** The servers the page may ask, by network. The page's Content-Security-Policy opens these alone. */
 export const SERVERS = {
   // The public Esplora servers that pass web/servers.mjs (2026-12-11): CORS for the page, every
@@ -68,6 +70,40 @@ export function networkOf(address) {
   if (/^(bc1|[13])/i.test(a)) return 'bitcoin';
   if (/^(tb1|[mn2])/i.test(a)) return 'signet';
   return null;
+}
+
+/**
+ * Reads one address with the kit's rules: { address, type, network }, or { refusal } with the key of
+ * its reason. `parse` is the module's parse_addresses. A text the kit does not read as an address is
+ * named when it is clearly the address of another network (`other_chain:<name>`, web/other-chains.js);
+ * a private key or a recovery phrase is refused as such, whatever it looks like.
+ */
+export function readAddress(text, parse) {
+  // A text of no known prefix still goes through the kit's parser, which names a private key or a
+  // recovery phrase without repeating it.
+  const network = networkOf(text) ?? 'bitcoin';
+  try {
+    const [entry] = JSON.parse(parse(text, network));
+    if (entry) return { address: entry.address, type: typeOf(entry.script_pubkey), network };
+  } catch (e) {
+    if (/private key|recovery phrase|secret/i.test(String(e?.message ?? e))) return { refusal: 'secret' };
+  }
+  const other = otherChainOf(text);
+  return { refusal: other ? `other_chain:${other.name}` : 'not_address' };
+}
+
+/** A network's name set apart from the sentence around it (Unicode isolates), so that its Latin
+ * letters and parentheses keep their order in a sentence that runs right to left. */
+export const isolate = (name) => `\u2068${name}\u2069`;
+
+/** The sentence of a refusal, in the page's language (`dyn`). */
+export function refusalText(dyn, key) {
+  return key.startsWith('other_chain:') ? fill(dyn.other_chain, { chain: isolate(key.slice(12)) }) : dyn[key];
+}
+
+/** The short word of a refusal, beside the address field. */
+export function refusalShort(dyn, key) {
+  return key.startsWith('other_chain:') ? fill(dyn.other_chain_short, { chain: isolate(key.slice(12)) }) : dyn.not_address;
 }
 
 /**

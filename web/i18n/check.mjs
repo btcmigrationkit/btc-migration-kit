@@ -1,4 +1,4 @@
-// The page's sixteen languages, held to the English master (web/i18n/en.json):
+// The site's sixteen languages, held to the English master (web/i18n/en.json):
 //
 //   node web/i18n/check.mjs
 //
@@ -6,8 +6,12 @@
 // _other) has, in each language, the plural forms that language uses (Intl.PluralRules) and keeps the
 // master's placeholders; every other text keeps its placeholders too; the names that are never
 // translated stay as they are; and no text holds an em dash, an emoji, or a word the kit keeps out of
-// its pages (quantum and its translations, and promises of safety); French keeps its spaces that
-// cannot break beside ? ! ; : « ». Exit 1 with the list of faults.
+// its pages (quantum and its translations, promises of safety, and words that press the reader to
+// hurry); French keeps its spaces that cannot break beside ? ! ; : « », Hebrew its hyphens that
+// cannot break after a prefix (ל‑Taproot). The articles of the learn pages
+// (web/i18n/learn/<lang>.json) are held to their own master by web/learn.mjs (checkLearn): there,
+// quantum computing may be a subject, and the states and promises built on it stay out; the rest
+// holds there too. Exit 1 with the list of faults of both.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -17,18 +21,37 @@ const DIR = dirname(fileURLToPath(import.meta.url));
 export const LANGUAGES = ['en', 'fr', 'es', 'pt', 'de', 'it', 'ru', 'tr', 'id', 'vi', 'ja', 'ko', 'zh', 'ar', 'he', 'hi'];
 export const RTL = new Set(['ar', 'he']);
 const KEEP = ['BIP 362', 'Taproot', 'WebAssembly', 'BTC Migration Kit'];
-const BANNED = [
-  /\u2014/u,
-  /\p{Extended_Pictographic}/u,
-  // quantum, in the forms the sixteen languages write it
-  /quantum|quantique|cuántic|quântic|quantistic|Quanten|kuantum|kwant|квантов|量子|양자|קוונט|كمومي|كوانتي|lượng tử|क्वांटम/iu,
-  // promises of safety, as whole words in the Latin scripts, as written elsewhere
+/** An em dash, an emoji: never in a text of the site. */
+export const TYPOGRAPHY_BANNED = [/\u2014/u, /\p{Extended_Pictographic}/u];
+/** Quantum, in the forms the sixteen languages write it: kept out of every page but the learn pages. */
+export const QUANTUM = /quantum|quantique|cuántic|quântic|quantistic|Quanten|kuantum|kwant|квантов|量子|양자|קוונט|كمومي|كوانتي|lượng tử|क्वांटम/iu;
+/** Promises of safety, as whole words in the Latin scripts, as written elsewhere: never on any page. */
+export const SAFETY = [
   /(?<!\p{L})(safe|secure|guaranteed|unbreakable|protected|sécurisée?s?|protégée?s?|garantie?s?|inviolable|segur[oa]s?|garantizad[oa]s?|protegid[oa]s?|sicher|geschützt|garantiert|sicur[oa]|protett[oaie]|güvenli|garantili|aman|terjamin|an toàn|bảo đảm)(?!\p{L})/iu,
   /защищ|гарантир|безопасн|安全|保証|保證|保证|안전|보장|מאובטח|מוגן|מובטח|آمن|محمي|مضمون|सुरक्षित|गारंटी/u,
 ];
+/** Words that press a reader to hurry (urgent, too late), in the sixteen languages: never on any page.
+ * The site says what the chain shows; when to move is the reader's choice. "At once" and "immediately"
+ * stay allowed: the pages use them for what a Taproot address shows from its first payment. */
+export const URGENCY = [
+  /(?<!\p{L})(urgen(t|cy)|hurry|too late|urgente?s?|urgences?|ne presse|trop tard|urgencia|urgência|urgenza|demasiado tarde|tarde demais|troppo tardi|dringend|Eile|zu spät|acil|çok geç|mendesak|terlambat|gấp|khẩn cấp|quá muộn)(?!\p{L})/iu,
+  /срочн|слишком поздно|急ぐ|急い|緊急|手遅れ|급한|급할|긴급|紧迫|紧急|不急|太晚|عاجل|فوات الأوان|דחוף|מאוחר מדי|अत्यावश्यक|जल्दबाज़ी/u,
+];
+/** French sets a space that cannot break before ? ! ; : and inside « » (U+202F or U+00A0). */
+export const FRENCH_SPACING = /[ ][?!;:»]|«[ ]/;
+/** Hebrew joins a one-letter prefix to a Latin word or a number with a hyphen (ל-Taproot, ב-2026):
+ * Chrome breaks a line after a hyphen-minus there and leaves the prefix alone at the end of the line,
+ * so the texts write the hyphen that cannot break (U+2011). */
+export const HEBREW_BREAKABLE_PREFIX = /\p{Script=Hebrew}-(?=[^\p{Script=Hebrew}\s])/u;
+const BANNED = [...TYPOGRAPHY_BANNED, QUANTUM, ...SAFETY, ...URGENCY];
 
 export function load(lang) {
   return JSON.parse(readFileSync(join(DIR, `${lang}.json`), 'utf8'));
+}
+
+/** A language's articles (web/i18n/learn/<lang>.json). */
+export function loadLearn(lang) {
+  return JSON.parse(readFileSync(join(DIR, 'learn', `${lang}.json`), 'utf8'));
 }
 
 /** Every text of a dictionary, as [dotted key, text]. */
@@ -53,10 +76,11 @@ export function pluralForms(lang) {
   return new Intl.PluralRules(lang).resolvedOptions().pluralCategories;
 }
 
-export function check(lang) {
+/** The faults of one language's texts; `dict` defaults to its file (the tests give altered copies). */
+export function check(lang, dict = load(lang)) {
   const faults = [];
   const master = new Map(texts(load('en')));
-  const own = new Map(texts(load(lang)));
+  const own = new Map(texts(dict));
   const masterPlain = [...master.keys()].filter((k) => !counted(k));
   const ownPlain = [...own.keys()].filter((k) => !counted(k));
   for (const k of masterPlain) if (!own.has(k)) faults.push(`${lang}: ${k} is missing`);
@@ -84,22 +108,25 @@ export function check(lang) {
     for (const name of KEEP) if (master.has(k) && master.get(k).includes(name) && !v.includes(name)) faults.push(`${lang}: ${k} drops "${name}"`);
     for (const word of BANNED) if (word.test(v)) faults.push(`${lang}: ${k} holds ${word}`);
     if (v.trim() === '') faults.push(`${lang}: ${k} is empty`);
-    // French sets a space that cannot break before ? ! ; : and inside « », so that a sign never
-    // starts a line (U+202F or U+00A0).
-    if (lang === 'fr' && /[ ][?!;:»]|«[ ]/.test(v)) faults.push(`${lang}: ${k} has a breakable space beside a sign`);
+    // French: a sign never starts a line. Hebrew: a prefix never ends one.
+    if (lang === 'fr' && FRENCH_SPACING.test(v)) faults.push(`${lang}: ${k} has a breakable space beside a sign`);
+    if (lang === 'he' && HEBREW_BREAKABLE_PREFIX.test(v)) faults.push(`${lang}: ${k} joins a prefix with a hyphen a line can break after`);
   }
   return faults;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const faults = LANGUAGES.flatMap((l) => {
-    try {
-      return check(l);
-    } catch (e) {
-      return [`${l}: ${e.message}`];
-    }
+  // Imported once this module is evaluated (web/learn.mjs imports it): no top-level await here.
+  import('../learn.mjs').then(({ checkLearn, checkRegistry }) => {
+    const faults = [...checkRegistry(), ...LANGUAGES.flatMap((l) => {
+      try {
+        return [...check(l), ...checkLearn(l)];
+      } catch (e) {
+        return [`${l}: ${e.message}`];
+      }
+    })];
+    for (const f of faults) console.error(f);
+    console.log(`i18n: ${LANGUAGES.length} languages, pages and articles, ${faults.length} fault(s)`);
+    process.exit(faults.length ? 1 : 0);
   });
-  for (const f of faults) console.error(f);
-  console.log(`i18n: ${LANGUAGES.length} languages, ${faults.length} fault(s)`);
-  process.exit(faults.length ? 1 : 0);
 }

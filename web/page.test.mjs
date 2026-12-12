@@ -1,34 +1,48 @@
-// The address-check site (lot W1), held to the kit's module, to its sixteen languages and to its own
-// rules. Run after `node wasm/build.mjs`:
+// The address-check site (lots W1 and W3), held to the kit's module, to its sixteen languages and to
+// its own rules. Run after `node wasm/build.mjs`:
 //
 //   node --test web/page.test.mjs
 //
 //   PASSING  offline, a Taproot key is visible and a hash needs the chain; facts read from a (fake)
 //            Esplora are accepted by the module, and an address whose key another checked address's
 //            spend published comes out visible; every language's page is built, in its language, with
-//            its address, its alternates and its structured data;
+//            its address, its alternates and its structured data; every article of the learn pages
+//            is complete and built in the sixteen languages, the home page lists six of them, the 404
+//            page answers in the sixteen; an address of another network is named;
 //   BREAKING  a server that fails, answers too much, answers another shape or whose tip moves gives no
 //            facts; a private key is refused unrepeated; a template asking for a text no language has,
-//            and a language missing a text, are refused;
+//            and a language missing a text, are refused; an altered copy of an article or of the
+//            registry is refused, and so is a text that presses the reader to hurry, in any language;
+//            a near miss of another network's address is not named;
 //   NEUTRAL   two builds are identical; every page carries the same CSP, which opens the listed servers
-//            only; the offline rows are computed without any fetch;
+//            only; the offline rows are computed without any fetch; the tool page is the same with
+//            or without the learn pages, but for their section and their link; a Bitcoin address is
+//            never named as another network's;
 //   INVERSE  the same hash says "check on the chain" offline and "not known" after a reading that shows
 //            nothing; plurals follow each language's rules; right to left for Arabic and Hebrew only;
-//            every page links to the fifteen others and marks itself;
+//            every page links to the fifteen others and marks itself; an article's alternates and
+//            language menu lead to the same article in each language; every internal link resolves
+//            and no article is an orphan;
 //   DERIVED   the sitemap names every page with every alternate; no page loads anything from another
-//            origin; no file says a name or a word the kit keeps out; every language passes its check.
+//            origin; no file says a name or a word the kit keeps out; every language passes its check;
+//            titles and descriptions stay within bounds in every script; in the text a page shows,
+//            BIP keeps its number on its line; the hashes the other-network names rest on match their
+//            references.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { KIT_DIR, REPO, SITE, WEB_DIR, build, csp, pathOf, renderPage, tree, urlOf } from './build.mjs';
+import { createHash, randomBytes } from 'node:crypto';
+import { KIT_DIR, ORGANIZATION, REPO, SITE, WEB_DIR, build, csp, learnPath, learnUrl, pathOf, renderArticle, renderPage, tree, urlOf } from './build.mjs';
+import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
+import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
 import { CANDIDATES, EXCLUDED, ORIGIN, asBrowser, judge } from './servers.mjs';
-import { LANGUAGES, RTL, check, load, single } from './i18n/check.mjs';
-import { SERVERS, chainRows, counts, emptyFacts, groupOf, offlineRows, plural, serverOrigins, typeOf } from './model.js';
+import { LANGUAGES, QUANTUM, RTL, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
+import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, offlineRows, isolate, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
 import { NAMES, TYPOGRAPHY } from '../scripts/repo-checks.mjs';
 
 const PKG = join(KIT_DIR, 'wasm', 'pkg');
@@ -87,6 +101,8 @@ test.after(() => rmSync(join(SITE_DIR, '..'), { recursive: true, force: true }))
 const page = (lang) => FILES.get(join(pathOf(lang), 'index.html')).toString('utf8');
 const pageData = (lang) => JSON.parse(page(lang).match(/<script type="application\/json" id="page-data">(.*?)<\/script>/s)[1]);
 const escaped = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+/** A text as the body of a page shows it: escaped, BIP joined to its number (build.mjs, keepTogether). */
+const shown = (s) => escaped(s).replace(/\bBIP (?=\d)/g, 'BIP\u00a0');
 
 test('PASSING: the offline and server checks classify as the kit does, and every language has its page', async () => {
   const facts = emptyFacts('regtest');
@@ -120,9 +136,9 @@ test('PASSING: the offline and server checks classify as the kit does, and every
     assert.equal(pageData(lang).lang, lang);
     assert.ok(!/\{\{/.test(html), lang);
     assert.ok(html.includes(`<title>${escaped(dict.meta.title)}</title>`), `${lang}: its own title`);
-    assert.ok(html.includes(escaped(dict.hero.title_1)), `${lang}: its own heading`);
+    assert.ok(html.includes(shown(dict.hero.title_1)), `${lang}: its own heading`);
     // The migration itself, in its own words: a new SegWit address, never a Taproot one.
-    assert.ok(html.includes('id="move"') && html.includes(escaped(dict.move.s1_text)) && dict.move.s1_text.includes('bc1q') && dict.move.s1_text.includes('bc1p'), `${lang}: the migration section`);
+    assert.ok(html.includes('id="move"') && html.includes(shown(dict.move.s1_text)) && dict.move.s1_text.includes('bc1q') && dict.move.s1_text.includes('bc1p'), `${lang}: the migration section`);
   }
 });
 
@@ -287,8 +303,10 @@ test('INVERSE: offline and server words differ only where the chain decides; plu
 
 test('DERIVED: the sitemap, the resources, the names and words, and the sixteen languages', () => {
   const sitemap = FILES.get('sitemap.xml').toString('utf8');
-  assert.equal([...sitemap.matchAll(/<loc>/g)].length, LANGUAGES.length);
-  assert.equal([...sitemap.matchAll(/<xhtml:link /g)].length, LANGUAGES.length * (LANGUAGES.length + 1));
+  // The home page, the list of articles and each article, in every language (see the DERIVED test of the learn pages).
+  const pages = (2 + ARTICLES.length) * LANGUAGES.length;
+  assert.equal([...sitemap.matchAll(/<loc>/g)].length, pages);
+  assert.equal([...sitemap.matchAll(/<xhtml:link /g)].length, pages * (LANGUAGES.length + 1));
   assert.ok(FILES.get('robots.txt').toString('utf8').includes(`Sitemap: ${SITE}/sitemap.xml`));
   for (const lang of LANGUAGES) {
     // What a page loads (scripts, styles, images, fonts) comes from the site itself, and is there.
@@ -318,4 +336,441 @@ test('DERIVED: the sitemap, the resources, the names and words, and the sixteen 
   for (const name of named) assert.ok(name in LUCIDE, `the page shows ${name}, which icons.js does not hold`);
   for (const name of Object.keys(LUCIDE)) assert.ok(named.includes(name) || scripts.includes(`'${name}'`), `icons.js holds ${name}, which no page shows`);
   for (const lang of LANGUAGES) assert.deepEqual(check(lang), [], lang);
+});
+
+// ---- Lot W3: the learn pages, the 404 page, the structured data and the addresses of other networks.
+
+const learnPage = (lang, slug) => FILES.get(`${learnPath(lang, slug)}index.html`).toString('utf8');
+const attr = (html, re) => [...html.matchAll(re)].map((m) => m[1]);
+const titleOf = (html) => html.match(/<title>(.*?)<\/title>/s)[1];
+const unescaped = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].flatMap((m) => [JSON.parse(m[1])].flat());
+const hex = (bytes) => Buffer.from(bytes).toString('hex');
+/** The file a link of the page `from` (a path of the site) leads to: folders end with index.html. */
+function target(from, href) {
+  const [path] = href.split('#');
+  let p = href.startsWith('/') ? path.slice(1) : posix.join(posix.dirname(from), path);
+  if (p === '.' || p === './') p = '';
+  if (p.startsWith('./')) p = p.slice(2);
+  if (p === '' || p.endsWith('/')) p += 'index.html';
+  return p;
+}
+
+// The test's own encoders (independent of web/other-chains.js), held to BIP 173's address below.
+const BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function bechPolymod(values) {
+  const gen = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >>> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    gen.forEach((g, i) => { if ((top >>> i) & 1) chk ^= g; });
+  }
+  return chk >>> 0;
+}
+function bech32Encode(hrp, words, spec = 'bech32') {
+  const expanded = [...[...hrp].map((c) => c.charCodeAt(0) >> 5), 0, ...[...hrp].map((c) => c.charCodeAt(0) & 31)];
+  const mod = bechPolymod([...expanded, ...words, 0, 0, 0, 0, 0, 0]) ^ (spec === 'bech32' ? 1 : 0x2bc830a3);
+  const check = [0, 1, 2, 3, 4, 5].map((i) => (mod >>> (5 * (5 - i))) & 31);
+  return `${hrp}1${[...words, ...check].map((w) => BECH32[w]).join('')}`;
+}
+function toWords(bytes) {
+  const out = [];
+  let acc = 0;
+  let bits = 0;
+  for (const b of bytes) {
+    acc = ((acc << 8) | b) & 0xfff;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      out.push((acc >> bits) & 31);
+    }
+  }
+  if (bits > 0) out.push((acc << (5 - bits)) & 31);
+  return out;
+}
+function base58(bytes) {
+  let n = BigInt(`0x${hex(bytes) || '0'}`);
+  let s = '';
+  while (n > 0n) {
+    s = B58[Number(n % 58n)] + s;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    s = `1${s}`;
+  }
+  return s;
+}
+const sha256d = (b) => createHash('sha256').update(createHash('sha256').update(b).digest()).digest();
+const base58check = (payload) => base58(Buffer.concat([Buffer.from(payload), sha256d(Buffer.from(payload)).subarray(0, 4)]));
+const bytes = (n, from = 1) => Buffer.from(Array.from({ length: n }, (_, i) => (from + i * 7) & 0xff));
+
+/** Addresses of other networks: real ones where a published one is known, built otherwise. */
+const EIP55 = ['0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed', '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359', '0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB', '0xD1220A0cf47c7B9Be7A2E6BA89F429762e7b9aDb'];
+const COSMOS_HUB = 'cosmos1hsk6jryyqjfhp5dhc55tc9jtckygx0eph6dd02';
+const MONERO = '44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A';
+const OTHER = [
+  ['evm', EIP55[0]],
+  ['evm', EIP55[0].toLowerCase()],
+  ['tron', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'],
+  ['litecoin', 'LaMT348PWRnrqeeWArpwQPbuanpXDZGEUz'],
+  ['litecoin', bech32Encode('ltc', [0, ...toWords(bytes(20))])],
+  ['dogecoin', 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L'],
+  ['xrp', 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh'],
+  ['stellar', 'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ'],
+  ['cosmos', COSMOS_HUB],
+  ['cosmos', bech32Encode('osmo', bech32Decode(COSMOS_HUB).words)],
+  ['monero', MONERO],
+  ['zcash', base58check([0x1c, 0xb8, ...bytes(20)])],
+  ['zcash', base58check([0x1c, 0xbd, ...bytes(20, 9)])],
+  ['zcash', bech32Encode('zs', toWords(bytes(43)))],
+  ['zcash', bech32Encode('u', toWords(bytes(64)), 'bech32m')],
+  ['solana', 'So11111111111111111111111111111111111111112'],
+];
+/** Bitcoin addresses: the examples the site shows, the genesis block's, a testnet one. */
+const BITCOIN = ['1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA', '37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf', 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+  'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr', '1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa', 'tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl'];
+
+test('PASSING: every article of the learn pages is complete in the sixteen languages and built in its language, with the list of articles', () => {
+  assert.deepEqual(checkRegistry(), []);
+  for (const lang of LANGUAGES) {
+    assert.deepEqual(checkLearn(lang), [], lang);
+    const learn = loadLearn(lang);
+    const dict = load(lang);
+    const head = `<!doctype html>\n<html lang="${lang}" dir="${RTL.has(lang) ? 'rtl' : 'ltr'}">`;
+    const hubFile = `${learnPath(lang)}index.html`;
+    const hub = learnPage(lang);
+    assert.ok(hub.startsWith(head), `${lang} list`);
+    assert.equal(unescaped(titleOf(hub)), `${dict.learn.hub_title}${SEPARATOR}${BRAND}`);
+    // The list holds every article, in the registry's order, each card with its title and description.
+    assert.deepEqual(attr(hub, /<a class="learn-card" href="([^"]+)"/g).map((h) => target(hubFile, h)), ARTICLES.map((x) => `${learnPath(lang, x.slug)}index.html`), lang);
+    const list = ldOf(hub).find((x) => x['@type'] === 'CollectionPage');
+    assert.deepEqual(list.mainEntity.itemListElement.map((x) => x.url), ARTICLES.map((x) => learnUrl(lang, x.slug)));
+    for (const a of ARTICLES) {
+      const html = learnPage(lang, a.slug);
+      const art = learn[a.slug];
+      const where = `${lang} ${a.slug}`;
+      assert.ok(html.startsWith(head), where);
+      assert.equal(unescaped(titleOf(html)), `${plainOf(art.title)}${SEPARATOR}${BRAND}`, where);
+      assert.ok(html.includes(`<h1>${shown(plainOf(art.title))}</h1>`), where);
+      assert.ok(html.includes(`<meta name="description" content="${escaped(plainOf(art.description))}">`), where);
+      // Every block of the text is on the page: its headings, its lists and its commands.
+      const body = html.match(/<article class="prose">([\s\S]*?)<\/article>/)[1];
+      assert.equal((body.match(/<h2>/g) ?? []).length, art.body.filter((b) => b.startsWith('## ')).length, where);
+      // Every command as written, one per line, consecutive commands in one block.
+      const pres = [...body.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map((m) => m[1]);
+      assert.deepEqual(pres.flatMap((p) => attr(p, /<span class="cmd">(.*?)<\/span>/g)), art.body.filter((b) => b.startsWith('$ ')).map((c) => escaped(c.slice(2))), where);
+      assert.ok(pres.every((p) => p.replace(/<span class="cmd">.*?<\/span>/g, '') === ''), where);
+      assert.equal(pres.length, art.body.filter((b, i) => b.startsWith('$ ') && !(art.body[i - 1] ?? '').startsWith('$ ')).length, where);
+      const ld = ldOf(html);
+      const tech = ld.find((x) => x['@type'] === 'TechArticle');
+      assert.deepEqual([tech.inLanguage, tech.headline, tech.url, tech.datePublished, tech.dateModified], [lang, plainOf(art.title), learnUrl(lang, a.slug), a.published, a.modified], where);
+      assert.deepEqual(ld.find((x) => x['@type'] === 'BreadcrumbList').itemListElement.map((x) => x.item), [urlOf(lang), learnUrl(lang), learnUrl(lang, a.slug)], where);
+      // Its related articles, and the way to the part of the address check it leads to.
+      const related = html.match(/<section class="related"[\s\S]*?<\/section>/)[0];
+      assert.deepEqual(attr(related, /href="([^"]+)"/g).map((h) => target(`${learnPath(lang, a.slug)}index.html`, h)), a.related.map((r) => `${learnPath(lang, r)}index.html`), where);
+      const cta = html.match(/<aside class="to-check">[\s\S]*?<a class="btn btn-primary" href="([^"]+)"/)[1];
+      assert.equal(cta.split('#')[1], a.tool, where);
+    }
+  }
+});
+
+test('PASSING: the home page lists six articles in its language and names the kit as an organisation and a website; the 404 page answers in the sixteen languages', () => {
+  for (const lang of LANGUAGES) {
+    const html = page(lang);
+    const learn = loadLearn(lang);
+    const dict = load(lang);
+    const section = html.match(/<section class="sec" id="learn"[\s\S]*?<\/section>/)[0];
+    assert.deepEqual(attr(section, /<a class="learn-card" href="([^"]+)"/g).map((h) => target(`${pathOf(lang)}index.html`, h)), HOME_ARTICLES.map((s) => `${learnPath(lang, s)}index.html`), lang);
+    for (const s of HOME_ARTICLES) assert.ok(section.includes(`<b>${shown(plainOf(learn[s].title))}</b>`), `${lang} ${s}`);
+    assert.ok(section.includes(`<h2 id="learn-title">${shown(dict.learn.home_title)}</h2>`), lang);
+    assert.equal(target(`${pathOf(lang)}index.html`, html.match(/<a class="foot-learn" href="([^"]+)">/)[1]), `${learnPath(lang)}index.html`, lang);
+    const ld = ldOf(html);
+    const org = ld.find((x) => x['@type'] === 'Organization');
+    assert.deepEqual([org.name, org.url, org.logo, org.sameAs], [BRAND, `${SITE}/`, `${SITE}/touch-icon.png`, [REPO]], lang);
+    const site = ld.find((x) => x['@type'] === 'WebSite');
+    assert.deepEqual([site.name, site.url, site.publisher['@id'], site.inLanguage], [BRAND, `${SITE}/`, ORGANIZATION['@id'], LANGUAGES], lang);
+    assert.ok(FILES.has(org.logo.slice(SITE.length + 1)), 'the logo is a file of the site');
+  }
+  const notFound = FILES.get('404.html').toString('utf8');
+  assert.ok(notFound.includes('<meta name="robots" content="noindex">') && !notFound.includes('rel="canonical"'));
+  for (const lang of LANGUAGES) {
+    const d = load(lang).learn;
+    assert.ok(notFound.includes(`<li lang="${lang}" dir="${RTL.has(lang) ? 'rtl' : 'ltr'}"><b>${shown(d.notfound_title)}</b><span>${shown(d.notfound_text)}</span>`), lang);
+    assert.ok(notFound.includes(`<a href="/${pathOf(lang)}#check">${shown(d.notfound_tool)}</a><a href="/${learnPath(lang)}">${shown(d.nav)}</a>`), lang);
+  }
+  // It is served at any depth: what it loads and where it leads start at the root of the site.
+  for (const ref of attr(notFound, /(?:src|href)="([^"]+)"/g)) assert.ok(/^(\/|#|https:\/\/)/.test(ref), ref);
+});
+
+test('PASSING: an address of another network is named, in every language; a Bitcoin address is read as before', () => {
+  for (const [chain, text] of OTHER) {
+    assert.equal(otherChainOf(text)?.chain, chain, text);
+    const r = readAddress(text, parse_addresses);
+    assert.equal(r.refusal, `other_chain:${otherChainOf(text).name}`, text);
+  }
+  assert.equal(otherChainOf(bech32Encode('osmo', bech32Decode(COSMOS_HUB).words)).name, 'Osmosis');
+  for (const chain of Object.keys(CHAIN_NAMES)) assert.ok(OTHER.some(([c]) => c === chain), `a case of ${chain}`);
+  const evm = readAddress(EIP55[0], parse_addresses).refusal;
+  for (const lang of LANGUAGES) {
+    const d = load(lang).dyn;
+    assert.equal(refusalText(d, evm), fill(d.other_chain, { chain: isolate('Ethereum/EVM') }), lang);
+    assert.ok(refusalText(d, evm).includes('Ethereum/EVM') && refusalShort(d, evm).includes('Ethereum/EVM'), lang);
+    assert.ok(!/\{chain\}/.test(refusalText(d, evm) + refusalShort(d, evm)), lang);
+  }
+  assert.deepEqual(readAddress(BITCOIN[2], parse_addresses), { address: BITCOIN[2], type: 'type_p2wpkh', network: 'bitcoin' });
+});
+
+test('BREAKING: an altered copy of an article, a missing one or a faulty registry is refused, each fault named', () => {
+  const en = loadLearn('en');
+  const alter = (fn) => {
+    const copy = structuredClone(loadLearn('fr'));
+    fn(copy);
+    return checkLearn('fr', copy, en);
+  };
+  const has = (faults, re) => assert.ok(faults.some((f) => re.test(f)), `${re}: ${faults.join(' | ')}`);
+  assert.deepEqual(alter(() => {}), []);
+  has(alter((c) => delete c['address-reuse']), /the article address-reuse is missing/);
+  has(alter((c) => { c['address-reuse'].extra = 'x'; }), /address-reuse\.extra is not a member/);
+  has(alter((c) => c['address-reuse'].body.shift()), /address-reuse has \d+ blocks, the master \d+/);
+  has(alter((c) => c['address-reuse'].body.pop()), /address-reuse block \d+ differs from the master \(ol\[3\]/);
+  has(alter((c) => { c['bip-362-explained'].body[1] = c['bip-362-explained'].body[1].replace('pull/2294', 'pull/2295'); }), /bip-362-explained block 1 differs from the master/);
+  has(alter((c) => { const b = c['check-with-your-own-node'].body; b[b.indexOf('$ cargo build --release')] = '$ cargo build'; }), /check-with-your-own-node block \d+ differs from the master \(pre: cargo build instead/);
+  has(alter((c) => { c['exposure-levels'].body[1] += ' `EXPOSED_ELSEWHERE`'; }), /exposure-levels block 1 differs from the master/);
+  has(alter((c) => { c['what-is-btc-migration-kit'].lead += ' [ici](learn:nope)'; }), /lead links to learn:nope, which no page holds/);
+  has(alter((c) => { c['quantum-risk-bitcoin'].lead += ' Bitcoin deviendrait post-quantique.'; }), /quantum-risk-bitcoin\.lead holds \/post-\?quantique/);
+  has(alter((c) => { c['address-reuse'].lead += ' Vos bitcoins sont protégés.'; }), /address-reuse\.lead holds \/\(\?<!/);
+  has(alter((c) => { c['address-reuse'].lead += ' En 2031, tout change.'; }), /names the year 2031/);
+  has(alter((c) => { c['address-reuse'].lead += ' Une suite \u2014 sans fin.'; }), /address-reuse\.lead holds \/\\u2014\/u/);
+  has(alter((c) => { c['address-reuse'].lead += ' Attention : ceci.'; }), /address-reuse\.lead has a breakable space beside a sign/);
+  has(alter((c) => { c['address-reuse'].title = 'Réutilisation '.repeat(5); }), /address-reuse: the title is \d+ wide/);
+  has(alter((c) => { c['address-reuse'].description = 'Trop court.'; }), /address-reuse: the description is \d+ wide/);
+  has(alter((c) => { c['address-reuse'].title = c['public-key-vs-address'].title; }), /has the title of/);
+  has(alter((c) => { c['bip-360-p2mr'].lead = c['bip-360-p2mr'].lead.replace('BIP 360', 'BIP360'); }), /bip-360-p2mr\.lead drops "BIP 360"/);
+  has(alter((c) => { c['address-reuse'].body[1] = ''; }), /address-reuse\.body\[1\] is empty/);
+  const reg = (fn) => {
+    const copy = structuredClone(ARTICLES);
+    fn(copy);
+    return checkRegistry(copy);
+  };
+  has(reg((c) => c[0].related.push('nope')), /lists nope, which is not an article/);
+  has(reg((c) => c.push({ ...c[0] })), /is listed twice/);
+  has(reg((c) => { c[1].modified = '2026-01-01'; }), /has dates 2026-12-12 and 2026-01-01/);
+  has(reg((c) => { c[2].tool = 'nowhere'; }), /leads to #nowhere, which the home page does not hold/);
+  has(reg((c) => { c[3].related = [c[3].related[0]]; }), /lists 1 related articles/);
+  has(checkRegistry(ARTICLES, ['nope']), /the home page lists nope/);
+  // A page asked for an article its language does not hold is not built.
+  assert.throws(() => renderArticle('fr', '{{main}}', { slug: 'nope', related: [], tool: 'check', published: '2026-12-12', modified: '2026-12-12' }), /no text for the article nope/);
+  // The home page keeps quantum out: only the learn pages may name it.
+  const dict = structuredClone(load('en'));
+  dict.hero.sub += ' Quantum.';
+  has(check('en', dict), /hero\.sub holds/);
+  // Hebrew: a prefix joined to a Latin word by a hyphen a line can break after (Chrome left ל- alone at
+  // the end of a title's line) is refused, in an article and on the home page; the hyphen that cannot
+  // break passes, and so does a hyphen between two Hebrew words.
+  const heLearn = structuredClone(loadLearn('he'));
+  heLearn['address-reuse'].lead += ' ראו ל-Taproot.';
+  has(checkLearn('he', heLearn, en), /he: address-reuse\.lead joins a prefix with a hyphen a line can break after/);
+  const hePage = structuredClone(load('he'));
+  hePage.hero.sub += ' ל-Taproot.';
+  has(check('he', hePage), /he: hero\.sub joins a prefix with a hyphen a line can break after/);
+  for (const ok of [' ראו ל\u2011Taproot.', ' ארנקי רב-חתימות.']) {
+    const copy = structuredClone(loadLearn('he'));
+    copy['address-reuse'].lead += ok;
+    assert.deepEqual(checkLearn('he', copy, en), [], ok);
+  }
+  // No page presses the reader to hurry, in any language: an article or a text of the home page that
+  // does is refused, and the fault names the list of urgent words it matched.
+  for (const [lang, phrase, list] of [
+    ['en', ' Moving them is urgent.', 0], ['fr', ' Il sera trop tard.', 0], ['de', ' Es ist dringend.', 0], ['tr', ' Bu acil.', 0],
+    ['ru', ' Это срочно.', 1], ['ja', ' 手遅れになる前に。', 1], ['zh', ' 情况紧急。', 1], ['ar', ' الأمر عاجل.', 1], ['he', ' זה דחוף.', 1], ['hi', ' यह अत्यावश्यक है।', 1],
+  ]) {
+    const copy = structuredClone(loadLearn(lang));
+    copy['address-reuse'].lead += phrase;
+    assert.ok(checkLearn(lang, copy, en).includes(`${lang}: address-reuse.lead holds ${URGENCY[list]}`), `${lang}: ${phrase}`);
+    const page = structuredClone(load(lang));
+    page.hero.sub += phrase;
+    assert.ok(check(lang, page).includes(`${lang}: hero.sub holds ${URGENCY[list]}`), `${lang}: ${phrase} on the home page`);
+  }
+});
+
+test('BREAKING: a near miss of another network\'s address is not named: a wrong checksum, a wrong length, a Bitcoin typo, a secret', () => {
+  const near = [
+    EIP55[0].slice(0, -1),
+    `${EIP55[0].slice(0, -1)}D`,
+    'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6u',
+    'LaMT348PWRnrqeeWArpwQPbuanpXDZGEUy',
+    `${bech32Encode('ltc', [0, ...toWords(bytes(20))]).slice(0, -1)}q`,
+    'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7M',
+    'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTi',
+    'GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGA',
+    `${COSMOS_HUB.slice(0, -1)}3`,
+    bech32Encode('unknownchain', bech32Decode(COSMOS_HUB).words),
+    bech32Encode('cosmos', toWords(bytes(25))),
+    `${MONERO.slice(0, -1)}B`,
+    MONERO.slice(0, -1),
+    base58check([0x1c, 0xb9, ...bytes(20)]),
+    base58(Buffer.alloc(31, 0xff)),
+    base58(Buffer.alloc(33, 0xff)),
+    'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyX',
+    '1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabB',
+    'not-an-address',
+    `${EIP55[0]} ${EIP55[1]}`,
+  ];
+  assert.equal(base58Decode(near[14]).length, 31);
+  for (const text of near) {
+    assert.equal(otherChainOf(text), null, text);
+    assert.equal(readAddress(text, parse_addresses).refusal, 'not_address', text);
+  }
+  // A private key or a recovery phrase is refused as such, whatever network its shape recalls.
+  for (const secret of ['KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d', 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about']) {
+    assert.equal(readAddress(secret, parse_addresses).refusal, 'secret');
+  }
+});
+
+test('NEUTRAL: the tool page is the same with or without the learn pages but for their section and their link; no learn page runs a script; a Bitcoin address is never named as another network\'s', () => {
+  const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
+  for (const lang of LANGUAGES) {
+    const full = renderPage(lang, template, '00', '0.8.1');
+    const bare = renderPage(lang, template, '00', '0.8.1', []);
+    assert.ok(!bare.includes('learn/') && !bare.includes('id="learn"'), lang);
+    const stripped = full.replace(/ {2}<section class="sec" id="learn"[\s\S]*?<\/section>\n/, '').replace(/ {4}<a class="foot-learn"[^\n]*\n/, '');
+    assert.equal(stripped, bare, lang);
+    // The address check itself: its wizard, its page data and its structured data come first, as in W1.
+    const ld = ldOf(page(lang));
+    assert.deepEqual(ld.map((x) => x['@type']), ['WebApplication', 'FAQPage', 'Organization', 'WebSite'], lang);
+  }
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html') || (!name.includes('learn/') && name !== '404.html')) continue;
+    const html = bytes.toString('utf8');
+    assert.ok(!/<script(?! type="application\/ld\+json")/.test(html), `${name} runs a script`);
+    assert.ok(html.includes(`content="${csp()}"`), `${name}: the same CSP`);
+  }
+  for (const text of BITCOIN) {
+    assert.equal(otherChainOf(text), null, text);
+    assert.ok(readAddress(text, parse_addresses).address, text);
+  }
+  for (const text of [P2PKH, P2WPKH, P2TR]) assert.equal(otherChainOf(text), null, text);
+});
+
+test('INVERSE: each learn page names the same page in every language, as its alternates and in its language menu', () => {
+  for (const slug of [undefined, ...ARTICLES.map((x) => x.slug)]) {
+    for (const lang of LANGUAGES) {
+      const file = `${learnPath(lang, slug)}index.html`;
+      const html = FILES.get(file).toString('utf8');
+      const alternates = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => [m[1], m[2]]);
+      assert.deepEqual(alternates, [...LANGUAGES.map((l) => [l, learnUrl(l, slug)]), ['x-default', learnUrl('en', slug)]], file);
+      assert.ok(html.includes(`<link rel="canonical" href="${learnUrl(lang, slug)}">`), file);
+      const menu = [...html.matchAll(/<li><a href="([^"]+)" hreflang="([a-z]{2})" lang="[a-z]{2}"/g)].map((m) => [m[2], target(file, m[1])]);
+      assert.deepEqual(menu, LANGUAGES.map((l) => [l, `${learnPath(l, slug)}index.html`]), file);
+      assert.ok(html.includes(`lang="${lang}" aria-current="page"`), file);
+    }
+  }
+});
+
+test('INVERSE: every link of the site leads to a file it holds and to an anchor of that page; every article is reached from its list and from another article; links out lead to GitHub only', () => {
+  const inbound = new Map(ARTICLES.map((x) => [x.slug, new Set()]));
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html')) continue;
+    const html = bytes.toString('utf8');
+    for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
+      const href = unescaped(raw);
+      if (/^https:\/\//.test(href)) {
+        if (name.includes('learn/')) assert.ok(href.startsWith('https://github.com/'), `${name} links to ${href}`);
+        continue;
+      }
+      if (href.startsWith('#')) {
+        assert.ok(html.includes(`id="${href.slice(1)}"`), `${name}: no anchor ${href}`);
+        continue;
+      }
+      const file = target(name, href);
+      assert.ok(FILES.has(file), `${name} links to ${href}, which the site does not hold`);
+      const anchor = href.split('#')[1];
+      if (anchor) assert.ok(FILES.get(file).toString('utf8').includes(`id="${anchor}"`), `${name} links to ${href}: no such anchor`);
+      const m = /(?:^|\/)learn\/([a-z0-9-]+)\/index\.html$/.exec(file);
+      if (m && file !== name) inbound.get(m[1]).add(name);
+    }
+  }
+  for (const [slug, from] of inbound) {
+    for (const lang of LANGUAGES) {
+      const list = `${learnPath(lang)}index.html`;
+      assert.ok(from.has(list), `${lang}: the list leads to ${slug}`);
+      assert.ok([...from].some((f) => f.startsWith(learnPath(lang)) && f !== list), `${lang}: ${slug} is reached from no other article`);
+    }
+  }
+});
+
+test('DERIVED: the sitemap names every page in every language with its alternates and the learn pages\' date; titles and descriptions stay within bounds in every script', () => {
+  const xml = FILES.get('sitemap.xml').toString('utf8');
+  const urls = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
+  const slugs = [null, '', ...ARTICLES.map((x) => x.slug)];
+  const urlIn = (s, l) => (s === null ? urlOf(l) : learnUrl(l, s || undefined));
+  assert.equal(urls.length, slugs.length * LANGUAGES.length);
+  for (const s of slugs) {
+    for (const lang of LANGUAGES) {
+      const u = urls.find((x) => x.includes(`<loc>${urlIn(s, lang)}</loc>`));
+      assert.ok(u, `${lang} ${s}`);
+      const alternates = [...u.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]);
+      assert.deepEqual(alternates, [...LANGUAGES.map((l) => [l, urlIn(s, l)]), ['x-default', urlIn(s, 'en')]], `${lang} ${s}`);
+      assert.equal(/<lastmod>2026-12-12<\/lastmod>/.test(u), s !== null, `${lang} ${s}`);
+      assert.ok(FILES.has(`${urlIn(s, lang).slice(SITE.length + 1)}index.html`), `${lang} ${s}`);
+    }
+  }
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('index.html')) continue;
+    const html = bytes.toString('utf8');
+    const lang = html.match(/<html lang="([a-z]{2})"/)[1];
+    const title = unescaped(titleOf(html));
+    const description = unescaped(html.match(/<meta name="description" content="([^"]*)">/)[1]);
+    const max = lang === 'en' ? DESCRIPTION_MAX_EN : DESCRIPTION_MAX;
+    assert.ok(widthOf(title) <= TITLE_MAX, `${name}: the title is ${widthOf(title)} wide`);
+    assert.ok(widthOf(description) >= DESCRIPTION_MIN && widthOf(description) <= max, `${name}: the description is ${widthOf(description)} wide`);
+    assert.ok(name.includes('learn/') ? title.endsWith(`${SEPARATOR}${BRAND}`) : title.startsWith(BRAND), `${name}: ${title}`);
+  }
+  assert.ok(load('en').meta.description.length < 155);
+  // The articles the home page shows keep quantum out of it, as every text of the home page does.
+  for (const lang of LANGUAGES) {
+    for (const s of HOME_ARTICLES) {
+      const a = loadLearn(lang)[s];
+      assert.ok(!QUANTUM.test(plainOf(a.title)) && !QUANTUM.test(plainOf(a.description)), `${lang} ${s}`);
+    }
+  }
+});
+
+test('DERIVED: in the text every page shows, BIP keeps its number on its line; the head, the attributes and the scripts keep the texts as written', () => {
+  let joined = 0;
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html')) continue;
+    const html = bytes.toString('utf8');
+    const at = html.indexOf('<body');
+    const parts = html.slice(at).split(/(<script[\s\S]*?<\/script>|<[^>]+>)/);
+    parts.forEach((part, i) => {
+      if (i % 2 === 0) assert.ok(!/\bBIP (?=\d)/.test(part), `${name}: a breakable space in ${part.slice(Math.max(0, part.indexOf('BIP ') - 20), part.indexOf('BIP ') + 12)}`);
+      else assert.ok(!part.includes('BIP\u00a0'), `${name}: ${part.slice(0, 60)}`);
+    });
+    assert.ok(!html.slice(0, at).includes('BIP\u00a0'), `${name}: the head keeps the texts as written`);
+    joined += (html.slice(at).match(/BIP\u00a0\d/g) ?? []).length;
+  }
+  assert.ok(joined > 16 * 14, `${joined} joined`);
+});
+
+test('DERIVED: the hashes and checksums the names of other networks rest on match their references', () => {
+  for (const n of [0, 1, 55, 56, 63, 64, 65, 200]) {
+    const b = randomBytes(n);
+    assert.equal(hex(sha256(b)), createHash('sha256').update(b).digest('hex'), `SHA-256 of ${n} bytes`);
+  }
+  assert.equal(hex(keccak256(new Uint8Array())), 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470');
+  assert.equal(hex(keccak256(Buffer.from('abc'))), '4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45');
+  assert.equal(crc16(Buffer.from('123456789')), 0x31c3);
+  for (const s of ['A12UEL5L', 'abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxw', 'split1checkupstagehandshakeupstreamerranterredcaperred2y9e3w']) assert.equal(bech32Decode(s)?.spec, 'bech32', s);
+  for (const s of ['A1LQFN3A', 'abcdef1l7aum6echk45nj3s0wdvt2fg8x9yrzpqzd3ryx']) assert.equal(bech32Decode(s)?.spec, 'bech32m', s);
+  for (const s of ['A12UEL5X', 'a12UEL5L', 'abcdef1qpzry9x8gf2tvdw0s3jn54khce6mua7lmqqqxx', '1qzzfhee']) assert.equal(bech32Decode(s), null, s);
+  // The test's own encoders, against BIP 173's address and the decoder.
+  assert.equal(bech32Encode('bc', [0, ...toWords(Buffer.from('751e76e8199196d454941c45d1b3a323f1433bd6', 'hex'))]), 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+  assert.equal(hex(base58Decode('1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA')), hex(base58Decode(base58(base58Decode('1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA')))));
+  assert.equal(base58check(base58Decode('1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA').subarray(0, 21)), '1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA');
+  // EIP-55's own vectors are Ethereum addresses; their checksums say so.
+  for (const a of EIP55) assert.equal(otherChainOf(a)?.chain, 'evm', a);
 });

@@ -1,7 +1,7 @@
 {
   "lang_name": "Tiếng Việt",
   "meta": {
-    "title": "Khóa công khai Bitcoin của bạn đã lộ chưa? Kiểm tra miễn phí",
+    "title": "BTC Migration Kit: khóa công khai Bitcoin của bạn đã lộ chưa?",
     "description": "Dán một địa chỉ Bitcoin để xem khóa công khai của nó đã có trên blockchain chưa, theo BIP 362. Chạy trong trình duyệt; không gửi gì trừ khi bạn chọn máy chủ.",
     "og_title": "Khóa công khai Bitcoin của bạn đã có trên blockchain chưa?",
     "og_description": "Công cụ kiểm tra địa chỉ Bitcoin miễn phí, mã nguồn mở, theo BIP 362. Chạy trong trình duyệt của bạn."
@@ -136,6 +136,26 @@
     "q7": "Tìm địa chỉ của tôi ở đâu?",
     "a7": "Trong ví của bạn: màn hình Nhận hiển thị một địa chỉ, và hầu hết các ví liệt kê những địa chỉ đã dùng, thường trong chi tiết của từng giao dịch. Hãy kiểm tra những địa chỉ đang có hoặc từng có coin. Trang này chỉ cần địa chỉ, không bao giờ cần cụm từ khôi phục."
   },
+  "learn": {
+    "nav": "Tìm hiểu",
+    "skip": "Chuyển đến nội dung",
+    "crumbs": "Đường dẫn",
+    "hub_title": "Khóa công khai Bitcoin, mức lộ và việc chuyển coin",
+    "hub_description": "Bài viết về khóa công khai Bitcoin: mỗi loại địa chỉ cho thấy gì, các mức của BIP 362, cách kiểm tra địa chỉ và cách chuyển coin.",
+    "hub_lead": "Blockchain cho thấy gì về các khóa đứng sau coin của bạn, cách kiểm tra điều đó, và cách chuyển những coin có khóa đã hiển thị. Mỗi bài viết dựa theo tài liệu của bộ công cụ và các đề xuất Bitcoin mà nó trích dẫn.",
+    "related": "Bài viết liên quan",
+    "updated": "Cập nhật",
+    "cta_title": "Kiểm tra địa chỉ của chính bạn",
+    "cta_text": "Dán các địa chỉ Bitcoin của bạn: với mỗi địa chỉ, trang cho biết khóa công khai của nó đã có trên blockchain chưa. Chạy trong trình duyệt của bạn.",
+    "cta_button": "Kiểm tra địa chỉ",
+    "home_eyebrow": "Tìm hiểu",
+    "home_title": "Hiểu kết quả kiểm tra",
+    "home_text": "Các bài viết ngắn về khóa công khai, địa chỉ và BIP 362, và về cách chuyển coin có khóa đã hiển thị.",
+    "home_all": "Tất cả bài viết",
+    "notfound_title": "Không tìm thấy trang",
+    "notfound_text": "Không có trang nào ở địa chỉ này của trang web.",
+    "notfound_tool": "Kiểm tra địa chỉ Bitcoin"
+  },
   "footer": {
     "line": "BTC Migration Kit là mã nguồn mở, theo giấy phép MIT hoặc Apache-2.0.",
     "follows": "Tuân theo BIP 362"
@@ -153,6 +173,8 @@
     "type_p2mr": "Địa chỉ Pay-to-Merkle-root",
     "type_unknown": "Địa chỉ khác",
     "not_address": "Không phải địa chỉ Bitcoin",
+    "other_chain": "Đây là địa chỉ của một mạng khác ({chain}). Trang này chỉ kiểm tra địa chỉ Bitcoin.",
+    "other_chain_short": "{chain}, không phải Bitcoin",
     "secret": "Đây có vẻ là khóa riêng tư hoặc cụm từ khôi phục. Nội dung này đã bị từ chối và không được lưu giữ. Chỉ cần địa chỉ.",
     "other_network": "Tất cả địa chỉ phải thuộc cùng một mạng.",
     "duplicate": "Đã có trong danh sách.",
