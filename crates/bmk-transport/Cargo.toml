@@ -20,6 +20,10 @@ include = ["/src", "/examples", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 [dependencies]
 bitcoin = { workspace = true }
 ur = "0.5.2"
+# The fountain parts of a UR code are read here (src/ur_qr.rs), with the CBOR decoder and the
+# CRC-32 the `ur` crate itself uses (the same versions: no package added to Cargo.lock).
+minicbor = { version = "2.3.1", default-features = false }
+crc = "3.4.0"
 bbqr = { version = "0.6.0", default-features = false }
 
 [dev-dependencies]

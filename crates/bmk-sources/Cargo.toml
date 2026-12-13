@@ -18,6 +18,8 @@ bmk-inputs = { workspace = true }
 bitcoin = { workspace = true }
 miniscript = { workspace = true }
 serde_json = { workspace = true }
+# A publisher's key file, wiped once read (src/manifest.rs).
+zeroize = "1.8.1"
 
 [dev-dependencies]
 bmk-scan = { workspace = true }

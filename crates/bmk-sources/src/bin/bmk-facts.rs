@@ -627,7 +627,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             if names.is_empty() {
                 return Err(usage("--file NAME, once per file of the set, base first"));
             }
-            let secret = manifest::read_secret_key(Path::new(a.get("secret-key-file")?)).map_err(input)?;
+            let key_file = PathBuf::from(a.get("secret-key-file")?);
             let mut files = Vec::with_capacity(names.len());
             let mut listed = Vec::with_capacity(names.len());
             for name in names {
@@ -639,7 +639,11 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let set = filter::FilterSet::new(files).map_err(input)?;
             let doc = manifest::Manifest { network: set.network(), files: listed };
             let bytes = doc.to_bytes();
+            // The key is read last and wiped once it has signed: nothing can fail while it is held.
+            let mut secret = manifest::read_secret_key(&key_file).map_err(input)?;
             let signature = manifest::sign(&bytes, &secret);
+            let publisher = manifest::public_key(&secret);
+            secret.non_secure_erase();
             let out = dir.join("manifest.json");
             let sig = dir.join("manifest.json.sig");
             std::fs::write(&out, &bytes)
@@ -651,7 +655,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 "manifest of {} file(s), blocks 0 to {}, signed by {}, in {}",
                 doc.files.len(),
                 set.last(),
-                manifest::public_key(&secret),
+                publisher,
                 out.display()
             );
             Ok(())

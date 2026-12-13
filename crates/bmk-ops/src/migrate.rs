@@ -635,6 +635,11 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
             }
             inputs.push((outpoint, prevout, descriptor));
         }
+        // Every input the transaction spends is one the plan lists: an input left out would be
+        // signed and spent with no amount stated, all of it fee.
+        if inputs.len() != unsigned.input.len() {
+            return Err(bad("its inputs are not those of its unsigned transaction"));
+        }
         let output_indexes: Vec<u32> = t["outputs"]
             .as_array()
             .into_iter()

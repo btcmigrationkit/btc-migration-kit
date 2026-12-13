@@ -19,11 +19,12 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use bitcoin::hex::{DisplayHex, FromHex};
-use bitcoin::secp256k1::{Keypair, Secp256k1, SecretKey};
-use bmk_custody::approval::{parse_file, Approval, Subject};
+use bitcoin::hex::DisplayHex;
+use bmk_custody::approval::{parse_file, Subject};
+use bmk_custody::key::ApproverKey;
 use bmk_custody::{engine, export, log, policy};
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 
 const USAGE: &str = "usage: bmk-custody pubkey|approve|check|log-checkpoint|log-verify|export ... (bmk-custody --help)";
 /// What `bmk-custody --help` prints: every subcommand as the header of this file gives it, and every
@@ -69,6 +70,8 @@ Exit codes: 0 done or held; 2 usage; 3 an input refused; 5 a file could not be w
 of the policy, a quorum or the log failed.
 ";
 const MAX_FILE: u64 = 64 << 20;
+/// A key file holds 64 hex characters and a line end: anything above this is no key.
+const MAX_KEY_FILE: usize = 1 << 10;
 
 struct Failure(u8, String);
 
@@ -112,8 +115,10 @@ fn text(path: &str, what: &str) -> Result<String, Failure> {
     String::from_utf8(read(path, what)?).map_err(|_| input(format!("the {what} is not UTF-8 text")))
 }
 
-/// An approver's secret key: 64 hex characters in a file only its owner can read. Never shown.
-fn secret_key(path: &str) -> Result<SecretKey, Failure> {
+/// An approver's secret key: 64 hex characters in a file only its owner can read. Never shown; the
+/// file's bytes are read into a buffer sized once (no reallocation leaves a copy behind) and wiped,
+/// and the key itself is wiped when dropped ([`ApproverKey`]).
+fn secret_key(path: &str) -> Result<ApproverKey, Failure> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -125,9 +130,16 @@ fn secret_key(path: &str) -> Result<SecretKey, Failure> {
             return Err(input("the secret key file is readable by others than its owner (chmod 600)"));
         }
     }
-    let t = text(path, "secret key file")?;
-    let bytes = <[u8; 32]>::from_hex(t.trim()).map_err(|_| input("the secret key file: not 32 bytes of hex"))?;
-    SecretKey::from_slice(&bytes).map_err(|_| input("the secret key file: not a valid secret key"))
+    use std::io::Read;
+    let f = std::fs::File::open(path).map_err(|e| input(format!("cannot read the secret key file: {}", e.kind())))?;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE + 1));
+    f.take(MAX_KEY_FILE as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| input(format!("cannot read the secret key file: {}", e.kind())))?;
+    if bytes.len() > MAX_KEY_FILE {
+        return Err(input(format!("the secret key file is larger than {MAX_KEY_FILE} bytes: not a key")));
+    }
+    ApproverKey::from_hex(&bytes).map_err(|e| input(format!("the secret key file: {e}")))
 }
 
 fn load_policy(path: &str) -> Result<policy::Policy, Failure> {
@@ -172,8 +184,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
     match cmd.as_str() {
         "pubkey" => {
             let sk = secret_key(get(&a, "secret-key-file")?)?;
-            let key = Keypair::from_secret_key(&Secp256k1::signing_only(), &sk).x_only_public_key().0;
-            println!("{}", key.serialize().to_lower_hex_string());
+            println!("{}", sk.public_key().serialize().to_lower_hex_string());
             Ok(())
         }
         "approve" => {
@@ -185,7 +196,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 _ => return Err(usage("give --policy FILE or --plan FILE")),
             };
             let sk = secret_key(get(&a, "secret-key-file")?)?;
-            let line = Approval::sign(subject, &sk).to_line();
+            let line = sk.approve(subject).to_line();
             match a.get("approvals") {
                 Some(path) => append(path, &line)?,
                 None => println!("{line}"),
@@ -226,7 +237,11 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 );
             }
             if let Some(path) = a.get("log") {
-                let event = engine::checked_event(&e, "check");
+                let mut event = engine::checked_event(&e, "check");
+                // A check at a time given by --at says so: the log line's own time is now.
+                if a.contains_key("at") {
+                    event["at"] = json!(at);
+                }
                 let line = log::next_line(&log_text(path)?, now(), &p.digest, &event).map_err(input)?;
                 append(path, &line)?;
             }
@@ -241,7 +256,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let path = get(&a, "log")?;
             let p = load_policy(get(&a, "policy")?)?;
             let sk = secret_key(get(&a, "secret-key-file")?)?;
-            let key = Keypair::from_secret_key(&Secp256k1::signing_only(), &sk).x_only_public_key().0;
+            let key = sk.public_key();
             if !p.approvers.iter().any(|x| x.key == key) {
                 return Err(input("this key is no approver's in the policy: its checkpoint would not count"));
             }
@@ -250,7 +265,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             if !report.ok() {
                 return Err(Failure(7, format!("the log does not hold, no checkpoint added: {}", report.problems[0])));
             }
-            let event = log::checkpoint_event(&report.head, &sk);
+            let event = sk.checkpoint(&report.head);
             let line = log::next_line(&current, now(), &p.digest, &event).map_err(input)?;
             append(path, &line)?;
             let _ =

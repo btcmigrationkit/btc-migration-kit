@@ -68,8 +68,17 @@ pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) 
     let mut add = |name: &'static str, ok: bool, detail: String| checks.push(Check { name, ok, detail });
     let ctx = &plan["context"];
 
+    // A detail names what the plan holds only once it is read as what it should be: a text that is
+    // no network name, or no descriptor, is not repeated (it may hold a key or a recovery phrase).
     let network = ctx["network"].as_str().unwrap_or_default();
-    add("the plan is for the policy's network", network == policy.network.to_string(), network.to_string());
+    add(
+        "the plan is for the policy's network",
+        network == policy.network.to_string(),
+        match bitcoin::Network::from_str(network) {
+            Ok(n) => n.to_string(),
+            Err(_) => "not a network name (not repeated)".to_string(),
+        },
+    );
 
     let destination = ctx["destination"].as_str().unwrap_or_default();
     let normal = normalize_descriptor(destination, policy.network);
@@ -79,7 +88,8 @@ pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) 
         allowed,
         match &normal {
             Ok(d) => d.clone(),
-            Err(e) => format!("{destination:?}: {e}"),
+            Err(e) if e.starts_with("not a descriptor") => "not a descriptor (not repeated)".to_string(),
+            Err(e) => e.clone(),
         },
     );
 

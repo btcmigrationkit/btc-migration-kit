@@ -53,12 +53,34 @@ fn plan(descriptors: &[Descriptor<DefiniteDescriptorKey>]) -> (Psbt, Expected) {
         })
         .collect();
     let total: Amount = inputs.iter().map(|i| i.prevout.value).sum();
+    // A legacy input carries its full previous transaction, as `bmk psbt` writes it (its signature
+    // commits to no amount; audit of 2026-12-13, second); a segwit input keeps the outpoint it had.
+    let previous: Vec<Option<Transaction>> = inputs
+        .iter()
+        .enumerate()
+        .map(|(n, i)| {
+            i.descriptor.desc_type().segwit_version().is_none().then(|| Transaction {
+                version: Version::TWO,
+                lock_time: LockTime::ZERO,
+                input: vec![TxIn {
+                    previous_output: OutPoint { txid: Txid::from_byte_array([n as u8 + 1; 32]), vout: 0 },
+                    ..TxIn::default()
+                }],
+                output: vec![i.prevout.clone()],
+            })
+        })
+        .collect();
     let unsigned_tx = Transaction {
         version: Version::TWO,
         lock_time: LockTime::ZERO,
-        input: (0..inputs.len())
-            .map(|n| TxIn {
-                previous_output: OutPoint { txid: Txid::from_byte_array([n as u8 + 1; 32]), vout: 0 },
+        input: previous
+            .iter()
+            .enumerate()
+            .map(|(n, p)| TxIn {
+                previous_output: OutPoint {
+                    txid: p.as_ref().map_or(Txid::from_byte_array([n as u8 + 1; 32]), Transaction::compute_txid),
+                    vout: 0,
+                },
                 script_sig: ScriptBuf::new(),
                 sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
                 witness: Witness::new(),
@@ -69,6 +91,7 @@ fn plan(descriptors: &[Descriptor<DefiniteDescriptorKey>]) -> (Psbt, Expected) {
     let mut psbt = Psbt::from_unsigned_tx(unsigned_tx.clone()).unwrap();
     for (n, i) in inputs.iter().enumerate() {
         psbt.inputs[n].witness_utxo = Some(i.prevout.clone());
+        psbt.inputs[n].non_witness_utxo = previous[n].clone();
         psbt.inputs[n].update_with_descriptor_unchecked(&i.descriptor).unwrap();
     }
     (psbt, Expected { unsigned_tx, inputs, fee, max_fee: Amount::from_sat(5_000) })

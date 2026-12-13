@@ -4,8 +4,10 @@
 //! `crypto-psbt` (tag 310), which it recommends reading but no longer writing. Many signers in
 //! service still write and read only `crypto-psbt`: both are read here, and the writer chooses.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::text::checked;
-use crate::{Progress, TransportError};
+use crate::{Progress, TransportError, MAX_PSBT_BYTES};
 
 /// The most fragments a UR frame may announce. At the default 120-byte fragments that is a
 /// message of 1.2 MB, far more than a camera reads in practice.
@@ -114,31 +116,208 @@ pub fn ur_encode(
         .collect()
 }
 
-/// `(type, announced fragment count)` of a frame, or `(type, None)` for a single-part UR.
-fn frame_header(frame: &str) -> Result<(UrType, Option<usize>), TransportError> {
+/// The header of a frame: its type, and for a part of an animated code its sequence number and the
+/// fragment count it announces.
+struct FrameHeader {
+    ur_type: UrType,
+    sequence: Option<(usize, usize)>,
+}
+
+/// The header of a frame, its announced count checked against [`UR_MAX_PARTS`].
+fn frame_header(frame: &str) -> Result<FrameHeader, TransportError> {
     let rest = frame.strip_prefix("ur:").ok_or_else(|| TransportError::Ur("not a UR".to_string()))?;
     let mut fields = rest.splitn(3, '/');
     let ur_type = UrType::parse(fields.next().unwrap_or_default())?;
     let second = fields.next().ok_or_else(|| TransportError::Ur("no payload".to_string()))?;
     if fields.next().is_none() {
-        return Ok((ur_type, None));
+        return Ok(FrameHeader { ur_type, sequence: None });
     }
     let bad = || TransportError::Ur("bad sequence".to_string());
     let (seq, count) = second.split_once('-').ok_or_else(bad)?;
-    let _: usize = seq.parse().map_err(|_| bad())?;
+    let seq: usize = seq.parse().map_err(|_| bad())?;
     let count: usize = count.parse().map_err(|_| bad())?;
     if count > UR_MAX_PARTS {
         return Err(TransportError::UrTooManyParts { announced: count, limit: UR_MAX_PARTS });
     }
-    Ok((ur_type, Some(count)))
+    Ok(FrameHeader { ur_type, sequence: Some((seq, count)) })
+}
+
+/// The largest message a UR code may carry: a PSBT of [`MAX_PSBT_BYTES`] in a CBOR byte string
+/// (five bytes of header) behind a tag (three bytes).
+const UR_MAX_MESSAGE: usize = MAX_PSBT_BYTES + 8;
+
+/// One fountain part (BCR-2020-005): `[seq, seqLen, messageLen, checksum, data]` in CBOR.
+struct FountainPart {
+    sequence: usize,
+    count: usize,
+    message_length: usize,
+    checksum: u32,
+    data: Vec<u8>,
+    indexes: Vec<usize>,
+}
+
+/// One unsigned integer of at most 32 bits, as CBOR writes it (major type 0).
+fn cbor_u32(b: &mut &[u8]) -> Option<u32> {
+    let (&first, rest) = b.split_first()?;
+    if first >> 5 != 0 {
+        return None;
+    }
+    let (value, used) = match first & 0x1f {
+        n @ 0..=23 => (u32::from(n), 0),
+        24 => (u32::from(*rest.first()?), 1),
+        25 => (u32::from(u16::from_be_bytes(rest.get(..2)?.try_into().ok()?)), 2),
+        26 => (u32::from_be_bytes(rest.get(..4)?.try_into().ok()?), 4),
+        _ => return None,
+    };
+    *b = &rest[used..];
+    Some(value)
+}
+
+/// Reads a fountain part and holds it to what an encoder writes, before anything is kept: a count
+/// within [`UR_MAX_PARTS`], a message within the PSBT limit, and fragments that split that message
+/// as BCR-2020-005 does (`count` fragments of `ceil(length / count)` bytes, the last one padded),
+/// so that the fragments of a frame can never add up to more than the message they announce.
+fn fountain_part(cbor: &[u8]) -> Result<FountainPart, TransportError> {
+    let bad = |m: &str| TransportError::Ur(format!("fountain part: {m}"));
+    let mut b = cbor;
+    if b.first() != Some(&0x85) {
+        return Err(bad("not an array of five members"));
+    }
+    b = &b[1..];
+    let mut next = || cbor_u32(&mut b).ok_or_else(|| bad("a member that is not an integer"));
+    let (sequence, count, message_length, checksum) = (next()? as usize, next()? as usize, next()? as usize, next()?);
+    let data = cbor_unwrap_bytes(b).map_err(|_| bad("its data is not one CBOR byte string"))?;
+    if sequence == 0 || count == 0 || message_length == 0 || data.is_empty() {
+        return Err(bad("an empty part"));
+    }
+    if count > UR_MAX_PARTS {
+        return Err(TransportError::UrTooManyParts { announced: count, limit: UR_MAX_PARTS });
+    }
+    if message_length > UR_MAX_MESSAGE {
+        return Err(TransportError::TooLarge { len: message_length, limit: MAX_PSBT_BYTES });
+    }
+    if data.len() != message_length.div_ceil(count) {
+        return Err(bad("fragments that do not split the message it announces"));
+    }
+    // The fragments a mixed part combines, chosen by the sequence number and the checksum: the
+    // `ur` crate computes them, from the same bytes.
+    let indexes = minicbor::decode::<ur::fountain::Part>(cbor).map_err(|e| bad(&e.to_string()))?.indexes();
+    Ok(FountainPart { sequence, count, message_length, checksum, data, indexes })
+}
+
+fn xor_into(target: &mut [u8], other: &[u8]) {
+    for (t, o) in target.iter_mut().zip(other) {
+        *t ^= o;
+    }
+}
+
+/// The fountain decoder of BCR-2020-005: pure fragments are kept, mixed ones reduced by the
+/// fragments known until one fragment is left. The message is assembled once, in one buffer.
+#[derive(Default)]
+struct Fountain {
+    count: usize,
+    message_length: usize,
+    checksum: u32,
+    fragment_length: usize,
+    /// The index sets already received: a repeated frame is ignored.
+    seen: BTreeSet<Vec<usize>>,
+    fragments: Vec<Option<Vec<u8>>>,
+    known: usize,
+    /// Mixed parts not yet reduced to one fragment, by the fragments they still combine.
+    mixed: BTreeMap<Vec<usize>, Vec<u8>>,
+}
+
+impl Fountain {
+    fn receive(&mut self, part: FountainPart) -> Result<(), TransportError> {
+        if self.fragments.is_empty() {
+            self.count = part.count;
+            self.message_length = part.message_length;
+            self.checksum = part.checksum;
+            self.fragment_length = part.data.len();
+            self.fragments = vec![None; part.count];
+        } else if (part.count, part.message_length, part.checksum, part.data.len())
+            != (self.count, self.message_length, self.checksum, self.fragment_length)
+        {
+            return Err(TransportError::UrMixedFrames);
+        }
+        if self.complete() || !self.seen.insert(part.indexes.clone()) {
+            return Ok(());
+        }
+        let mut data = part.data;
+        let mut left = Vec::with_capacity(part.indexes.len());
+        for i in part.indexes {
+            match self.fragments.get(i).ok_or_else(|| TransportError::Ur("fountain part: an index".to_string()))? {
+                Some(known) => xor_into(&mut data, known),
+                None => left.push(i),
+            }
+        }
+        match left.as_slice() {
+            [] => {}
+            [one] => self.solve(*one, data),
+            _ => {
+                self.mixed.insert(left, data);
+            }
+        }
+        Ok(())
+    }
+
+    /// Fragment `index` is `data`: so are the fragments it lets the mixed parts give.
+    fn solve(&mut self, index: usize, data: Vec<u8>) {
+        let mut queue = vec![(index, data)];
+        while let Some((i, data)) = queue.pop() {
+            if self.fragments[i].is_some() {
+                continue;
+            }
+            let reducible: Vec<Vec<usize>> = self.mixed.keys().filter(|k| k.contains(&i)).cloned().collect();
+            for k in reducible {
+                let mut combined = self.mixed.remove(&k).expect("a key just listed");
+                xor_into(&mut combined, &data);
+                let rest: Vec<usize> = k.into_iter().filter(|&j| j != i).collect();
+                match rest.as_slice() {
+                    [] => {}
+                    [one] => queue.push((*one, combined)),
+                    _ => {
+                        self.mixed.insert(rest, combined);
+                    }
+                }
+            }
+            self.fragments[i] = Some(data);
+            self.known += 1;
+        }
+    }
+
+    fn complete(&self) -> bool {
+        !self.fragments.is_empty() && self.known == self.count
+    }
+
+    /// The message, once every fragment is known: the fragments in order, in one buffer, the
+    /// padding zeros, the checksum the parts announce.
+    fn message(&self) -> Result<Option<Vec<u8>>, TransportError> {
+        if !self.complete() {
+            return Ok(None);
+        }
+        let mut message = Vec::with_capacity(self.count * self.fragment_length);
+        for f in &self.fragments {
+            message.extend_from_slice(f.as_deref().expect("every fragment known"));
+        }
+        if message[self.message_length..].iter().any(|&b| b != 0) {
+            return Err(TransportError::Ur("fountain: invalid padding".to_string()));
+        }
+        message.truncate(self.message_length);
+        if crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC).checksum(&message) != self.checksum {
+            return Err(TransportError::Ur("fountain: invalid checksum".to_string()));
+        }
+        Ok(Some(message))
+    }
 }
 
 /// Reads the frames of a UR QR code, in any order, duplicates and losses included, and gives back
-/// the PSBT. Each frame is checked before the fountain decoder sees it: its type, and the number of
-/// fragments it announces.
+/// the PSBT. Each frame is checked before anything of it is kept: its type, the number of fragments
+/// it announces, the size of the message, and fragments that split that message as an encoder
+/// does. The message is assembled once, in time linear in its size.
 #[derive(Default)]
 pub struct UrDecoder {
-    decoder: ur::Decoder,
+    fountain: Fountain,
     first: Option<(UrType, Option<usize>)>,
     received: usize,
     single: Option<Vec<u8>>,
@@ -154,21 +333,26 @@ impl UrDecoder {
     pub fn receive(&mut self, frame: &str) -> Result<Progress, TransportError> {
         let frame = frame.trim().to_ascii_lowercase();
         let header = frame_header(&frame)?;
+        let kind = (header.ur_type, header.sequence.map(|(_, count)| count));
         match self.first {
-            None => self.first = Some(header),
-            Some(first) if first != header => return Err(TransportError::UrMixedFrames),
+            None => self.first = Some(kind),
+            Some(first) if first != kind => return Err(TransportError::UrMixedFrames),
             Some(_) => {}
         }
         self.received += 1;
-        match header.1 {
+        let (_, payload) = ur::decode(&frame).map_err(|e| TransportError::Ur(e.to_string()))?;
+        match header.sequence {
             None => {
-                let (_, payload) = ur::decode(&frame).map_err(|e| TransportError::Ur(e.to_string()))?;
                 self.single = Some(payload);
                 Ok(Progress::Complete)
             }
-            Some(expected) => {
-                self.decoder.receive(&frame).map_err(|e| TransportError::Ur(e.to_string()))?;
-                if self.decoder.complete() {
+            Some((sequence, expected)) => {
+                let part = fountain_part(&payload)?;
+                if (part.sequence, part.count) != (sequence, expected) {
+                    return Err(TransportError::Ur("a frame whose sequence is not its part's".to_string()));
+                }
+                self.fountain.receive(part)?;
+                if self.fountain.complete() {
                     Ok(Progress::Complete)
                 } else {
                     Ok(Progress::InProgress { received: self.received, expected })
@@ -186,7 +370,7 @@ impl UrDecoder {
     pub fn message(&self) -> Result<Option<Vec<u8>>, TransportError> {
         let cbor = match &self.single {
             Some(payload) => payload.clone(),
-            None => match self.decoder.message().map_err(|e| TransportError::Ur(e.to_string()))? {
+            None => match self.fountain.message()? {
                 Some(payload) => payload,
                 None => return Ok(None),
             },
