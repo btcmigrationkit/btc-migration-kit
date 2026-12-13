@@ -68,6 +68,9 @@ export const verifyCommands = (v = RELEASE.version) => ({
   linux: [`sha256sum --ignore-missing -c ${SUMS}`],
   windows: [`Get-FileHash .\\btc-migration-kit_${v}_windows_x64-setup.exe`, `Select-String windows_x64-setup.exe .\\${SUMS}`],
 });
+/** The command of a first launch on macOS when macOS calls the app damaged: it removes the download's
+ * quarantine mark, as the install guide (docs/guide/install.md) writes it. */
+export const macosCommands = () => ['xattr -dr com.apple.quarantine "/Applications/BTC Migration Kit.app"'];
 /** The commands of a first launch on Linux. */
 export const linuxCommands = (v = RELEASE.version) => [
   `chmod +x btc-migration-kit_${v}_linux_amd64.AppImage`,

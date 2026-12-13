@@ -12,8 +12,9 @@ of your own is an option, for more privacy; it is never required.
 
 ## Who it is for
 
-* **A person with a wallet.** Give the app your wallet's public data, read the report, and move what
-  it says to move, with your own signer: [Migrate a wallet](guide/migrate-a-wallet.md).
+* **A person with a wallet.** Give the app your wallet's public data
+  ([where to find it](guide/find-your-public-data.md)), read the report, and move what it says to
+  move, with your own signer: [Migrate a wallet](guide/migrate-a-wallet.md).
 * **A custodian.** The same migration under a written policy, approved by named people, with an
   audit log and exports for reporting: [Custodian mode](guide/custodian-mode.md).
 * **A wallet or a service.** The WebAssembly module, the Rust crates and the local API: see
@@ -22,7 +23,7 @@ of your own is an option, for more privacy; it is never required.
 ## What it does
 
 * It reads your wallet's **public** data: output descriptors, extended public keys, the exports of
-  Bitcoin Core and Coldcard, or a list of addresses.
+  Bitcoin Core and Coldcard, or a list of addresses, which can be checked, not moved.
 * It reads the chain from the source you choose, and writes a facts file.
 * It gives each unspent output one of the four levels of BIP 362, with the evidence behind it, in a
   JSON report and a PDF: [what the levels mean](guide/levels.md).
@@ -61,6 +62,8 @@ that it will see the addresses, the page reads their history and classifies them
 ## Read next
 
 * [Install](guide/install.md): download, check the SHA-256 sums, first launch.
+* [Where do I find my descriptor or xpub?](guide/find-your-public-data.md): in Sparrow, Electrum,
+  Bitcoin Core, Coldcard, Ledger Wallet and Trezor Suite.
 * [Migrate a wallet](guide/migrate-a-wallet.md): the app, step by step, from your wallet to the
   check after the move.
 * [What the levels mean](guide/levels.md) and [Questions](guide/questions.md).

@@ -16,12 +16,16 @@ import { iconSvg } from './icons.js';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 export const CENSUS_FILE = join(DIR, 'data', 'exposure-census.json');
-/** The levels, in the order the counters show them, with the words and the icon of the address check. */
+/** The levels, in the order the counters show them, with the words and the icon of the address check.
+ * The third counts the output types the standard does not recognise: it has a name of its own
+ * (census.unknown_label), as the address check's "Not known" says that a reading left the key open. */
 export const LEVELS = [
   { key: 'visible', words: 'visible', icon: 'eye' },
   { key: 'spend', words: 'spend', icon: 'lock' },
-  { key: 'unknown', words: 'unknown', icon: 'circle-help' },
+  { key: 'unknown', words: 'unknown', icon: 'circle-help', label: 'unknown_label' },
 ];
+/** The name of a counter in a language: the census's own, or the address check's short name. */
+export const labelOf = (level, dict) => (level.label ? dict.census[level.label] : dict.levels[`${level.words}_short`]);
 const COUNTS = ['sats', 'outputs', 'scripts'];
 /** Licences under which the site may show a census as it is. */
 export const OPEN_DATA = ['CC0-1.0'];
@@ -87,7 +91,7 @@ export function renderCensus(c, dict, lang, { id = 'census', compact = false } =
   const f = figures(c, lang);
   const tiles = LEVELS.map((l) => {
     const x = f.levels[l.key];
-    return `<li class="tally lv-${l.key}"><span class="tally-label"><span class="badge">${iconSvg(l.icon, 16)}</span>${esc(dict.levels[`${l.words}_short`])}</span>`
+    return `<li class="tally lv-${l.key}"><span class="tally-label"><span class="badge">${iconSvg(l.icon, 16)}</span>${esc(labelOf(l, dict))}</span>`
       + `<b class="tally-btc"><data value="${x.sats}">${esc(x.btc)}</data> BTC</b>`
       + `<span class="tally-share">${withHtml(t.share, { p: `<bdi>${esc(x.share)}</bdi>` })}</span>`
       + `<span class="tally-addr">${withHtml(t.addresses, { n: `<bdi>${esc(x.addresses)}</bdi>` })}</span>`

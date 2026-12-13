@@ -17,12 +17,15 @@ test walk, on test data.
 ## Before you start
 
 * **The app**: see [Install](install.md).
-* **Your wallet's public data**: an output descriptor, an extended public key (`xpub`, `zpub`), the
-  export of Bitcoin Core (`listdescriptors`) or of a Coldcard (its generic JSON export), or a list of
-  addresses. Your wallet software shows them: Sparrow in the settings of the wallet, Bitcoin Core
-  with `listdescriptors`, a Coldcard in its export menu. An extended public key goes with its
-  origin, the `[fingerprint/path]` your wallet writes before it (as in `[d34db33f/84h/0h/0h]zpub...`):
-  the descriptor your wallet exports carries it.
+* **Your wallet's public data**: its output descriptors, or its export (Bitcoin Core's
+  `listdescriptors`, a Coldcard's generic JSON export, Sparrow's descriptor file), or its extended
+  public key (`xpub`, `zpub`) with the fingerprint and the path of its origin, the
+  `[fingerprint/path]` your wallet writes before it (as in `[d34db33f/84h/0h/0h]zpub...`). An
+  extended public key alone is not enough for your signer to sign, and the app refuses it: the
+  descriptor your wallet exports carries its origin. A list of addresses can be checked, not moved:
+  the app moves the coins to a new address of the same wallet, and a list gives none.
+  [Where do I find my descriptor or xpub?](find-your-public-data.md) says where Sparrow, Electrum,
+  Bitcoin Core, Coldcard, Ledger Wallet and Trezor Suite show them.
 * **Your signer**: the device or the software that holds the keys. It signs; the app never does.
 
 Never type a recovery phrase or a private key into the app: it refuses them, and needs neither.
@@ -37,7 +40,8 @@ checks what it signed against the plan.*
 
 ## 1. Wallet
 
-Choose the network, then paste the wallet's public data, or open a file your wallet wrote. **Read the
+Choose the network, then paste the wallet's public data, or open a file your wallet wrote (where your
+wallet shows it: [Where do I find my descriptor or xpub?](find-your-public-data.md)). **Read the
 wallet** reads it on this computer: nothing is sent anywhere. The app lists each descriptor it read,
 and which of them can receive the migrated coins: an address that commits to its key by a hash
 (`wpkh`, `sh(wpkh)`, `wsh`, `pkh`), never a Taproot one, which shows its key as soon as it is paid.
@@ -111,13 +115,15 @@ limit: past the last one the wallet used, one for each address that holds coins.
 ## 3. Report
 
 Each unspent output of the wallet, its level, and what to do: see [What the levels mean](levels.md).
-Read through a server, the history is partial, and the report says so. It can be saved as JSON and as
-PDF.
+The levels are those of the site: **Key already visible** (`EXPOSED_AT_REST`), **Visible when spent**
+(`EXPOSED_ON_SPEND`) and **Not known** (`UNDETERMINED`), the code being the one the report file and
+the command line write. Read through a server, the history is partial, and the report says so. It can
+be saved as JSON and as PDF.
 
 ![The Report step: 82,000 sats exposed at rest](images/migrate/testnet4-05-report.png)
 
-*The output held on a Taproot address: its key is on the chain, so it is `EXPOSED_AT_REST`, to
-migrate.*
+*The output held on a Taproot address: its key is on the chain, so it is Key already visible
+(`EXPOSED_AT_REST`), to migrate.*
 
 ## 4. Plan
 
@@ -183,10 +189,17 @@ the new address, the old outputs are spent, nothing else moved, and the levels b
 ![The After step: the migration is complete](images/migrate/testnet4-13-after.png)
 
 *Complete: 81,801 sats arrived with one confirmation, the old output is spent. The new output reads
-`UNDETERMINED`, as every output does from a server's partial history; its key is not on the chain.*
+Not known (`UNDETERMINED`), as every output does from a server's partial history; its key is not on
+the chain.*
 
 The output that showed its key is gone; its coins wait at a fresh address, behind a key the chain has
 never shown. The old key stays shown, and the new one will show the day that output is spent.
+
+Read through a public server, the new address answers **Not known**, on the site's address check as
+in the app: that is the expected answer for a new address, as a server sees only part of the
+history, not a sign that the move failed. Moving those coins again would cost a fee and show nothing
+more. Only a reading of the complete history, from a node of your own, can give them **Visible when
+spent** (`EXPOSED_ON_SPEND`).
 
 ## The same on the command line
 

@@ -22,12 +22,13 @@
 //            opened as a policy); the sign step does not show the address to check on the signer;
 //   NEUTRAL   a recovery phrase is still refused before it is read, and never repeated (guard);
 //   INVERSE  drawing the chain step asks no server: only the agreement does (guard);
-//   DERIVED   every level the window explains is one the kit's report gives (guard); RED: the window's
+//   DERIVED   every level the window explains is one the kit's report gives (guard); the
+//            documentation's answer on kept outputs says what happens on the normal path, the public
+//            server (fixed with the site and the guide, lot fix-ux-site-docs); RED: the window's
 //            level names are not the site's; "Exposed on spend" is drawn as a warning; refusals name
 //            options of the command line; the main buttons carry PSBT, base64, BBQR and Txid unexplained;
 //            the plan says a partial history was "accepted by the user", who was asked nothing; the
-//            checks after the move name the levels by their code; the documentation's answer on kept
-//            outputs leaves out the public server, the normal path.
+//            checks after the move name the levels by their code.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -385,11 +386,11 @@ test('BREAKING: a plan opened as the policy says what the file is and which to o
   assert.match(r.error.message, /is a plan|not a policy/i, r.error.message);
 });
 
-// RED (GENANT, documentation). "Why are some outputs kept?" answers "Outputs whose key is not shown
-// (EXPOSED_ON_SPEND) stay where they are", which never happens on the normal path: read through a
-// public server they are UNDETERMINED and moved (What the levels mean says so). Proposed: "Read from
-// your own node in full mode, outputs whose key is not shown (EXPOSED_ON_SPEND) stay. Read through a
-// public server, the same outputs are UNDETERMINED, and the plan moves them too."
+// Finding (GENANT, documentation), fixed. "Why are some outputs kept?" answered "Outputs whose key is
+// not shown (EXPOSED_ON_SPEND) stay where they are", which never happens on the normal path: read
+// through a public server they are UNDETERMINED and moved (What the levels mean says so). Now the
+// answer starts with the public server, where they read Not known (UNDETERMINED) and are moved, then
+// your own node in full mode, where they read Visible when spent (EXPOSED_ON_SPEND) and stay.
 test('DERIVED: the documentation\'s answer on kept outputs says what happens on the normal path', () => {
   const q = readFileSync(join(KIT, 'docs/guide/questions.md'), 'utf8');
   const answer = q.split('## Why are some outputs kept?')[1].split('\n## ')[0];

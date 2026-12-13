@@ -13,7 +13,8 @@
 //
 // Inside a text: `code` (an address, a level, a command), **bold**, and [words](target), where the
 // target is `learn:<slug>` (an article, in the page's own language), `learn:` (the list of articles),
-// `tool` or `tool#<anchor>` (the address check, in the page's own language), or an https:// address.
+// `tool` or `tool#<anchor>` (the address check, in the page's own language), `download` (the download
+// page of the app, in the page's own language), or an https:// address.
 //
 // The English text is the master: every language has the same articles, the same members, the same
 // blocks in the same order, the same targets and the same code in each block, and every command as
@@ -124,7 +125,7 @@ export const plainOf = (text) => inlineParts(text).map((p) => (p.t === 'link' ? 
 
 /** Whether a target is one a page can resolve. */
 export function knownTarget(target, slugs = ARTICLES.map((x) => x.slug)) {
-  if (target === 'learn:' || target === 'tool') return true;
+  if (target === 'learn:' || target === 'tool' || target === 'download') return true;
   if (target.startsWith('learn:')) return slugs.includes(target.slice(6));
   if (target.startsWith('tool#')) return TOOL_ANCHORS.includes(target.slice(5));
   return /^https:\/\/[^\s"<>]+$/.test(target);

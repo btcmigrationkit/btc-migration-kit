@@ -30,7 +30,7 @@ import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
 import { SERVERS, serverOrigins } from './model.js';
 import { checkCensus, loadCensus, renderCensus } from './census.mjs';
-import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, releaseUrl, verifyCommands } from './download.mjs';
+import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
 export const KIT_DIR = join(WEB_DIR, '..');
@@ -186,6 +186,7 @@ export function resolveTarget(target, lang, root) {
   if (target === 'tool') return `${root}${pathOf(lang)}#check`;
   if (target.startsWith('tool#')) return `${root}${pathOf(lang)}${target.slice(4)}`;
   if (target.startsWith('learn:')) return `${root}${learnPath(lang, target.slice(6))}`;
+  if (target === 'download') return `${root}${downloadPath(lang)}`;
   if (target.startsWith('https://')) return target;
   throw new Error(`no page for the target ${target}`);
 }
@@ -469,7 +470,7 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <p class="eyebrow">${escapeHtml(d.nav)}</p>
 <h1>${escapeHtml(d.h1)}</h1>
 <p class="dl-lead">${escapeHtml(d.lead)}</p>
-<ul class="dl-tags"><li>${iconSvg('badge-check', 15)}<span>${said(d.tag_version, { version })}</span></li><li>${iconSvg('code-xml', 15)}<span>${escapeHtml(d.tag_free)}</span></li><li>${iconSvg('monitor', 15)}<span>macOS, Windows, Linux</span></li></ul>
+<ul class="dl-tags"><li>${iconSvg('badge-check', 15)}<span>${said(d.tag_version, { version })}</span></li><li>${iconSvg('code-xml', 15)}<span>${escapeHtml(d.tag_free)}</span></li><li>${iconSvg('monitor', 15)}<span>macOS, Windows, Linux</span></li><li>${iconSvg('languages', 15)}<span>${escapeHtml(d.tag_language)}</span></li></ul>
 </div>
 <section class="dl-sec" id="get" aria-labelledby="get-title">
 <h2 id="get-title">${escapeHtml(d.systems_title)}</h2>
@@ -510,7 +511,7 @@ ${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', 
 <h3 class="dl-h3">${escapeHtml(d.launch_title)}</h3>
 <p>${escapeHtml(d.launch_text)}</p>
 <div class="cmd-cards">
-<div class="cmd-card"><h3>macOS</h3><p>${escapeHtml(d.launch_macos)}</p></div>
+<div class="cmd-card"><h3>macOS</h3><p>${escapeHtml(d.launch_macos)}</p>${commands(macosCommands())}</div>
 <div class="cmd-card"><h3>Windows</h3><p>${escapeHtml(d.launch_windows)}</p></div>
 <div class="cmd-card"><h3>Linux</h3><p>${escapeHtml(d.launch_linux)}</p>${commands(linuxCommands())}</div>
 </div>
