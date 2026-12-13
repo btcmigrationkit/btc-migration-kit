@@ -1,5 +1,54 @@
 # Changelog
 
+## Unreleased
+
+### The site
+
+* **Every page of the site opens with the same header, then with the figures.** The header of
+  btcmigrationkit.com holds the kit's mark, then Check (the address check of the home page), Learn,
+  Docs (docs.btcmigrationkit.com), For custodians and Download, the main action, the page the
+  reader is on marked, then the language button, in the 16 languages; on a phone the five fold into
+  a menu that opens from the keyboard without a script, and in Arabic and Hebrew it runs right to
+  left. Its icons are Lucide's, embedded in the site. Under it, the home page opens with the exposure counters of the
+  whole chain, moved from further down: 7,164,754 BTC behind a key already visible, 35.63% of all
+  bitcoins, large, beside the two other levels, the block and its date above them and the method
+  and source in a disclosure; every other page (download, articles, 404) opens with a band of the
+  same first figure, its share and its block, which leads to that method. Each number is written
+  the way its language writes numbers, from `web/data/exposure-census.json` as before; the download
+  page's own section of the counters gives way to the band. `web/header.test.mjs` (step `web` of
+  `scripts/ci.sh`) holds the header and the figures in five classes; `web/smoke.mjs` lays them out
+  in Chrome (one line at 1280 px, folded on a phone, mirrored in Arabic and Hebrew).
+* **A page for custodians** (`/custodians/`, in the 16 languages): where a custody team that got a
+  mail from the project lands. It sets the problem in the census's figures (7,164,754 BTC, 35.63% of
+  all bitcoins, behind a key the chain already shows), then the custodian mode step by step with a
+  picture of the app at each of its seven steps (cropped from the window's walk, served as WebP files
+  of the site, held to their size and SHA-256), what it holds by design (no wallet key, no
+  connection, nothing outside the policy, a log whose alteration is detectable, a local API), what a
+  custodian would otherwise build beside what exists, the evidence anyone can check (the four audits
+  of 2026-12-13, the public CI, the attested provenance, the code signing policy, the review of BIP
+  362 in the owner's exact words), the offer (a pilot at no cost on a test wallet, ended by the audit
+  of the migration; a sponsored partnership that stays open source), the way to write to the team,
+  who makes the kit, and six questions an institution asks. Its figures are read from their sources
+  when the site is built: the tests the CI runs, counted in the repository, the vectors, the crates
+  published, the audits' public sentences and tests (`web/custody.mjs`). The proof on the main chain
+  is named, not linked, until its page exists; the deploy (`pages.yml`) checks that page before it
+  links it. The header leads to the page beside Download (the header is now 1240 px wide, the
+  language button shows its code under 1240 px and the five buttons fold under 1180 px), and the home
+  page names it under its counters. `web/custody.test.mjs` (step `web`) holds the page in five
+  classes: no client, no certification and no external audit claimed, and the author of BIP 362
+  named only in that one sentence.
+* **Who makes the kit, on the site only.** Under every page's footer, one discreet line names the
+  team behind the authors' wallet, linked to its site, in the 16 languages; the page for custodians
+  says who we are. The names are written once, in `web/authors.mjs`, the one file that
+  `scripts/repo-checks.mjs` lets name the authors' products, in two spellings: the app, the crates,
+  the command line and the documentation stay neutral.
+* **The download page checks a file without alarm.** Its notes that the release is not signed and
+  not audited give way to a section "Verify your download": the SHA-256 sum of the file, the link
+  to `SHA256SUMS` and the three commands, then the provenance GitHub attests for each file, with
+  `gh attestation verify`. The first launch (macOS's Open Anyway and its quarantine command,
+  Windows's SmartScreen, Linux) is folded, closed until asked for, in neutral words; trying a small
+  amount first stays in the guide.
+
 ## 0.1.2 (2026-12-13)
 
 The answers to the three audits of 0.1.1 made on 2026-12-13: a person without a node gets a plan
@@ -89,20 +138,7 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   home page and the download page included, ends its license line with a link named "Code signing
   policy" in each of its 16 languages, to [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) on
   GitHub; `web/page.test.mjs` holds it in five classes.
-* **Every page of the site opens with the same header, then with the figures.** The header of
-  btcmigrationkit.com holds the kit's mark, then Check (the address check of the home page), Learn,
-  Docs (docs.btcmigrationkit.com) and Download, the main action, the page the reader is on marked,
-  then the language button, in the 16 languages; on a phone the four fold into a menu that opens
-  from the keyboard without a script, and in Arabic and Hebrew it runs right to left. Its icons are
-  Lucide's, embedded in the site. Under it, the home page opens with the exposure counters of the
-  whole chain, moved from further down: 7,164,754 BTC behind a key already visible, 35.63% of all
-  bitcoins, large, beside the two other levels, the block and its date above them and the method
-  and source in a disclosure; every other page (download, articles, 404) opens with a band of the
-  same first figure, its share and its block, which leads to that method. Each number is written
-  the way its language writes numbers, from `web/data/exposure-census.json` as before; the download
-  page's own section of the counters gives way to the band. `web/header.test.mjs` (step `web` of
-  `scripts/ci.sh`) holds the header and the figures in five classes; `web/smoke.mjs` lays them out
-  in Chrome (one line at 1280 px, folded on a phone, mirrored in Arabic and Hebrew).
+
 
 ### Fixed
 
