@@ -52,7 +52,8 @@
   it, so the facts cover exactly the scripts the scan looks up). Wallets whose plan fits in their gap
   are read as before, and the migration vectors are unchanged. The app's Chain data step sets the
   gap limit (1 to 1,000, 20 by default) for the reading, the scan and the check after; a plan that
-  still goes past what the server was asked says to raise it.
+  still goes past what the server was asked says to raise it. The WebAssembly module (`wasm/pkg/`)
+  is built again, its scan following the same rule.
 * **An extended public key without its origin is refused before the signer meets it.** A `zpub`
   pasted alone gave a PSBT whose keys named the account key's own fingerprint: a signer that holds
   the seed found none of its keys and signed nothing, and the kit said nothing until the
