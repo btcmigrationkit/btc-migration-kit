@@ -37,6 +37,8 @@
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
 #            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
+#            the second security audit's checks of the workflows' token, tags and scripts and of the
+#            window's rights (scripts/audit2.test.mjs),
 #            a release's text written from its notes, each link absolute at the tag
 #            (scripts/release-body.test.mjs), the release workflow's signing and provenance (every
 #            file attested, each signing step under its settings, the release unchanged without
@@ -105,7 +107,7 @@ step_desktop() {
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {
-    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs &&
+    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/audit2.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs &&
         python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs
 }
 
