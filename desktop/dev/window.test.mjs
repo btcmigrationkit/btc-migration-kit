@@ -27,6 +27,13 @@
 // (NEUTRAL); a transaction the window cannot send names a public server's broadcast page, a node an
 // option (INVERSE); the broadcast pages are the public servers' own, and no text of the window asks
 // for a node or names an option of the command line (DERIVED).
+//
+// And the plan's destination and the gap limit (13/12, fix-journey): from a plain xpub whose coins are
+// on pkh, pkh is proposed on the receive path (PASSING); a descriptor that cannot receive is never
+// proposed, even holding the coins (BREAKING); a wallet with one destination proposes it, as before
+// (NEUTRAL); coins on wpkh make wpkh proposed, pkh coming first only when the coins cannot tell
+// (INVERSE); the gap limit set on the Chain data step is what the facts and the scan read with, from
+// 1 to 1,000 (DERIVED).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -40,7 +47,7 @@ import { args, fileOf } from './serve.mjs';
 import { writeDemo } from './demo.mjs';
 import { ICONS } from '../ui/icons.js';
 import { PUSH_PAGES, count, eventText, utc } from '../ui/app.js';
-import { LEVELS, PUBLIC_SERVERS } from '../ui/personal.js';
+import { LEVELS, PUBLIC_SERVERS, form, gapLimit, p as personal } from '../ui/personal.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT = resolve(HERE, '..', '..');
@@ -297,4 +304,63 @@ test('DERIVED: the broadcast pages are the public servers\' own, regtest has non
   assert.doesNotMatch(code, /[Oo]n your own node|from your node/, 'a node is an option, never the way');
   const native_ = readFileSync(join(HERE, '..', 'src-tauri', 'src', 'personal.rs'), 'utf8') + readFileSync(join(HERE, '..', 'src-tauri', 'src', 'broadcast.rs'), 'utf8');
   assert.doesNotMatch(native_, /--allow-remote|from your own node/);
+});
+
+// ---- The plan's destination and the gap limit (fix-journey) -------------------------------------------
+
+/** The destination the Plan step proposes for these descriptors and the report's outputs. */
+function proposed(descriptors, outputs) {
+  Object.assign(personal, { network: 'regtest', wallet: { descriptors }, report: { value: { outputs } }, form: null });
+  const chosen = form().destination;
+  Object.assign(personal, { wallet: null, report: null, form: null });
+  return chosen;
+}
+const single = (checksum, type, path, destination = true) => ({ checksum, type, path, destination });
+/** A plain xpub read as the window reads it: four types, receive and change; tr never a destination. */
+const plainXpub = () => ['pkh', 'sh-wpkh', 'wpkh', 'tr'].flatMap((t) => ['receive', 'change'].map((path) => single(`${t}-${path}`, t, path, t !== 'tr')));
+const on = (descriptors, checksum, value_sats) => ({ source: { input: descriptors.findIndex((d) => d.checksum === checksum) }, value_sats });
+
+test('PASSING: from a plain xpub whose coins are on pkh, the plan proposes pkh on the receive path', () => {
+  const list = plainXpub();
+  assert.equal(proposed(list, [on(list, 'pkh-change', 50_000), on(list, 'pkh-receive', 10_000)]), 'pkh-receive');
+});
+
+test('BREAKING: a descriptor that cannot receive is never proposed, even when it holds the coins', () => {
+  // A BIP 44 account read with its origin: only pkh can receive; the coins sit on wpkh and tr of the same key.
+  const list = plainXpub().map((d) => ({ ...d, destination: d.type === 'pkh' }));
+  assert.equal(proposed(list, [on(list, 'wpkh-receive', 90_000), on(list, 'tr-receive', 80_000)]), 'pkh-receive');
+  assert.equal(proposed([single('t', 'tr', 'receive', false)], [{ source: { input: 0 }, value_sats: 1 }]), null, 'nothing to propose');
+});
+
+test('NEUTRAL: a wallet with one destination proposes it, whatever the coins, as before', () => {
+  const list = [single('t', 'tr', null, false), single('w', 'wpkh', null)];
+  assert.equal(proposed(list, [on(list, 't', 82_000)]), 'w');
+});
+
+test('INVERSE: coins on wpkh make wpkh proposed; pkh comes first only when the coins cannot tell', () => {
+  const list = plainXpub();
+  assert.equal(proposed(list, [on(list, 'wpkh-change', 70_000), on(list, 'pkh-receive', 20_000)]), 'wpkh-receive');
+  assert.equal(proposed(list, [on(list, 'tr-receive', 70_000)]), 'pkh-receive', 'no coins on a type that can receive: a plain xpub is P2PKH (SLIP-132)');
+});
+
+test('DERIVED: the gap limit set on the Chain data step is what the facts and the scan read with, from 1 to 1,000', () => {
+  const was = personal.gapLimit;
+  try {
+    for (const [given, read] of [['20', 20], ['60', 60], ['1', 1], ['1000', 1000]]) {
+      personal.gapLimit = given;
+      assert.equal(gapLimit(), read);
+    }
+    for (const given of ['0', '1001', '2.5', '', 'twenty']) {
+      personal.gapLimit = given;
+      assert.throws(() => gapLimit(), /The gap limit is a whole number from 1 to 1,000\./, given);
+    }
+  } finally {
+    personal.gapLimit = was;
+  }
+  assert.equal(was, '20', 'twenty by default, as wallets count');
+  const code = readFileSync(join(UI, 'personal.js'), 'utf8');
+  // Every reading of the chain and every scan of the person's wallet passes it: before and after.
+  assert.equal((code.match(/gap_limit: gapLimit\(\)/g) ?? []).length, 4);
+  assert.equal((code.match(/native\('facts'/g) ?? []).length, 2);
+  assert.equal((code.match(/rpc\('scan'/g) ?? []).length, 2);
 });

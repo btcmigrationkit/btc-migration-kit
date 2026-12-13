@@ -10,8 +10,8 @@
 //   BREAKING  RED: the fee rate is a constant (4 sat/vB on Bitcoin), never the server's estimates;
 //             RED: the Plan step does not say that one transaction links every address it spends;
 //             RED: nothing offers to raise the fee of a sent transaction that waits;
-//             RED: the gap limit is fixed at 20, with nothing to raise it;
-//             RED: from a plain xpub, the destination proposed is wpkh whatever the account's path;
+//             the gap limit can be raised (fixed: the Chain data step sets it);
+//             from a plain xpub, the destination proposed is the type the coins are on (fixed);
 //             RED: installing the window asks the person to bypass Gatekeeper or SmartScreen;
 //   NEUTRAL   the window still asks nothing of a public server before the person agrees;
 //   INVERSE   RED (an improvement): the window calls a migration complete after one confirmation,
@@ -86,22 +86,22 @@ test('BREAKING: the window offers to raise the fee of a sent transaction that wa
     assert.ok(offered && said, `RED: offered in the window: ${offered}; said in the guide: ${said}. "Not complete yet" is all a person waiting for days reads`);
 });
 
-// RED. Correction proposed: the window reads the destination's chain as far as the plan needs (or
-// raises the gap limit and reads again when the plan asks for it), and lets the person set the gap
-// limit (Sparrow's "gap limit" setting), passed to the facts and to the scan. Vectors: unchanged.
+// Fixed (B1): the facts and the scan read every chain as far as the plan needs (bmk-scan
+// derivation_reach), and the Chain data step sets the gap limit (Sparrow's "gap limit" setting),
+// passed to the facts and to the scan. Vectors: unchanged.
 test('BREAKING: the window can read a wallet past twenty unused addresses', () => {
     const fixed = /pub const GAP_LIMIT: u32 = 20;/.test(NATIVE) && (NATIVE.match(/gap_limit: GAP_LIMIT/g) ?? []).length >= 2;
     const passed = /gap_limit/.test(body('readFacts') + body('scan'));
     assert.ok(
         !fixed || passed,
-        'RED: the gap limit is 20 and nothing changes it: coins past twenty unused addresses are never seen, and a wallet with more than about twenty addresses to move, or whose change chain is used further than its receive chain, gets no plan',
+        'the gap limit is 20 and nothing changes it: coins past twenty unused addresses are never seen, and a wallet with more than about twenty addresses to move, or whose change chain is used further than its receive chain, gets no plan',
     );
 });
 
-// RED. Correction proposed: from a plain xpub (no script type in its version), the window proposes
-// as destination the script type the wallet's coins are on, or the one the key origin's purpose
-// names (44: pkh, 49: sh(wpkh), 84: wpkh), and asks the person to choose when it cannot tell; bmk plan
-// refuses a destination whose origin's purpose is another script type's (the Rust case
+// Fixed (B3): from a plain xpub (no script type in its version), the window proposes as destination
+// the script type the wallet's coins are on, then, when they cannot tell, a plain xpub's own (pkh,
+// SLIP-132); it offers no destination whose origin's purpose names another type (44: pkh, 49:
+// sh(wpkh), 84: wpkh), and bmk plan refuses one (the Rust case
 // breaking_a_destination_of_another_script_type_than_its_account_s_path_is_refused_or_named).
 test('BREAKING: from a plain xpub, the window proposes as destination the script type the coins are on', () => {
     const order = JSON.parse(/const order = (\[[^\]]+\]);/.exec(body('form'))[1].replace(/'/g, '"'));
@@ -112,7 +112,7 @@ test('BREAKING: from a plain xpub, the window proposes as destination the script
     assert.equal(
         proposed,
         'pkh',
-        `RED: the window proposes ${proposed} on the BIP 44 account's own path: the coins land where the person's wallet does not look and a standard restore of the seed does not scan`,
+        `the window proposes ${proposed} on the BIP 44 account's own path: the coins land where the person's wallet does not look and a standard restore of the seed does not scan`,
     );
 });
 
@@ -150,7 +150,8 @@ test('DERIVED: the window\'s default signer is Coldcard Q, which gives back a fi
     // Its answer goes to the API's finalize as text: a PSBT is read, a transaction is refused
     // (crates/bmk-ops/tests/audit_gaps_answers.rs, RED there).
     assert.match(body('finalizePage'), /rpc\('finalize'/);
-    // And the wallet field invites an extended public key, which carries no origin by itself
-    // (crates/bmk-sources/tests/audit_gaps_journey.rs, the case without origin, RED there).
+    // And the wallet field invites an extended public key, which carries no origin by itself: one
+    // without its origin is refused when the wallet is read, with what to paste instead (fixed,
+    // B2: crates/bmk-sources/tests/audit_gaps_journey.rs and desktop/src-tauri/tests/personal.rs).
     assert.match(body('walletPage'), /an extended public key \(xpub, zpub, tpub\.\.\.\)/);
 });

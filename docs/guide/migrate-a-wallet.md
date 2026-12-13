@@ -20,7 +20,9 @@ test walk, on test data.
 * **Your wallet's public data**: an output descriptor, an extended public key (`xpub`, `zpub`), the
   export of Bitcoin Core (`listdescriptors`) or of a Coldcard (its generic JSON export), or a list of
   addresses. Your wallet software shows them: Sparrow in the settings of the wallet, Bitcoin Core
-  with `listdescriptors`, a Coldcard in its export menu.
+  with `listdescriptors`, a Coldcard in its export menu. An extended public key goes with its
+  origin, the `[fingerprint/path]` your wallet writes before it (as in `[d34db33f/84h/0h/0h]zpub...`):
+  the descriptor your wallet exports carries it.
 * **Your signer**: the device or the software that holds the keys. It signs; the app never does.
 
 Never type a recovery phrase or a private key into the app: it refuses them, and needs neither.
@@ -44,6 +46,15 @@ and which of them can receive the migrated coins: an address that commits to its
 
 *The testnet4 wallet: a Taproot descriptor, which held the coins, and a SegWit (`wpkh`) one of the
 same wallet, which can receive them.*
+
+An extended public key pasted alone, without its origin (a `zpub` copied from a wallet's screen), is
+refused too, with what to paste instead: your signer finds its keys by the master fingerprint and the
+path, and without them it would sign nothing. Paste the wallet's descriptor, or write the origin
+before the key.
+
+A descriptor whose path names another script type than its own (a `wpkh` descriptor on a BIP 44
+path, `m/44h/...`, read from a plain `xpub`) is read and scanned, but cannot receive: your wallet and
+a restore of your recovery phrase do not look for that type there.
 
 A recovery phrase or a private key is refused at once: the field is emptied, nothing of it is kept,
 and it is never shown back.
@@ -87,6 +98,12 @@ folded under **Details**.
 Or **A facts file**, written by `bmk-facts` on the command line, for example from a Bitcoin Core node
 of your own in its `full` mode, the only one that reads the complete history.
 
+**Gap limit**, under the source: how many unused addresses in a row the app reads past the last used
+one, on each chain. 20 by default, as most wallets count. If your wallet left more addresses unused
+in a row (Sparrow and Electrum call this setting the gap limit too), raise it to what your wallet
+uses, up to 1,000, and read the chain again. The new addresses of the plan are read whatever the gap
+limit: past the last one the wallet used, one for each address that holds coins.
+
 ![A facts file opened and scanned](images/migrate/migrate-06-chain-file-read.png)
 
 *A facts file written by `bmk-facts`, opened and scanned on this computer.*
@@ -105,7 +122,9 @@ migrate.*
 ## 4. Plan
 
 Where the coins go: a fresh address of your own wallet, at the fee rate you set, and never more than
-the most you allow for one transaction. The plan moves what the report says to move, every output of
+the most you allow for one transaction. The app proposes a receive address of the script type that
+holds most of your coins, so that your wallet sees them where it looks; choose another descriptor
+that can receive if you prefer. The plan moves what the report says to move, every output of
 one address together, and lists what it keeps, and why.
 
 The app checks that the new address is fresh by the server's index: the server was asked about every

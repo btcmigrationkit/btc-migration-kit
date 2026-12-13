@@ -534,3 +534,169 @@ fn derived_an_extended_key_splits_into_its_paths_the_report_pdf_is_the_kit_s_and
         }
     }
 }
+
+// ---- B1 to B3 in the window (lot fix-journey) ------------------------------------------------------
+//
+//   PASSING   the window reads with the gap limit the person sets: coins past twenty unused addresses
+//             are seen;
+//   BREAKING  a gap limit out of 1 to 1,000 is refused before any server is asked; an account key
+//             without its origin (a vpub, a tpub, a descriptor) is refused when the wallet is read, in
+//             plain words, with what to paste instead, and never repeated;
+//   NEUTRAL   without a gap limit, the window reads twenty, as before;
+//   INVERSE   with its origin, the same key is read, and only its path's script type can receive;
+//   DERIVED   a wallet with more addresses to move than the gap limit gets its plan through the window.
+
+/// The account key at `path` of `seed`, its origin written `[fingerprint/path]`.
+fn account_of(seed: u8, path: &str) -> (String, Xpub) {
+    let secp = Secp256k1::new();
+    let m = xpriv(seed);
+    let p = bitcoin::bip32::DerivationPath::from_str(&format!("m/{path}")).expect("path");
+    (format!("[{}/{path}]", m.fingerprint(&secp)), Xpub::from_priv(&secp, &m.derive_priv(&secp, &p).expect("derive")))
+}
+
+/// The same key with the SLIP-132 version of a testnet BIP 84 key (vpub).
+fn vpub(x: &Xpub) -> String {
+    let mut data = x.encode().to_vec();
+    data[..4].copy_from_slice(&[0x04, 0x5f, 0x1c, 0xf6]);
+    bitcoin::base58::encode_check(&data)
+}
+
+fn facts_with(
+    w: &tauri::WebviewWindow<MockRuntime>,
+    url: &str,
+    descriptors: &[String],
+    gap: Value,
+) -> Result<Value, Value> {
+    native(
+        w,
+        "facts",
+        json!({ "network": "regtest", "descriptors": descriptors, "source": { "kind": "esplora", "address": url },
+                "allow_remote": false, "gap_limit": gap }),
+    )
+}
+
+fn utxos_of(facts: &Value) -> usize {
+    let v: Value = serde_json::from_str(facts["facts"].as_str().expect("facts")).expect("JSON");
+    v["utxos"].as_array().expect("utxos").len()
+}
+
+#[test]
+fn passing_the_window_reads_with_the_gap_limit_the_person_sets() {
+    let (_app, w) = window();
+    let f = fake();
+    f.chain.lock().expect("chain").blocks.push(vec![coinbase(3, vec![(script(&wpkh(), 25), 40_000)])]);
+    let descriptors = wallet_of(&w);
+    let at_20 = facts_with(&w, &f.url, &descriptors, json!(20)).expect("facts");
+    assert_eq!(utxos_of(&at_20), 1, "index 25 is past twenty unused addresses: only the Taproot output");
+    let at_30 = facts_with(&w, &f.url, &descriptors, json!(30)).expect("facts");
+    assert_eq!(utxos_of(&at_30), 2, "seen with a gap limit of 30");
+}
+
+#[test]
+fn breaking_a_gap_limit_out_of_bounds_and_an_account_key_without_its_origin_are_refused_with_what_to_do() {
+    let (_app, w) = window();
+    let f = fake();
+    let descriptors = vec![tr()];
+    for gap in [json!(0), json!(1001), json!("30"), json!(2.5), json!(-1)] {
+        let e = facts_with(&w, &f.url, &descriptors, gap.clone()).expect_err("refused");
+        assert_eq!(e["kind"], "usage", "{gap}: {e}");
+        assert!(e["message"].as_str().expect("m").contains("from 1 to 1000"), "{e}");
+    }
+    assert!(f.log.lock().expect("log").is_empty(), "no server asked");
+    let (_, x) = account_of(WALLET, "84h/1h/0h");
+    for text in [vpub(&x), x.to_string(), format!("wpkh({x}/0/*)"), format!("wpkh({x}/<0;1>/*)")] {
+        let e = native(&w, "wallet", json!({ "network": "regtest", "text": text, "files": [] })).expect_err("refused");
+        assert_eq!(e["kind"], "input", "{e}");
+        let m = e["message"].as_str().expect("message");
+        for words in ["pasted line 1", "without its origin", "would sign nothing", "descriptor", "listdescriptors"] {
+            assert!(m.contains(words), "{words}: {m}");
+        }
+        assert!(!m.contains(&x.to_string()[4..24]) && !m.contains(&vpub(&x)[4..24]), "never repeated: {m}");
+    }
+}
+
+#[test]
+fn neutral_without_a_gap_limit_the_window_reads_twenty_as_before() {
+    let (_app, w) = window();
+    let f = fake();
+    let descriptors = wallet_of(&w);
+    let none = read_facts(&w, &f.url, &descriptors, false).expect("facts");
+    let twenty = facts_with(&w, &f.url, &descriptors, json!(20)).expect("facts");
+    assert_eq!(none["facts"], twenty["facts"]);
+    let v: Value = serde_json::from_str(none["facts"].as_str().expect("facts")).expect("JSON");
+    assert_eq!(
+        v["provenance"]["scripts_asked"].as_u64().expect("asked")
+            - v["provenance"]["neighbour_scripts_asked"].as_u64().expect("n"),
+        41,
+        "Taproot used at 0: 21 scripts; wpkh unused: 20"
+    );
+}
+
+#[test]
+fn inverse_with_its_origin_the_same_key_is_read_and_only_its_path_s_type_can_receive() {
+    let (_app, w) = window();
+    let (origin, x) = account_of(WALLET, "44h/1h/0h");
+    let r = native(&w, "wallet", json!({ "network": "regtest", "text": format!("{origin}{x}"), "files": [] }))
+        .expect("read with its origin");
+    let list = r["descriptors"].as_array().expect("list");
+    assert_eq!(list.len(), 8, "four script types, receive and change");
+    for d in list {
+        assert_eq!(d["destination"] == true, d["type"] == "pkh", "{}: a BIP 44 account receives on pkh", d["type"]);
+        // The page says why: the path, and the type it names.
+        let off = d["type"] != "pkh";
+        assert_eq!(d["off_path"] == "m/44h/1h/0h" && d["path_type"] == "pkh", off, "{d}");
+    }
+    let (origin, x) = account_of(WALLET, "84h/1h/0h");
+    let r = native(&w, "wallet", json!({ "network": "regtest", "text": format!("{origin}{}", vpub(&x)), "files": [] }))
+        .expect("a vpub with its origin");
+    let list = r["descriptors"].as_array().expect("list");
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|d| d["type"] == "wpkh" && d["destination"] == true));
+}
+
+#[test]
+fn derived_a_wallet_with_more_addresses_to_move_than_the_gap_limit_gets_its_plan_through_the_window() {
+    let (_app, w) = window();
+    let f = fake();
+    let (origin, x) = account_of(WALLET, "84h/1h/0h");
+    let (receive, change) = (format!("wpkh({origin}{x}/0/*)"), format!("wpkh({origin}{x}/1/*)"));
+    f.chain
+        .lock()
+        .expect("chain")
+        .blocks
+        .push(vec![coinbase(3, (0..22).map(|i| (script(&receive, i), 20_000)).collect())]);
+    let r =
+        native(&w, "wallet", json!({ "network": "regtest", "text": format!("{receive}\n{change}\n"), "files": [] }))
+            .expect("wallet");
+    let descriptors: Vec<String> = r["descriptors"]
+        .as_array()
+        .expect("l")
+        .iter()
+        .map(|d| d["descriptor"].as_str().expect("d").to_string())
+        .collect();
+    let facts = read_facts(&w, &f.url, &descriptors, false).expect("facts");
+    let facts_text = facts["facts"].as_str().expect("facts").to_string();
+    let report = scan(&w, &descriptors, &facts_text);
+    let plan = rpc(
+        &w,
+        "plan",
+        json!({ "network": "regtest", "report": report, "facts": facts_text, "descriptors": descriptors,
+                "destination": descriptors[0], "fee_rate": 2, "max_fee": 20000, "accept_partial_history": true }),
+    )
+    .expect("plan");
+    let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
+    let indexes: Vec<u64> = p["transactions"][0]["outputs"]
+        .as_array()
+        .expect("o")
+        .iter()
+        .map(|o| o["index"].as_u64().expect("i"))
+        .collect();
+    assert_eq!(indexes, (22..44).collect::<Vec<u64>>());
+    // The previous transactions, from the facts, as the page takes them.
+    let v: Value = serde_json::from_str(&facts_text).expect("JSON");
+    let prev: Vec<&str> =
+        v["transactions"].as_array().expect("t").iter().map(|t| t["hex"].as_str().expect("hex")).collect();
+    let psbt = rpc(&w, "psbt", json!({ "plan": plan["plan"], "prev_txs": prev.join("\n"), "signer": "coldcard-q" }))
+        .expect("psbt");
+    assert_eq!(psbt["psbts"][0]["inputs"], 22);
+}
