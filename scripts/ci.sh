@@ -37,6 +37,8 @@
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
 #            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
+#            a release's text written from its notes, each link absolute at the tag
+#            (scripts/release-body.test.mjs),
 #            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), and the tree
 #            of the documentation site written from docs/ (scripts/publish-docs.test.mjs)
 set -u -o pipefail
@@ -100,7 +102,7 @@ step_desktop() {
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {
-    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs &&
+    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs &&
         python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs
 }
 

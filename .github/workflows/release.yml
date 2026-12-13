@@ -37,6 +37,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ env.TAG }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
       - id: version
         name: The tag's version is the kit's and the window's
         run: |
@@ -46,11 +49,18 @@ jobs:
           grep -qx "version = \"$V\"" desktop/src-tauri/Cargo.toml || { echo "desktop/src-tauri/Cargo.toml is not version $V" >&2; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: Create the draft release, unless it exists
+        # The notes' relative links lead nowhere on the release's page: scripts/release-body.mjs makes
+        # each one absolute at the tag, and stops the release on a link to nothing.
         run: |
           V="${TAG#v}"
           NOTES="docs/release-notes-$V.md"
           [ -f "$NOTES" ] || NOTES=CHANGELOG.md
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "btc-migration-kit $V" --notes-file "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "the release $TAG exists: its text is left as it is"
+          else
+            node scripts/release-body.mjs "$NOTES" "$TAG" > "$RUNNER_TEMP/release-body.md"
+            gh release create "$TAG" --draft --verify-tag --title "btc-migration-kit $V" --notes-file "$RUNNER_TEMP/release-body.md"
+          fi
 
   cli:
     name: command line, ${{ matrix.target }}

@@ -32,7 +32,8 @@ builds are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later
    of `desktop/src-tauri/Cargo.toml` (its `tauri.conf.json` states none). `scripts/ci.sh` passes.
 2. The commit is tagged `vX.Y.Z` and the tag pushed. `.github/workflows/release.yml` then:
    * checks that the tag's version is the kit's and the window's, and makes a draft release with the
-     release notes;
+     release notes, each relative link made absolute at the tag by `scripts/release-body.mjs` (a
+     release's page is not a file of the repository; a link to nothing stops the release);
    * builds the command line for the four targets (`cargo build --locked --release`), on macOS,
      Linux and Windows runners, and attaches each archive;
    * builds the window with Tauri's command line (`cargo tauri build`, version pinned in the
