@@ -1,0 +1,235 @@
+# bmk
+
+`bmk` reads local files only: it opens no network connection and runs no other program. It scans
+a wallet, writes the report's PDF, plans the migration, writes the PSBTs, verifies the signers'
+answers and checks the result once confirmed. Each section below holds the help the command prints
+(`bmk <command> --help`), as this version of `bmk` prints it, then what to know beyond it.
+
+Every command that writes a file writes it whole or not at all. Error messages are fixed texts that
+name the input and at most a position in it; they never repeat what you gave.
+
+## `bmk`
+
+```text
+Classifies Bitcoin outputs under BIP 362 (output public key exposure). Offline: reads local files only.
+
+Usage: bmk <COMMAND>
+
+Commands:
+  scan        Classify the unspent outputs of descriptors, extended public keys or address lists
+  vectors     Run the BIP 362 test vectors
+  report-pdf  Write the PDF of a report (the same report always gives the same bytes; a report whose digest does not match is refused)
+  plan        Plan the migration of the exposed outputs of a report to fresh hash-committed destinations
+  psbt        Write the PSBT of each transaction of a plan for a signer, with its QR parts
+  finalize    Verify the signers' answers and hold the finalized transaction to the plan before broadcast
+  after       Verify on chain, from a report before and a report after, that the migration happened
+  help        Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+
+Exit codes: 0 report written, 1 internal error, 2 usage error, 3 input refused, 4 facts refused or for another network, 5 report not written, 6 a test vector failed, 7 a check before or after broadcast failed.
+```
+
+The order of a migration: `bmk-facts` writes the facts, `bmk scan` the report, `bmk plan` the plan,
+`bmk psbt` the PSBTs, your signer signs, `bmk finalize` the transaction, you broadcast it, then
+`bmk-facts` and `bmk scan` again and `bmk after`.
+
+## `bmk scan`
+
+```text
+Classify the unspent outputs of descriptors, extended public keys or address lists
+
+Usage: bmk scan [OPTIONS] --facts <PATH> --network <NETWORK>
+
+Options:
+      --facts <PATH>             Chain facts file (format chain-facts/1, see docs/FACTS-FORMAT.md)
+      --network <NETWORK>        Network: bitcoin, testnet, testnet4, signet or regtest
+      --descriptor <DESCRIPTOR>  A public output descriptor (repeatable)
+      --descriptor-file <PATH>   A file of descriptors, one per line, or Bitcoin Core listdescriptors output (repeatable)
+      --xpub <KEY>               An extended public key, BIP 32 or SLIP-132, optionally with a [fingerprint/path] origin (repeatable)
+      --addresses <PATH>         A file of addresses, one per line (repeatable)
+      --gap-limit <N>            Consecutive unused scripts to derive past the last used one, per ranged descriptor (1 to 100000) [default: 20]
+      --disclosed-xpub <KEY>     Declare an extended public key as given to a third party (repeatable)
+      --signed-message <PATH>    Declare a published BIP 137 signed message, armored (repeatable)
+      --out <PATH>               Where to write the JSON report; standard output when absent or "-"
+  -h, --help                     Print help
+```
+
+Give the wallet the same way you gave it to `bmk-facts`: the facts cover the scripts it derived, up
+to the same gap limit. `--descriptor-file` reads one descriptor per line, Bitcoin Core's
+`listdescriptors` output, a Coldcard generic export or a Coldcard multisig setup file. A plain
+`xpub` is scanned as the four usual single-key types; a `zpub` or a `ypub` as its own.
+
+```
+bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json
+bmk scan --network bitcoin --facts facts.json --descriptor-file wallet.json --disclosed-xpub zpub... --out report.json
+```
+
+A short summary goes to standard error: the facts' tip and history, then the outputs and sats per
+level. The report ([its schema](../../../schema/exposure-report-1.schema.json))
+gives each output its level, its action and the evidence behind it, and ends with its own digest,
+which every later command checks. `--disclosed-xpub` and `--signed-message` mark the outputs they
+concern without changing their level.
+
+## `bmk report-pdf`
+
+```text
+Write the PDF of a report (the same report always gives the same bytes; a report whose digest does not match is refused)
+
+Usage: bmk report-pdf --report <PATH> --out <PATH>
+
+Options:
+      --report <PATH>  The JSON report written by `bmk scan`
+      --out <PATH>     Where to write the PDF
+  -h, --help           Print help
+```
+
+```
+bmk report-pdf --report report.json --out report.pdf
+```
+
+## `bmk plan`
+
+```text
+Plan the migration of the exposed outputs of a report to fresh hash-committed destinations
+
+Usage: bmk plan [OPTIONS] --report <PATH> --facts <PATH> --network <NETWORK> --destination <DESCRIPTOR> --fee-rate <SAT_PER_VB> --max-fee <SATS> --out <PATH>
+
+Options:
+      --report <PATH>             The JSON report `bmk scan` wrote for the wallet (its digest is checked)
+      --facts <PATH>              The chain facts that report was computed from; a complete history proves a destination fresh
+      --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
+      --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)
+      --destination <DESCRIPTOR>  The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that the same scan derived. tr() is refused
+      --fee-rate <SAT_PER_VB>     The fee rate, in sat/vB
+      --max-fee <SATS>            The most one transaction may pay, in sats
+      --per-cluster               One transaction per BIP 329 cluster, instead of one for every output
+      --include-small             Move outputs of 1,000 sats or less too (they may carry an inscription or a rune)
+      --labels <PATH>             BIP 329 labels (JSON lines): the label of an address or of an output is its cluster
+      --out <PATH>                Where to write the plan (JSON)
+  -h, --help                      Print help
+```
+
+What moves: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output of one script
+together. What stays: outputs at `EXPOSED_ON_SPEND`, outputs of 1,000 sats or less unless
+`--include-small`, and outputs no descriptor derives. Each migrated script gets its own fresh index
+of the destination. The plan is a JSON file with its own digest; every later step refuses a plan
+that was changed.
+
+```
+bmk plan --report report.json --facts facts.json --network bitcoin \
+  --descriptor 'wpkh([fp/84h/0h/0h]xpub.../<0;1>/*)' \
+  --destination 'wpkh([fp/84h/0h/1h]xpub.../0/*)' --fee-rate 4 --max-fee 20000 --out plan.json
+```
+
+The destination is one ranged descriptor with one derivation path (not `<0;1>`), given to the same
+scan as the wallet, so that the facts cover its window.
+
+## `bmk psbt`
+
+```text
+Write the PSBT of each transaction of a plan for a signer, with its QR parts
+
+Usage: bmk psbt [OPTIONS] --plan <PATH> --signer <NAME> --out-dir <PATH>
+
+Options:
+      --plan <PATH>       The plan written by `bmk plan`
+      --prev-txs <PATH>   The full previous transactions of the plan's inputs, one hex transaction per line (from the person's node: `bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one needs its own: a signer proves the amount of a segwit v0 input only with it
+      --signer <NAME>     The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow or bitcoin-core. It decides the PSBT version and the QR code written
+      --out-dir <PATH>    The directory to write tx-N.psbt (binary), tx-N.psbt.txt (base64) and the QR parts in
+      --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
+      --approvals <PATH>  The approvals of the policy and of the plan (lines written by bmk-custody approve)
+      --log <PATH>        The custodian's audit log: each check and each step is appended to it
+  -h, --help              Print help
+```
+
+The previous transactions come from the same server as the facts, or from your node: see
+[Migrating your outputs](../../MIGRATING.md). With `--policy`,
+`--approvals` and `--log`, nothing is written unless the plan holds to the custodian's policy
+([Custodian mode](../../CUSTODY.md)).
+
+```
+bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
+```
+
+| `--signer` | What it reads |
+| --- | --- |
+| `coldcard-q`, `krux` | BBQr parts (`tx-N.bbqr.txt`) |
+| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
+| `coldcard-mk4`, `bitcoin-core` | the file |
+
+## `bmk finalize`
+
+```text
+Verify the signers' answers and hold the finalized transaction to the plan before broadcast
+
+Usage: bmk finalize [OPTIONS] --plan <PATH> --psbt <PATH> --out <PATH>
+
+Options:
+      --plan <PATH>       The plan written by `bmk plan`
+      --transaction <N>   Which transaction of the plan (tx-N) [default: 0]
+      --psbt <PATH>       The PSBT `bmk psbt` wrote for it (tx-N.psbt)
+      --answer <PATH>     A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, or UR or BBQr parts one per line
+      --out <PATH>        Where to write the finalized transaction (hex), for `testmempoolaccept` then broadcast
+      --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
+      --approvals <PATH>  The approvals of the policy and of the plan (lines written by bmk-custody approve)
+      --log <PATH>        The custodian's audit log: each check and each step is appended to it
+  -h, --help              Print help
+```
+
+Only the signatures of an answer are kept, each verified against a sighash the kit computes from
+the plan; the transaction is then held to the plan (inputs, sequences, outputs, fee under the cap,
+and the txid the plan fixed when every input is segwit). Any difference refuses it, and nothing is
+written. Give the signer's answer **before** it is finalized: an answer whose inputs carry only a
+final witness, as Bitcoin Core writes when asked to finalize, has no signature left to verify.
+
+```
+bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
+```
+
+## `bmk after`
+
+```text
+Verify on chain, from a report before and a report after, that the migration happened
+
+Usage: bmk after [OPTIONS] --plan <PATH> --before <PATH> --after <PATH>
+
+Options:
+      --plan <PATH>            The plan written by `bmk plan`
+      --before <PATH>          The report `bmk scan` wrote before the migration (the one the plan was made from)
+      --after <PATH>           A report `bmk scan` wrote after the migration's transactions confirmed
+      --min-confirmations <N>  The confirmations each planned output needs [default: 6]
+  -h, --help                   Print help
+```
+
+Read the facts again once the transactions have confirmations, scan the same wallet, then:
+
+```
+bmk after --plan plan.json --before report.json --after report-after.json --min-confirmations 6
+```
+
+One line per check (`ok` or not), then the outputs and sats per level before and after. A payment
+to a script the plan migrated raises an alert: that address shows its key, move what it receives
+too.
+
+## `bmk vectors`
+
+```text
+Run the BIP 362 test vectors
+
+Usage: bmk vectors [OPTIONS]
+
+Options:
+      --reference <PATH>  Path to test_vectors.json of the BIP 362 reference implementation
+  -h, --help              Print help
+```
+
+Without `--reference`, it runs the vectors of the BIP 362 text and the 145 vectors of the reference
+implementation that the program carries, and says how many ran and failed: a quick check of a
+download or a build.
+
+```
+bmk vectors
+```

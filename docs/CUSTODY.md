@@ -117,8 +117,9 @@ it, it writes nothing.
 
 ## 7. The window
 
-The same steps in a desktop window, for a custodian who would rather not type them
-([desktop/README.md](../desktop/README.md) says how to build and run it):
+The same steps in a desktop window, for a custodian who would rather not type them: see
+[Custodian mode in the window](guide/custodian-mode.md), with a picture of each step
+([desktop/README.md](../desktop/README.md) says how to build and run it from source):
 
 1. **Policy**: the policy file and the approvals; its limits, hours, destinations and approvers,
    and who signed it.

@@ -1,9 +1,14 @@
 # Migrating your outputs
 
 This guide takes you from a report of `bmk scan` (see [GUIDE.md](GUIDE.md)) to outputs moved to
-fresh addresses and checked on chain. The kit plans the transactions, writes them unsigned for your
-own signer, checks what the signer returns, and checks the result once confirmed. It never holds a
-key, never signs, and never broadcasts: you sign on your signer and broadcast from your own node.
+fresh addresses and checked on chain, on the command line. The kit plans the transactions, writes
+them unsigned for your own signer, checks what the signer returns, and checks the result once
+confirmed. It never holds a key and never signs: you sign on your signer. Nothing to install but the
+kit: the chain is read through a public server, the Esplora of mempool.space by default, which sees
+your wallet's addresses; a node of your own is an option, for privacy. The command line never
+broadcasts: you send the transaction through that server, or from your node. The app
+([Migrate a wallet](guide/migrate-a-wallet.md)) takes you through the same steps, and sends the
+transaction for you once you confirm.
 
 Moving an output to a fresh address puts it behind a key the chain has never shown: until it is
 spent, the chain shows only a hash of that key. What this does not do: the old key stays shown, and
@@ -11,25 +16,47 @@ the fresh address shows its own key the day it is spent.
 
 ## 1. What you need
 
-* The report of your wallet, and the facts file it was read from, with a **complete** history
-  (`bmk-facts full`): a destination can be proven fresh only from the whole chain.
+* The report of your wallet, and the facts file it was read from: by default from a public server
+  (`bmk-facts esplora`, below), or from a server or a node of your own. The plan proves each
+  destination fresh from those facts (see below).
 * A destination: a ranged descriptor of your wallet that hides its key behind a hash (`wpkh`,
   `sh(wpkh)`, `wsh`, `sh(wsh)` or `pkh`), scanned in the same report so that the facts cover its
   window. `tr()` is refused: a Taproot output shows its key as soon as it is paid.
-* The full previous transaction of each output to move, from your node
-  (`bitcoin-cli getrawtransaction TXID`), except for Taproot outputs: a signer proves each amount
-  with it.
+* The full previous transaction of each output to move, except for Taproot outputs: a signer proves
+  each amount with it. The same server gives it (section 3); so does a node of your own.
 
 ## 2. Plan
 
+Read the facts from the public server, then scan the same wallet, each descriptor given on its own
+(the destination too):
+
 ```
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin \
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --out facts.json
 bmk scan --network bitcoin --facts facts.json \
-  --descriptor 'wpkh([fp/84h/0h/0h]xpub.../<0;1>/*)' \
-  --descriptor 'wpkh([fp/84h/0h/1h]xpub.../0/*)' --out report.json
-bmk plan --report report.json --facts facts.json --network bitcoin \
-  --descriptor 'wpkh([fp/84h/0h/0h]xpub.../<0;1>/*)' \
-  --destination 'wpkh([fp/84h/0h/1h]xpub.../0/*)' --fee-rate 4 --max-fee 20000 --out plan.json
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --out report.json
 ```
+
+The server sees the addresses of the wallet and can link them (`--allow-remote` says you accept
+that). Then the plan:
+
+```
+bmk plan --report report.json --facts facts.json --network bitcoin \
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' \
+  --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 4 --max-fee 20000 --out plan.json
+```
+
+How the destination is proven fresh depends on the facts. A server's facts hold a partial history:
+the plan takes the server's index as proof when you add `--accept-partial-history`, and only when the
+server was asked about each script of the wallet and its neighbour scripts, about exactly the
+scripts the scan derived, and no extended public key of the destination was declared disclosed. The
+destination index is then past every index the wallet used, and neither its address, nor another
+form of its key, nor the key itself, appears in a transaction the server listed. The risk you accept:
+a server can leave a transaction out, so the destination is new as far as that server knows. The
+plan records which proof it used. Facts read from a node of your own in the `full` mode hold the
+complete history: the destination is then checked against the whole chain, with no option to add.
 
 What moves and in what order: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output
 of one script together (spending one shows the key of the others). What stays: outputs at
@@ -47,12 +74,16 @@ before going on: the outputs moved, the outputs kept and why, each fee.
 ## 3. Write the PSBTs for your signer
 
 ```
+for t in $(jq -r '.transactions[].inputs[].outpoint | split(":")[0]' plan.json | sort -u); do
+  curl -s "https://mempool.space/api/tx/$t/hex"; echo
+done > prev.txt
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
 ```
 
-`prev.txt` holds the previous transactions, one hex transaction per line. For each transaction of
-the plan, `psbt/` receives `tx-N.psbt` (binary), `tx-N.psbt.txt` (base64) and, for a signer that
-reads QR codes, the parts to show it:
+`prev.txt` holds the previous transactions, one hex transaction per line, here read from the same
+server (with a node of your own, `bitcoin-cli getrawtransaction` gives each one). For each
+transaction of the plan, `psbt/` receives `tx-N.psbt` (binary), `tx-N.psbt.txt` (base64) and, for a
+signer that reads QR codes, the parts to show it:
 
 | `--signer` | What it reads |
 | --- | --- |
@@ -68,7 +99,9 @@ not yet tried on the devices themselves.
 ## 4. Sign, then finalize
 
 Sign `tx-N.psbt` on your signer, and bring its answer back: a file, base64, hex, or the UR or BBQr
-parts it shows, one per line. Then:
+parts it shows, one per line. Give the answer as the signer wrote it, before any finalization:
+Bitcoin Core, for one, finalizes unless asked not to (`walletprocesspsbt` with `finalize=false`),
+and a finalized answer keeps no signature for the kit to verify. Then:
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
@@ -80,7 +113,16 @@ held to the plan: its inputs, sequences and outputs are the plan's, its fee is u
 when every input is segwit, its txid is the one the plan fixed before signing. Any difference
 refuses it, and nothing is written.
 
-## 5. Broadcast from your own node
+## 5. Broadcast
+
+Send the transaction through the same server: it answers with the transaction's id.
+
+```
+curl -s --data "$(cat tx.hex)" https://mempool.space/api/tx
+```
+
+The page [mempool.space/tx/push](https://mempool.space/tx/push) takes the same hex, pasted. From a
+node of your own, test it first, then send it:
 
 ```
 bitcoin-cli testmempoolaccept "[\"$(cat tx.hex)\"]"
@@ -89,7 +131,8 @@ bitcoin-cli sendrawtransaction "$(cat tx.hex)"
 
 ## 6. Check after the migration
 
-Once the transactions have confirmations, read the facts again, scan the same wallet, and compare:
+Once the transactions have confirmations, read the facts again from the same source, scan the same
+wallet, and compare:
 
 ```
 bmk after --plan plan.json --before report.json --after report-after.json --min-confirmations 6
@@ -101,7 +144,7 @@ totals per level before and after, and raises an alert for any payment to a scri
 migrated: that address shows its key, move what it receives too. Run it again later to watch those
 scripts.
 
-## Trying it without a node
+## Trying it on test data
 
 The kit's end-to-end vectors ([vectors/migration/](../vectors/migration/README.md)) hold thirteen
 complete migrations on synthetic facts with test keys, each step's inputs and outputs: replay one by

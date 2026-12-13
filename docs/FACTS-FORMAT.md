@@ -4,9 +4,9 @@ The scanner opens no network connection. Everything it knows about the chain com
 document, the facts file, given with `--facts`. This page specifies that document. The parser is
 `crates/bmk-core/src/facts_json.rs`; its tests are `crates/bmk-core/tests/facts.rs`.
 
-A facts file describes the best chain up to one block, the tip, and says so. Later versions will
-write such files from a local Bitcoin Core node or Electrum server; today they are written by hand
-or by other tools. The scanner cannot check offline that the facts are true: see
+A facts file describes the best chain up to one block, the tip, and says so. `bmk-facts` writes
+such files from the source you choose (see [Checking your addresses](GUIDE.md));
+other tools may write them too. The scanner cannot check offline that the facts are true: see
 [THREAT-MODEL.md](../THREAT-MODEL.md).
 
 ## Top level

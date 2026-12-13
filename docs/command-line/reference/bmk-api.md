@@ -1,0 +1,40 @@
+# bmk-api
+
+`bmk-api` serves the kit's operations to software on the same machine: JSON-RPC 2.0 over HTTP, on a
+loopback address or a Unix socket, with a cookie file as Bitcoin Core does. Its methods and their
+parameters are in [the local API](../../API.md); the machine-readable description is
+[schema/bmk-api-1.json](../../../schema/bmk-api-1.json).
+Below is its usage, as written at the head of its source.
+
+## `bmk-api`
+
+```text
+  bmk-api --listen 127.0.0.1:PORT --cookie-file PATH [--log PATH]
+  bmk-api --socket PATH --cookie-file PATH [--log PATH]        (Unix)
+
+JSON-RPC 2.0 over HTTP/1.1 POST to `/`, one request per connection, with HTTP basic
+authentication by the cookie, as Bitcoin Core's RPC: at start the server writes
+`__cookie__:<64 hex>` (32 random bytes) into the cookie file, readable by its owner only, and a
+client sends it as `Authorization: Basic base64(__cookie__:<hex>)`. On a system without
+`/dev/urandom` the cookie file must exist and is read instead. Only a loopback address is
+accepted for `--listen` (port 0 picks a free one); the address bound is printed as
+`listening on <address>` on the standard output.
+
+Read-only unless `--log` is given: the server then appends the custodian's events to that
+audit log, and only to it; a call whose events cannot be appended returns nothing (error
+-32005), as `bmk` writes nothing then. It connects nowhere and runs no program. Methods and
+parameters: `schema/bmk-api-1.json`. Exit codes: 2 usage, 3 the cookie could not be made, 5 the
+address or the socket could not be bound, or the log cannot be read.
+```
+
+Start it on a free port of this machine, then call it with the cookie:
+
+```
+bmk-api --listen 127.0.0.1:8339 --cookie-file ~/.bmk/api.cookie
+curl -s --user "$(cat ~/.bmk/api.cookie)" -H 'content-type: application/json' \
+  --data '{"jsonrpc":"2.0","id":0,"method":"getinfo","params":{}}' http://127.0.0.1:8339/
+```
+
+With `--log`, the server appends the custodian's events to that audit log, and a call whose events
+cannot be appended returns nothing (error -32005). The window of [Custodian mode](../../guide/custodian-mode.md)
+makes the same calls in its own process.
