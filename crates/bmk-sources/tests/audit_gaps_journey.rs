@@ -890,6 +890,15 @@ fn output_indexes(plan: &Path) -> Vec<u64> {
         .collect()
 }
 
+/// The plan's destination indexes, smallest first. The script that pays the fee comes last in the
+/// transaction (lot/fix-plan, I4), and its destination index stays the one the plan's order gives it:
+/// which new addresses are paid does not depend on the order of the outputs.
+fn destination_indexes(plan: &Path) -> Vec<u64> {
+    let mut indexes = output_indexes(plan);
+    indexes.sort_unstable();
+    indexes
+}
+
 /// 22 addresses of the receive chain holding 20,000 sats each.
 fn many() -> (String, String, Chain) {
     let (receive, change) = bip84(true);
@@ -947,7 +956,7 @@ fn passing_twenty_two_scripts_move_to_new_addresses_past_every_used_one_and_the_
     let (f, r) = person.read_chain("before");
     let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
     assert_eq!(code(&o), 0, "bmk plan: {}", stderr(&o));
-    assert_eq!(output_indexes(&plan), (22..44).collect::<Vec<u64>>(), "one new address per script, past index 21");
+    assert_eq!(destination_indexes(&plan), (22..44).collect::<Vec<u64>>(), "one new address per script, past index 21");
     let (o, psbt) = person.psbt(&plan, &f, "a");
     assert_eq!(code(&o), 0, "bmk psbt: {}", stderr(&o));
     let (o, signatures, tx) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
@@ -955,7 +964,10 @@ fn passing_twenty_two_scripts_move_to_new_addresses_past_every_used_one_and_the_
     assert_eq!(code(&o), 0, "bmk finalize: {}", stderr(&o));
     let tx = tx.expect("tx");
     assert_eq!((tx.input.len(), tx.output.len()), (22, 22));
-    assert_eq!(tx.output[21].script_pubkey, spk(&receive, 43));
+    // Each output pays the new address the plan gives it, in the plan's order.
+    let planned: Vec<ScriptBuf> =
+        output_indexes(&plan).iter().map(|&i| spk(&receive, u32::try_from(i).expect("index"))).collect();
+    assert_eq!(tx.output.iter().map(|o| o.script_pubkey.clone()).collect::<Vec<_>>(), planned);
 }
 
 #[test]
@@ -986,7 +998,7 @@ fn neutral_a_wallet_whose_plan_fits_in_its_gap_is_read_as_far_as_before() {
     assert_eq!(wallet_scripts_asked(&f), 42);
     let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
     assert_eq!(code(&o), 0, "{}", stderr(&o));
-    assert_eq!(output_indexes(&plan), vec![2, 3]);
+    assert_eq!(destination_indexes(&plan), vec![2, 3]);
 }
 
 #[test]
@@ -998,7 +1010,7 @@ fn inverse_the_scan_derives_every_script_the_server_was_asked_about_and_the_chan
     assert_eq!(derived(&r).iter().sum::<u64>(), wallet_scripts_asked(&f), "the facts' scripts are the scan's");
     let (o, plan) = person.plan(&f, &r, &change, "2", "a");
     assert_eq!(code(&o), 0, "bmk plan: {}", stderr(&o));
-    assert_eq!(output_indexes(&plan), vec![26, 27, 28, 29]);
+    assert_eq!(destination_indexes(&plan), vec![26, 27, 28, 29]);
 }
 
 #[test]
@@ -1110,7 +1122,9 @@ fn passing_a_bip44_wallet_moves_to_its_own_account_s_type_and_the_seed_signs() {
     assert_eq!(code(&o), 0, "{}", stderr(&o));
     let (o, signatures, tx) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
     assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
-    assert_eq!(tx.expect("tx").output[0].script_pubkey, spk(&legacy, 2), "a P2PKH address of the same account");
+    // The script that pays the fee comes last in the transaction (lot/fix-plan, I4).
+    let tx = tx.expect("tx");
+    assert!(tx.output.iter().any(|o| o.script_pubkey == spk(&legacy, 2)), "a P2PKH address of the same account");
 }
 
 #[test]

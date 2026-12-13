@@ -685,12 +685,15 @@ fn derived_a_wallet_with_more_addresses_to_move_than_the_gap_limit_gets_its_plan
     )
     .expect("plan");
     let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
-    let indexes: Vec<u64> = p["transactions"][0]["outputs"]
+    let mut indexes: Vec<u64> = p["transactions"][0]["outputs"]
         .as_array()
         .expect("o")
         .iter()
         .map(|o| o["index"].as_u64().expect("i"))
         .collect();
+    // The script that pays the fee comes last in the transaction (lot/fix-plan, I4); the destination
+    // indexes stay the ones the plan's order gives.
+    indexes.sort_unstable();
     assert_eq!(indexes, (22..44).collect::<Vec<u64>>());
     // The previous transactions, from the facts, as the page takes them.
     let v: Value = serde_json::from_str(&facts_text).expect("JSON");
