@@ -388,7 +388,7 @@ fn last_used_index(d: &Descriptor<DescriptorPublicKey>, seen: &Seen) -> Result<O
 /// 3. The user declared no disclosure of the destination's extended public key (`bmk scan
 ///    --disclosed-xpub`): a key given to a third party lets it see, or pay, every address.
 ///
-/// Then, for each destination index the plan takes ([`partial_index_fresh`]): the index is beyond
+/// Then, for each destination index the plan takes (`partial_index_fresh`): the index is beyond
 /// every index the wallet used, and within the window; the address and every other form of its
 /// key have no transaction the server listed, and the key appears in none.
 pub fn partial_freshness(

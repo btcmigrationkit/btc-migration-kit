@@ -20,19 +20,26 @@
 //            kit writes to the log read as a sentence; every icon the window names is drawn; no
 //            style attribute in its code (its CSP allows none); its texts carry no em dash; the levels
 //            it explains are BIP 362's, in its words.
+//
+// And its refusals in plain words (13/12): a server that does not answer says so and what to do
+// (PASSING); a server on another machine says what to do in the window, a recovery phrase is refused
+// in whole sentences (BREAKING); what a server answered and the kit refuses keeps the server's words
+// (NEUTRAL); a transaction the window cannot send names a public server's broadcast page, a node an
+// option (INVERSE); the broadcast pages are the public servers' own, and no text of the window asks
+// for a node or names an option of the command line (DERIVED).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { args, fileOf } from './serve.mjs';
 import { writeDemo } from './demo.mjs';
 import { ICONS } from '../ui/icons.js';
-import { count, eventText, utc } from '../ui/app.js';
+import { PUSH_PAGES, count, eventText, utc } from '../ui/app.js';
 import { LEVELS, PUBLIC_SERVERS } from '../ui/personal.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -207,7 +214,7 @@ test('BREAKING: a recovery phrase or a private key is refused and never repeated
   const elsewhere = await native(server.origin, 'facts', { network: 'regtest', descriptors, source: { kind: 'esplora', address: 'http://192.0.2.1:3002/api' }, allow_remote: false });
   assert.match(elsewhere.error.message, /not on this machine/);
   const silent = await native(server.origin, 'facts', { network: 'regtest', descriptors, source: { kind: 'esplora', address: 'http://127.0.0.1:1/api' }, allow_remote: false });
-  assert.equal(silent.error.kind, 'source');
+  assert.equal(silent.error.kind, 'unreachable', 'a server that does not answer is not a refusal of what it said');
   const unconfirmed = await native(server.origin, 'broadcast', { hex: vector.finalized[0].hex });
   assert.equal(unconfirmed.error.kind, 'usage', 'never sent without the person\'s confirmation');
 });
@@ -236,4 +243,58 @@ test('DERIVED: the levels the window explains are BIP 362\'s, in its words, and 
     for (const [, url] of list) assert.match(url, /^https:\/\/(mempool\.space|blockstream\.info)\//, net);
   }
   assert.equal(PUBLIC_SERVERS.bitcoin[0][0], 'mempool.space', 'mempool.space first');
+});
+
+// ---- Refusals in plain words: a server that does not answer, one elsewhere, a phrase ------------
+
+test('PASSING: a server that does not answer is said in plain words, with what to do, its details kept apart', async () => {
+  const r = await native(server.origin, 'facts', { network: 'regtest', descriptors: [vector.descriptors[0]], source: { kind: 'esplora', address: 'http://127.0.0.1:1/api' }, allow_remote: false });
+  assert.equal(r.error.kind, 'unreachable', JSON.stringify(r));
+  assert.equal(r.error.message, '127.0.0.1 did not answer. Check this computer\'s connection, then try again, or choose another server.');
+  assert.match(r.error.detail, /^connect 127\.0\.0\.1:1: /, 'the source\'s own words, kept for the details');
+});
+
+test('BREAKING: a server elsewhere not agreed to says what to do in the window, and a recovery phrase is refused in whole sentences', async () => {
+  const r = await native(server.origin, 'facts', { network: 'regtest', descriptors: [vector.descriptors[0]], source: { kind: 'esplora', address: 'http://192.0.2.1:3002/api' }, allow_remote: false });
+  assert.equal(r.error.kind, 'remote');
+  assert.equal(r.error.message, '192.0.2.1 is not on this machine: it would see every address of this wallet, and could link them. To read from it anyway, agree that it sees the addresses (the button below); or give the address of a server on this computer.');
+  assert.doesNotMatch(r.error.message, /--[a-z]/, 'no option of the command line');
+  const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+  const a = await native(server.origin, 'wallet', { network: 'regtest', text: phrase, files: [] });
+  assert.equal(a.error.message, 'The pasted text was not read: it looks like a recovery phrase (12 or more words); only public data are accepted, nothing was parsed, and the text is not repeated here. Nothing of it was kept.');
+});
+
+test('NEUTRAL: what a server answered and the kit refuses keeps the server\'s words: it did answer', async () => {
+  const http500 = createServer((req, res) => { res.writeHead(500, { 'Content-Type': 'text/plain' }); res.end('the index is rebuilding'); });
+  await new Promise((ok) => http500.listen(0, '127.0.0.1', ok));
+  try {
+    const r = await native(server.origin, 'facts', { network: 'regtest', descriptors: [vector.descriptors[0]], source: { kind: 'esplora', address: `http://127.0.0.1:${http500.address().port}/api` }, allow_remote: false });
+    assert.equal(r.error.kind, 'source', JSON.stringify(r));
+    assert.match(r.error.message, /HTTP 500: the index is rebuilding/);
+    assert.equal(r.error.detail, undefined);
+  } finally {
+    http500.close();
+  }
+});
+
+test('INVERSE: a transaction the window cannot send names a public server\'s broadcast page, a node of one\'s own an option', async () => {
+  const r = await native(server.origin, 'broadcast', { hex: vector.finalized[0].hex, confirmed: true });
+  assert.equal(r.error.kind, 'source');
+  assert.equal(r.error.message, 'No server was read from in this window: save the transaction, then paste it on a public server\'s broadcast page (mempool.space/tx/push, for one), or send it from a node of your own (bitcoin-cli sendrawtransaction).');
+});
+
+test('DERIVED: the broadcast pages are the public servers\' own, regtest has none, and no text of the window asks for a node or names an option of the command line', () => {
+  for (const [net, list] of Object.entries(PUBLIC_SERVERS)) {
+    const mempool = list.find(([name]) => name === 'mempool.space');
+    if (!mempool) {
+      assert.equal(PUSH_PAGES[net], undefined, net);
+      continue;
+    }
+    assert.equal(PUSH_PAGES[net], mempool[1].replace(/\/api$/, '/tx/push'), net);
+  }
+  assert.equal(PUSH_PAGES.regtest, undefined);
+  const code = readFileSync(join(UI, 'app.js'), 'utf8') + readFileSync(join(UI, 'personal.js'), 'utf8');
+  assert.doesNotMatch(code, /[Oo]n your own node|from your node/, 'a node is an option, never the way');
+  const native_ = readFileSync(join(HERE, '..', 'src-tauri', 'src', 'personal.rs'), 'utf8') + readFileSync(join(HERE, '..', 'src-tauri', 'src', 'broadcast.rs'), 'utf8');
+  assert.doesNotMatch(native_, /--allow-remote|from your own node/);
 });

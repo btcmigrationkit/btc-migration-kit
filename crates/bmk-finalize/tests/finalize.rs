@@ -6,6 +6,7 @@ use std::str::FromStr as _;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::bip32::{Xpriv, Xpub};
+use bitcoin::consensus::encode::serialize;
 use bitcoin::hashes::Hash as _;
 use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::{All, Secp256k1};
@@ -183,4 +184,149 @@ fn derived_every_check_names_its_input_and_the_txid_is_fixed_by_the_plan() {
         .any(|c| c.name == "the transaction is the plan's once its scriptSigs and witnesses are set aside"));
     let message = FinalizeError::OtherTransaction { answer: Some(2) }.to_string();
     assert_eq!(message, "answer 2 is not the plan's transaction: the signer returned another transaction");
+}
+
+// ---- An answer its signer finalized (Bitcoin Core finalizes unless told not to) -----------------
+
+fn sh_wpkh(seed: u8) -> String {
+    format!("sh(wpkh([{}]{}/0/*))", xpriv(seed).fingerprint(&secp()), xpub(seed))
+}
+
+fn pkh(seed: u8) -> String {
+    format!("pkh([{}]{}/0/*)", xpriv(seed).fingerprint(&secp()), xpub(seed))
+}
+
+fn tr(seed: u8) -> String {
+    format!("tr([{}]{}/0/*)", xpriv(seed).fingerprint(&secp()), xpub(seed))
+}
+
+/// The answer of the signer holding `seeds`, finalized by its BIP 174 finalizer, as Bitcoin Core's
+/// `walletprocesspsbt` writes it by default: no partial signature left, only the final scriptSig
+/// and witness.
+fn finalized_by(psbt: &Psbt, seeds: &[u8]) -> Psbt {
+    let mut answer = psbt.clone();
+    for seed in seeds {
+        let _ = answer.sign(&xpriv(*seed), &secp());
+    }
+    use miniscript::psbt::PsbtExt as _;
+    answer.finalize_mut(&secp()).expect("the signer finalizes");
+    assert!(answer.inputs.iter().all(|i| i.partial_sigs.is_empty() && i.tap_key_sig.is_none()));
+    answer
+}
+
+#[test]
+fn passing_an_answer_its_signer_finalized_is_accepted_from_its_checked_signatures() {
+    for (descriptor, seed) in [(wpkh(1), 1), (sh_wpkh(3), 3), (pkh(4), 4), (tr(5), 5)] {
+        let (base, expected) = plan(&[definite(&descriptor, 0)]);
+        let done =
+            finalize(&base, &[finalized_by(&base, &[seed])], &expected).unwrap_or_else(|e| panic!("{descriptor}: {e}"));
+        let unfinalized = finalize(&base, &[signed_by(&base, seed)], &expected).unwrap();
+        assert_eq!(serialize(&done.tx), serialize(&unfinalized.tx), "{descriptor}: the same transaction");
+        assert_eq!(done.signed.len(), 1, "{descriptor}");
+        assert!(done.checks.iter().all(|c| c.ok), "{descriptor}");
+    }
+    // A multisig whose signer holds two of the three keys, and so finalizes the input alone.
+    let (base, expected) = plan(&[definite(&multisig(), 3)]);
+    let done = finalize(&base, &[finalized_by(&base, &[11, 13])], &expected).unwrap();
+    assert_eq!(done.signed.len(), 2);
+    let fingerprints: Vec<String> = done.signed.iter().filter_map(|s| s.fingerprint.clone()).collect();
+    assert!(fingerprints.contains(&xpriv(11).fingerprint(&secp()).to_string()), "{fingerprints:?}");
+    assert!(fingerprints.contains(&xpriv(13).fingerprint(&secp()).to_string()), "{fingerprints:?}");
+}
+
+#[test]
+fn breaking_a_finalized_answer_with_a_tampered_signature_another_wallet_s_or_another_sighash_type_is_refused() {
+    let refused_by =
+        |answer: Psbt, expected: &Expected, base: &Psbt, name: &str| match finalize(base, &[answer], expected) {
+            Err(FinalizeError::Refused { checks }) => {
+                assert!(checks.iter().any(|c| !c.ok && c.name == name), "{checks:?}")
+            }
+            other => panic!("{name}: {other:?}"),
+        };
+    // A signature of the final witness changed: it verifies under no key of the script.
+    let (base, expected) = plan(&[definite(&wpkh(1), 0)]);
+    let mut tampered = finalized_by(&base, &[1]);
+    let mut elements: Vec<Vec<u8>> = tampered.inputs[0].final_script_witness.as_ref().unwrap().to_vec();
+    let len = elements[0].len();
+    elements[0][len - 3] ^= 1;
+    tampered.inputs[0].final_script_witness = Some(Witness::from_slice(&elements));
+    refused_by(
+        tampered,
+        &expected,
+        &base,
+        "a signature of the signer's finalization verifies under a key of the script",
+    );
+    // Another wallet's finalization of the same transaction: its signature is by a key this input's
+    // script does not use.
+    let (other_base, _) = plan(&[definite(&wpkh(2), 0)]);
+    let mut foreign = finalized_by(&other_base, &[2]);
+    foreign.inputs[0].witness_utxo = base.inputs[0].witness_utxo.clone();
+    refused_by(
+        foreign,
+        &expected,
+        &base,
+        "a signature of the signer's finalization verifies under a key of the script",
+    );
+    // A signature of type NONE, valid for its own sighash: the outputs are not signed, refused.
+    let key = xpriv(1).derive_priv(&secp(), &"m/0/0".parse::<bitcoin::bip32::DerivationPath>().unwrap()).unwrap();
+    let pk = bitcoin::PublicKey::new(key.private_key.public_key(&secp()));
+    let script_code = definite(&wpkh(1), 0).script_code().unwrap();
+    let mut cache = bitcoin::sighash::SighashCache::new(&expected.unsigned_tx);
+    let digest = cache
+        .p2wsh_signature_hash(0, &script_code, Amount::from_sat(100_000), bitcoin::EcdsaSighashType::None)
+        .unwrap();
+    let sig = bitcoin::ecdsa::Signature {
+        signature: secp()
+            .sign_ecdsa(&bitcoin::secp256k1::Message::from_digest(digest.to_byte_array()), &key.private_key),
+        sighash_type: bitcoin::EcdsaSighashType::None,
+    };
+    let mut none = base.clone();
+    none.inputs[0] = bitcoin::psbt::Input {
+        witness_utxo: base.inputs[0].witness_utxo.clone(),
+        final_script_witness: Some(Witness::from_slice(&[sig.to_vec(), pk.to_bytes()])),
+        ..Default::default()
+    };
+    refused_by(none, &expected, &base, "sighash type ALL");
+}
+
+#[test]
+fn neutral_the_signer_s_final_witness_is_never_copied_what_it_adds_changes_nothing() {
+    let (base, expected) = plan(&[definite(&wpkh(1), 0)]);
+    let clean = finalize(&base, &[signed_by(&base, 1)], &expected).unwrap();
+    let mut padded = finalized_by(&base, &[1]);
+    let mut elements: Vec<Vec<u8>> = padded.inputs[0].final_script_witness.as_ref().unwrap().to_vec();
+    elements.insert(0, vec![0x51; 40]);
+    padded.inputs[0].final_script_witness = Some(Witness::from_slice(&elements));
+    let done = finalize(&base, &[padded], &expected).unwrap();
+    assert_eq!(serialize(&done.tx), serialize(&clean.tx), "the witness is the kit's, rebuilt");
+    assert!(!done.tx.input[0].witness.iter().any(|e| e == [0x51; 40]));
+}
+
+#[test]
+fn inverse_a_signature_given_both_unfinalized_and_finalized_counts_once() {
+    let (base, expected) = plan(&[definite(&multisig(), 3)]);
+    let mut both = finalized_by(&base, &[11, 12]);
+    both.inputs[0].partial_sigs = signed_by(&signed_by(&base, 11), 12).inputs[0].partial_sigs.clone();
+    let done = finalize(&base, &[both.clone(), both], &expected).unwrap();
+    assert_eq!(done.signed.len(), 2, "two cosigners, whatever the forms their signatures came in");
+    // And the other way: one cosigner, finalized or not, is still one of the two needed.
+    let (base, expected) = plan(&[definite(&wpkh(1), 0), definite(&multisig(), 3)]);
+    match finalize(&base, &[signed_by(&base, 1), signed_by(&base, 11)], &expected) {
+        Err(FinalizeError::Refused { checks }) => {
+            assert!(checks.iter().any(|c| !c.ok && c.detail.starts_with("input 1:")))
+        }
+        other => panic!("one cosigner of two: {other:?}"),
+    }
+}
+
+#[test]
+fn derived_the_finalization_is_named_and_a_missing_cosigner_says_which_input_and_what_to_do() {
+    let (base, expected) = plan(&[definite(&wpkh(1), 0)]);
+    let done = finalize(&base, &[finalized_by(&base, &[1])], &expected).unwrap();
+    assert_eq!(done.ignored.len(), 1, "{:?}", done.ignored);
+    assert!(done.ignored[0].starts_with("answer 0, input 0: finalized by the signer"), "{:?}", done.ignored);
+    let (base, expected) = plan(&[definite(&multisig(), 3)]);
+    let message = finalize(&base, &[signed_by(&base, 12)], &expected).unwrap_err().to_string();
+    assert!(message.contains("input 0: the answers do not carry the valid signatures its script needs"), "{message}");
+    assert!(message.contains("give the answer of each signer and cosigner (miniscript: "), "{message}");
 }

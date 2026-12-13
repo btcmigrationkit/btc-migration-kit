@@ -423,7 +423,7 @@ fn breaking_secrets_a_server_not_agreed_to_and_a_broadcast_not_confirmed_or_refu
     // Nothing read yet: no server to broadcast through; and never without the person's confirmation.
     let hex = bitcoin::consensus::encode::serialize_hex(&coinbase(9, vec![(script(&wpkh(), 1), 1_000)]));
     let e = native(&w, "broadcast", json!({ "hex": hex, "confirmed": true })).expect_err("no server");
-    assert!(e["message"].as_str().expect("message").contains("your own node"), "{e}");
+    assert!(e["message"].as_str().expect("message").contains("a public server's broadcast page"), "{e}");
     let f = fake();
     let (_, _, _, done) = to_finalized(&w, &f);
     let before = f.log.lock().expect("log").len();

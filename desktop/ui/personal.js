@@ -4,8 +4,8 @@
 // the custodian mode. The window holds no key: the person's signer signs.
 
 import {
-  SIGNERS, banner, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, qrSvg, render, rpc, run,
-  sats, saveBytes, saveText, short, state,
+  SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, qrSvg, render,
+  rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
 
 export const PERSONAL_STEPS = [
@@ -200,8 +200,16 @@ async function scan() {
   p.report = { text: r.report, value: JSON.parse(r.report) };
 }
 
+/** "Choose another server", when one did not answer: the next public server, else the own-server tab. */
+function otherServer() {
+  const servers = PUBLIC_SERVERS[p.network] ?? [];
+  if (p.sourceTab === 'public' && servers.length > 1) p.server = (p.server + 1) % servers.length;
+  else if (p.sourceTab === 'public') p.sourceTab = 'own';
+  else p.own.address = '';
+}
+
 function chainPage() {
-  const body = [head('link', 'Chain data', 'What the chain says about these addresses: their coins, and whether their keys are visible.'), errorBanner()];
+  const body = [head('link', 'Chain data', 'What the chain says about these addresses: their coins, and whether their keys are visible.'), errorBanner(otherServer)];
   if (!p.wallet) return [...body, needs('Read the wallet first', 'wallet')];
   body.push(h('div', { class: 'tabs', role: 'tablist' },
     [['public', 'Public server'], ['own', 'My own server'], ['file', 'A facts file']].map(([id, label]) => h('button', { class: p.sourceTab === id ? 'on' : '', 'data-source-tab': id, onclick: () => { p.sourceTab = id; state.error = null; render(); } }, label))));
@@ -230,7 +238,7 @@ function chainPage() {
           try {
             await readFacts({ kind: o.kind, address: o.address.trim(), label: o.address.trim(), agreed: false });
           } catch (e) {
-            p.remoteRefused = /not on this machine/.test(e?.message ?? '');
+            p.remoteRefused = e?.kind === 'remote';
             throw e;
           }
         }) }, icon('refresh-cw', 16), 'Read from my server'),
@@ -394,7 +402,7 @@ function signPage() {
     h('div', { class: 'k dim label-sm' }, 'Your signer'),
     h('div', { class: 'signers' }, SIGNERS.map(([id, name]) => h('button', { class: p.signer === id ? 'on' : '', 'data-p-signer': id, onclick: () => { p.signer = id; p.psbts = null; render(); } }, name)))));
   if (!(JSON.parse(p.facts).transactions ?? []).length) {
-    body.push(h('div', { class: 'mt-12' }, fileCard('p-prev', 'Previous transactions', 'Your facts list none: one hex transaction per line, for the inputs that need it (getrawtransaction)', '.txt,.hex')));
+    body.push(h('div', { class: 'mt-12' }, fileCard('p-prev', 'Previous transactions', 'Your facts list none: one hex transaction per line, for the inputs that need it, from the server the facts came from (mempool.space/api/tx/TXID/hex, for one) or your own node (getrawtransaction)', '.txt,.hex')));
   }
   body.push(h('div', { class: 'actions' }, h('button', {
     class: 'btn primary', 'data-action': 'p-write-psbts',
@@ -467,9 +475,7 @@ function finalizePage() {
       } else if (server) {
         card.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': `p-broadcast-${n}`, onclick: () => { p.confirm = n; state.error = null; render(); } }, icon('send-horizontal', 16), `Send through ${server.label}`)));
       } else {
-        card.push(h('div', { class: 'muted lead-in' }, 'The facts came from a file: on your own node, test the transaction, then send it:'),
-          h('div', { class: 'cmd' }, `bitcoin-cli testmempoolaccept '["${done.hex}"]'`),
-          h('div', { class: 'cmd mt-8' }, `bitcoin-cli sendrawtransaction ${done.hex}`));
+        card.push(h('div', { class: 'muted lead-in' }, 'The facts came from a file: the window has no server to send it through.'), ...broadcastHelp(p.network, done.hex));
       }
     }
     body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card', 'data-p-tx': String(n) }, card));

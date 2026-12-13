@@ -217,6 +217,10 @@ h2 { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-weight: 700
 .banner b { display: block; }
 .banner .ico { flex: none; margin-top: 1px; }
 .banner p { margin: 2px 0 0; color: var(--muted); }
+.banner details { margin-top: 6px; }
+.banner summary { cursor: pointer; color: var(--dim); font-size: 12.5px; }
+.banner details p { margin-top: 4px; }
+.banner .actions { margin-top: 10px; }
 
 .checks { list-style: none; margin: 0; padding: 0; }
 .checks li { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }

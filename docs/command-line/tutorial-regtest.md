@@ -211,9 +211,9 @@ parts to show it.
 
 ## 7. Sign, then finalize
 
-Bitcoin Core holds Alice's keys: it signs the PSBT. Ask it not to finalize (`finalize=false`): the
-kit verifies each signature itself, and an answer finalized by the signer keeps no signature to
-verify.
+Bitcoin Core holds Alice's keys: it signs the PSBT. Here it is asked not to finalize
+(`finalize=false`); an answer it finalized would be taken as well, the kit taking each signature out
+of the final witness to verify it itself.
 
 ```
 cli -rpcwallet=alice -named walletprocesspsbt psbt="$(cat psbt/tx-0.psbt.txt)" finalize=false | jq -r .psbt > signed.psbt.txt
@@ -222,7 +222,7 @@ bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt.txt --o
 
 ```text
 finalized: txid f3e757254a07e29e090284d625b8b3f8c2a915195850592ae7c10e38a16978d5, 11 checks held, 1 signature(s) kept
-next: bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node
+next: regtest has no public server: broadcast it from your regtest node, bitcoin-cli testmempoolaccept, then sendrawtransaction
 ```
 
 Every signature was verified against the plan, and the transaction held to it: its inputs, its

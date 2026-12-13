@@ -63,6 +63,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         per_cluster: false,
         include_small: false,
         labels: None,
+        accept_partial_history: false, // the facts hold the complete history
     })?;
     println!(
         "plan: {} transaction(s), {} output(s) moving, {} kept",
