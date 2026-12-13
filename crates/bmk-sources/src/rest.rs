@@ -2,7 +2,6 @@
 //! on a local address, no credentials. Only the endpoints the index reads.
 
 use std::io::{Read, Write};
-use std::net::TcpStream;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use bitcoin::consensus::encode::{Decodable, VarInt};
 use bitcoin::{BlockHash, TxOut};
 use serde_json::Value;
 
-use crate::{resolve, Reach};
+use crate::{connect_any, resolve_all, Reach};
 
 /// Longest REST answer accepted, in bytes.
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -34,7 +33,7 @@ impl Rest {
         if addr.is_empty() || addr.contains('/') {
             return Err("the REST URL must be http://host:port".to_string());
         }
-        resolve(addr, reach)?;
+        resolve_all(addr, reach)?;
         Ok(Rest { addr: addr.to_string(), reach, requests: 0, bytes_in: 0, remote: false })
     }
 
@@ -43,10 +42,9 @@ impl Rest {
     }
 
     fn get(&mut self, path: &str) -> Result<Vec<u8>, String> {
-        let sock = resolve(&self.addr, self.reach)?;
+        let socks = resolve_all(&self.addr, self.reach)?;
+        let (sock, mut s) = connect_any(&self.addr, &socks, Duration::from_secs(5))?;
         self.remote |= !sock.ip().is_loopback();
-        let mut s = TcpStream::connect_timeout(&sock, Duration::from_secs(5))
-            .map_err(|e| format!("connect {}: {e}", self.addr))?;
         s.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
         write!(s, "GET {path} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n\r\n", self.addr)
             .map_err(|e| format!("GET {path}: {e}"))?;

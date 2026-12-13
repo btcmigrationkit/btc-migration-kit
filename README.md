@@ -324,9 +324,10 @@ bmk report-pdf --report report.json --out report.pdf
 bmk vectors                                   # BIP 362 text vectors and the 145 reference vectors
 ```
 
-Facts from a source you run (inputs as for `bmk scan`):
+Facts from the source you choose, a public server or your own node or server (inputs as for `bmk scan`):
 
 ```
+bmk-facts esplora --esplora https://mempool.space/api --network bitcoin --descriptor-file wallet.json --allow-remote --out facts.json
 bmk-facts full  --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json
 bmk-facts light --electrum 127.0.0.1:50001 --network bitcoin --descriptor-file wallet.json --out facts.json
 bmk-facts esplora --esplora http://127.0.0.1:3000 --network bitcoin --descriptor-file wallet.json --out facts.json

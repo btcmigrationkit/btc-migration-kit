@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* **A server whose name gives several addresses is read at the first one that can be reached.**
+  The sources tried only the first address the resolver gave: a public Esplora with two of its
+  sixteen addresses down failed whenever one of those came first, and a local server bound to
+  127.0.0.1 and named `localhost` failed where `localhost` gives `::1` first. Each address is now
+  tried in turn when no connection could be made there; a request that reached a server is never
+  sent again to another address. Under the local-only default, a name is refused when any of its
+  addresses is not on this machine.
+
 ## 0.1.0 (2026-12-12)
 
 The first release. It is built from source and not signed; the first signed, reproducible release

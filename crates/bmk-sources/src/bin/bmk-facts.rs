@@ -472,8 +472,8 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             };
             let out = a.get("out")?;
             let mut es = esplora::Esplora::new(&o.esplora, o.reach, o.transport).map_err(usage)?;
-            let remote = bmk_sources::resolve(&es.url().authority(), Reach::AllowRemote)
-                .is_ok_and(|sock| !sock.ip().is_loopback());
+            let remote = bmk_sources::resolve_all(&es.url().authority(), Reach::AllowRemote)
+                .is_ok_and(|socks| socks.iter().any(|sock| !sock.ip().is_loopback()));
             if remote {
                 eprintln!(
                     "warning: {} is not on this machine: it will see every script of the wallet, and its \

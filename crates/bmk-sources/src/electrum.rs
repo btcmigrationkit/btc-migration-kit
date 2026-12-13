@@ -13,7 +13,7 @@ use bitcoin::{BlockHash, Script};
 use bmk_core::facts::ChainTip;
 use serde_json::{json, Value};
 
-use crate::{resolve, Reach};
+use crate::{connect_any, resolve_all, Reach};
 
 /// Calls per batch request.
 const BATCH: usize = 100;
@@ -35,9 +35,8 @@ pub struct Electrum {
 
 impl Electrum {
     pub fn connect(addr: &str, reach: Reach) -> Result<Self, String> {
-        let sock = resolve(addr, reach)?;
-        let stream =
-            TcpStream::connect_timeout(&sock, Duration::from_secs(5)).map_err(|e| format!("connect {addr}: {e}"))?;
+        let socks = resolve_all(addr, reach)?;
+        let (sock, stream) = connect_any(addr, &socks, Duration::from_secs(5))?;
         stream.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
         stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
         let reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);

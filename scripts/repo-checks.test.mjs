@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, ciSteps, findings, headings, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps } from './repo-checks.mjs';
+import { CLAIMS, FAMILY, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, ciSteps, findings, headings, repoFiles, uncheckedDownloads, unnamedTests, unpinnedActions, workflowSteps } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -99,7 +99,7 @@ function repoOf(extra = {}) {
 test('PASSING: the kit is at one release version, stated by the README, the threat model, the API page, the changelog, the release notes and the window', () => {
     assert.match(VERSION, /^\d+\.\d+\.\d+$/);
     assert.deepEqual(versionFindings(...repoOf(), VERSION), []);
-    assert.equal(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## (\S+)/m)[1], VERSION);
+    assert.equal(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## (?!Unreleased\b)(\S+)/m)[1], VERSION);
     assert.ok(repoFiles().includes(`docs/release-notes-${VERSION}.md`));
 });
 
@@ -119,6 +119,11 @@ test('BREAKING: a document stating another version, a missing one, an older chan
 test('NEUTRAL: other version numbers are not the kit\'s, and the notes of pocs/ keep the development versions they record', () => {
     const others = 'BIP 362 version 0.8.1, BIP 360 0.13.0, Rust 1.92, wasm-bindgen 0.2.130, LLVM 23.1.2';
     assert.deepEqual(versionFindings(...repoOf({ 'docs/GUIDE.md': others, 'pocs/poc-k4/README.md': `bmk-${VERSION}-dev-aarch64-apple-darwin` }), VERSION), []);
+    // The changes since the release, above its entry, leave the release stated.
+    const unreleased = `# Changelog\n\n## Unreleased\n\n### Fixed\n\n* a fix\n\n## ${VERSION} (2026-12-12)\n`;
+    assert.deepEqual(versionFindings(...repoOf({ 'CHANGELOG.md': unreleased }), VERSION), []);
+    const olderUnder = `# Changelog\n\n## Unreleased\n\n## 0.0.9 (2026-01-01)\n\n## ${VERSION} (2026-12-12)\n`;
+    assert.deepEqual(versionFindings(...repoOf({ 'CHANGELOG.md': olderUnder }), VERSION), [`version: CHANGELOG.md does not state ${VERSION}`]);
 });
 
 test('INVERSE: the version comes from [workspace.package], not from another section; a development version is stated as itself and not refused', () => {
@@ -141,4 +146,26 @@ test('DERIVED: the workspace\'s path dependencies and the window carry the versi
     assert.match(readFileSync(join(ROOT, 'README.md'), 'utf8'), /\]\(CHANGELOG\.md\)/);
     assert.match(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), new RegExp(`\\]\\(docs/release-notes-${VERSION.replace(/\./g, '\\.')}\\.md\\)`));
     assert.match(readFileSync(join(ROOT, 'docs', `release-notes-${VERSION}.md`), 'utf8'), /\]\(\.\.\/CHANGELOG\.md\)/);
+});
+
+test('BREAKING: a Rust test whose name does not start with its class is found, after any attribute and in a proptest block', () => {
+    const src = [
+        '#[test]\nfn round_trips() {}',
+        '#[test]\n#[ignore = "slow"]\nfn slow_case() {}',
+        '#[tokio::test]\nasync fn reads() {}',
+        'proptest! {\n    #[test]\n    fn any_bytes(b in any::<u8>()) {}\n}',
+        '#[test]\nfn passing_kept() {}',
+    ].join('\n\n');
+    assert.deepEqual(unnamedTests(src), ['round_trips', 'slow_case', 'reads', 'any_bytes']);
+});
+
+test('NEUTRAL: the five classes pass, and a function that is not a test is not read', () => {
+    const src = ['passing', 'breaking', 'neutral', 'inverse', 'derived'].map((c) => `#[test]\nfn ${c}_case() {}`).join('\n') + '\nfn helper() {}\n#[cfg(test)]\nmod tests {}';
+    assert.deepEqual(unnamedTests(src), []);
+    for (const name of ['passing_a', 'derived_b']) assert.ok(FAMILY.test(name), name);
+    for (const name of ['passing', 'passingx_a', 'cbor_round_trips', 'Passing_a']) assert.ok(!FAMILY.test(name), name);
+});
+
+test('DERIVED: every Rust test of the repository is named by its class, so the count of the README is a count of classified tests', () => {
+    assert.deepEqual(findings().filter((f) => f.startsWith('tests: ')), []);
 });

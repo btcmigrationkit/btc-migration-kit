@@ -10,9 +10,11 @@
 //             name none of the authors' internal work units (lot M2g, M4d, POC-K4);
 //   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other;
 //   version   the documents that state the kit's version (the README, the threat model, the API
-//             stability page, the changelog's first entry, the release notes, the window's
+//             stability page, the changelog's first released entry, the release notes, the window's
 //             Cargo.toml) state the workspace's, and a release leaves no development version of
-//             itself in a text (the notes of pocs/ keep their history).
+//             itself in a text (the notes of pocs/ keep their history);
+//   tests     every Rust test (`#[test]`, in the crates, the window, the fuzz targets and the proofs of
+//             concept) is named by its class: passing_, breaking_, neutral_, inverse_ or derived_.
 //
 //   node scripts/repo-checks.mjs      every check, one line per finding (exit 1 if any)
 //
@@ -84,7 +86,8 @@ export const VERSION_STATED = (v) => [
     ['README.md', (t) => t.includes(`Status: version ${v},`)],
     ['docs/API-STABILITY.md', (t) => t.includes(`The kit is version ${v}.`)],
     ['THREAT-MODEL.md', (t) => t.includes(`Version covered: ${v},`)],
-    ['CHANGELOG.md', (t) => t.match(/^## (\S+)/m)?.[1] === v],
+    // The first released entry: an `## Unreleased` section may sit above it, for the changes since.
+    ['CHANGELOG.md', (t) => t.match(/^## (?!Unreleased\b)(\S+)/m)?.[1] === v],
     [`docs/release-notes-${v}.md`, (t) => t.startsWith(`# btc-migration-kit ${v}\n`)],
 ];
 
@@ -137,6 +140,16 @@ export function uncheckedDownloads(text) {
 }
 
 /** The steps scripts/ci.sh declares. */
+/** A test's name that starts with its class. */
+export const FAMILY = /^(passing|breaking|neutral|inverse|derived)_/;
+
+/** The Rust tests of `text` whose name does not start with its class: `#[test]`, other attributes, then `fn name`. */
+export function unnamedTests(text) {
+    const out = [];
+    for (const m of text.matchAll(/#\[(?:tokio::)?test\][\s\S]*?\bfn\s+([A-Za-z0-9_]+)/g)) if (!FAMILY.test(m[1])) out.push(m[1]);
+    return out;
+}
+
 export function ciSteps(root = ROOT) {
     const m = /^STEPS=\(([^)]*)\)$/m.exec(readFileSync(join(root, 'scripts', 'ci.sh'), 'utf8'));
     return m ? m[1].trim().split(/\s+/) : [];
@@ -166,6 +179,7 @@ export function findings(root = ROOT) {
         if (PLACEHOLDER.test(text) && file !== 'scripts/repo-checks.mjs' && file !== 'scripts/repo-checks.test.mjs') out.push(`open: ${file} holds a field to fill before the repository is opened`);
         if (file.startsWith('.github/workflows/')) for (const ref of unpinnedActions(text)) out.push(`ci: ${file} uses ${ref}, which is not pinned to a commit`);
         if (file.startsWith('.github/workflows/')) for (const url of uncheckedDownloads(text)) out.push(`ci: ${file} downloads ${url} without checking its SHA-256`);
+        if (file.endsWith('.rs')) for (const name of unnamedTests(text)) out.push(`tests: ${file} has the test ${name}, whose name does not start with its class`);
     }
     const script = ciSteps(root);
     const workflow = workflowSteps(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'));
@@ -178,7 +192,7 @@ export function findings(root = ROOT) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = findings();
     for (const f of found) console.error(`repo-checks: ${f}`);
-    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, the CI's steps and version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} all hold`);
+    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, test names, the CI's steps and version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} all hold`);
     process.exit(found.length === 0 ? 0 : 1);
 }
 
