@@ -132,6 +132,14 @@ impl<'a> Params<'a> {
             Some(v) => v.as_u64().ok_or_else(|| invalid(format!("{k} must be a non-negative integer"))),
         }
     }
+    /// A fee rate in sat/vB, a JSON number, whole or decimal: read as the command line reads its text.
+    fn fee_rate(&self, k: &str) -> Result<bitcoin::FeeRate, RpcError> {
+        match self.map.get(k) {
+            Some(Value::Number(n)) => Ok(bmk_ops::migrate::fee_rate(&n.to_string())?),
+            None | Some(Value::Null) => Err(invalid(format!("{k} is required, as a number"))),
+            Some(_) => Err(invalid(format!("{k} must be a number of sat/vB"))),
+        }
+    }
     fn flag(&self, k: &str) -> Result<bool, RpcError> {
         match self.map.get(k) {
             None | Some(Value::Null) => Ok(false),
@@ -238,7 +246,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                 ],
             )?;
             let network = p.text("network")?;
-            let fee_rate = p.number("fee_rate", None)?;
+            let fee_rate = p.fee_rate("fee_rate")?;
             bmk_ops::migrate::precheck_plan(network, fee_rate)?;
             let report = json_param(p.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
             let descriptors = p.texts("descriptors")?;
@@ -271,14 +279,15 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
             })))
         }
         "psbt" => {
-            let p = Params::new(params, &["plan", "prev_txs", "signer", "policy", "approvals"])?;
+            let p = Params::new(params, &["plan", "prev_txs", "facts", "signer", "policy", "approvals"])?;
             let plan = bmk_ops::migrate::read_plan(json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?)?;
             let log_event = match gate(&p, &plan.value, "psbt", server)? {
                 Ok(events) => events,
                 Err(Refused(e, events)) => return Ok(Answer { result: Err(e), log_event: events }),
             };
             let signer = bmk_ops::migrate::signer(p.text("signer")?)?;
-            let written = bmk_ops::migrate::psbts(&plan, p.opt_text("prev_txs")?, signer)?;
+            let prevs = bmk_ops::migrate::previous_transactions(p.opt_text("prev_txs")?, p.opt_text("facts")?)?;
+            let written = bmk_ops::migrate::psbts(&plan, prevs.as_deref(), signer)?;
             let psbts: Vec<Value> = written
                 .iter()
                 .map(|w| {

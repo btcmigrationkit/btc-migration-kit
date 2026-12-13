@@ -49,6 +49,11 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
   --accept-partial-history --out plan.json
 ```
 
+The fee rate is in sat/vB, a whole number or a decimal (`--fee-rate 0.5`), at least 0.1: Bitcoin
+Core relays from 0.1 sat/vB by default since its version 29.1 (`minrelaytxfee`, 100 sat/kvB). A
+node that keeps the older default does not relay a transaction below 1 sat/vB, and a miner may not
+take it.
+
 How the destination is proven fresh depends on the facts. A server's facts hold a partial history:
 the plan takes the server's index as proof when you add `--accept-partial-history`, and only when the
 server was asked about each script of the wallet and its neighbour scripts, about exactly the
@@ -90,13 +95,33 @@ Each transaction's lock time is the height of the facts' tip, as Bitcoin Core, S
 set it: the transaction is valid from the next block, and a miner who mines the tip again cannot
 take it with it. The plan's context records it (`lock_time`).
 
-With BIP 329 labels (`--labels labels.jsonl`), a transaction that spends outputs of several labels
-links them: the plan warns, and `--per-cluster` makes one transaction per label instead.
+Moving several addresses in one transaction tells the chain they belong together, for anyone to see
+from then on: `bmk plan` says so for each transaction that spends more than one address. Read
+through a server, a public one included, no output can be shown safe to leave, so every address that
+holds coins moves and the whole wallet goes together. With BIP 329 labels (`--labels
+labels.jsonl`), a transaction that spends outputs of several labels links them: the plan warns, and
+`--per-cluster` makes one transaction per label instead.
+
+Facts read through an Esplora server also name the outputs that a transaction waiting in the
+server's mempool already spends (`mempool_spends`), and `bmk plan` says which of them it spends
+again. A payment you made that still waits would be replaced by the plan at a higher fee, and would
+not happen: wait until it confirms, then read the facts again. The migration's own transaction,
+still waiting, is replaced on purpose by a plan made again at a higher rate.
 
 The plan is a JSON file with its own digest: a changed plan is refused by every later step. Read it
 before going on: the outputs moved, the outputs kept and why, each fee.
 
 ## 3. Write the PSBTs for your signer
+
+```
+bmk psbt --plan plan.json --facts facts.json --signer coldcard-q --out-dir psbt/
+```
+
+Every input but a Taproot one needs its full previous transaction: a signer proves a segwit v0
+input's amount with it, and the kit proves a legacy input's. `--facts` takes them from the facts the
+plan was made from, each checked against its txid; the facts of `bmk-facts esplora`, `light` and
+`wallet` list every one. Otherwise, give them in a file, one hex transaction per line, here read
+from a public server (with a node of your own, `bitcoin-cli getrawtransaction` gives each one):
 
 ```
 for t in $(jq -r '.transactions[].inputs[].outpoint | split(":")[0]' plan.json | sort -u); do
@@ -105,9 +130,7 @@ done > prev.txt
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
 ```
 
-`prev.txt` holds the previous transactions, one hex transaction per line, here read from the same
-server (with a node of your own, `bitcoin-cli getrawtransaction` gives each one). For each
-transaction of the plan, `psbt/` receives `tx-N.psbt` (binary), `tx-N.psbt.txt` (base64) and, for a
+For each transaction of the plan, `psbt/` receives `tx-N.psbt` (binary), `tx-N.psbt.txt` (base64) and, for a
 signer that reads QR codes, the parts to show it:
 
 | `--signer` | What it reads |

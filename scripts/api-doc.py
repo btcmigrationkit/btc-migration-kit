@@ -9,7 +9,7 @@ import pathlib
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TYPES = {"array": "list of texts", "string": "text", "integer": "integer", "boolean": "true or false"}
+TYPES = {"array": "list of texts", "string": "text", "integer": "integer", "number": "number", "boolean": "true or false"}
 
 
 def text_of(schema, old):

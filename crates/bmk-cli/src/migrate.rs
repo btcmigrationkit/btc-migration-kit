@@ -50,9 +50,10 @@ pub(crate) struct PlanArgs {
     /// the same scan derived. tr() is refused.
     #[arg(long, value_name = "DESCRIPTOR")]
     destination: String,
-    /// The fee rate, in sat/vB.
+    /// The fee rate, in sat/vB: a whole number or a decimal of at most three places (4, 0.5), at
+    /// least 0.1, the lowest rate a node relays by default (Bitcoin Core's minrelaytxfee since 29.1).
     #[arg(long, value_name = "SAT_PER_VB")]
-    fee_rate: u64,
+    fee_rate: String,
     /// The most one transaction may pay, in sats.
     #[arg(long, value_name = "SATS")]
     max_fee: u64,
@@ -71,7 +72,8 @@ pub(crate) struct PlanArgs {
 }
 
 pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
-    bmk_ops::migrate::precheck_plan(&args.network, args.fee_rate).map_err(ops)?;
+    let fee_rate = bmk_ops::migrate::fee_rate(&args.fee_rate).map_err(ops)?;
+    bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(ops)?;
     let report = json_of(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
     // The facts' exact text: the plan holds it to the SHA-256 the report records.
     let (facts, _) = read_text(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
@@ -85,7 +87,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         facts: &facts,
         descriptors: &args.descriptors,
         destination: &args.destination,
-        fee_rate: args.fee_rate,
+        fee_rate,
         max_fee: args.max_fee,
         per_cluster: args.per_cluster,
         include_small: args.include_small,
@@ -191,6 +193,11 @@ pub(crate) struct PsbtArgs {
     /// needs its own: a signer proves the amount of a segwit v0 input only with it.
     #[arg(long = "prev-txs", value_name = "PATH")]
     prev_txs: Option<PathBuf>,
+    /// The chain facts the plan was made from: the previous transactions they list are taken from
+    /// them (those of bmk-facts esplora, light or wallet list every one), each held to its txid.
+    /// With --prev-txs too, both are read.
+    #[arg(long, value_name = "PATH")]
+    facts: Option<PathBuf>,
     /// The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux,
     /// sparrow or bitcoin-core. It decides the PSBT version and the QR code written.
     #[arg(long, value_name = "NAME")]
@@ -206,10 +213,15 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
     let plan = read_plan(&args.plan)?;
     let custody = custody_gate(&args.custody, &plan.value, "psbt")?;
     let signer = bmk_ops::migrate::signer(&args.signer).map_err(ops)?;
-    let prevs = match &args.prev_txs {
+    let file = match &args.prev_txs {
         Some(path) => Some(read_text(path, MAX_FACTS_BYTES, "previous transactions file", EXIT_INPUT)?.0),
         None => None,
     };
+    let facts = match &args.facts {
+        Some(path) => Some(read_text(path, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?.0),
+        None => None,
+    };
+    let prevs = bmk_ops::migrate::previous_transactions(file.as_deref(), facts.as_deref()).map_err(ops)?;
     let written = bmk_ops::migrate::psbts(&plan, prevs.as_deref(), signer).map_err(ops)?;
     std::fs::create_dir_all(&args.out_dir)
         .map_err(|e| fail(EXIT_OUTPUT, format!("cannot create {}: {e}", shown(&args.out_dir))))?;

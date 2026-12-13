@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-13)
+
+The answers to the three audits of 0.1.1 made on 2026-12-13: a person without a node gets a plan
+for a real wallet from a public server, the signers' finalized transactions are read, the app
+speaks to an ordinary holder, and the sixteen defects of the second security audit are fixed. Every file of a
+release is attested; the files are not signed yet. Release notes:
+[docs/release-notes-0.1.2.md](docs/release-notes-0.1.2.md).
 
 ### Security
 
@@ -34,6 +40,17 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   procedural macros of every crate they compile, never see it. The release tag is held to
   `v<digits>.<digits>.<digits>`: a dispatched tag of two lines made a version with quotes, which
   later scripts write into their text.
+* **The window's build sees no signing secret** (finding 16 of that audit, left open there). Tauri
+  signed and notarized while it built, so `.github/workflows/release.yml` wrote the Developer ID
+  certificate, its password and the App Store Connect key for the build step, where the build
+  scripts and procedural macros of every crate of the window run. The window is now built with no
+  secret (`cargo tauri build --no-bundle`, Tauri's command line 2.13.0), then packaged, signed and
+  notarized by `cargo tauri bundle`, which compiles nothing and is the first step to receive the
+  Apple secrets, given to it alone (no secret is written to `$GITHUB_ENV`; the key's file lives for
+  one step). The unsigned build runs the same commands with the same options as before, split in
+  two. `scripts/release-signing.mjs` holds every job to it: no secret given to a step that
+  compiles, nor to a step before one (`scripts/release-signing.test.mjs`, five classes, and the
+  audit's own case in `scripts/audit2.test.mjs`); the order of 0.1.1 is refused.
 
 ### Published
 
@@ -187,6 +204,43 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   `desktop/dev/window.test.mjs`, in five classes; the three red cases of the audit
   (`crates/bmk-ops/tests/audit_gaps_answers.rs`) pass; a fuzz target `answer` reads arbitrary
   answers and holds them to the plans of the vectors. This fix changes none of the migration vectors.
+* **The command line for a person without a node** (the audit of completeness of 2026-12-13, points
+  I3, A2, A5 and A7; the four cases of `crates/bmk-sources/tests/audit_gaps_journey.rs` that failed
+  pass, and each fix is held in five classes there, in `crates/bmk-cli/tests/fix_core_release.rs`
+  and in `crates/bmk-custody/tests/custody.rs`):
+  * **`bmk plan` says that one transaction links every address it spends.** For each transaction
+    that spends more than one address it says, in the site's words, that moving several addresses
+    in one transaction tells the chain they belong together; read through a server, a public one
+    included, that no output can be shown safe to leave, so the whole wallet goes together; and how
+    to keep addresses apart (BIP 329 labels and `--per-cluster`). On its error output and in the
+    `warnings` of the API's `plan` answer, never in the plan's file.
+  * **`bmk psbt --facts`** takes the previous transactions from the facts the plan was made from
+    (those of `bmk-facts esplora`, `light` and `wallet` list every one), each held to the txid the
+    facts name it by; `--prev-txs` stays, and both may be given. The API's `psbt` takes `facts` the
+    same way. Every input but a Taproot one still needs its previous transaction: a legacy input's
+    proves its amount (the second security audit), and facts that do not list it are refused,
+    nothing written.
+  * **A fee rate below 1 sat/vB.** Bitcoin Core relays from 100 sat/kvB, 0.1 sat/vB, by default
+    since its version 29.1 (`-minrelaytxfee`, `DEFAULT_MIN_RELAY_TX_FEE` in `src/policy/policy.h`,
+    still 100 in 32.1; the release notes of 29.1 say it). `--fee-rate` (and the API's `fee_rate`,
+    now a JSON number) takes a whole number or a decimal of at most three places, at least 0.1; the
+    plan pays at least that rate (0.15 is kept as 0.152, a whole number of satoshis per 1,000 weight
+    units), and its context writes a decimal rate as a decimal and a whole one as before. The
+    custodian's gate reads a decimal rate (it took one for the largest rate and refused it).
+  * **An output a payment waiting in the mempool spends is named before the plan spends it again.**
+    `bmk-facts esplora` asks the server, for each script holding coins, what waits in its mempool
+    (`/scripthash/<hash>/txs/mempool`), checks each transaction against its txid, and names in the
+    facts each unspent output one of them spends (`mempool_spends`, [docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md);
+    a server without that route says nothing). Never evidence: the output stays in `utxos[]` and no
+    level changes. `bmk plan` names each one it spends again with the waiting transaction: a
+    payment would be replaced at a higher fee, the migration's own transaction is (the fee bump).
+  * For the library: `bmk_ops::migrate::PlanRequest::fee_rate` is a `bitcoin::FeeRate`, read from a
+    person's text by `bmk_ops::migrate::fee_rate` (`MIN_FEE_RATE_SAT_KVB`); `precheck_plan` takes a
+    `FeeRate`; `previous_transactions` and `previous_transactions_of_facts` are new;
+    `bmk_core::facts_json::FactsCounts` counts `mempool_spends`; `bmk_sources::script_scan::ScriptIndex`
+    has `mempool_txids` (none by default: an Electrum server or a Core wallet names nothing yet) and
+    `Scanned` has `mempool_spends`. The WebAssembly module (`wasm/pkg/`) is built again, its facts
+    parser reading the new member. None of the migration vectors changes.
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and
   their relative links (`../CHANGELOG.md`, `RELEASING.md`, `PUBLISHING.md`, `INTEGRATING.md`,
   `../THREAT-MODEL.md`) answered 404 on the page of the release 0.1.1. The workflow now writes the

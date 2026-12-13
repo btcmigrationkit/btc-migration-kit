@@ -83,7 +83,7 @@ bmk plan: the migration plan from a report and the facts it was computed from.
 | `facts` | yes | text | The facts' text; a complete history, or a partial one with accept_partial_history. |
 | `descriptors` | yes | list of texts | The wallet's public descriptors. |
 | `destination` | yes | text | A ranged hash-committed descriptor the same scan derived. |
-| `fee_rate` | yes | integer | sat/vB. |
+| `fee_rate` | yes | number | sat/vB, a whole number or a decimal of at most three places (0.5), at least 0.1, the lowest rate Bitcoin Core relays by default since 29.1. |
 | `max_fee` | yes | integer | sats per transaction. |
 | `per_cluster` | no | true or false |  |
 | `include_small` | no | true or false |  |
@@ -101,6 +101,7 @@ bmk psbt: the PSBT of each transaction of a plan for a signer, with its QR parts
 | --- | --- | --- | --- |
 | `plan` | yes | text |  |
 | `prev_txs` | no | text | The previous transactions, one hex transaction per line. |
+| `facts` | no | text | The chain facts the plan was made from, their file's text: the previous transactions they list are taken from them, each held to its txid; with prev_txs too, both are read. |
 | `signer` | yes | text | coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow or bitcoin-core. |
 | `policy` | no | text | A custodian's policy (custody-policy/1), its file's exact text: the call returns nothing unless the plan holds to it and both quorums are met. |
 | `approvals` | no | text | The approvals file's text (lines of bmk-custody approve); required with policy. |

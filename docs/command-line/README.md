@@ -30,14 +30,15 @@ With a public server, nothing else to install:
 bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin --xpub zpub... --out facts.json
 bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json
 bmk plan --report report.json --facts facts.json --network bitcoin --descriptor 'wpkh(...)' --destination 'wpkh(...)' --fee-rate 4 --max-fee 20000 --accept-partial-history --out plan.json
-bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
+bmk psbt --plan plan.json --facts facts.json --signer coldcard-q --out-dir psbt/
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
 bmk after --plan plan.json --before report.json --after report-after.json
 ```
 
 With facts from a public server, `bmk plan` takes the server's index as the proof that the
 destination is fresh when you add `--accept-partial-history`; facts from a node of your own in the
-`full` mode need no option. `prev.txt` holds the previous transactions, read from the same server.
+`full` mode need no option. `bmk psbt --facts` takes the previous transactions from the server's
+facts, each checked against its txid (`--prev-txs` gives them in a file instead).
 Each step is explained in the guides:
 
 * [Checking your addresses](../GUIDE.md): the wallet's public data, the source of the chain, the

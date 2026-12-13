@@ -22,7 +22,7 @@
       "## Why the levels matter",
       "BIP 362 builds on two terms of [BIP 360](learn:bip-360-p2mr): long exposure, for public keys that sit on the chain, and short exposure, for keys that appear only while a spend waits to be confirmed. A key already on the chain can be studied for as long as coins stay behind it. That is why the kit lists those outputs first, and why it moves them to [hash-committed addresses such as bc1q](learn:why-bc1q-not-bc1p). The background is in [quantum computing and Bitcoin keys](learn:quantum-risk-bitcoin).",
       "## Open source, and checkable",
-      "The kit is open source, under the MIT or Apache-2.0 license, and [its code is on GitHub](https://github.com/btcmigrationkit/btc-migration-kit). It is at an early version, 0.1.1. It passes every test vector of BIP 362 and the 145 vectors of the BIP's reference implementation, and the page checks the SHA-256 of its WebAssembly module before running it. This site is built from the same repository, and anyone can rebuild it and compare the files byte for byte."
+      "The kit is open source, under the MIT or Apache-2.0 license, and [its code is on GitHub](https://github.com/btcmigrationkit/btc-migration-kit). It is at an early version, 0.1.2. It passes every test vector of BIP 362 and the 145 vectors of the BIP's reference implementation, and the page checks the SHA-256 of its WebAssembly module before running it. This site is built from the same repository, and anyone can rebuild it and compare the files byte for byte."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: a watch-only wallet of your Bitcoin Core (25 or later), rescanned from a birthday you give. Your scripts stay on your node, and history before the birthday is not seen.",
       "- **utxos**: the node's set of unspent outputs, without history, so hash-committed outputs come out `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "The kit is at version 0.1.1, and its code notes a limit of the full mode: each query replays the stored chain in memory, which suits a test chain more than the main chain for now.",
+      "The kit is at version 0.1.2, and its code notes a limit of the full mode: each query replays the stored chain in memory, which suits a test chain more than the main chain for now.",
       "## Then scan, offline",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",
