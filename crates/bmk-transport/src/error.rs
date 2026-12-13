@@ -1,6 +1,6 @@
 use core::fmt;
 
-/// Why a PSBT could not be carried.
+/// Why a PSBT, or a signer's answer, could not be carried.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TransportError {
@@ -40,6 +40,23 @@ pub enum TransportError {
     BbqrFileType(char),
     /// An encoding parameter out of range.
     Parameter(&'static str),
+    /// A signer's answer that is neither a PSBT (binary, base64 or hex) nor a transaction (binary
+    /// or hex).
+    NotAnAnswer,
+    /// Bytes carried as a transaction (a BBQr code of type `T`) that do not decode as one whole
+    /// transaction.
+    NotATransaction,
+    /// A transaction larger than [`crate::MAX_TX_BYTES`].
+    TransactionTooLarge {
+        /// The size received.
+        len: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// A UR frame of a signer's answer that is not `ur:psbt`, `ur:crypto-psbt` or `ur:bytes`.
+    UrAnswerType(String),
+    /// A BBQr part of a signer's answer of another file type than a PSBT or a transaction.
+    BbqrAnswerFileType(char),
 }
 
 impl fmt::Display for TransportError {
@@ -62,6 +79,20 @@ impl fmt::Display for TransportError {
             Self::Bbqr(e) => write!(f, "BBQr: {e}"),
             Self::BbqrFileType(c) => write!(f, "BBQr file type {c:?} is not a PSBT (P expected)"),
             Self::Parameter(p) => write!(f, "parameter out of range: {p}"),
+            Self::NotAnAnswer => write!(
+                f,
+                "neither a PSBT (binary, base64 or hex) nor a transaction the signer finalized (binary or hex)"
+            ),
+            Self::NotATransaction => write!(f, "not a transaction: the bytes do not decode as one whole transaction"),
+            Self::TransactionTooLarge { len, limit } => {
+                write!(f, "transaction of {len} bytes refused: the limit is {limit} bytes")
+            }
+            Self::UrAnswerType(t) => {
+                write!(f, "UR type {t:?} is neither a PSBT nor a transaction (psbt, crypto-psbt or bytes expected)")
+            }
+            Self::BbqrAnswerFileType(c) => {
+                write!(f, "BBQr file type {c:?} is neither a PSBT nor a transaction (P or T expected)")
+            }
         }
     }
 }

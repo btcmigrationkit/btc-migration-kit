@@ -34,6 +34,13 @@
 // (NEUTRAL); coins on wpkh make wpkh proposed, pkh coming first only when the coins cannot tell
 // (INVERSE); the gap limit set on the Chain data step is what the facts and the scan read with, from
 // 1 to 1,000 (DERIVED).
+//
+// And the signer's answer given as the transaction it finalized (13/12), as a Coldcard gives it back
+// once its signatures are complete: its -final.txn finalizes to the plan's transaction (PASSING);
+// another plan's transaction is refused, saying so (BREAKING); a text file reaches the kit as it is,
+// the published PSBT answer as before (NEUTRAL); a binary file, PSBT or transaction, reaches it as
+// its hex and finalizes (INVERSE); both answer buttons take a .txn and read bytes, and the window
+// says a signed transaction is taken (DERIVED).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +53,7 @@ import { fileURLToPath } from 'node:url';
 import { args, fileOf } from './serve.mjs';
 import { writeDemo } from './demo.mjs';
 import { ICONS } from '../ui/icons.js';
-import { PUSH_PAGES, count, eventText, planWarning, utc } from '../ui/app.js';
+import { ANSWER_FILES, PUSH_PAGES, answerText, count, eventText, planWarning, utc } from '../ui/app.js';
 import { LEVELS, PUBLIC_SERVERS, form, gapLimit, p as personal } from '../ui/personal.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -383,4 +390,54 @@ test('DERIVED: the gap limit set on the Chain data step is what the facts and th
   assert.equal((code.match(/gap_limit: gapLimit\(\)/g) ?? []).length, 4);
   assert.equal((code.match(/native\('facts'/g) ?? []).length, 2);
   assert.equal((code.match(/rpc\('scan'/g) ?? []).length, 2);
+});
+
+// ---- The signer's answer as the transaction it finalized (Coldcard, Passport, Sparrow) -----------
+
+const finalizeWith = (answers) => call(server.origin, 'finalize', { plan: vector.plan.text, transaction: 0, psbt: vector.psbts[0].base64, answers });
+
+test('PASSING: a Coldcard\'s -final.txn given to the window\'s finalize gives the plan\'s transaction', async () => {
+  const r = await finalizeWith([`${vector.finalized[0].hex}\r\n`]);
+  assert.equal(r.result?.hex, vector.finalized[0].hex, JSON.stringify(r.error));
+  assert.equal(r.result.txid, vector.finalized[0].txid);
+  assert.ok(r.result.ignored.every((line) => /^answer 0, input \d: finalized by the signer/.test(line)), r.result.ignored.join('; '));
+});
+
+test('BREAKING: another plan\'s transaction given as the answer is refused, saying it is another transaction', async () => {
+  const cases = JSON.parse(readFileSync(join(KIT, 'vectors/migration/migration-vectors-1.json'), 'utf8')).cases;
+  const other = cases.find((c) => c.id === 'mixed-script-types').finalized[0].hex;
+  const r = await finalizeWith([`${other}\r\n`]);
+  assert.equal(r.result, undefined);
+  assert.match(r.error.message, /answer 0 is not the plan's transaction: the signer returned another transaction/);
+});
+
+test('NEUTRAL: an answer file in UTF-8 reaches the kit as it is, and the published PSBT answer still finalizes', async () => {
+  const text = `${vector.answers[0][0]}\n`;
+  assert.equal(answerText(new TextEncoder().encode(text)), text);
+  const qr = 'UR:CRYPTO-PSBT/1-3/LPADAXCFAXHLCYYNVAJYJTHDDATAOEAXHLAAOE\nB$ZP0300FMUE4KXE\n';
+  assert.equal(answerText(new TextEncoder().encode(qr)), qr, 'QR parts, one per line, unchanged');
+  const r = await finalizeWith([text]);
+  assert.equal(r.result?.hex, vector.finalized[0].hex, JSON.stringify(r.error));
+});
+
+test('INVERSE: a binary answer file, PSBT or transaction, reaches the kit as its hex and finalizes', async () => {
+  const tx = new Uint8Array(Buffer.from(vector.finalized[0].hex, 'hex'));
+  assert.equal(answerText(tx), vector.finalized[0].hex);
+  const psbt = new Uint8Array(Buffer.from(vector.answers[0][0], 'base64'));
+  assert.ok(answerText(psbt).startsWith('70736274ff'), 'a binary PSBT as its hex');
+  for (const bytes of [tx, psbt]) {
+    const r = await finalizeWith([answerText(bytes)]);
+    assert.equal(r.result?.hex, vector.finalized[0].hex, JSON.stringify(r.error));
+  }
+});
+
+test('DERIVED: both answer buttons take a .txn and read the file as bytes, and the window says a signed transaction is taken', () => {
+  assert.equal(ANSWER_FILES, '.psbt,.txt,.txn');
+  const app = readFileSync(join(UI, 'app.js'), 'utf8');
+  const personalJs = readFileSync(join(UI, 'personal.js'), 'utf8');
+  assert.match(app, /openFile\(`answer-\$\{n\}`, ANSWER_FILES, .*, readAnswerFile\)/);
+  assert.match(personalJs, /openFile\(`p-answer-\$\{n\}`, ANSWER_FILES, .*, readAnswerFile\)/);
+  assert.doesNotMatch(app + personalJs, /'\.psbt,\.txt'/, 'no answer button left without .txn');
+  assert.match(personalJs, /the signed transaction in hex/);
+  assert.match(app, /the PSBT or the signed transaction/);
 });

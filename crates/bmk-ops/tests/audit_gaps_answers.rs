@@ -1,5 +1,7 @@
 //! Audit of completeness, 2026-12-13: the signer's answer in the forms signers give it. Five test
-//! classes. A test marked RED fails on purpose on main (64b0213); the owner decides the corrections.
+//! classes. The three cases that failed on main (64b0213) pass since the kit reads a finalized
+//! transaction as an answer (`bmk_transport::read_answer`, `BbqrDecoder::for_answers`,
+//! `bmk_finalize::answer_from_transaction`).
 //!
 //! A Coldcard that completes the signatures of a PSBT finalizes it: read by QR, a Coldcard Q shows
 //! the finalized transaction (a plain hex QR when it fits, else a BBQr of type `T`), never the signed
@@ -9,18 +11,17 @@
 //! saves a finalized transaction once complete.
 //!
 //!   PASSING   the same signatures in a signed PSBT are read and finalized, the plan's txid;
-//!   BREAKING  RED: the finalized transaction, as hex (Coldcard Q's QR, Coldcard's `-final.txn`) and
-//!             as binary, is refused as "not a PSBT"; RED: a BBQr of type `T` is refused;
+//!   BREAKING  the finalized transaction, as hex (Coldcard Q's QR, Coldcard's `-final.txn`) and as
+//!             binary, is read, and so is a BBQr of type `T` (both refused as "not a PSBT" on main);
 //!   NEUTRAL   a transaction that is not the plan's stays refused, whatever its form;
 //!   INVERSE   a PSBT given in hex, the other text form, is read;
 //!   DERIVED   the finalized transaction the kit itself writes for the same answer is the hex a
-//!             Coldcard gives back: the kit refuses its own output as an answer.
+//!             Coldcard gives back, and an answer the kit reads (refused on main).
 //!
-//! Correction proposed for the RED cases (bmk-ops `answer`, bmk-transport's BBQr decoder): accept a
-//! transaction (hex, binary, BBQr `T`), check it against the plan's unsigned transaction once its
-//! scriptSigs and witnesses are set aside, and take its signatures out as `bmk-finalize` already does
-//! for an answer its signer finalized (each one verified, the final fields never copied). Vectors:
-//! unchanged (a case with a Coldcard answer could be added).
+//! The correction: a transaction (hex, binary, BBQr `T`, `ur:bytes`) is checked against the plan's
+//! unsigned transaction once its scriptSigs and witnesses are set aside, and its signatures are taken
+//! out as `bmk-finalize` already does for an answer its signer finalized (each one verified, the
+//! final fields never copied). Vectors: unchanged.
 
 use bitcoin::consensus::encode::{deserialize_hex, serialize};
 use bitcoin::hex::DisplayHex as _;
@@ -82,7 +83,7 @@ fn breaking_a_finalized_transaction_given_back_by_the_signer_is_read() {
     }
     assert!(
         refused.is_empty(),
-        "RED: the transaction the signer finalized, which carries every signature the plan needs, is refused: {}",
+        "the transaction the signer finalized, which carries every signature the plan needs, is refused: {}",
         refused.join("; ")
     );
 }
@@ -95,7 +96,7 @@ fn breaking_a_bbqr_of_type_t_is_read() {
     assert_eq!(
         finalized_with(&c, part.as_bytes()).as_deref(),
         Ok(c.txid.as_str()),
-        "RED: Coldcard Q shows a complete transaction above 920 bytes as a BBQr of type T"
+        "Coldcard Q shows a complete transaction above 920 bytes as a BBQr of type T"
     );
 }
 
@@ -118,7 +119,7 @@ fn inverse_a_psbt_given_in_hex_is_read() {
 }
 
 #[test]
-fn derived_the_kit_refuses_as_an_answer_the_transaction_it_writes_itself() {
+fn derived_the_kit_reads_as_an_answer_the_transaction_it_writes_itself() {
     let c = case("wpkh-at-rest");
     let ours = answer(c.psbt.as_bytes()).expect("psbt");
     let a = answer(c.answer.as_bytes()).expect("answer");
@@ -127,6 +128,6 @@ fn derived_the_kit_refuses_as_an_answer_the_transaction_it_writes_itself() {
     assert_eq!(written, c.finalized_hex, "what bmk finalize writes is the vectors' transaction");
     assert!(
         answer(written.as_bytes()).is_ok(),
-        "RED: the kit's own finalized transaction, the form a Coldcard gives back, is not an answer it reads"
+        "the kit's own finalized transaction, the form a Coldcard gives back, is an answer it reads"
     );
 }

@@ -271,16 +271,18 @@ fn derived_every_exit_code_of_bmk_is_in_the_readme_s_list() {
     }
 }
 
-/// fuzz/ holds five libFuzzer targets, and the documents report a run of each. Was RED on 0.1.0:
+/// fuzz/ holds six libFuzzer targets, and the documents report a run of each. Was RED on 0.1.0:
 /// they reported runs of three (facts, inputs, classifier), none of the QR decoders (transport) and
-/// of the PSBT reader; their runs of 2026-12-13 found a panic in the QR decoders, now fixed.
+/// of the PSBT reader; their runs of 2026-12-13 found a panic in the QR decoders, now fixed. The
+/// sixth, `answer`, reads a signer's answer (a PSBT or the transaction it finalized) and holds it to
+/// the plans of the migration vectors.
 #[test]
 fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
     let targets: Vec<String> = std::fs::read_dir(root().join("fuzz/fuzz_targets"))
         .expect("targets")
         .filter_map(|e| e.ok()?.file_name().into_string().ok()?.strip_suffix(".rs").map(str::to_string))
         .collect();
-    assert_eq!(targets.len(), 5, "{targets:?}");
+    assert_eq!(targets.len(), 6, "{targets:?}");
     let reported = format!("{} {}", read("README.md"), read("THREAT-MODEL.md"));
     for t in &targets {
         let named = match t.as_str() {
@@ -289,6 +291,7 @@ fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
             "classify" => reported.contains("the classifier"),
             "psbt" => reported.contains("fuzz run psbt") || reported.contains("the PSBT reader ran"),
             "transport" => reported.contains("fuzz run transport") || reported.contains("the QR decoders ran"),
+            "answer" => reported.contains("fuzz run answer"),
             _ => false,
         };
         assert!(named, "fuzz target {t}: no document reports a run of it");

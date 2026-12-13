@@ -148,7 +148,8 @@ file of the complete history, it is checked against the whole chain.
 
 The unsigned transaction (a PSBT), for the signer you choose: a file to save and carry to it, and for
 a signer that reads QR codes, an animated code to show it. Then the signer's answer: paste its text
-or the parts of its code, or open the file it wrote.
+or the parts of its code, or open the file it wrote. A Coldcard, once it has signed, gives back the
+signed transaction rather than a PSBT: open its `-final.txn`, or paste the hex of its QR code.
 
 ![The Sign step: the PSBT for Bitcoin Core, saved as a file](images/migrate/testnet4-07-sign.png)
 

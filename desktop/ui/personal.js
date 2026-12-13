@@ -4,8 +4,8 @@
 // the custodian mode. The window holds no key: the person's signer signs.
 
 import {
-  SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, qrSvg, render,
-  rpc, run, sats, saveBytes, saveText, short, state,
+  ANSWER_FILES, SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, qrSvg,
+  readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
 
 export const PERSONAL_STEPS = [
@@ -459,11 +459,11 @@ function signPage() {
       h('div', { class: 'k dim label-sm' }, 'The signer\'s answer'),
       answers.length ? h('ul', { class: 'checks' }, answers.map((a, i) => h('li', {}, h('span', { class: 'ok' }, icon('file', 16)), h('div', { class: 'grow' }, a.name),
         h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-p-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete p.finalized[n]; render(); } }, icon('x', 15))))) : null,
-      h('label', { class: 'field mt-8' }, h('span', {}, 'Paste it (base64, hex, or the QR parts one per line), or open the file'),
+      h('label', { class: 'field mt-8' }, h('span', {}, 'Paste it (the PSBT in base64 or hex, the signed transaction in hex, or the QR parts one per line), or open the file'),
         h('textarea', { 'data-input': `p-answer-${n}`, rows: '3', spellcheck: 'false', oninput: (e) => { p.pasted[n] = e.target.value; } }, p.pasted[n] ?? '')),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', 'data-action': `p-paste-${n}`, onclick: () => { const t = (p.pasted[n] ?? '').trim(); if (!t) return; (p.answers[n] ??= []).push({ name: `pasted answer ${answers.length + 1}`, text: `${t}\n` }); p.pasted[n] = ''; delete p.finalized[n]; render(); } }, icon('plus', 16), 'Add the pasted answer'),
-        h('button', { class: 'btn', 'data-open': `p-answer-${n}`, onclick: () => openFile(`p-answer-${n}`, '.psbt,.txt', async () => { (p.answers[n] ??= []).push(state.files[`p-answer-${n}`]); delete p.finalized[n]; }) }, icon('folder', 16), 'Open the signed file'))));
+        h('button', { class: 'btn', 'data-open': `p-answer-${n}`, onclick: () => openFile(`p-answer-${n}`, ANSWER_FILES, async () => { (p.answers[n] ??= []).push(state.files[`p-answer-${n}`]); delete p.finalized[n]; }, readAnswerFile) }, icon('folder', 16), 'Open the signed file'))));
   });
   if (Object.values(p.answers).some((a) => a.length)) body.push(next('migrate-finalize', 'Finalize'));
   return body;

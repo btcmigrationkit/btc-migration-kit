@@ -30,6 +30,10 @@ miniscript = { workspace = true }
 bitcoin = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+# The `ur:bytes` a signer such as Sparrow shows a finalized transaction in (tests/finalized_answers.rs).
+ur = "0.5.2"
+
 [lints.rust]
 # The workspace's lints (Cargo.toml), and a documented public interface.
 unsafe_code = "forbid"

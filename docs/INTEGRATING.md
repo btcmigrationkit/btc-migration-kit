@@ -187,9 +187,10 @@ if let Some((kind, parts)) = &psbt.qr {
 }
 ```
 
-The signer's answer comes back in any of its forms. Only its signatures are kept, each verified
-against a sighash computed from the plan, and the finalized transaction is held to the plan before
-the wallet broadcasts it from the user's node:
+The signer's answer comes back in any of its forms: a PSBT, or the transaction the signer finalized
+once its signatures were complete, as a Coldcard gives it back. Only its signatures are kept, each
+verified against a sighash computed from the plan, and the finalized transaction is held to the plan
+before the wallet broadcasts it from the user's node:
 
 <!-- snippet: crates/bmk-ops/examples/prepare_migration.rs -->
 ```rust

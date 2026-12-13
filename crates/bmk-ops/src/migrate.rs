@@ -797,28 +797,40 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
     Ok(out)
 }
 
-/// A signer's answer: binary, base64 or hex, or the parts of a UR or BBQr code one per line;
-/// always given back as a version 0 PSBT. The error names no path.
+/// A signer's answer: a PSBT (binary, base64 or hex), the transaction the signer finalized (hex or
+/// binary: Coldcard's and Passport's `-final.txn`, Sparrow's `.txn`, the single QR code of a
+/// Coldcard Q), or the parts of a UR (`psbt`, `crypto-psbt`, `bytes`) or BBQr (`P`, `T`) code one
+/// per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
+/// finalized it ([`bmk_finalize::answer_from_transaction`]), which [`finalize`] holds to the plan
+/// before it keeps any of its signatures. The error names no path.
 pub fn answer(bytes: &[u8]) -> Result<bitcoin::psbt::Psbt, String> {
     let text = String::from_utf8_lossy(bytes);
     let first = text.trim_start().get(..3).unwrap_or_default().to_ascii_lowercase();
-    let psbt = if first.starts_with("ur:") {
-        let mut d = bmk_transport::UrDecoder::new();
+    let given = if first.starts_with("ur:") {
+        let mut d = bmk_transport::UrDecoder::for_answers();
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
             d.receive(line).map_err(|e| e.to_string())?;
         }
-        d.message().map_err(|e| e.to_string())?.ok_or_else(|| "the UR parts are incomplete".to_string())?
+        d.answer().map_err(|e| e.to_string())?.ok_or_else(|| "the UR parts are incomplete".to_string())?
     } else if first.starts_with("b$") {
-        let mut d = bmk_transport::BbqrDecoder::new();
+        let mut d = bmk_transport::BbqrDecoder::for_answers();
         for line in text.lines().filter(|l| !l.trim().is_empty()) {
             d.receive(line).map_err(|e| e.to_string())?;
         }
-        d.message().ok_or_else(|| "the BBQr parts are incomplete".to_string())?.to_vec()
+        d.answer().cloned().ok_or_else(|| "the BBQr parts are incomplete".to_string())?
     } else {
-        bmk_transport::read_psbt(bytes).map_err(|e| e.to_string())?
+        bmk_transport::read_answer(bytes).map_err(|e| e.to_string())?
     };
-    let v0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, false).map_err(|e| e.to_string())?;
-    bitcoin::psbt::Psbt::deserialize(&v0.bytes).map_err(|e| e.to_string())
+    match given {
+        bmk_transport::Answer::Psbt(psbt) => {
+            let v0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, false).map_err(|e| e.to_string())?;
+            bitcoin::psbt::Psbt::deserialize(&v0.bytes).map_err(|e| e.to_string())
+        }
+        bmk_transport::Answer::Transaction(tx) => {
+            let tx: bitcoin::Transaction = bitcoin::consensus::deserialize(&tx).map_err(|e| e.to_string())?;
+            Ok(bmk_finalize::answer_from_transaction(&tx))
+        }
+    }
 }
 
 /// Verifies the signers' answers for transaction `n` of the plan and holds the finalized
