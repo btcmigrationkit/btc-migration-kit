@@ -14,9 +14,11 @@
 //   INVERSE   the window asks for no right beyond Tauri's core defaults: no updater, no shell, no
 //             opener, no file system or HTTP plugin, and its page opens no address and navigates
 //             nowhere;
-//   DERIVED   the Developer ID certificate and the notary key reach the window's build, which signs
-//             (Tauri signs while it builds), and no other build: the command line's builds end before
-//             any Apple secret is read. A residual risk, written in the audit's report.
+//   DERIVED   the Developer ID certificate and the notary key reach no build: the command line's
+//             builds end before any Apple secret is read, and the window is built with none (cargo
+//             tauri build --no-bundle), then packaged and signed by Tauri in a step that compiles
+//             nothing (cargo tauri bundle). The residual risk of the audit's report (finding 16, the
+//             secrets written for the window's build, Tauri signing while it built), closed.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -155,7 +157,7 @@ test('INVERSE: the window asks for no right beyond the core defaults and its pag
     }
 });
 
-test('DERIVED: the Apple secrets reach the window\'s build, which signs, and no build of the command line', () => {
+test('DERIVED: the Apple secrets reach no build: the command line\'s and the window\'s end before any is read, the window packaged and signed by a step that compiles nothing', () => {
     // A secret's value (not whether it is set, which the jobs' SIGN_MACOS and NOTARIZE_MACOS read).
     const apple = /\$\{\{\s*secrets\.APPLE_(CERTIFICATE|CERTIFICATE_PASSWORD|SIGNING_IDENTITY|API_PRIVATE_KEY)\s*\}\}/;
     const cli = RELEASE.jobs.cli.steps;
@@ -164,13 +166,20 @@ test('DERIVED: the Apple secrets reach the window\'s build, which signs, and no 
     const firstSecret = cli.findIndex((s) => Object.values(s.env ?? {}).some((v) => apple.test(String(v))));
     assert.ok(firstSecret > build, 'an Apple secret is read before the command line is built');
     assert.ok(!Object.values(RELEASE.jobs.cli.env ?? {}).some((v) => apple.test(String(v))));
-    // The window: Tauri signs and notarizes while it builds, so the certificate, its password and
-    // the notary key are written for the next steps, the build among them. Every crate the window
-    // compiles runs in that step: a residual risk until the build and the bundle are two steps.
+    // The window: built with no secret (cargo tauri build --no-bundle), then packaged by Tauri
+    // (cargo tauri bundle), which compiles nothing, in the steps that receive the certificate, its
+    // password and the notary key. No step writes a secret to $GITHUB_ENV for the steps after it.
     const win = RELEASE.jobs.window.steps;
-    const written = win.findIndex((s) => /GITHUB_ENV/.test(s.run ?? '') && /APPLE_CERTIFICATE=/.test(s.run ?? ''));
     const tauri = win.findIndex((s) => /cargo tauri build/.test(s.run ?? ''));
-    assert.ok(written >= 0 && tauri > written, 'the window is built after the certificate is written for it');
-    assert.match(win[written].if, /env\.SIGN_MACOS == 'true'/);
-    assert.match(win[written].if, /matrix\.name == 'macos'/);
+    assert.ok(tauri >= 0 && /--no-bundle/.test(win[tauri].run), 'the window is built without its packaging');
+    const holders = win.map((s, k) => [s, k]).filter(([s]) => Object.values(s.env ?? {}).some((v) => apple.test(String(v))));
+    assert.ok(holders.length > 0, 'the window is signed with the Apple secrets');
+    for (const [s, k] of holders) {
+        assert.ok(k > tauri, `${s.name}: after the build`);
+        assert.doesNotMatch(s.run ?? '', /cargo (tauri build|build|install|test)/, `${s.name}: compiles nothing`);
+        assert.match(s.if, /env\.SIGN_MACOS == 'true'/);
+        assert.match(s.if, /matrix\.name == 'macos'/);
+    }
+    assert.ok(holders.some(([s]) => /cargo tauri bundle/.test(s.run ?? '')), 'Tauri packages and signs in a step that holds them');
+    assert.ok(!win.some((s) => /GITHUB_ENV/.test(s.run ?? '') && /APPLE_(CERTIFICATE|API_KEY_PATH|API_PRIVATE_KEY)/.test(s.run ?? '')), 'no secret written for the next steps');
 });

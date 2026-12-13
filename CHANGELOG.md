@@ -35,6 +35,18 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   `v<digits>.<digits>.<digits>`: a dispatched tag of two lines made a version with quotes, which
   later scripts write into their text.
 
+* **The window's build sees no signing secret** (finding 16 of that audit, left open there). Tauri
+  signed and notarized while it built, so `.github/workflows/release.yml` wrote the Developer ID
+  certificate, its password and the App Store Connect key for the build step, where the build
+  scripts and procedural macros of every crate of the window run. The window is now built with no
+  secret (`cargo tauri build --no-bundle`, Tauri's command line 2.13.0), then packaged, signed and
+  notarized by `cargo tauri bundle`, which compiles nothing and is the first step to receive the
+  Apple secrets, given to it alone (no secret is written to `$GITHUB_ENV`; the key's file lives for
+  one step). The unsigned build runs the same commands with the same options as before, split in
+  two. `scripts/release-signing.mjs` holds every job to it: no secret given to a step that
+  compiles, nor to a step before one (`scripts/release-signing.test.mjs`, five classes, and the
+  audit's own case in `scripts/audit2.test.mjs`); the order of 0.1.1 is refused.
+
 ### Published
 
 * **The library of 0.1.1 is out.** The nine crates (`bmk-core` to `bmk-ops`) are on crates.io and

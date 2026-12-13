@@ -10,7 +10,10 @@
 # artifact-signing) and its settings, the Windows installer and programs carry an Authenticode
 # signature. Without them, every signing step is skipped and the release is the unsigned one, the
 # same files under the same names; the macOS window then carries only the ad hoc signature Apple
-# Silicon requires. A first step refuses settings given in part. scripts/release-signing.test.mjs
+# Silicon requires. A first step refuses settings given in part. No signing secret reaches a step
+# that compiles: the build scripts and procedural macros of every crate run there, so each secret is
+# given only to steps after the last build of its job (the window is built with no secret, then
+# packaged and signed by Tauri in a step that compiles nothing). scripts/release-signing.test.mjs
 # holds this file to these rules (step `repo` of scripts/ci.sh).
 #
 # Run by a tag v* (the release is published once every file and SHA256SUMS are attached), or by
@@ -319,9 +322,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macos, os: macos-15, targets: 'aarch64-apple-darwin x86_64-apple-darwin', build: '--target universal-apple-darwin --bundles dmg' }
-          - { name: windows, os: windows-2022, targets: x86_64-pc-windows-msvc, build: '--bundles nsis' }
-          - { name: linux, os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu, build: '--bundles appimage,deb' }
+          - { name: macos, os: macos-15, targets: 'aarch64-apple-darwin x86_64-apple-darwin', target: '--target universal-apple-darwin', bundles: '--bundles dmg' }
+          - { name: windows, os: windows-2022, targets: x86_64-pc-windows-msvc, target: '', bundles: '--bundles nsis' }
+          - { name: linux, os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu, target: '', bundles: '--bundles appimage,deb' }
     defaults:
       run:
         shell: bash
@@ -356,36 +359,55 @@ jobs:
           chmod +x "$T/AppRun-x86_64" "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
       - name: Tauri's command line ${{ env.TAURI_CLI }}
         run: cargo install tauri-cli --version "$TAURI_CLI" --locked
-      - name: macOS, Developer ID, the certificate Tauri signs the app and the disk image with (only with the Apple secrets)
-        # Tauri reads these variables (Tauri 2): set at all, even empty, it would try to sign, so they
-        # are written for the next steps only here. Notarization needs the hardened runtime, which
-        # the unsigned build leaves off: MACOS_SIGNING_CONFIG turns it on for the signed build only.
+      - name: macOS, Developer ID, the hardened runtime of the signed build (only with the Apple secrets)
+        # Not a secret: the configuration the signed build and its packaging both read. Notarization
+        # needs the hardened runtime, which the unsigned build leaves off.
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        run: echo 'MACOS_SIGNING_CONFIG={"bundle":{"macOS":{"hardenedRuntime":true}}}' >> "$GITHUB_ENV"
+      - name: Build the window
+        # Every crate of the window is compiled here, its build scripts and procedural macros run:
+        # no secret is in this step's environment, nor on the disk (the Apple secrets are given to
+        # the packaging steps below, which compile nothing). --no-bundle: Tauri's packaging, which
+        # signs and notarizes, is a step of its own (cargo tauri bundle, Tauri's command line 2.13.0).
+        working-directory: desktop/src-tauri
+        run: cargo tauri build --ci --no-bundle ${{ matrix.target }} ${MACOS_SIGNING_CONFIG:+--config "$MACOS_SIGNING_CONFIG"} -- --locked
+      - name: Package the window, unsigned (without the Apple secrets, and on Windows and Linux)
+        if: matrix.name != 'macos' || env.SIGN_MACOS != 'true'
+        working-directory: desktop/src-tauri
+        run: cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }}
+      - name: macOS, Developer ID, the window packaged and signed, without notarization (only with the signing secrets and not the notary key)
+        # Tauri reads these variables (Tauri 2): set at all, even empty, it would try to sign, so they
+        # are given to this step only, which compiles nothing.
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS != 'true'
+        working-directory: desktop/src-tauri
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
-          {
-            echo "APPLE_CERTIFICATE=$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
-            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
-            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
-            echo 'MACOS_SIGNING_CONFIG={"bundle":{"macOS":{"hardenedRuntime":true}}}'
-          } >> "$GITHUB_ENV"
-      - name: macOS, notarization, the App Store Connect key for Tauri and notarytool (only with the Apple secrets)
+          APPLE_CERTIFICATE="$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
+          export APPLE_CERTIFICATE
+          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG"
+      - name: macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)
+        # The certificate, its password and the App Store Connect key are given to this step only,
+        # which compiles nothing; the key's file lives for this step and is deleted at its end.
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'
+        working-directory: desktop/src-tauri
         env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
-          KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
-          (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY")
-          { echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"; echo "APPLE_API_KEY=$APPLE_API_KEY"; echo "APPLE_API_KEY_PATH=$KEY"; } >> "$GITHUB_ENV"
-      - name: Build the window
-        # Without the Apple secrets MACOS_SIGNING_CONFIG is not set, and this is the unsigned build.
-        working-directory: desktop/src-tauri
-        run: cargo tauri build --ci ${{ matrix.build }} ${MACOS_SIGNING_CONFIG:+--config "$MACOS_SIGNING_CONFIG"} -- --locked
+          APPLE_CERTIFICATE="$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
+          APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH")
+          unset APPLE_API_PRIVATE_KEY
+          export APPLE_CERTIFICATE APPLE_API_KEY_PATH
+          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG"
       - name: Rename to the release's names
         run: |
           V="${{ needs.release.outputs.version }}"
@@ -410,20 +432,26 @@ jobs:
         # Tauri notarized the app and stapled its ticket before it made the disk image; the image
         # itself is notarized here, so that its own ticket travels with it.
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
           DMG="dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
-          xcrun notarytool submit "$DMG" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json > "$RUNNER_TEMP/notary.json"
+          KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY")
+          xcrun notarytool submit "$DMG" --key "$KEY" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json > "$RUNNER_TEMP/notary.json"
           cat "$RUNNER_TEMP/notary.json"; echo
           STATUS="$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")"
           if [ "$STATUS" != Accepted ]; then
-            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" --key "$KEY" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
             echo "the notarization of $DMG ended: $STATUS" >&2
             exit 1
           fi
           xcrun stapler staple "$DMG"
           xcrun stapler validate "$DMG"
           spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
-          rm -f "$APPLE_API_KEY_PATH"
       - name: Windows, SignPath, the installer as an artifact of this run (only when WINDOWS_SIGNING is signpath)
         id: signpath-unsigned
         if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'signpath'
