@@ -2,7 +2,7 @@
 //!
 //! Every row says where its facts come from. Rows without a verified source keep the safe default
 //! (PSBT version 0, the deprecated `crypto-psbt` UR type that older firmware reads), until the
-//! bench (lot M2f) measures them on the device.
+//! bench measures them on the device.
 
 use crate::PsbtVersion;
 

@@ -1,4 +1,4 @@
-//! What a scan reads (requirement A1 and part of A3): output descriptors,
+//! What a scan reads: output descriptors,
 //! extended public keys, address lists, Bitcoin Core `listdescriptors` exports,
 //! and two kinds of off-chain disclosure the user declares (an extended public
 //! key given to a third party, a published BIP 137 signed message).

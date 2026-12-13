@@ -1,16 +1,15 @@
-//! From the signers' answers to a transaction that can be broadcast (C3 and C4 of the study of
-//! 2026-12-08).
+//! From the signers' answers to a transaction that can be broadcast.
 //!
 //! Nothing of a signer's PSBT is trusted but its signatures, and each one only once verified:
 //!
-//! * **C3, at each answer**: the answer is the plan's transaction byte for byte (version 0: the
+//! * **at each answer**: the answer is the plan's transaction byte for byte (version 0: the
 //!   unsigned transaction); each signature is by a key of the input's descriptor, of sighash type
 //!   `ALL` (`DEFAULT` or `ALL` for Taproot), and verifies against a sighash recomputed here from
 //!   the plan's previous outputs (BIP 143 for segwit v0, the legacy algorithm otherwise, BIP 341
 //!   and 342 for Taproot). Verified signatures are copied into the kit's own unsigned PSBT, which
 //!   carries the derivations and scripts; miniscript then finalizes it, its interpreter checking
 //!   every input again, and refuses an input whose threshold is not met;
-//! * **C4, before any broadcast**: the finalized transaction has the plan's inputs, sequences,
+//! * **before any broadcast**: the finalized transaction has the plan's inputs, sequences,
 //!   outputs (scripts and amounts), version and lock time; once its scriptSigs and witnesses are set
 //!   aside it is the plan's unsigned transaction; when every input is segwit, its txid is the one
 //!   the plan fixed before signing (a legacy input's scriptSig holds its signature, so no txid is
@@ -309,7 +308,7 @@ fn verify_taproot(
     }
 }
 
-/// C4: the finalized transaction is the plan's.
+/// Before any broadcast: the finalized transaction is the plan's.
 fn hold_to_plan(final_tx: &Transaction, expected: &Expected, prevouts: &[TxOut], checks: &mut Vec<Check>) {
     let plan = &expected.unsigned_tx;
     let mut bare = final_tx.clone();

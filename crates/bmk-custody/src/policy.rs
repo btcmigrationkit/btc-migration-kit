@@ -1,4 +1,4 @@
-//! The policy file (E1), `custody-policy/1`:
+//! The policy file, `custody-policy/1`:
 //!
 //! ```text
 //! {
@@ -37,6 +37,7 @@ use serde_json::{Map, Value};
 
 use crate::sha256;
 
+/// The format name of a policy file.
 pub const FORMAT: &str = "custody-policy/1";
 /// A policy is a small file.
 pub const MAX_POLICY_BYTES: usize = 1 << 20;
@@ -44,7 +45,9 @@ pub const MAX_POLICY_BYTES: usize = 1 << 20;
 /// An approver: a name for the log and the reports, and an x-only key (BIP 340).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approver {
+    /// The approver's name, as the log and the reports show it.
     pub name: String,
+    /// The approver's x-only key (BIP 340).
     pub key: XOnlyPublicKey,
 }
 
@@ -54,28 +57,41 @@ pub struct Approver {
 pub struct Window {
     /// Monday first.
     pub days: [bool; 7],
+    /// The first minute of the window, after midnight UTC.
     pub start: u16,
+    /// The minute after the last one of the window, after midnight UTC.
     pub end: u16,
 }
 
+/// The limits of a policy (`limits` in the file).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
+    /// The most a transaction may move, in satoshis.
     pub max_sats_per_tx: u64,
+    /// The most a plan may move in all, in satoshis.
     pub max_sats_per_batch: u64,
+    /// The highest fee rate, in satoshis per virtual byte.
     pub max_feerate_sat_vb: u64,
+    /// The highest fee of a transaction, in satoshis.
     pub max_fee_sats_per_tx: u64,
     /// Empty: at any time.
     pub windows: Vec<Window>,
 }
 
+/// A policy file, read and checked ([`parse`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Policy {
+    /// The network its plans are for.
     pub network: Network,
+    /// What a plan may move, at what fee, and when.
     pub limits: Limits,
     /// As miniscript writes them back, with their checksums.
     pub allowed_destinations: Vec<String>,
+    /// How many approvers must sign the policy itself before it counts.
     pub policy_quorum: usize,
+    /// How many approvers must sign each plan.
     pub plan_quorum: usize,
+    /// The approvers, in the file's order.
     pub approvers: Vec<Approver>,
     /// SHA-256 of the file's bytes.
     pub digest: [u8; 32],

@@ -1,4 +1,4 @@
-//! Off-chain disclosures the user declares (requirement A3). BIP 362 keeps
+//! Off-chain disclosures the user declares. BIP 362 keeps
 //! them outside the levels ("Out-of-Band Disclosure"): they are reported as a
 //! separate signal, labelled as not derived from the chain, and never change
 //! a level.

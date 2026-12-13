@@ -200,7 +200,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cbor_round_trips_at_each_length_form() {
+    fn inverse_cbor_bytes_unwrap_to_the_payload_at_each_length_form() {
         for n in [0usize, 23, 24, 255, 256, 65_535, 65_536] {
             let payload = vec![0x5a; n];
             assert_eq!(cbor_unwrap_bytes(&cbor_bytes(&payload)).unwrap(), payload, "{n}");

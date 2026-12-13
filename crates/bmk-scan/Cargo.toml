@@ -1,12 +1,21 @@
 [package]
 name = "bmk-scan"
-description = "Exposure scan: matches derived scripts with chain facts, classifies each unspent output under BIP 362 and builds the JSON report. No I/O, no network."
+description = "Exposure scan: matches derived scripts with chain facts, classifies each unspent output under BIP 362 and builds the JSON report and its PDF. No I/O, no network."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/bmk-scan"
+readme = "README.md"
+keywords = ["bitcoin", "bip362", "scanner", "report", "wallet"]
+categories = ["cryptography::cryptocurrencies"]
+# Published on crates.io (docs/PUBLISHING.md): the sources, the examples, this README and the two
+# licences. The tests stay in the repository: they read its vectors and documents.
+publish = true
+include = ["/src", "/examples", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [dependencies]
 bmk-core = { workspace = true }
@@ -15,5 +24,7 @@ bitcoin = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
-[lints]
-workspace = true
+[lints.rust]
+# The workspace's lints (Cargo.toml), and a documented public interface.
+unsafe_code = "forbid"
+missing_docs = "warn"

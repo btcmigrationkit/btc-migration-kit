@@ -9,7 +9,10 @@
 //! client sends it as `Authorization: Basic base64(__cookie__:<hex>)`. On a system without
 //! `/dev/urandom` the cookie file must exist and is read instead. Only a loopback address is
 //! accepted for `--listen` (port 0 picks a free one); the address bound is printed as
-//! `listening on <address>` on the standard output.
+//! `listening on <address>` on the standard output. Each connection is read in a thread of its own
+//! (at most 32 at once, each given 60 seconds to send its request), so a connection that sends
+//! nothing holds no other; the calls themselves are answered one at a time. `bmk-api -h` prints the
+//! options.
 //!
 //! Read-only unless `--log` is given: the server then appends the custodian's events to that
 //! audit log, and only to it; a call whose events cannot be appended returns nothing (error
@@ -24,6 +27,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bitcoin::base64::engine::general_purpose::STANDARD;
@@ -35,6 +40,29 @@ use bmk_api::handle;
 /// The largest request body: a facts file of 256 MiB as JSON text, and the rest of the call.
 const MAX_BODY: usize = 300 << 20;
 const MAX_HEADER: usize = 16 << 10;
+/// Connections read at once; one more is closed at once, unanswered.
+const MAX_CONNECTIONS: usize = 32;
+/// How long a connection may take to send its request.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+const HELP: &str = "bmk-api: the kit's local API (JSON-RPC 2.0 over HTTP), on this machine only.
+
+usage:
+  bmk-api --listen 127.0.0.1:PORT --cookie-file PATH [--log PATH]
+  bmk-api --socket PATH --cookie-file PATH [--log PATH]        (Unix)
+
+options:
+  --listen ADDRESS     a loopback address and a port (127.0.0.1 or ::1; port 0 picks a free one);
+                       the address bound is printed as `listening on <address>`
+  --socket PATH        a Unix socket, readable by its owner only, instead of --listen
+  --cookie-file PATH   where to write the cookie (`__cookie__:<64 hex>`, a new one at each start,
+                       readable by its owner only); clients send it by HTTP basic authentication
+  --log PATH           the custodian's audit log: the events of the calls are appended to it
+  -h, --help           this text
+
+Methods and parameters: schema/bmk-api-1.json, docs/API.md. Exit codes: 2 usage, 3 the cookie
+could not be made, 5 the address or the socket could not be bound, or the log cannot be read.
+";
 
 struct Failure(u8, String);
 
@@ -151,21 +179,57 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Serves one connection.
-fn serve<S: Read + Write>(stream: &mut S, credential: &str, log: Option<&str>) {
+/// What every connection's thread shares: the credential, the log, the lock that makes the calls
+/// one at a time, and the count of connections being read.
+struct Shared {
+    credential: String,
+    log: Option<String>,
+    calls: Mutex<()>,
+    open: AtomicUsize,
+}
+
+/// Serves one connection: read and authenticated in its own thread, the call made under the lock.
+fn serve<S: Read + Write>(stream: &mut S, shared: &Shared) {
     let (_, headers, body) = match read_request(stream) {
         Ok(r) => r,
         Err((status, reason)) => return respond(stream, status, reason, b""),
     };
-    let expected = format!("Basic {}", STANDARD.encode(credential));
+    let expected = format!("Basic {}", STANDARD.encode(&shared.credential));
     if headers.get("authorization").map(String::as_str) != Some(expected.as_str()) {
         return respond(stream, 401, "Unauthorized", b"");
     }
-    let response = handle(&body, |method, params| bmk_api::local::call(method, params, log.map(Path::new), now()));
+    let response = {
+        let _one_at_a_time = shared.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        handle(&body, |method, params| {
+            bmk_api::local::call(method, params, shared.log.as_deref().map(Path::new), now())
+        })
+    };
     respond(stream, 200, "OK", response.to_string().as_bytes());
 }
 
+/// Hands a connection to a thread of its own, unless MAX_CONNECTIONS are already being read: then it
+/// is closed at once.
+fn dispatch<S: Read + Write + Send + 'static>(mut stream: S, shared: &Arc<Shared>) {
+    if shared.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+        shared.open.fetch_sub(1, Ordering::SeqCst);
+        return;
+    }
+    let mine = Arc::clone(shared);
+    let spawned = std::thread::Builder::new().spawn(move || {
+        serve(&mut stream, &mine);
+        mine.open.fetch_sub(1, Ordering::SeqCst);
+    });
+    if spawned.is_err() {
+        // The thread could not be made: the connection is closed with it, and counted no more.
+        shared.open.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn run(argv: &[String]) -> Result<(), Failure> {
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{HELP}");
+        return Ok(());
+    }
     let a = args(argv)?;
     let cookie_path = a.get("cookie-file").ok_or_else(|| Failure(2, "--cookie-file is required".into()))?;
     let log = a.get("log").map(String::as_str);
@@ -184,18 +248,23 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                     "--listen takes a loopback address only (127.0.0.1 or ::1): the API serves this machine".into(),
                 ));
             }
-            let credential = cookie(cookie_path)?;
+            let shared = Arc::new(Shared {
+                credential: cookie(cookie_path)?,
+                log: log.map(str::to_string),
+                calls: Mutex::new(()),
+                open: AtomicUsize::new(0),
+            });
             let listener = TcpListener::bind(sock).map_err(|e| Failure(5, format!("cannot listen on {sock}: {e}")))?;
             let bound = listener.local_addr().map_err(|e| Failure(5, e.to_string()))?;
             println!("listening on {bound}");
             let _ = std::io::stdout().flush();
             for stream in listener.incoming() {
-                let Ok(mut s) = stream else { continue };
+                let Ok(s) = stream else { continue };
                 if !s.peer_addr().is_ok_and(|p| p.ip().is_loopback()) {
                     continue;
                 }
-                let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
-                serve(&mut s, &credential, log);
+                let _ = s.set_read_timeout(Some(READ_TIMEOUT));
+                dispatch(s, &shared);
             }
             Ok(())
         }
@@ -204,7 +273,12 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 use std::os::unix::net::UnixListener;
-                let credential = cookie(cookie_path)?;
+                let shared = Arc::new(Shared {
+                    credential: cookie(cookie_path)?,
+                    log: log.map(str::to_string),
+                    calls: Mutex::new(()),
+                    open: AtomicUsize::new(0),
+                });
                 let listener =
                     UnixListener::bind(path).map_err(|e| Failure(5, format!("cannot bind the socket: {e}")))?;
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
@@ -212,9 +286,9 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 println!("listening on {path}");
                 let _ = std::io::stdout().flush();
                 for stream in listener.incoming() {
-                    let Ok(mut s) = stream else { continue };
-                    let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
-                    serve(&mut s, &credential, log);
+                    let Ok(s) = stream else { continue };
+                    let _ = s.set_read_timeout(Some(READ_TIMEOUT));
+                    dispatch(s, &shared);
                 }
                 Ok(())
             }

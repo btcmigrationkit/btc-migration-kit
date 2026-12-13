@@ -1,4 +1,4 @@
-bmk-facts: writes the chain facts that `bmk scan` reads, from a source you run.
+bmk-facts: writes the chain facts that `bmk scan` reads, from the source you choose: a public server, or your own node or server.
 
   bmk-facts light  --electrum HOST:PORT --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]

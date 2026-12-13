@@ -1,0 +1,39 @@
+# cargo-deny 0.22: licences, sources and advisories of the window's own dependency graph
+# (desktop/src-tauri/Cargo.lock, a workspace of its own: Tauri, the system's web view, an async
+# runtime). Run by scripts/ci.sh deny. The kit's workspace has its own deny.toml, which also bans
+# every networking crate; the window's graph needs Tauri's runtime, so it is not held to that ban.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Zlib",
+    "MITNFA",
+    "BlueOak-1.0.0",
+    # The CSS and HTML parsers of Tauri's build tools (cssparser, selectors and their kin): the
+    # Mozilla Public License 2.0, a file-level copyleft that allows distribution with MIT OR
+    # Apache-2.0 code as long as those files stay under it.
+    "MPL-2.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

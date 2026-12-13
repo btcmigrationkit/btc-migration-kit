@@ -30,7 +30,8 @@ pub(crate) struct PlanArgs {
     /// The JSON report `bmk scan` wrote for the wallet (its digest is checked).
     #[arg(long, value_name = "PATH")]
     report: PathBuf,
-    /// The chain facts that report was computed from; a complete history proves a destination fresh.
+    /// The chain facts that report was computed from (their SHA-256 is checked against the report's); a
+    /// complete history proves a destination fresh.
     #[arg(long, value_name = "PATH")]
     facts: PathBuf,
     /// Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour
@@ -72,7 +73,8 @@ pub(crate) struct PlanArgs {
 pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
     bmk_ops::migrate::precheck_plan(&args.network, args.fee_rate).map_err(ops)?;
     let report = json_of(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
-    let facts = json_of(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
+    // The facts' exact text: the plan holds it to the SHA-256 the report records.
+    let (facts, _) = read_text(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
     let labels = match &args.labels {
         Some(path) => Some(read_text(path, MAX_LIST_BYTES, "labels file", EXIT_INPUT)?.0),
         None => None,
@@ -219,6 +221,9 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
         write(format!("tx-{n}.psbt.txt"), format!("{}\n", bmk_transport::to_base64(&w.bytes)).as_bytes())?;
         if let Some((kind, parts)) = &w.qr {
             write(format!("tx-{n}.{kind}.txt"), format!("{}\n", parts.join("\n")).as_bytes())?;
+        }
+        if let Some(note) = &w.qr_note {
+            let _ = writeln!(std::io::stderr(), "warning: tx-{n}: {note}");
         }
         let _ = writeln!(
             std::io::stderr(),

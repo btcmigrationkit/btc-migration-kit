@@ -8,7 +8,7 @@
 //!
 //! Version 0 cannot hold everything version 2 can: per-input lock time requirements collapse into
 //! one lock time, and the modifiable flags of a PSBT still under construction are dropped. A
-//! conversion to version 0 says what it loses ([`Written::degraded`]), and [`write`] refuses to
+//! conversion to version 0 says what it loses ([`Written::degraded`]), and [`write()`] refuses to
 //! lose anything unless asked.
 
 mod signer;

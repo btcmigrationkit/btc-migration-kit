@@ -240,12 +240,11 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
             let fee_rate = p.number("fee_rate", None)?;
             bmk_ops::migrate::precheck_plan(network, fee_rate)?;
             let report = json_param(p.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
-            let facts = json_param(p.text("facts")?, "facts file", bmk_ops::EXIT_FACTS)?;
             let descriptors = p.texts("descriptors")?;
             let r = bmk_ops::migrate::plan(&PlanRequest {
                 network,
                 report: &report,
-                facts: &facts,
+                facts: p.text("facts")?,
                 descriptors: &descriptors,
                 destination: p.text("destination")?,
                 fee_rate,

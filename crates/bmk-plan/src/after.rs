@@ -1,11 +1,11 @@
-//! After the migration (F1 to F3 of the study of 2026-12-08), from two exposure reports of the same
+//! After the migration, from two exposure reports of the same
 //! wallet, read before the plan and after its transactions confirmed (`exposure-report/1`, as
 //! `bmk scan` writes them):
 //!
-//! * **F1**: every planned output is there, with its script and amount, with at least the asked
+//! * **the outputs**: every planned output is there, with its script and amount, with at least the asked
 //!   confirmations; every spent output is gone; the kept outputs did not move and kept their level;
-//! * **F2**: the totals per level, before and after;
-//! * **F3**: any output found on a migrated script is an alert: a deposit to an address the plan
+//! * **the levels**: the totals per level, before and after;
+//! * **the deposits**: any output found on a migrated script is an alert: a deposit to an address the plan
 //!   left, which is exposed. Running the check again later watches those scripts.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,9 +41,9 @@ pub struct LevelChange {
 pub struct After {
     /// Every check, in order.
     pub checks: Vec<AfterCheck>,
-    /// F2: the totals per level.
+    /// The totals per level.
     pub levels: Vec<LevelChange>,
-    /// F3: outputs found on a migrated script (`<txid>:<vout>`).
+    /// Outputs found on a migrated script (`<txid>:<vout>`).
     pub deposits_on_migrated_scripts: Vec<String>,
 }
 

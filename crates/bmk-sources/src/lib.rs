@@ -42,7 +42,8 @@ pub mod script_scan;
 pub mod tables;
 pub mod utxoset;
 
-use std::net::{SocketAddr, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::time::Duration;
 
 use bitcoin::Network;
 use serde_json::{json, Value};
@@ -56,20 +57,71 @@ pub enum Reach {
     AllowRemote,
 }
 
-/// Resolves `addr` (`host:port`) and refuses a non-loopback address under [`Reach::LocalOnly`].
+/// The first address of `addr` (`host:port`), as [`resolve_all`] gives them.
 pub fn resolve(addr: &str, reach: Reach) -> Result<SocketAddr, String> {
-    let sock = addr
-        .to_socket_addrs()
-        .map_err(|e| format!("address {addr}: {e}"))?
-        .next()
-        .ok_or_else(|| format!("address {addr}: nothing to connect to"))?;
-    if reach == Reach::LocalOnly && !sock.ip().is_loopback() {
+    resolve_all(addr, reach).map(|socks| socks[0])
+}
+
+/// Every address of `addr` (`host:port`), in the resolver's order, each once. A source tries them in
+/// turn ([`first_reached`]), so under [`Reach::LocalOnly`] the name is refused when any of them is
+/// not a loopback address: a name that also leads to another machine is not this machine's.
+pub fn resolve_all(addr: &str, reach: Reach) -> Result<Vec<SocketAddr>, String> {
+    let mut socks: Vec<SocketAddr> = Vec::new();
+    for sock in addr.to_socket_addrs().map_err(|e| format!("address {addr}: {e}"))? {
+        if !socks.contains(&sock) {
+            socks.push(sock);
+        }
+    }
+    if socks.is_empty() {
+        return Err(format!("address {addr}: nothing to connect to"));
+    }
+    if reach == Reach::LocalOnly && socks.iter().any(|sock| !sock.ip().is_loopback()) {
         return Err(format!(
             "address {addr} is not on this machine: a remote server would see every script asked; \
              pass --allow-remote to accept that, and the facts will say so"
         ));
     }
-    Ok(sock)
+    Ok(socks)
+}
+
+/// What one try at one address of a server gave, when it gave no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Attempt {
+    /// Nothing reached the server at that address (no connection): nothing was sent, and the next
+    /// address may be tried.
+    Unreached(String),
+    /// The server was reached, or the failure is not one of reaching it: no other address is tried.
+    Failed(String),
+}
+
+/// `fetch` at each of `socks` in turn, until one reaches the server: the address and its answer, or
+/// the failure of the server reached; when no address reaches it, an error naming each one tried.
+/// A name often resolves to several addresses of which one may be down (an IPv6 address among
+/// IPv4 ones, `localhost` as `::1` before `127.0.0.1` for a server bound to the latter).
+pub fn first_reached<T>(
+    addr: &str,
+    socks: &[SocketAddr],
+    mut fetch: impl FnMut(SocketAddr) -> Result<T, Attempt>,
+) -> Result<(SocketAddr, T), String> {
+    let mut tried = Vec::new();
+    for &sock in socks {
+        match fetch(sock) {
+            Ok(answer) => return Ok((sock, answer)),
+            Err(Attempt::Failed(e)) => return Err(e),
+            Err(Attempt::Unreached(e)) => tried.push(format!("{sock}: {e}")),
+        }
+    }
+    if tried.is_empty() {
+        return Err(format!("address {addr}: nothing to connect to"));
+    }
+    Err(format!("connect {addr}: {}", tried.join("; ")))
+}
+
+/// A connection to the first of `socks` that accepts one, each given `timeout`.
+pub fn connect_any(addr: &str, socks: &[SocketAddr], timeout: Duration) -> Result<(SocketAddr, TcpStream), String> {
+    first_reached(addr, socks, |sock| {
+        TcpStream::connect_timeout(&sock, timeout).map_err(|e| Attempt::Unreached(e.to_string()))
+    })
 }
 
 /// The networks a source accepts, by the name Bitcoin Core gives them.
