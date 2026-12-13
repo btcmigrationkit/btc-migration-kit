@@ -281,7 +281,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-api"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "serde",
@@ -301,7 +301,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-custody"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-plan",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-api",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-finalize"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "miniscript",
@@ -338,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-inputs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -348,7 +348,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-ops"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-plan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-psbt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "psbt-v2",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-scan"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-sources"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bbqr",
  "bitcoin",

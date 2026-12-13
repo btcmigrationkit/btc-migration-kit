@@ -99,7 +99,7 @@ Usage: bmk plan [OPTIONS] --report <PATH> --facts <PATH> --network <NETWORK> --d
 
 Options:
       --report <PATH>             The JSON report `bmk scan` wrote for the wallet (its digest is checked)
-      --facts <PATH>              The chain facts that report was computed from; a complete history proves a destination fresh
+      --facts <PATH>              The chain facts that report was computed from (their SHA-256 is checked against the report's); a complete history proves a destination fresh
       --accept-partial-history    Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour scripts) as proof that the destination is fresh: the server's index says its address and the other forms of its key have no transaction, and its index is past every one the wallet used. A server can leave a transaction out: the destination is then fresh only as far as it knows
       --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
       --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)

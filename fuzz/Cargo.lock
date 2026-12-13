@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "serde",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-inputs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "bmk-core",
@@ -160,7 +160,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-psbt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bitcoin",
  "psbt-v2",
@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "bmk-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bbqr",
  "bitcoin",

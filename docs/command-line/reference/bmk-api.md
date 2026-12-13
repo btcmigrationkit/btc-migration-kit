@@ -18,7 +18,10 @@ authentication by the cookie, as Bitcoin Core's RPC: at start the server writes
 client sends it as `Authorization: Basic base64(__cookie__:<hex>)`. On a system without
 `/dev/urandom` the cookie file must exist and is read instead. Only a loopback address is
 accepted for `--listen` (port 0 picks a free one); the address bound is printed as
-`listening on <address>` on the standard output.
+`listening on <address>` on the standard output. Each connection is read in a thread of its own
+(at most 32 at once, each given 60 seconds to send its request), so a connection that sends
+nothing holds no other; the calls themselves are answered one at a time. `bmk-api -h` prints the
+options.
 
 Read-only unless `--log` is given: the server then appends the custodian's events to that
 audit log, and only to it; a call whose events cannot be appended returns nothing (error
