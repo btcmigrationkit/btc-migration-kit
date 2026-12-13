@@ -531,10 +531,12 @@ jobs:
           V="${{ needs.release.outputs.version }}"
           mkdir dist && cd dist
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --clobber
-          # A signature of the sums by the maintainer's key (scripts/sign-sums.mjs) signed the sums of
-          # an earlier run, which this one writes again: it is taken off the release, to be made anew.
+          # The signatures of the sums by the maintainer's two keys (scripts/sign-sums.mjs) signed the
+          # sums of an earlier run, which this one writes again: both are taken off the release, to be
+          # made anew.
           if [ -e SHA256SUMS.minisig ]; then gh release delete-asset "$TAG" SHA256SUMS.minisig --repo "$GITHUB_REPOSITORY" --yes; fi
-          rm -f SHA256SUMS SHA256SUMS.minisig
+          if [ -e SHA256SUMS.minisig2 ]; then gh release delete-asset "$TAG" SHA256SUMS.minisig2 --repo "$GITHUB_REPOSITORY" --yes; fi
+          rm -f SHA256SUMS SHA256SUMS.minisig SHA256SUMS.minisig2
           EXPECTED="btc-migration-kit_${V}_macos_universal.dmg btc-migration-kit_${V}_windows_x64-setup.exe btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb bmk-${V}-aarch64-apple-darwin.tar.gz bmk-${V}-x86_64-apple-darwin.tar.gz bmk-${V}-x86_64-unknown-linux-gnu.tar.gz bmk-${V}-x86_64-pc-windows-msvc.zip"
           for f in $EXPECTED; do [ -s "$f" ] || { echo "missing: $f" >&2; exit 1; }; done
           for f in *; do case " $EXPECTED " in *" $f "*) ;; *) echo "not of the convention: $f" >&2; exit 1 ;; esac; done

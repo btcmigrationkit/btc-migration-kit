@@ -25,14 +25,16 @@ one is always at `https://github.com/btcmigrationkit/btc-migration-kit/releases/
 Each command-line archive holds the four programs, the README and the two licences. The Linux
 builds are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later one.
 
-Two more things come with a release made by the current workflow (0.1.1 has neither):
+Two more things come with a release:
 
-* **an attestation of build provenance for each of the nine files**, kept by GitHub (it is not a
-  file of the release): signed through Sigstore, it says that the file with this SHA-256 was built
-  by `.github/workflows/release.yml` of this repository, at which commit, in which run;
-* **`SHA256SUMS.minisig`**, once the maintainer's key exists (it does not yet, see
-  [keys/](../keys/README.md)): the maintainer's minisign signature of `SHA256SUMS`, made offline
-  after the release is published.
+* **an attestation of build provenance for each of the nine files** (from 0.1.2; 0.1.1 has none),
+  kept by GitHub (it is not a file of the release): signed through Sigstore, it says that the file
+  with this SHA-256 was built by `.github/workflows/release.yml` of this repository, at which commit,
+  in which run;
+* **`SHA256SUMS.minisig` and `SHA256SUMS.minisig2`**, the maintainer's two minisign signatures of
+  `SHA256SUMS`, one with an Ed25519 key and one with an SLH-DSA key (hash-based signatures), made on
+  the maintainer's own machine once the release is published ([keys/](../keys/README.md)); a release
+  has them once the maintainer has run `scripts/sign-sums.mjs` on it.
 
 ## How a release is made
 
@@ -257,31 +259,59 @@ Microsoft's.
 
 ## The signature of SHA256SUMS
 
-The attestation says which workflow built the files; the maintainer's own signature of
-`SHA256SUMS`, with a key that never touches GitHub, says that the maintainer vouches for them.
+The attestation says which workflow built the files; the maintainer's own signatures of
+`SHA256SUMS`, with two keys that never touch GitHub, say that the maintainer vouches for them. The two
+keys sign the same file and are always used together:
 
-1. **Once**: make the key on a machine kept offline, the secret half on removable storage, with a
-   password, and commit the public half:
+| Key | Kind | Identifier | Signature | Checked by |
+| --- | --- | --- | --- | --- |
+| `keys/minisign.pub` | Ed25519, minisign's classic key | `9B21A5EE7AD201FF` | `SHA256SUMS.minisig`, minisign's legacy format | every minisign, 0.11 included |
+| `keys/minisign2.pub` | SLH-DSA (hash-based signatures), minisign 2 | `3122616FB16070E1` | `SHA256SUMS.minisig2` | minisign 2.0 or later |
+
+The keys, written out in full (each file's second line), so that a change of either shows here as
+well as in [keys/](../keys/README.md) and the [Code signing policy](../CODE-SIGNING-POLICY.md):
+
+```
+untrusted comment: minisign public key 9B21A5EE7AD201FF
+RWT/AdJ67qUhm0xBYJq26xuaUghOyF8ECdedCD3XwX0YSh6zF8l98h7j
+```
+
+```
+untrusted comment: minisign2 public key 3122616FB16070E1
+U0zhcGCxb2EiMao8mdrKKUKdVSLf979E0eqCZqhwZ52mMeCWRoYLnxb0
+```
+
+1. **Once**: the two keys are made with minisign 2 on the maintainer's machine, each secret key
+   encrypted with its own password, and their public halves committed here (done for these two):
 
    ```
-   minisign -G -p keys/minisign.pub -s /Volumes/OFFLINE/btc-migration-kit.key
+   minisign -G -E -p keys/minisign.pub -s ~/.minisign/btc-migration-kit-ed25519.key
+   minisign -G -p keys/minisign2.pub -s ~/.minisign/btc-migration-kit.key
    ```
 
-   Then write the key (the second line of `keys/minisign.pub`) here and in the README, so that it is
-   published in more than one place.
-2. **At each release**, once it is published, on the maintainer's machine, the storage plugged in:
+   `-E` makes the Ed25519 key; without it, minisign 2 makes an SLH-DSA key. A key replaced later is
+   written out here, in [keys/](../keys/README.md) and in the policy in the same commit.
+2. **At each release**, once it is published, on the maintainer's machine, with minisign 2.0 or
+   later and the GitHub CLI signed in:
 
    ```
-   node scripts/sign-sums.mjs vX.Y.Z --secret-key /Volumes/OFFLINE/btc-migration-kit.key
+   node scripts/sign-sums.mjs vX.Y.Z --secret-key ~/.minisign/btc-migration-kit-ed25519.key --secret-key2 ~/.minisign/btc-migration-kit.key
    ```
 
-   The script refuses until `keys/minisign.pub` is committed. It downloads the release's
+   `--secret-key` names the Ed25519 secret key and `--secret-key2` the SLH-DSA one (without them,
+   minisign's defaults: `~/.minisign/minisign.key` and `~/.minisign/minisign2.key`). The script
+   refuses unless both public keys are committed and of their kind. It downloads the release's
    `SHA256SUMS`, refuses it unless it lists exactly the files of the convention at that version,
-   signs it (minisign asks for the password) with a trusted comment that names the tag, checks the
-   signature against `keys/minisign.pub`, and only then attaches `SHA256SUMS.minisig` to the
-   release. `--no-upload` stops before attaching.
+   then signs it twice with a trusted comment that names the tag, minisign asking for each key's
+   password in turn (the script never reads, keeps or prints a password): with the Ed25519 key in
+   the legacy format (`minisign -S -l`), which every minisign reads, and with the SLH-DSA key. It
+   checks each signature against its key with minisign, checks `SHA256SUMS.minisig` once more as
+   minisign 0.11 does (its format, its key, the sums, the trusted comment, with Node's own Ed25519),
+   and only then attaches both files to the release, together: one is never attached without the
+   other. `--no-upload` stops before attaching and leaves the two files in a temporary folder.
 
-The key does not exist yet: no release has `SHA256SUMS.minisig` so far.
+A later run of the release workflow on the same tag writes `SHA256SUMS` again and takes both
+signatures off: sign again after it.
 
 ## Checking a download
 
@@ -299,15 +329,22 @@ The key does not exist yet: no release has `SHA256SUMS.minisig` so far.
    to the release workflow and, for a release made by its tag, to the tag, add
    `--signer-workflow btcmigrationkit/btc-migration-kit/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z`.
    The same command checks `SHA256SUMS` and each of the other files.
-3. **The maintainer's signature of `SHA256SUMS`**, once the key exists, with minisign and the key of
-   `keys/minisign.pub` (at the release's tag, from the repository):
+3. **The maintainer's signatures of `SHA256SUMS`**, with minisign and the keys of
+   [keys/](../keys/README.md) (written out above), once the release carries them. In the folder of
+   `SHA256SUMS`, `SHA256SUMS.minisig` and `minisign.pub`, any minisign checks the Ed25519 signature:
 
    ```
    minisign -Vm SHA256SUMS -p minisign.pub
    ```
 
-   It prints `Trusted comment: btc-migration-kit vX.Y.Z SHA256SUMS`: the tag must be the version
-   downloaded. Then step 1 ties each file to the signed sums.
+   With minisign 2.0 or later and `minisign2.pub`, the SLH-DSA signature:
+
+   ```
+   minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub
+   ```
+
+   Each prints `Trusted comment: btc-migration-kit vX.Y.Z SHA256SUMS`: the tag must be the version
+   downloaded. Either signature checked is enough; then step 1 ties each file to the signed sums.
 4. **The code signature**, once a release is signed: on macOS, `spctl --assess --type open
    --context context:primary-signature -v` on the `.dmg`, or `spctl --assess -v` on the app; on
    Windows, the installer's Properties, Digital Signatures, or `Get-AuthenticodeSignature` in
@@ -324,10 +361,11 @@ For more, build the same version from its tag.
 * **Reproducible builds.** Two builds of the same commit are not yet proven to give the same bytes;
   the files are the ones GitHub's runners built, and `SHA256SUMS` only lets a person check that
   what they downloaded is what was attached.
-* **A signed `SHA256SUMS`.** Ready (`scripts/sign-sums.mjs`), but the key is not made yet: until it
-  is, the sums are attached by the same workflow and catch a damaged download, not a replaced
-  release; the attestations of the releases after 0.1.1 add a check that GitHub's workflow of this
-  repository built them.
+* **A signed `SHA256SUMS` on every release.** The two keys exist and `scripts/sign-sums.mjs` signs
+  with them, but a release carries the signatures only once the maintainer has run it on that
+  release: until then, its sums are attached by the same workflow and catch a damaged download, not
+  a replaced release; the attestations of the releases after 0.1.1 add a check that GitHub's
+  workflow of this repository built them.
 
 ## The first launch
 

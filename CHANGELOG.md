@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Release
+
+* **`SHA256SUMS` signed with two keys.** The maintainer's two minisign keys are in
+  [keys/](keys/README.md): Ed25519 `9B21A5EE7AD201FF` (`keys/minisign.pub`) and SLH-DSA, hash-based
+  signatures, `3122616FB16070E1` (`keys/minisign2.pub`). `scripts/sign-sums.mjs` signs a release's
+  `SHA256SUMS` with both, `SHA256SUMS.minisig` in minisign's legacy format, which every minisign
+  reads, and `SHA256SUMS.minisig2`, which minisign 2.0 and later read; it checks each against its
+  key, the classic one once more as minisign 0.11 does, and attaches both or neither. minisign asks
+  for each password; the script never sees one. The release workflow takes both signatures off when
+  it writes the sums again.
+
 ## 0.1.2 (2026-12-13)
 
 The answers to the three audits of 0.1.1 made on 2026-12-13: a person without a node gets a plan

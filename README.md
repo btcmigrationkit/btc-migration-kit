@@ -314,9 +314,12 @@ The files of a release ([docs/RELEASING.md](docs/RELEASING.md)) can be checked t
   ```
 
   says whether that file was built by this repository's workflow, and from which commit.
-* **The maintainer's signature of `SHA256SUMS`**, once the key exists (it does not yet, see
-  [keys/](keys/README.md)): `minisign -Vm SHA256SUMS -p minisign.pub`, with the key of
-  `keys/minisign.pub`.
+* **The maintainer's two signatures of `SHA256SUMS`**, once the release carries them, with the
+  two keys of [keys/](keys/README.md): the Ed25519 one, `SHA256SUMS.minisig`, with any minisign,
+  `minisign -Vm SHA256SUMS -p minisign.pub` (the key of `keys/minisign.pub`, `9B21A5EE7AD201FF`);
+  the SLH-DSA one (hash-based signatures), `SHA256SUMS.minisig2`, with minisign 2.0 or later,
+  `minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub` (the key of
+  `keys/minisign2.pub`, `3122616FB16070E1`). Either one checked is enough.
 
 No file is signed with a developer certificate yet. The release workflow is ready to sign the macOS
 files (Developer ID and notarization) and the Windows ones (Authenticode) once their settings
@@ -651,8 +654,8 @@ under AddressSanitizer with no crash.
 * `web/`: the kit's site, the address-check page, a static page that runs the WebAssembly module
   in the browser, and the learn pages (see "The address-check page" above).
 * `bench/differential/`: the kit against the reference implementation of BIP 362.
-* `keys/`: where the public key that signs each release's `SHA256SUMS` is published once it exists
-  (not yet); `scripts/sign-sums.mjs` makes that signature.
+* `keys/`: the two public keys that sign each release's `SHA256SUMS` (Ed25519 and SLH-DSA);
+  `scripts/sign-sums.mjs` makes both signatures.
 * `fuzz/`: libFuzzer targets (nightly, outside the workspace).
 * `schema/`, `vectors/` (`reference/`: the 145 vectors of the reference implementation;
   `migration/`: the end-to-end migration vectors),
