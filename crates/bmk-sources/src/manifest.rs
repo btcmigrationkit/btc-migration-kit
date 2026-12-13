@@ -66,9 +66,12 @@ pub fn message(manifest_bytes: &[u8]) -> [u8; 32] {
 /// Signs the bytes of a manifest with the publisher's secret key.
 pub fn sign(manifest_bytes: &[u8], secret: &SecretKey) -> [u8; 64] {
     let secp = Secp256k1::new();
-    let keypair = Keypair::from_secret_key(&secp, secret);
+    let mut keypair = Keypair::from_secret_key(&secp, secret);
     let msg = Message::from_digest(message(manifest_bytes));
-    secp.sign_schnorr_no_aux_rand(&msg, &keypair).serialize()
+    let signature = secp.sign_schnorr_no_aux_rand(&msg, &keypair).serialize();
+    // The key pair holds a copy of the secret key: wiped before it is dropped.
+    keypair.non_secure_erase();
+    signature
 }
 
 /// Checks a manifest's signature by `publisher`.
@@ -225,7 +228,12 @@ pub fn load_set(manifest_path: &Path, publisher: &XOnlyPublicKey) -> Result<Filt
     FilterSet::new(files)
 }
 
-/// Reads a publisher's secret key: 64 hex characters in a file that only its owner can read.
+/// A key file holds 64 hex characters and a line end: anything above this is no key.
+const MAX_KEY_FILE: usize = 1 << 10;
+
+/// Reads a publisher's secret key: 64 hex characters in a file that only its owner can read. The
+/// file's bytes and the 32 bytes decoded from them are wiped once read; the caller wipes the key
+/// (`SecretKey::non_secure_erase`) once it has signed.
 pub fn read_secret_key(path: &Path) -> Result<SecretKey, String> {
     #[cfg(unix)]
     {
@@ -235,15 +243,28 @@ pub fn read_secret_key(path: &Path) -> Result<SecretKey, String> {
             return Err(format!("{}: readable by others than its owner (chmod 600)", path.display()));
         }
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let bytes =
-        <[u8; 32]>::from_hex(text.trim()).map_err(|_| "the secret key file: not 32 bytes of hex".to_string())?;
-    SecretKey::from_slice(&bytes).map_err(|_| "the secret key file: not a valid secret key".to_string())
+    use std::io::Read as _;
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Sized once: no reallocation leaves a copy of the key behind.
+    let mut text = zeroize::Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE + 1));
+    file.take(MAX_KEY_FILE as u64 + 1).read_to_end(&mut text).map_err(|e| format!("{}: {e}", path.display()))?;
+    if text.len() > MAX_KEY_FILE {
+        return Err(format!("the secret key file is larger than {MAX_KEY_FILE} bytes: not a key"));
+    }
+    let hex =
+        std::str::from_utf8(text.trim_ascii()).map_err(|_| "the secret key file: not 32 bytes of hex".to_string())?;
+    let bytes = zeroize::Zeroizing::new(
+        <[u8; 32]>::from_hex(hex).map_err(|_| "the secret key file: not 32 bytes of hex".to_string())?,
+    );
+    SecretKey::from_slice(&bytes[..]).map_err(|_| "the secret key file: not a valid secret key".to_string())
 }
 
 /// The x-only public key of a secret key.
 pub fn public_key(secret: &SecretKey) -> XOnlyPublicKey {
-    Keypair::from_secret_key(&Secp256k1::signing_only(), secret).x_only_public_key().0
+    let mut keypair = Keypair::from_secret_key(&Secp256k1::signing_only(), secret);
+    let key = keypair.x_only_public_key().0;
+    keypair.non_secure_erase();
+    key
 }
 
 /// Parses a publisher key given as 64 hex characters.

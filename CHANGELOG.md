@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+### Security
+
+Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.rs`,
+`scripts/audit2.test.mjs`):
+
+* **`bmk finalize` proves a legacy input's amount.** A legacy signature commits to no amount: a plan
+  rewritten to understate a legacy input (P2PKH, bare, or P2SH that wraps no segwit script), with a
+  PSBT that carried the output alone,
+  passed every check, fee cap and the custodian's limits included, and gave the difference to the
+  miners. The kit's PSBT must now carry the input's full previous transaction (as `bmk psbt` always
+  wrote it), checked against its txid and the plan's amount.
+* **A plan whose transaction spends an input it does not list is refused** by every step that reads
+  a plan, not only by the custodian's gate.
+* **The local API checks the cookie before it reads a body**, compares it in time that does not
+  depend on where it differs, and gives each connection 60 seconds for its whole request: a client
+  without the cookie could make the server hold 300 MiB per connection, and a connection that sent a
+  byte now and then was kept indefinitely.
+* **An approver's key is wiped from memory** once `bmk-custody` has used it, with the copies it makes
+  (the file's bytes, the key pair of each signature); a key file above 1 KiB is refused unread.
+* **The custodian's check repeats nothing of a plan it cannot read**: a destination or a network that
+  is not one (a private key or a recovery phrase pasted there) is no longer written back in the
+  check's details; the export names the policy's network and refuses a plan for another. A check at
+  a time the caller chose (`--at`, `at`) says so in the audit log.
+* **The UR decoder** holds each frame to the PSBT limit and to fragments that split the message it
+  announces, before anything of it is kept, and assembles the message once (the `ur` crate's
+  assembly copied the message once per fragment: 301 ms for 9,976 fragments, 9 ms now); it also
+  completes from mixed frames alone where the `ur` crate's decoder waited for one more pure frame.
+* **The release workflow** gives the job token, which can write the release, to the steps that run
+  `gh` only, and no checkout keeps it in `.git/config`: the builds, which run the build scripts and
+  procedural macros of every crate they compile, never see it. The release tag is held to
+  `v<digits>.<digits>.<digits>`: a dispatched tag of two lines made a version with quotes, which
+  later scripts write into their text.
+
 ### Published
 
 * **The library of 0.1.1 is out.** The nine crates (`bmk-core` to `bmk-ops`) are on crates.io and

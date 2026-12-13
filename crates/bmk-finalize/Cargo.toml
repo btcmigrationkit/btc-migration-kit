@@ -21,6 +21,9 @@ include = ["/src", "/examples", "/README.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 bitcoin = { workspace = true }
 miniscript = { workspace = true }
 
+[dev-dependencies]
+serde_json = { workspace = true }
+
 [lints.rust]
 # The workspace's lints (Cargo.toml), and a documented public interface.
 unsafe_code = "forbid"

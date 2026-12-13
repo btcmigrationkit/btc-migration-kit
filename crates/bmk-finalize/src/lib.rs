@@ -23,7 +23,10 @@
 //!
 //! The previous outputs given here must be proven by the caller: read again from the person's own
 //! node, or carried by the full previous transaction, which this crate checks against the txid
-//! when the PSBT holds it.
+//! when the PSBT holds it. A legacy input's signature does not commit to the amount it spends
+//! (BIP 143 and 341 do, for segwit and Taproot): the kit's PSBT must then carry its full previous
+//! transaction, or a plan that understates the amount would pass every check here and send the
+//! difference to the miners as fee.
 
 use core::fmt;
 
@@ -162,11 +165,21 @@ pub fn finalize(base: &Psbt, answers: &[Psbt], expected: &Expected) -> Result<Fi
     let mut cache = SighashCache::new(tx);
 
     for (i, inp) in expected.inputs.iter().enumerate() {
+        // A legacy signature commits to no amount: only the full previous transaction proves it.
+        let carried = if is_legacy(&inp.descriptor) {
+            base.inputs[i].non_witness_utxo.is_some()
+        } else {
+            base.inputs[i].witness_utxo.as_ref() == Some(&inp.prevout) || base.inputs[i].non_witness_utxo.is_some()
+        };
         add(
             &mut checks,
             "the kit's PSBT carries the plan's previous output",
-            base.inputs[i].witness_utxo.as_ref() == Some(&inp.prevout) || base.inputs[i].non_witness_utxo.is_some(),
-            format!("input {i}"),
+            carried,
+            if is_legacy(&inp.descriptor) && !carried {
+                format!("input {i}: a legacy input, whose amount only its full previous transaction proves")
+            } else {
+                format!("input {i}")
+            },
         );
         if let Some(prev) = &base.inputs[i].non_witness_utxo {
             let outpoint = tx.input[i].previous_output;

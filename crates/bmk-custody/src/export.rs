@@ -89,6 +89,10 @@ pub fn export(i: &ExportInput) -> Result<Export, String> {
     if i.plan["context"]["report_digest"] != i.before["digest"] {
         return Err("report before refused: the plan was not made from it".to_string());
     }
+    // The export names the plan's network: one the policy's, never a text it repeats unread.
+    if i.plan["context"]["network"].as_str() != Some(i.policy.network.to_string().as_str()) {
+        return Err("plan refused: it is not for the policy's network".to_string());
+    }
     if let Some((after, _)) = i.after {
         if !report_holds(after) {
             return Err("report after refused: its digest is not the SHA-256 of its content".to_string());
@@ -215,7 +219,7 @@ pub fn export(i: &ExportInput) -> Result<Export, String> {
     let mut doc = json!({
         "format": FORMAT,
         "time": i.at,
-        "network": i.plan["context"]["network"],
+        "network": i.policy.network.to_string(),
         "policy_digest": i.policy.digest.to_lower_hex_string(),
         "log": { "head": head, "entries": log.entries, "checkpoints": log.checkpoints.len() },
         "plan_digest": plan_hex,

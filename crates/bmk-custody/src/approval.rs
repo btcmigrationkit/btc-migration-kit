@@ -63,9 +63,12 @@ impl Approval {
     /// Signs `subject` with `secret`.
     pub fn sign(subject: Subject, secret: &SecretKey) -> Approval {
         let secp = Secp256k1::signing_only();
-        let keypair = Keypair::from_secret_key(&secp, secret);
+        let mut keypair = Keypair::from_secret_key(&secp, secret);
         let signature = secp.sign_schnorr_no_aux_rand(&Message::from_digest(message(&subject)), &keypair).serialize();
-        Approval { subject, key: keypair.x_only_public_key().0, signature }
+        let key = keypair.x_only_public_key().0;
+        // The key pair holds a copy of the secret key: wiped before it is dropped.
+        keypair.non_secure_erase();
+        Approval { subject, key, signature }
     }
 
     /// Whether the signature holds.

@@ -394,7 +394,11 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                 "policy_quorum": quorum(&e.policy_quorum),
                 "plan_quorum": quorum(&e.plan_quorum),
             });
-            let event = bmk_ops::custody::checked_event(&e, "check");
+            let mut event = bmk_ops::custody::checked_event(&e, "check");
+            // A check at a time the caller chose says so: the log line's own time is the server's.
+            if at != server.now {
+                event["at"] = json!(at);
+            }
             Ok(Answer { result: Ok(result), log_event: Some((policy, vec![event])) })
         }
         "log_verify" => {
@@ -483,6 +487,21 @@ pub fn log_failure(message: &str) -> RpcError {
         code: -32000 - i64::from(bmk_ops::EXIT_OUTPUT),
         message: format!("the audit log could not be written: nothing returned: {message}"),
     }
+}
+
+/// Whether an HTTP `Authorization` header gives `credential` (`__cookie__:<hex>`) by basic
+/// authentication. The header is compared with what it must be in time that does not depend on
+/// where they differ, as Bitcoin Core compares its RPC password: the time of a refusal tells a
+/// client nothing of how much of the cookie it guessed.
+pub fn authorized(header: Option<&str>, credential: &str) -> bool {
+    let expected = format!("Basic {}", bmk_transport_base64(credential.as_bytes()));
+    let given = header.unwrap_or_default().as_bytes();
+    // The length is no secret: every cookie has the same.
+    if given.len() != expected.len() {
+        return false;
+    }
+    let difference = given.iter().zip(expected.as_bytes()).fold(0u8, |d, (a, b)| d | (a ^ b));
+    std::hint::black_box(difference) == 0
 }
 
 fn bmk_transport_base64(bytes: &[u8]) -> String {

@@ -67,11 +67,14 @@ pub fn checkpoint_message(prev: &[u8; 32]) -> [u8; 32] {
 /// The event of a checkpoint of the log whose head is `prev`, signed with `secret`.
 pub fn checkpoint_event(prev: &[u8; 32], secret: &SecretKey) -> Value {
     let secp = Secp256k1::signing_only();
-    let keypair = Keypair::from_secret_key(&secp, secret);
+    let mut keypair = Keypair::from_secret_key(&secp, secret);
     let sig = secp.sign_schnorr_no_aux_rand(&Message::from_digest(checkpoint_message(prev)), &keypair);
+    let key = keypair.x_only_public_key().0;
+    // The key pair holds a copy of the secret key: wiped before it is dropped.
+    keypair.non_secure_erase();
     json!({
         "kind": "checkpoint",
-        "key": keypair.x_only_public_key().0.serialize().to_lower_hex_string(),
+        "key": key.serialize().to_lower_hex_string(),
         "signature": sig.serialize().to_lower_hex_string(),
     })
 }

@@ -10,9 +10,10 @@
 //! `/dev/urandom` the cookie file must exist and is read instead. Only a loopback address is
 //! accepted for `--listen` (port 0 picks a free one); the address bound is printed as
 //! `listening on <address>` on the standard output. Each connection is read in a thread of its own
-//! (at most 32 at once, each given 60 seconds to send its request), so a connection that sends
-//! nothing holds no other; the calls themselves are answered one at a time. `bmk-api -h` prints the
-//! options.
+//! (at most 32 at once, each given 60 seconds in all to send its whole request, however slowly it
+//! sends it), so a connection that sends nothing holds no other; the calls themselves are answered
+//! one at a time. The cookie is checked from the headers, before the body is read, and compared in
+//! time that does not depend on where it differs. `bmk-api -h` prints the options.
 //!
 //! Read-only unless `--log` is given: the server then appends the custodian's events to that
 //! audit log, and only to it; a call whose events cannot be appended returns nothing (error
@@ -24,26 +25,27 @@
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use bitcoin::base64::engine::general_purpose::STANDARD;
-use bitcoin::base64::Engine as _;
 use bitcoin::hex::DisplayHex as _;
 
-use bmk_api::handle;
+use bmk_api::{authorized, handle};
 
 /// The largest request body: a facts file of 256 MiB as JSON text, and the rest of the call.
 const MAX_BODY: usize = 300 << 20;
 const MAX_HEADER: usize = 16 << 10;
 /// Connections read at once; one more is closed at once, unanswered.
 const MAX_CONNECTIONS: usize = 32;
-/// How long a connection may take to send its request.
+/// How long a connection may take to send its whole request, and the server to write its answer.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// The body of a request refused for its cookie is read and dropped up to this size, so that the
+/// client reads the 401 rather than a reset connection; a larger one is not read at all.
+const MAX_REFUSED_BODY: usize = 64 << 10;
 
 const HELP: &str = "bmk-api: the kit's local API (JSON-RPC 2.0 over HTTP), on this machine only.
 
@@ -116,18 +118,55 @@ fn cookie(path: &str) -> Result<String, Failure> {
     }
 }
 
-/// An HTTP request: its method, its headers in lower case, its body.
-type Request = (String, BTreeMap<String, String>, Vec<u8>);
 /// An HTTP status and its reason.
 type Status = (u16, &'static str);
 
-/// One HTTP request, or the status to answer.
-fn read_request(stream: &mut dyn Read) -> Result<Request, Status> {
-    let mut reader = BufReader::new(stream);
+/// A connection whose reads and writes the server bounds in time.
+trait Connection: Read + Write {
+    fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()>;
+}
+
+impl Connection for TcpStream {
+    fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()> {
+        self.set_read_timeout(read)?;
+        self.set_write_timeout(write)
+    }
+}
+
+#[cfg(unix)]
+impl Connection for std::os::unix::net::UnixStream {
+    fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()> {
+        self.set_read_timeout(read)?;
+        self.set_write_timeout(write)
+    }
+}
+
+/// The reads of one request, all of them before one deadline: each read waits for the time left
+/// only, so a client that sends a byte now and then cannot keep its connection past it.
+struct Deadline<'a, S: Connection> {
+    stream: &'a mut S,
+    until: Instant,
+}
+
+impl<S: Connection> Read for Deadline<'_, S> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.stream.bound(Some(left), Some(READ_TIMEOUT))?;
+        self.stream.read(buf)
+    }
+}
+
+/// One HTTP request's body, once its headers are read and give the cookie; or the status to
+/// answer. A body is read only for a client that gives the cookie.
+fn read_request(reader: &mut impl BufRead, credential: &str) -> Result<Vec<u8>, Status> {
     let mut head = Vec::new();
     loop {
         let mut line = Vec::new();
-        let n = (&mut reader).take(MAX_HEADER as u64).read_until(b'\n', &mut line).map_err(|_| (400, "Bad Request"))?;
+        let n =
+            (&mut *reader).take(MAX_HEADER as u64).read_until(b'\n', &mut line).map_err(|_| (400, "Bad Request"))?;
         if n == 0 {
             return Err((400, "Bad Request"));
         }
@@ -143,7 +182,7 @@ fn read_request(stream: &mut dyn Read) -> Result<Request, Status> {
     let mut lines = text.lines();
     let request_line = lines.next().unwrap_or_default();
     let mut parts = request_line.split_whitespace();
-    let (method, path) = (parts.next().unwrap_or_default().to_string(), parts.next().unwrap_or_default());
+    let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
     if method != "POST" {
         return Err((405, "Method Not Allowed"));
     }
@@ -160,9 +199,15 @@ fn read_request(stream: &mut dyn Read) -> Result<Request, Status> {
     if length > MAX_BODY {
         return Err((413, "Payload Too Large"));
     }
+    if !authorized(headers.get("authorization").map(String::as_str), credential) {
+        if length <= MAX_REFUSED_BODY {
+            let _ = std::io::copy(&mut (&mut *reader).take(length as u64), &mut std::io::sink());
+        }
+        return Err((401, "Unauthorized"));
+    }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).map_err(|_| (400, "Bad Request"))?;
-    Ok((method, headers, body))
+    Ok(body)
 }
 
 fn respond(stream: &mut dyn Write, status: u16, reason: &str, body: &[u8]) {
@@ -188,16 +233,17 @@ struct Shared {
     open: AtomicUsize,
 }
 
-/// Serves one connection: read and authenticated in its own thread, the call made under the lock.
-fn serve<S: Read + Write>(stream: &mut S, shared: &Shared) {
-    let (_, headers, body) = match read_request(stream) {
-        Ok(r) => r,
+/// Serves one connection: read and authenticated in its own thread, within [`READ_TIMEOUT`], the
+/// call made under the lock.
+fn serve<S: Connection>(stream: &mut S, shared: &Shared) {
+    let request = {
+        let mut reader = BufReader::new(Deadline { stream: &mut *stream, until: Instant::now() + READ_TIMEOUT });
+        read_request(&mut reader, &shared.credential)
+    };
+    let body = match request {
+        Ok(body) => body,
         Err((status, reason)) => return respond(stream, status, reason, b""),
     };
-    let expected = format!("Basic {}", STANDARD.encode(&shared.credential));
-    if headers.get("authorization").map(String::as_str) != Some(expected.as_str()) {
-        return respond(stream, 401, "Unauthorized", b"");
-    }
     let response = {
         let _one_at_a_time = shared.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         handle(&body, |method, params| {
@@ -209,7 +255,7 @@ fn serve<S: Read + Write>(stream: &mut S, shared: &Shared) {
 
 /// Hands a connection to a thread of its own, unless MAX_CONNECTIONS are already being read: then it
 /// is closed at once.
-fn dispatch<S: Read + Write + Send + 'static>(mut stream: S, shared: &Arc<Shared>) {
+fn dispatch<S: Connection + Send + 'static>(mut stream: S, shared: &Arc<Shared>) {
     if shared.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
         shared.open.fetch_sub(1, Ordering::SeqCst);
         return;
@@ -263,7 +309,6 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 if !s.peer_addr().is_ok_and(|p| p.ip().is_loopback()) {
                     continue;
                 }
-                let _ = s.set_read_timeout(Some(READ_TIMEOUT));
                 dispatch(s, &shared);
             }
             Ok(())
@@ -287,7 +332,6 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 let _ = std::io::stdout().flush();
                 for stream in listener.incoming() {
                     let Ok(s) = stream else { continue };
-                    let _ = s.set_read_timeout(Some(READ_TIMEOUT));
                     dispatch(s, &shared);
                 }
                 Ok(())

@@ -86,11 +86,19 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
     }
     says(
         tm,
-        "One request per connection, headers of 16 KiB and bodies of 300 MiB at most, a read timeout of 60 seconds.",
+        "One request per connection, headers of 16 KiB and bodies of 300 MiB at most, 60 seconds to send the whole request however slowly it comes.",
+    );
+    says(
+        tm,
+        "up to 64 KiB is read and dropped, so that the client reads its 401, and a larger one is not read at all.",
     );
     let api = include_str!("../../bmk-api/src/bin/bmk-api.rs");
-    for line in ["const MAX_BODY: usize = 300 << 20;", "const MAX_HEADER: usize = 16 << 10;", "Duration::from_secs(60)"]
-    {
+    for line in [
+        "const MAX_BODY: usize = 300 << 20;",
+        "const MAX_HEADER: usize = 16 << 10;",
+        "const READ_TIMEOUT: Duration = Duration::from_secs(60);",
+        "const MAX_REFUSED_BODY: usize = 64 << 10;",
+    ] {
         assert!(api.contains(line), "bmk-api: {line}");
     }
     says(tm, "is asked again four times, waiting 1, 2, 4 and 8 seconds; then the reading fails and nothing is written");
@@ -227,8 +235,8 @@ fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_sa
             serde_json::from_str(&std::fs::read_to_string(lang.expect("entry").path()).expect("read")).expect("json");
         assert_eq!(v.as_object().expect("articles").len(), 12);
     }
-    says("THREAT-MODEL.md", "`Cargo.lock` pins the workspace's 102 packages");
-    assert_eq!(read("Cargo.lock").matches("\n[[package]]\n").count(), 102);
+    says("THREAT-MODEL.md", "`Cargo.lock` pins the workspace's 103 packages");
+    assert_eq!(read("Cargo.lock").matches("\n[[package]]\n").count(), 103);
     says("README.md", "Rust 1.92 or later.");
     assert!(read("Cargo.toml").contains("rust-version = \"1.92\""));
 }

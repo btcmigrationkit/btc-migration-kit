@@ -27,6 +27,8 @@ miniscript = { workspace = true }
 serde_json = { workspace = true }
 bmk-plan = { workspace = true }
 bmk-scan = { workspace = true }
+# An approver's key, and its copies, wiped when dropped (src/key.rs).
+zeroize = "1.8.1"
 
 [lints.rust]
 # The workspace's lints (Cargo.toml), and a documented public interface.

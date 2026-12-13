@@ -172,6 +172,8 @@ version = "0.1.1"
 dependencies = [
  "bbqr",
  "bitcoin",
+ "crc",
+ "minicbor",
  "ur",
 ]
 

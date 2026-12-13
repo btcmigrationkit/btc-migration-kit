@@ -36,7 +36,9 @@ env:
   RUST_TOOLCHAIN: 1.92.0
   TAURI_CLI: 2.13.0
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
-  GH_TOKEN: ${{ github.token }}
+# The job's token, which can write the release, is given to the steps that run gh and to no other:
+# a build runs the build scripts and procedural macros of every crate it compiles, and none of them
+# is given the token, nor finds it in .git/config (every checkout: persist-credentials: false).
 
 jobs:
   release:
@@ -112,6 +114,7 @@ jobs:
           exit "$fail"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -119,14 +122,17 @@ jobs:
       - id: version
         name: The tag's version is the kit's and the window's
         run: |
-          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a version tag: $TAG" >&2; exit 1 ;; esac
+          # Digits and dots only: the version is written into later scripts' text.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version tag: $TAG" >&2; exit 1; }
           V="${TAG#v}"
-          grep -qx "version = \"$V\"" Cargo.toml || { echo "Cargo.toml is not version $V" >&2; exit 1; }
-          grep -qx "version = \"$V\"" desktop/src-tauri/Cargo.toml || { echo "desktop/src-tauri/Cargo.toml is not version $V" >&2; exit 1; }
+          grep -qxF "version = \"$V\"" Cargo.toml || { echo "Cargo.toml is not version $V" >&2; exit 1; }
+          grep -qxF "version = \"$V\"" desktop/src-tauri/Cargo.toml || { echo "desktop/src-tauri/Cargo.toml is not version $V" >&2; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
       - name: Create the draft release, unless it exists
         # The notes' relative links lead nowhere on the release's page: scripts/release-body.mjs makes
         # each one absolute at the tag, and stops the release on a link to nothing.
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           V="${TAG#v}"
           NOTES="docs/release-notes-$V.md"
@@ -164,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
       - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
         run: |
@@ -286,6 +293,8 @@ jobs:
             "${b}.exe: $($s.SignerCertificate.Subject)"
           }
       - name: Archive and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
           if [ "${{ matrix.archive }}" = zip ]; then
@@ -319,6 +328,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
       - name: Rust ${{ env.RUST_TOOLCHAIN }}
         run: |
@@ -473,6 +483,8 @@ jobs:
           if ($s.Status -ne 'Valid') { Write-Error "${name}: $($s.Status) $($s.StatusMessage)"; exit 1 }
           "${name}: $($s.SignerCertificate.Subject)"
       - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/* --clobber
 
   sums:
@@ -485,6 +497,8 @@ jobs:
       attestations: write
     steps:
       - name: Every file of the convention, its SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           V="${{ needs.release.outputs.version }}"
           mkdir dist && cd dist
@@ -516,4 +530,6 @@ jobs:
             dist/SHA256SUMS
       - name: Publish, for a tag pushed
         if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
