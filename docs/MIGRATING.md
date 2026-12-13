@@ -100,9 +100,9 @@ not yet tried on the devices themselves.
 ## 4. Sign, then finalize
 
 Sign `tx-N.psbt` on your signer, and bring its answer back: a file, base64, hex, or the UR or BBQr
-parts it shows, one per line. Give the answer as the signer wrote it, before any finalization:
-Bitcoin Core, for one, finalizes unless asked not to (`walletprocesspsbt` with `finalize=false`),
-and a finalized answer keeps no signature for the kit to verify. Then:
+parts it shows, one per line, as the signer wrote it: finalized or not. Bitcoin Core, for one,
+finalizes unless asked not to (`walletprocesspsbt` with `finalize=false`); the kit then takes the
+signatures out of the final witness and verifies each one like the others. Then:
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex

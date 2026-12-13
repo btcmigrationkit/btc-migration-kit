@@ -9,6 +9,12 @@
 //!   and 342 for Taproot). Verified signatures are copied into the kit's own unsigned PSBT, which
 //!   carries the derivations and scripts; miniscript then finalizes it, its interpreter checking
 //!   every input again, and refuses an input whose threshold is not met;
+//! * **an answer the signer finalized** (Bitcoin Core does unless told not to): its BIP 174
+//!   finalizer kept no partial signature, only a final scriptSig and witness. Their signatures are
+//!   taken out (the pushes that parse as signatures; the key, the script and the control block
+//!   are left), each matched to the key of the input's script it verifies under, then checked as
+//!   above; the final scriptSig and witness themselves are never used: miniscript rebuilds them
+//!   from the kit's PSBT. A signature that verifies under no key of the script is refused;
 //! * **before any broadcast**: the finalized transaction has the plan's inputs, sequences,
 //!   outputs (scripts and amounts), version and lock time; once its scriptSigs and witnesses are set
 //!   aside it is the plan's unsigned transaction; when every input is segwit, its txid is the one
@@ -26,6 +32,7 @@ use bitcoin::hashes::Hash as _;
 use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::{Message, Secp256k1, XOnlyPublicKey};
 use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
+use bitcoin::taproot::{ControlBlock, TapLeafHash};
 use bitcoin::{Amount, ScriptBuf, Transaction, TxOut, Witness};
 use miniscript::descriptor::{DefiniteDescriptorKey, DescriptorType};
 use miniscript::psbt::PsbtExt as _;
@@ -180,55 +187,44 @@ pub fn finalize(base: &Psbt, answers: &[Psbt], expected: &Expected) -> Result<Fi
         });
         for (n, a) in answers.iter().enumerate() {
             let theirs = &a.inputs[i];
+            let mut fields = vec![theirs.clone()];
             if theirs.final_script_witness.is_some() || theirs.final_script_sig.is_some() {
                 ignored.push(format!(
-                    "answer {n}, input {i}: a final scriptSig or witness, rebuilt here from checked signatures"
+                    "answer {n}, input {i}: finalized by the signer: its signatures taken out and checked like the \
+                     others, its final scriptSig and witness rebuilt here"
                 ));
+                fields.push(from_final(i, theirs, inp, &keys, &prevouts, &mut cache, &secp, &mut checks));
             }
-            if inp.descriptor.desc_type() == DescriptorType::Tr {
-                verify_taproot(
-                    i,
-                    n,
-                    theirs,
-                    &keys,
-                    &prevouts,
-                    &mut cache,
-                    &secp,
-                    &mut fin,
-                    &mut checks,
-                    &mut signed,
-                    &mut ignored,
-                );
-                continue;
-            }
-            let Ok(script_code) = inp.descriptor.script_code() else {
-                add(&mut checks, "input type supported", false, format!("input {i}"));
-                continue;
-            };
-            for (pk, sig) in &theirs.partial_sigs {
-                if !keys.contains(pk) {
-                    ignored.push(format!("answer {n}, input {i}: a signature by a key the script does not use"));
-                    continue;
-                }
-                let all = sig.sighash_type == EcdsaSighashType::All;
-                add(&mut checks, "sighash type ALL", all, format!("input {i}: {}", sig.sighash_type));
-                let digest = if is_legacy(&inp.descriptor) {
-                    cache
-                        .legacy_signature_hash(i, &script_code, EcdsaSighashType::All.to_u32())
-                        .map(|h| h.to_byte_array())
+            for theirs in &fields {
+                if inp.descriptor.desc_type() == DescriptorType::Tr {
+                    verify_taproot(
+                        i,
+                        n,
+                        theirs,
+                        &keys,
+                        &prevouts,
+                        &mut cache,
+                        &secp,
+                        &mut fin,
+                        &mut checks,
+                        &mut signed,
+                        &mut ignored,
+                    );
                 } else {
-                    cache
-                        .p2wsh_signature_hash(i, &script_code, inp.prevout.value, EcdsaSighashType::All)
-                        .map(|h| h.to_byte_array())
-                };
-                let ok = all
-                    && digest
-                        .map(|d| secp.verify_ecdsa(&Message::from_digest(d), &sig.signature, &pk.inner).is_ok())
-                        .unwrap_or(false);
-                add(&mut checks, "ECDSA signature valid for the plan's sighash", ok, format!("input {i}"));
-                if ok && fin.inputs[i].partial_sigs.insert(*pk, *sig).is_none() {
-                    let fingerprint = base.inputs[i].bip32_derivation.get(&pk.inner).map(|(f, _)| f.to_string());
-                    signed.push(Signed { input: i, key: pk.to_bytes(), fingerprint });
+                    verify_ecdsa(
+                        i,
+                        n,
+                        theirs,
+                        inp,
+                        &keys,
+                        &mut cache,
+                        &secp,
+                        base,
+                        &mut fin,
+                        &mut checks,
+                        &mut signed,
+                        &mut ignored,
+                    );
                 }
             }
         }
@@ -238,7 +234,23 @@ pub fn finalize(base: &Psbt, answers: &[Psbt], expected: &Expected) -> Result<Fi
     }
     if let Err(errors) = fin.finalize_mut(&secp) {
         let text: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        add(&mut checks, "finalized by miniscript, every input checked by its interpreter", false, text.join("; "));
+        let short: Vec<usize> = (0..fin.inputs.len())
+            .filter(|&i| fin.inputs[i].final_script_witness.is_none() && fin.inputs[i].final_script_sig.is_none())
+            .collect();
+        let list: Vec<String> = short.iter().map(ToString::to_string).collect();
+        let which = match short.len() {
+            0 => "an input: the answers do not carry the valid signatures its script needs".to_string(),
+            1 => format!("input {}: the answers do not carry the valid signatures its script needs", list[0]),
+            _ => {
+                format!("inputs {}: the answers do not carry the valid signatures their scripts need", list.join(", "))
+            }
+        };
+        add(
+            &mut checks,
+            "finalized by miniscript, every input checked by its interpreter",
+            false,
+            format!("{which}; give the answer of each signer and cosigner (miniscript: {})", text.join("; ")),
+        );
         return Err(FinalizeError::Refused { checks });
     }
     add(&mut checks, "finalized by miniscript, every input checked by its interpreter", true, String::new());
@@ -248,6 +260,170 @@ pub fn finalize(base: &Psbt, answers: &[Psbt], expected: &Expected) -> Result<Fi
         return Err(FinalizeError::Refused { checks });
     }
     Ok(Finalized { tx: final_tx, checks, signed, ignored })
+}
+
+/// The checks of an answer's ECDSA signatures for input `i`, the verified ones copied into `fin`.
+#[allow(clippy::too_many_arguments)]
+fn verify_ecdsa(
+    i: usize,
+    n: usize,
+    theirs: &bitcoin::psbt::Input,
+    inp: &ExpectedInput,
+    keys: &[bitcoin::PublicKey],
+    cache: &mut SighashCache<&Transaction>,
+    secp: &Secp256k1<bitcoin::secp256k1::VerifyOnly>,
+    base: &Psbt,
+    fin: &mut Psbt,
+    checks: &mut Vec<Check>,
+    signed: &mut Vec<Signed>,
+    ignored: &mut Vec<String>,
+) {
+    let Ok(script_code) = inp.descriptor.script_code() else {
+        add(checks, "input type supported", false, format!("input {i}"));
+        return;
+    };
+    for (pk, sig) in &theirs.partial_sigs {
+        if !keys.contains(pk) {
+            ignored.push(format!("answer {n}, input {i}: a signature by a key the script does not use"));
+            continue;
+        }
+        let all = sig.sighash_type == EcdsaSighashType::All;
+        add(checks, "sighash type ALL", all, format!("input {i}: {}", sig.sighash_type));
+        let ok = all
+            && ecdsa_digest(cache, i, inp, &script_code, EcdsaSighashType::All)
+                .is_some_and(|d| secp.verify_ecdsa(&Message::from_digest(d), &sig.signature, &pk.inner).is_ok());
+        add(checks, "ECDSA signature valid for the plan's sighash", ok, format!("input {i}"));
+        if ok && fin.inputs[i].partial_sigs.insert(*pk, *sig).is_none() {
+            let fingerprint = base.inputs[i].bip32_derivation.get(&pk.inner).map(|(f, _)| f.to_string());
+            signed.push(Signed { input: i, key: pk.to_bytes(), fingerprint });
+        }
+    }
+}
+
+/// The sighash of input `i` for `ty`: BIP 143 for segwit v0, the legacy algorithm otherwise.
+fn ecdsa_digest(
+    cache: &mut SighashCache<&Transaction>,
+    i: usize,
+    inp: &ExpectedInput,
+    script_code: &bitcoin::Script,
+    ty: EcdsaSighashType,
+) -> Option<[u8; 32]> {
+    if is_legacy(&inp.descriptor) {
+        cache.legacy_signature_hash(i, script_code, ty.to_u32()).map(|h| h.to_byte_array()).ok()
+    } else {
+        cache.p2wsh_signature_hash(i, script_code, inp.prevout.value, ty).map(|h| h.to_byte_array()).ok()
+    }
+}
+
+/// The signatures of an input a signer finalized, as the fields of an input it had not: each
+/// signature of its final scriptSig and witness under the key of the script it verifies with, for
+/// the sighash type it carries (the checks that follow refuse any type but `ALL`). Only the pushes
+/// that can be signatures are read: the last push (the key, or the redeem or witness script) and a
+/// Taproot script and control block are left, an annex too. A signature that verifies under no key
+/// of the script is a failed check. Nothing else of the final fields is kept.
+#[allow(clippy::too_many_arguments)]
+fn from_final(
+    i: usize,
+    theirs: &bitcoin::psbt::Input,
+    inp: &ExpectedInput,
+    keys: &[bitcoin::PublicKey],
+    prevouts: &[TxOut],
+    cache: &mut SighashCache<&Transaction>,
+    secp: &Secp256k1<bitcoin::secp256k1::VerifyOnly>,
+    checks: &mut Vec<Check>,
+) -> bitcoin::psbt::Input {
+    let mut out = bitcoin::psbt::Input::default();
+    let none = |checks: &mut Vec<Check>| {
+        add(
+            checks,
+            "a signature of the signer's finalization verifies under a key of the script",
+            false,
+            format!("input {i}"),
+        )
+    };
+    let mut witness: Vec<&[u8]> = theirs.final_script_witness.as_ref().map(|w| w.iter().collect()).unwrap_or_default();
+    if inp.descriptor.desc_type() == DescriptorType::Tr {
+        // BIP 341: with two elements or more, a last one starting with 0x50 is the annex.
+        if witness.len() >= 2 && witness.last().is_some_and(|e| e.first() == Some(&0x50)) {
+            witness.pop();
+        }
+        let xonly: Vec<XOnlyPublicKey> = keys.iter().map(|k| XOnlyPublicKey::from(k.inner)).collect();
+        if witness.len() == 1 {
+            let Ok(sig) = bitcoin::taproot::Signature::from_slice(witness[0]) else {
+                return out;
+            };
+            let spk = &prevouts[i].script_pubkey;
+            let ok = XOnlyPublicKey::from_slice(&spk.as_bytes()[2..34]).is_ok_and(|q| {
+                cache.taproot_key_spend_signature_hash(i, &Prevouts::All(prevouts), sig.sighash_type).is_ok_and(|h| {
+                    secp.verify_schnorr(&sig.signature, &Message::from_digest(h.to_byte_array()), &q).is_ok()
+                })
+            });
+            if ok {
+                out.tap_key_sig = Some(sig);
+            } else {
+                none(checks);
+            }
+        } else if witness.len() >= 2 {
+            let (Ok(control), script) = (
+                ControlBlock::decode(witness[witness.len() - 1]),
+                ScriptBuf::from_bytes(witness[witness.len() - 2].to_vec()),
+            ) else {
+                return out;
+            };
+            let leaf = TapLeafHash::from_script(&script, control.leaf_version);
+            for e in &witness[..witness.len() - 2] {
+                let Ok(sig) = bitcoin::taproot::Signature::from_slice(e) else { continue };
+                let by = cache
+                    .taproot_script_spend_signature_hash(i, &Prevouts::All(prevouts), leaf, sig.sighash_type)
+                    .ok()
+                    .and_then(|h| {
+                        let m = Message::from_digest(h.to_byte_array());
+                        xonly.iter().find(|k| secp.verify_schnorr(&sig.signature, &m, k).is_ok())
+                    });
+                match by {
+                    Some(k) => {
+                        out.tap_script_sigs.insert((*k, leaf), sig);
+                    }
+                    None => none(checks),
+                }
+            }
+        }
+        return out;
+    }
+    let Ok(script_code) = inp.descriptor.script_code() else {
+        return out;
+    };
+    let pushes: Vec<Vec<u8>> = theirs
+        .final_script_sig
+        .as_ref()
+        .map(|s| {
+            s.instructions()
+                .map_while(Result::ok)
+                .filter_map(|ins| match ins {
+                    bitcoin::script::Instruction::PushBytes(b) => Some(b.as_bytes().to_vec()),
+                    bitcoin::script::Instruction::Op(_) => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // The last push is the key or the script, but in a bare script, which has neither.
+    let bare = inp.descriptor.desc_type() == DescriptorType::Bare;
+    let from_sig = &pushes[..if bare { pushes.len() } else { pushes.len().saturating_sub(1) }];
+    let from_witness = &witness[..witness.len().saturating_sub(1)];
+    for e in from_sig.iter().map(Vec::as_slice).chain(from_witness.iter().copied()) {
+        let Ok(sig) = bitcoin::ecdsa::Signature::from_slice(e) else { continue };
+        let by = ecdsa_digest(cache, i, inp, &script_code, sig.sighash_type).and_then(|d| {
+            let m = Message::from_digest(d);
+            keys.iter().find(|k| secp.verify_ecdsa(&m, &sig.signature, &k.inner).is_ok())
+        });
+        match by {
+            Some(k) => {
+                out.partial_sigs.insert(*k, sig);
+            }
+            None => none(checks),
+        }
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]

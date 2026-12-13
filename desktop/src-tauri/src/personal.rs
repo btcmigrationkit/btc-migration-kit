@@ -77,6 +77,57 @@ pub fn refused(kind: &str, message: impl Into<String>) -> Value {
     json!({ "kind": kind, "message": message.into() })
 }
 
+/// Whether a source's error says that the server could not be reached or stopped answering (no
+/// address for its name, no connection, a time out, a connection cut), rather than that it
+/// answered something the kit refuses.
+pub fn no_answer(e: &str) -> bool {
+    // curl: 5 and 6 no address, 7 no connection, 28 time out, 35 TLS handshake, 52 no answer, 55 and
+    // 56 the connection cut.
+    const CURL: [&str; 8] = ["(5)", "(6)", "(7)", "(28)", "(35)", "(52)", "(55)", "(56)"];
+    e.starts_with("connect ")
+        || e.contains("failed to lookup address")
+        || e.contains("nothing to connect to")
+        || e.contains("(os error")
+        || e.contains("timed out")
+        || e.split("curl failed ").nth(1).is_some_and(|rest| CURL.iter().any(|c| rest.starts_with(c)))
+}
+
+/// A server that did not answer, as the page shows it: in plain words, with what to do (`then`),
+/// the source's own words kept apart for whoever wants them.
+pub fn did_not_answer(server: &str, then: &str, detail: impl Into<String>) -> Value {
+    json!({
+        "kind": "unreachable",
+        "message": format!("{server} did not answer. Check this computer's connection, then {then}"),
+        "detail": detail.into(),
+    })
+}
+
+/// The name of a server, as the page names it: its host for an Esplora address, else as given.
+pub fn server_name(address: &str) -> String {
+    bmk_sources::esplora::parse_url(address).map(|u| u.host).unwrap_or_else(|_| short(address))
+}
+
+/// A source's error while the facts are read from `address`, as the page shows it: a server on
+/// another machine not agreed to says what to do in the window; a server that did not answer says
+/// so; any other refusal keeps the source's words.
+fn source_refused(address: &str, e: String) -> Value {
+    let name = server_name(address);
+    if e.contains("is not on this machine") {
+        return refused(
+            "remote",
+            format!(
+                "{name} is not on this machine: it would see every address of this wallet, and could link them. To \
+                 read from it anyway, agree that it sees the addresses (the button below); or give the address of \
+                 a server on this computer."
+            ),
+        );
+    }
+    if no_answer(&e) {
+        return did_not_answer(&name, "try again, or choose another server.", e);
+    }
+    refused("source", e)
+}
+
 fn text<'a>(params: &'a Value, k: &str) -> Result<&'a str, Value> {
     params[k].as_str().ok_or_else(|| refused("usage", format!("{k} is required, as text")))
 }
@@ -93,10 +144,9 @@ fn no_secret(what: &str, t: &str) -> Result<(), Value> {
         return Err(refused("input", format!("the {what} is larger than 64 MiB; refused")));
     }
     match find_secret(t) {
-        Some(s) => Err(refused(
-            "secret",
-            format!("the {what} was not read: {} Nothing of it was kept; the kit needs public data only.", s.refusal()),
-        )),
+        Some(s) => {
+            Err(refused("secret", format!("The {what} was not read: it {}. Nothing of it was kept.", s.refusal())))
+        }
         None => Ok(()),
     }
 }
@@ -298,7 +348,7 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
             },
         ),
     }
-    .map_err(|e| refused("source", e))?;
+    .map_err(|e| source_refused(&address, e))?;
     personal.set_source(Source { kind, address, reach, network });
     let mut facts = serde_json::to_string_pretty(&value).map_err(|e| refused("source", e.to_string()))?;
     facts.push('\n');
@@ -339,14 +389,21 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     let source = personal.source().ok_or_else(|| {
         refused(
             "source",
-            "no server was read from in this window: broadcast the transaction from your own node (bitcoin-cli sendrawtransaction)",
+            "No server was read from in this window: save the transaction, then paste it on a public server's \
+             broadcast page (mempool.space/tx/push, for one), or send it from a node of your own (bitcoin-cli \
+             sendrawtransaction).",
         )
     })?;
     let given = match source.kind {
         SourceKind::Esplora => crate::broadcast::esplora(&source.address, source.reach, hex)?,
         SourceKind::Electrum => {
-            let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach)
-                .map_err(|e| refused("source", e))?;
+            let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(|e| {
+                if no_answer(&e) {
+                    did_not_answer(&source.address, crate::broadcast::AGAIN, e)
+                } else {
+                    refused("source", e)
+                }
+            })?;
             let v = el
                 .call("blockchain.transaction.broadcast", json!([hex]))
                 .map_err(|e| refused("source", format!("the server refused the transaction: {e}")))?;

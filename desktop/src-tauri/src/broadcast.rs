@@ -14,17 +14,30 @@ use bmk_sources::esplora::parse_url;
 use bmk_sources::Reach;
 use serde_json::Value;
 
-use crate::personal::refused;
+use crate::personal::{did_not_answer, refused};
 
 /// Longest answer read (a txid, or the server's refusal).
 const MAX_ANSWER: u64 = 64 << 10;
+
+/// What to do when the server did not answer a broadcast: sending the same transaction again does
+/// no harm, whether or not it arrived the first time.
+pub const AGAIN: &str = "try again: sending the same transaction twice does no harm. Or save it and paste it on \
+                         another server's broadcast page.";
+
+/// curl's exits that say the server was not reached or stopped answering (as `no_answer` reads
+/// them in a source's error).
+fn no_answer_exit(code: Option<i32>) -> bool {
+    matches!(code, Some(5 | 6 | 7 | 28 | 35 | 52 | 55 | 56))
+}
 
 /// Sends `hex` to the Esplora server at `url`; returns what the server answers (its txid).
 pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
     let u = parse_url(url).map_err(|e| refused("source", e))?;
     let mut ips: Vec<IpAddr> = Vec::new();
-    for sock in
-        u.authority().to_socket_addrs().map_err(|e| refused("source", format!("address {}: {e}", u.authority())))?
+    for sock in u
+        .authority()
+        .to_socket_addrs()
+        .map_err(|e| did_not_answer(&u.host, AGAIN, format!("address {}: {e}", u.authority())))?
     {
         if !ips.contains(&sock.ip()) {
             ips.push(sock.ip());
@@ -71,10 +84,13 @@ pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
     }
     let status = child.wait().map_err(|e| refused("source", format!("curl: {e}")))?;
     if read.is_some_and(|r| r.is_err()) || !status.success() {
-        return Err(refused(
-            "source",
-            format!("the transaction could not be sent to {u}: {}", err.lines().next().unwrap_or("curl failed").trim()),
-        ));
+        let detail =
+            format!("the transaction could not be sent to {u}: {}", err.lines().next().unwrap_or("curl failed").trim());
+        return Err(if no_answer_exit(status.code()) {
+            did_not_answer(&u.host, AGAIN, detail)
+        } else {
+            refused("source", detail)
+        });
     }
     let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(|| refused("source", "curl gave no status"))?;
     let code: u16 = std::str::from_utf8(&out[cut + 1..])

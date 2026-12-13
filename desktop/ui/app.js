@@ -182,9 +182,12 @@ export async function run(fn) {
   render();
   try {
     await fn();
+    state.retry = null;
     if (opened && state.badFile === opened) state.badFile = null;
   } catch (e) {
     state.error = e?.message ? e : { message: String(e) };
+    // What "Try again" runs, when a server did not answer.
+    state.retry = fn;
     if (opened) state.badFile = opened;
   }
   state.busy = false;
@@ -290,15 +293,53 @@ function logBanner() {
   return h('div', {}, banner('bad', 'No audit log open', 'Every check, PSBT, transaction and export is written to the audit log: open it, or start a new one, before anything else.'), logChoice(), h('div', { class: 'mt-14' }));
 }
 
-export function errorBanner() {
+/**
+ * The refusal of the last call, if any. A server that did not answer is not a refusal: it says so in
+ * plain words, offers to try again (and `other`, when given, to choose another server), and keeps the
+ * source's own words folded.
+ */
+export function errorBanner(other) {
   if (state.notice && !state.error) {
     const n = state.notice;
     state.notice = null;
     return banner('info', n);
   }
   if (!state.error) return null;
+  if (state.error.kind === 'unreachable') {
+    return h('div', { class: 'banner warn', role: 'status', 'data-error': 'unreachable' },
+      h('span', { class: 'ico' }, icon('refresh-cw', 20)),
+      h('div', { class: 'grow' },
+        h('b', {}, 'No answer from the server'),
+        h('p', {}, state.error.message),
+        state.error.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, state.error.detail)) : null,
+        h('div', { class: 'actions' },
+          state.retry ? h('button', { class: 'btn', 'data-action': 'retry', onclick: () => run(state.retry) }, icon('refresh-cw', 16), 'Try again') : null,
+          other ? h('button', { class: 'btn', 'data-action': 'other-server', onclick: () => { state.error = null; other(); render(); } }, icon('link', 16), 'Choose another server') : null)));
+  }
   const code = state.error.code ? ` (${state.error.code})` : '';
   return banner('bad', `Refused${code}`, state.error.message);
+}
+
+// The broadcast page of a public server, by network: the normal path, as for the facts. Regtest has
+// none.
+export const PUSH_PAGES = {
+  bitcoin: 'https://mempool.space/tx/push',
+  testnet4: 'https://mempool.space/testnet4/tx/push',
+  testnet: 'https://mempool.space/testnet/tx/push',
+  signet: 'https://mempool.space/signet/tx/push',
+};
+
+/** How to broadcast a finalized transaction the window does not send itself: a public server's page first, a node of one's own as an option. */
+export function broadcastHelp(network, hex) {
+  const page = PUSH_PAGES[network];
+  const node = [h('div', { class: 'cmd' }, `bitcoin-cli testmempoolaccept '["${hex}"]'`), h('div', { class: 'cmd mt-8' }, `bitcoin-cli sendrawtransaction ${hex}`)];
+  if (!page) return [h('div', { class: 'muted lead-in' }, 'Regtest has no public server: from your regtest node, test it, then send it:'), ...node];
+  return [
+    h('div', { class: 'muted lead-in' }, 'Broadcast it through a public server: save it, then paste its hex on the server\'s broadcast page:'),
+    h('div', { class: 'cmd', 'data-push-page': '' }, page),
+    h('div', { class: 'muted lead-in' }, 'Or, from a node of your own, test it, then send it:'),
+    ...node,
+  ];
 }
 
 // ---- Policy -------------------------------------------------------------------------------------
@@ -475,7 +516,7 @@ function signPage() {
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Signer'),
     h('div', { class: 'signers' }, SIGNERS.map(([id, name]) => h('button', { class: state.signer === id ? 'on' : '', 'data-signer': id, onclick: () => { state.signer = id; state.psbts = null; render(); } }, name)))));
-  body.push(h('div', { class: 'mt-12' }, fileCard('prev', 'Previous transactions', 'One hex transaction per line, from your node (getrawtransaction)', '.txt,.hex')));
+  body.push(h('div', { class: 'mt-12' }, fileCard('prev', 'Previous transactions', 'One hex transaction per line, from the server the facts came from (mempool.space/api/tx/TXID/hex, for one) or your own node (getrawtransaction)', '.txt,.hex')));
   body.push(h('div', { class: 'actions' }, h('button', {
     class: 'btn primary', 'data-action': 'write-psbts',
     onclick: () => run(async () => {
@@ -542,8 +583,7 @@ function finalizePage() {
       done ? h('div', { class: 'mt-14' },
         banner('good', `Finalized: ${short(done.txid, 12)}`, `${count(done.checks, 'check')} held, ${count(done.signatures, 'signature')} kept.`),
         done.ignored.length ? banner('warn', 'Ignored from the answers', done.ignored.join('; ')) : null,
-        h('div', { class: 'muted lead-in' }, 'On your own node, test it, then broadcast it:'),
-        h('div', { class: 'cmd' }, `bitcoin-cli testmempoolaccept '["${done.hex}"]'`),
+        ...broadcastHelp(state.policy?.network ?? state.plan.value.context?.network, done.hex),
         h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `save-tx-${n}`, onclick: () => saveText(`tx-${n}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction'))) : null));
   });
   return body;

@@ -76,6 +76,14 @@ default. A server on another machine is asked only once you agree that it will s
 *A server that is not on this computer: refused, with a second button to agree that it sees the
 addresses.*
 
+A server that does not answer (no connection, a time out) is not a refusal: the app says so in plain
+words, offers **Try again** and **Choose another server**, and keeps what the connection returned
+folded under **Details**.
+
+![A server that does not answer: try again, or choose another server](images/migrate/migrate-05b-chain-no-answer.png)
+
+*No answer from the server: try again, or choose another one.*
+
 Or **A facts file**, written by `bmk-facts` on the command line, for example from a Bitcoin Core node
 of your own in its `full` mode, the only one that reads the complete history.
 

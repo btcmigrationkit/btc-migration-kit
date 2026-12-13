@@ -74,7 +74,9 @@ parts turn. Without the plan's approvals, nothing is written, and the refusal is
 
 The signers' answers, one per cosigner, opened as a file, base64 or QR parts. Each signature is
 verified against the plan, and the transaction held to it; it is then ready to broadcast, saved as
-a file, with the commands that test and broadcast it.
+a file: through a public server's broadcast page (the step names it for the network), or from a
+node of your own, with the commands that test and send it. An answer the signer finalized, as
+Bitcoin Core does by default, is taken like any other.
 
 ![The Finalize step, before any answer](images/custodian/09-finalize-empty.png)
 

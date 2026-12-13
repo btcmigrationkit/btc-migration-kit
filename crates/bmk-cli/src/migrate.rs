@@ -185,9 +185,10 @@ pub(crate) struct PsbtArgs {
     /// The plan written by `bmk plan`.
     #[arg(long, value_name = "PATH")]
     plan: PathBuf,
-    /// The full previous transactions of the plan's inputs, one hex transaction per line (from the
-    /// person's node: `bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one needs
-    /// its own: a signer proves the amount of a segwit v0 input only with it.
+    /// The full previous transactions of the plan's inputs, one hex transaction per line, read from
+    /// the same public server as the facts (`https://mempool.space/api/tx/TXID/hex`, for one) or
+    /// from a node of your own (`bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one
+    /// needs its own: a signer proves the amount of a segwit v0 input only with it.
     #[arg(long = "prev-txs", value_name = "PATH")]
     prev_txs: Option<PathBuf>,
     /// The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux,
@@ -265,7 +266,8 @@ pub(crate) struct FinalizeArgs {
     /// parts one per line.
     #[arg(long = "answer", value_name = "PATH")]
     answers: Vec<PathBuf>,
-    /// Where to write the finalized transaction (hex), for `testmempoolaccept` then broadcast.
+    /// Where to write the finalized transaction (hex), to broadcast through a public server or from
+    /// a node of your own.
     #[arg(long, value_name = "PATH")]
     out: PathBuf,
     #[command(flatten)]
@@ -309,8 +311,29 @@ pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
     for note in &done.ignored {
         let _ = writeln!(err, "ignored: {note}");
     }
-    let _ = writeln!(err, "next: bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node");
+    let network = plan.value["context"]["network"].as_str().unwrap_or_default();
+    let _ = writeln!(err, "{}", next_broadcast(network));
     Ok(())
+}
+
+/// Where the finalized transaction goes, for the plan's network: a public server first, the normal
+/// path, as for the facts (nobody is asked to run a node); a node of one's own is an option.
+fn next_broadcast(network: &str) -> String {
+    let server = match network {
+        "bitcoin" => "https://mempool.space",
+        "testnet" => "https://mempool.space/testnet",
+        "testnet4" => "https://mempool.space/testnet4",
+        "signet" => "https://mempool.space/signet",
+        _ => {
+            return "next: regtest has no public server: broadcast it from your regtest node, \
+                    bitcoin-cli testmempoolaccept, then sendrawtransaction"
+                .to_string()
+        }
+    };
+    format!(
+        "next: broadcast it through a public server: paste the hex on {server}/tx/push, or POST it to \
+         {server}/api/tx; or, from a node of your own, bitcoin-cli testmempoolaccept, then sendrawtransaction"
+    )
 }
 
 #[derive(Args)]

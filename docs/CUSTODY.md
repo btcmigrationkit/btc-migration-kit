@@ -127,7 +127,7 @@ The same steps in a desktop window, for a custodian who would rather not type th
    check and both quorums shown, and logged.
 3. **Signers**: the PSBTs for the signer chosen, as a file or as a QR code whose parts turn.
 4. **Finalize**: the signers' answers (one per cosigner), verified against the plan; the
-   transaction to test and broadcast on your own node.
+   transaction to broadcast through a public server's broadcast page, or from a node of your own.
 5. **After**: the check once the transactions confirm.
 6. **Export**: the batch for reporting, JSON and CSV.
 7. **Audit log**: the chain verified, its head, its checkpoints and every entry.

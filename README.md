@@ -157,8 +157,9 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
 # sign psbt/tx-0.psbt (or its QR parts) on the signer, then:
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
-# broadcast tx.hex: from the kit's window, which sends it through the server it read once you
-# confirm, from a public server's broadcast page, or from your own node; once confirmed:
+# broadcast tx.hex through a public server's broadcast page, or from your own node (the kit's
+# window sends the transaction it finalized through the server it read, once you confirm); once
+# confirmed:
 bmk after --plan plan.json --before report.json --after report-after.json
 ```
 

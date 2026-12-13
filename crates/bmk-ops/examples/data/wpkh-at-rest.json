@@ -22,7 +22,7 @@
     {
       "exit": 0,
       "hex": "02000000000102ae453cdf481e99ccb225e6514e4e027ab53dfe2f92b900750068990fdedce0050000000000fdffffffae453cdf481e99ccb225e6514e4e027ab53dfe2f92b900750068990fdedce0050100000000fdffffff01edc1000000000000160014f2215aa252e8044638961831858f5d63b0f92ff902473044022043e40c43d14a1a1efc1bb3e8b45576db1db9ea89e154df78387bb4f992ddeb8702203db41ad75d9cca4a05fd89591e6bea0079541ecbe039d72c8218ad9ca36cb2ae0121020cbfd8fec17e1e6033bedcb124333805f70ea4179129ccbfea7f1a3ebd50ed8602473044022008e147fbb7f36b2bcf3bc2b0557be1a8316d703e9f51bd2cc8953bedbe90ab0402200596081421b4b65fdf5e739858c4542a053613313e88a314e3be45a80734f7b50121020cbfd8fec17e1e6033bedcb124333805f70ea4179129ccbfea7f1a3ebd50ed8600000000",
-      "stderr": "finalized: txid 0a39128760ec48e7b6dfe08d2ab7880151eff5200e469444ba273f6b7f80e6b9, 15 checks held, 2 signature(s) kept\nnext: bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node\n",
+      "stderr": "finalized: txid 0a39128760ec48e7b6dfe08d2ab7880151eff5200e469444ba273f6b7f80e6b9, 15 checks held, 2 signature(s) kept\nnext: regtest has no public server: broadcast it from your regtest node, bitcoin-cli testmempoolaccept, then sendrawtransaction\n",
       "txid": "0a39128760ec48e7b6dfe08d2ab7880151eff5200e469444ba273f6b7f80e6b9"
     }
   ],

@@ -83,6 +83,42 @@
   tried in turn when no connection could be made there; a request that reached a server is never
   sent again to another address. Under the local-only default, a name is refused when any of its
   addresses is not on this machine.
+* **`bmk finalize` takes an answer the signer finalized.** Bitcoin Core finalizes unless told not
+  to (`walletprocesspsbt` without `finalize=false`), and its answer then keeps no partial
+  signature: the kit refused it with miniscript's words. The signatures of the final scriptSig and
+  witness are now taken out, each matched to the key of the input's script it verifies under, and
+  checked like any other against the sighash the kit computes from the plan; the final fields
+  themselves are never used (the kit rebuilds them from its own PSBT), and the transaction is held
+  to the plan as before. A signature that verifies under no key of the script is refused. An input
+  short of signatures now says which input, and that every cosigner's answer is needed.
+* **`bmk psbt --help` reads the previous transactions from the public server.** `--prev-txs` named
+  the person's node as their source; it now names the same public server as the facts
+  (`https://mempool.space/api/tx/TXID/hex`, for one), a node of one's own as an option.
+* **`bmk finalize` says where to broadcast without a node.** Its last line sent the transaction "on
+  your own node"; it now names the public server's broadcast page for the plan's network
+  (`https://mempool.space/tx/push` on bitcoin), its API, and a node of one's own as an option
+  (regtest, which has no public server, keeps the node). `--out`'s help says the same.
+* **The window's Finalize step names a public server's broadcast page.** The custodian mode, and a
+  person's migration whose facts came from a file, said to broadcast "on your own node"; they now
+  show the public server's broadcast page for the network, then the commands of a node of one's own
+  as an option. The previous transactions' card names the server the facts came from first.
+* **The window's refusals say what to do.** A recovery phrase's refusal ends with its period; a
+  server on another machine not agreed to says to agree with the button of the window, not to pass
+  `--allow-remote`, an option of the command line; a server that does not answer (no address, no
+  connection, a time out, a cut) is no longer shown as "Refused" with curl's words: "No answer from
+  the server" says to check the connection, then offers "Try again" and "Choose another server",
+  the source's words folded under "Details". A broadcast that gets no answer says that sending the
+  same transaction again does no harm.
+* **The learn pages put the public server first.** The article on moving bitcoin read the facts
+  "with a complete history from your own node" and broadcast "from your own node", and the page that
+  presents the kit said it never broadcasts a transaction, which the window does once the person
+  confirms it. In the 16 languages, the facts now come from a public server or a node of one's own,
+  the transaction goes out through a public server's broadcast page or from a node of one's own, and
+  only once the person confirms it.
+* **The branch of 0.1.1 builds its examples and its documentation again.** The example
+  `prepare_migration` of `bmk-ops` (and its two snippets, in docs/INTEGRATING.md and the crate's
+  README) lacked `accept_partial_history`, and a public comment of `bmk-ops` linked to a private
+  item, which `cargo doc` refuses; the reference of `bmk plan` now shows `--accept-partial-history`.
 
 ## 0.1.0 (2026-12-12)
 

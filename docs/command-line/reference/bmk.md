@@ -100,6 +100,7 @@ Usage: bmk plan [OPTIONS] --report <PATH> --facts <PATH> --network <NETWORK> --d
 Options:
       --report <PATH>             The JSON report `bmk scan` wrote for the wallet (its digest is checked)
       --facts <PATH>              The chain facts that report was computed from; a complete history proves a destination fresh
+      --accept-partial-history    Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour scripts) as proof that the destination is fresh: the server's index says its address and the other forms of its key have no transaction, and its index is past every one the wallet used. A server can leave a transaction out: the destination is then fresh only as far as it knows
       --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
       --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)
       --destination <DESCRIPTOR>  The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that the same scan derived. tr() is refused
@@ -136,7 +137,7 @@ Usage: bmk psbt [OPTIONS] --plan <PATH> --signer <NAME> --out-dir <PATH>
 
 Options:
       --plan <PATH>       The plan written by `bmk plan`
-      --prev-txs <PATH>   The full previous transactions of the plan's inputs, one hex transaction per line (from the person's node: `bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one needs its own: a signer proves the amount of a segwit v0 input only with it
+      --prev-txs <PATH>   The full previous transactions of the plan's inputs, one hex transaction per line, read from the same public server as the facts (`https://mempool.space/api/tx/TXID/hex`, for one) or from a node of your own (`bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one needs its own: a signer proves the amount of a segwit v0 input only with it
       --signer <NAME>     The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow or bitcoin-core. It decides the PSBT version and the QR code written
       --out-dir <PATH>    The directory to write tx-N.psbt (binary), tx-N.psbt.txt (base64) and the QR parts in
       --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
@@ -145,7 +146,7 @@ Options:
   -h, --help              Print help
 ```
 
-The previous transactions come from the same server as the facts, or from your node: see
+The previous transactions come from the same server as the facts, or from a node of your own: see
 [Migrating your outputs](../../MIGRATING.md). With `--policy`,
 `--approvals` and `--log`, nothing is written unless the plan holds to the custodian's policy
 ([Custodian mode](../../CUSTODY.md)).
@@ -172,7 +173,7 @@ Options:
       --transaction <N>   Which transaction of the plan (tx-N) [default: 0]
       --psbt <PATH>       The PSBT `bmk psbt` wrote for it (tx-N.psbt)
       --answer <PATH>     A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, or UR or BBQr parts one per line
-      --out <PATH>        Where to write the finalized transaction (hex), for `testmempoolaccept` then broadcast
+      --out <PATH>        Where to write the finalized transaction (hex), to broadcast through a public server or from a node of your own
       --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
       --approvals <PATH>  The approvals of the policy and of the plan (lines written by bmk-custody approve)
       --log <PATH>        The custodian's audit log: each check and each step is appended to it
@@ -182,8 +183,12 @@ Options:
 Only the signatures of an answer are kept, each verified against a sighash the kit computes from
 the plan; the transaction is then held to the plan (inputs, sequences, outputs, fee under the cap,
 and the txid the plan fixed when every input is segwit). Any difference refuses it, and nothing is
-written. Give the signer's answer **before** it is finalized: an answer whose inputs carry only a
-final witness, as Bitcoin Core writes when asked to finalize, has no signature left to verify.
+written. An answer the signer finalized, as Bitcoin Core does unless told not to, is taken too: the
+signatures of its final scriptSig and witness are taken out and verified like the others, and the
+final fields themselves are rebuilt by the kit from its own PSBT.
+
+The last line says where to broadcast the transaction: through a public server (its broadcast page,
+`https://mempool.space/tx/push` on bitcoin, or its API), or from a node of your own.
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex

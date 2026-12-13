@@ -9,8 +9,11 @@
 //            vectors' transaction, to the byte; the migration complete after (from a complete history,
 //            without the note a partial one needs);
 //   BREAKING  a recovery phrase pasted is refused before it is read, the field emptied, never shown
-//            again; a server on another machine is refused until the person agrees; another plan's
-//            answer is refused and no transaction is shown;
+//            again; a server on another machine is refused until the person agrees, the refusal
+//            saying what to do in the window; another plan's answer is refused and no transaction is
+//            shown; a server that does not answer is said in plain words, its details folded, with
+//            "Try again" and "Choose another server" (PASSING), the first asking it once more and
+//            the second clearing the refusal (INVERSE);
 //   NEUTRAL   showing the public server asks it nothing: only the agreement does; moving between the
 //            steps asks nothing;
 //   INVERSE  a new plan clears the PSBT and the transaction after it, and the first plan made again is
@@ -252,6 +255,9 @@ await idle();
 const secret = [await state('error?.kind'), await evaluate('document.querySelector(\'[data-input="wallet-text"]\').value'), (await text()).includes('abandon'), await personal('wallet'), await personal('text')];
 check('BREAKING: a recovery phrase pasted is refused before it is read, the field emptied, and never shown again',
   secret[0] === 'secret' && secret[1] === '' && !secret[2] && secret[3] === null && secret[4] === '', JSON.stringify(secret));
+const sentence = String(await state('error?.message'));
+check('DERIVED: the refusal of a recovery phrase is written in whole sentences, its period included',
+  sentence.endsWith('is not repeated here. Nothing of it was kept.') && (await text()).includes(sentence), sentence);
 await shoot('migrate-02-wallet-secret-refused');
 
 // NEUTRAL: the public server shown asks it nothing; only the agreement would (a mainnet xpub, BIP 32's first test vector).
@@ -271,7 +277,29 @@ await click('[data-action="read-own"]');
 await idle();
 const own = [String(await state('error?.message')), await evaluate('document.querySelector(\'[data-action="read-own-remote"]\') !== null'), await personal('facts')];
 check('BREAKING: a server on another machine is refused until the person agrees that it sees the addresses', own[0].includes('not on this machine') && own[1] && own[2] === null, JSON.stringify(own));
+check('BREAKING: that refusal says what to do in the window, and names no option of the command line',
+  own[0].includes('agree that it sees the addresses (the button below)') && !(await text()).includes('--allow-remote'), own[0]);
 await shoot('migrate-05-chain-own-refused');
+
+// A server that does not answer (a closed port of this machine): not a refusal, and what to do.
+await setInput('own-address', 'http://127.0.0.1:1/api');
+await click('[data-action="read-own"]');
+await idle();
+const shown = await text();
+const silent = [await state('error?.kind'), shown.includes('No answer from the server'), shown.includes('Refused'), shown.includes('curl'),
+  await evaluate('document.querySelector(\'[data-error="unreachable"] details\')?.open === false'),
+  await evaluate('document.querySelector(\'[data-action="retry"]\') !== null && document.querySelector(\'[data-action="other-server"]\') !== null')];
+check('PASSING: a server that does not answer is said in plain words, its details folded, with "Try again" and "Choose another server"',
+  silent[0] === 'unreachable' && silent[1] && !silent[2] && !silent[3] && silent[4] && silent[5], JSON.stringify(silent));
+await shoot('migrate-05b-chain-no-answer');
+const asked = nativeCalls('facts');
+await click('[data-action="retry"]');
+await idle();
+const again = [nativeCalls('facts') - asked, await state('error?.kind')];
+await click('[data-action="other-server"]');
+const switched = [await state('error'), await personal('own.address'), await evaluate('document.querySelector(\'[data-error="unreachable"]\') === null')];
+check('INVERSE: "Try again" asks the same server once more; "Choose another server" clears the refusal and the address',
+  again[0] === 1 && again[1] === 'unreachable' && switched[0] === null && switched[1] === '' && switched[2], JSON.stringify([again, switched]));
 
 // The demo's wallet: the vectors' descriptor and destination, on regtest.
 await step('wallet');
