@@ -59,6 +59,16 @@ a server can leave a transaction out, so the destination is new as far as that s
 plan records which proof it used. Facts read from a node of your own in the `full` mode hold the
 complete history: the destination is then checked against the whole chain, with no option to add.
 
+The facts and the scan read each chain far enough for the plan: past the wallet's highest used index,
+one address for each script that holds coins, whatever the gap limit. A plan that still needs an
+address the server was not asked about is refused: read the facts and scan again with a larger
+`--gap-limit`, the same for both.
+
+The destination is of the script type its account's path names: `pkh` on `m/44h/...`, `sh(wpkh)` on
+`m/49h/...`, `wpkh` on `m/84h/...`. Another type on that path is refused, since neither the wallet
+nor a restore of the seed looks for it there; take a descriptor of the account's own type, or of
+another account of the wallet.
+
 What moves and in what order: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output
 of one script together (spending one shows the key of the others). What stays: outputs at
 `EXPOSED_ON_SPEND`, outputs of 1,000 sats or less (they may carry an inscription; `--include-small`
@@ -94,7 +104,11 @@ signer that reads QR codes, the parts to show it:
 
 Every PSBT is version 0 (Bitcoin Core writes version 2, which part of the signers do not read), with
 the derivations of the inputs and of the destination, so that the signer can recognise the change
-as yours. For Keystone, Passport, Jade and SeedSigner the QR format is the vendors' documented one,
+as yours. Those derivations start at the master key's fingerprint: an extended key below the master
+given without its origin `[fingerprint/path]` (a `zpub` pasted alone) is refused before anything is
+written, since a signer that holds the seed would find no key of its own and sign nothing. Give the
+descriptor your wallet exports, which carries the origin, then scan and plan again (the facts stay
+valid). For Keystone, Passport, Jade and SeedSigner the QR format is the vendors' documented one,
 not yet tried on the devices themselves.
 
 ## 4. Sign, then finalize

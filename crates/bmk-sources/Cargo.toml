@@ -15,12 +15,11 @@ path = "src/bin/bmk-facts.rs"
 [dependencies]
 bmk-core = { workspace = true }
 bmk-inputs = { workspace = true }
+# The scan's derivation rule (derivation_reach), so that the facts cover exactly the scripts it looks up.
+bmk-scan = { workspace = true }
 bitcoin = { workspace = true }
 miniscript = { workspace = true }
 serde_json = { workspace = true }
-
-[dev-dependencies]
-bmk-scan = { workspace = true }
 
 [lints]
 workspace = true

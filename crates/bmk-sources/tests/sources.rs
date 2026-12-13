@@ -15,6 +15,7 @@ use bmk_core::facts_json::parse_facts;
 use bmk_core::hashes::hash160;
 use bmk_core::Lookup;
 use bmk_inputs::descriptors::parse_descriptor;
+use bmk_scan::ScriptUse;
 use bmk_sources::derive::derive_wallet;
 use bmk_sources::electrum::Electrum;
 use bmk_sources::merkle::{is_64_byte_transaction, proves_inclusion, root_from_branch, MAX_BRANCH};
@@ -276,12 +277,14 @@ fn derived_the_gap_limit_of_a_source_stops_where_the_scan_s_stops() {
         "d",
     )
     .expect("descriptor");
-    let none = derive_wallet(std::slice::from_ref(&d), 5, &mut |batch| Ok(vec![false; batch.len()])).expect("derive");
+    let none = derive_wallet(std::slice::from_ref(&d), 5, &mut |batch| Ok(vec![ScriptUse::default(); batch.len()]))
+        .expect("derive");
     assert_eq!(none.len(), 5, "nothing used: the gap limit alone");
     let target = none[3].script.clone();
-    let source =
-        derive_wallet(std::slice::from_ref(&d), 5, &mut |batch| Ok(batch.iter().map(|s| *s == target).collect()))
-            .expect("derive");
+    let source = derive_wallet(std::slice::from_ref(&d), 5, &mut |batch| {
+        Ok(batch.iter().map(|s| ScriptUse { used: *s == target, holding: false }).collect())
+    })
+    .expect("derive");
     let facts = serde_json::json!({
         "format": "chain-facts/1", "network": "regtest",
         "tip": {"height": 1, "hash": "00".repeat(32)}, "history": "partial", "bip360_active": false,

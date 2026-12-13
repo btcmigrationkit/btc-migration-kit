@@ -468,8 +468,9 @@ mod gap_limit {
         let w = wallet();
         let text = facts("complete", vec![utxo(1, &w.receive[0], 1, 1), utxo(2, &w.receive[2], 1, 1)], json!({}));
         let r = run(&[xpub_input()], &Declarations::default(), &text, 1).unwrap();
-        // receive: 0 used, 1 unused, stop; change: 0 unused, stop.
-        assert_eq!(derived_receive(&r), 3);
+        // receive: 0 used, 1 unused, stop; change: 0 unused, stop, then the room of a plan (the
+        // highest used index 0, plus one, plus one script holding coins): 0 and 1.
+        assert_eq!(derived_receive(&r), 4);
         assert_eq!(r.outputs.len(), 1);
     }
 
@@ -572,10 +573,12 @@ mod gap_limit {
         let w = wallet();
         // The used index must be within reach (below the gap limit), otherwise
         // the scan stops before it (see the inverse test above).
+        // The change chain, unused, is read up to its gap or to the room of a plan (the highest used
+        // index, plus one, plus one script holding coins), whichever is further.
         for (used, gap) in [(0u32, 20u32), (2, 3), (19, 20)] {
             let text = facts("complete", vec![utxo(1, &w.receive[used as usize], 1, 1)], json!({}));
             let r = run(&[xpub_input()], &Declarations::default(), &text, gap).unwrap();
-            let expected = u64::from(used + 1 + gap) + u64::from(gap);
+            let expected = u64::from(used + 1 + gap) + u64::from(gap.max(used + 2));
             assert_eq!(derived_receive(&r), expected, "used {used} gap {gap}");
         }
     }

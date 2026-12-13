@@ -42,6 +42,33 @@
 
 ### Fixed
 
+* **A wallet with more than about twenty addresses to move gets its plan from a public server.**
+  Each address moved takes a new one past every index the wallet used, and the plan accepts only
+  addresses the server was asked about: with 22 addresses holding coins, or a change chain used
+  further than the receive chain, the app (gap limit 20, fixed) and `bmk plan
+  --accept-partial-history` found no plan. The facts and the scan now read every chain at least up
+  to the wallet's highest used index, plus one address per script holding coins, by one rule both
+  follow (`bmk_scan::derivation_reach`, with `ScriptUse` and `DerivationReach`; `bmk-sources` uses
+  it, so the facts cover exactly the scripts the scan looks up). Wallets whose plan fits in their gap
+  are read as before, and the migration vectors are unchanged. The app's Chain data step sets the
+  gap limit (1 to 1,000, 20 by default) for the reading, the scan and the check after; a plan that
+  still goes past what the server was asked says to raise it.
+* **An extended public key without its origin is refused before the signer meets it.** A `zpub`
+  pasted alone gave a PSBT whose keys named the account key's own fingerprint: a signer that holds
+  the seed found none of its keys and signed nothing, and the kit said nothing until the
+  finalization failed. `bmk psbt` (and the API's `psbt`) now refuses, before writing anything, an
+  input or destination key below the master given without `[fingerprint/path]`, and says to give the
+  wallet's descriptor as the wallet exports it (Sparrow, Bitcoin Core, Coldcard), the facts staying
+  valid; the app refuses it when the wallet is read, in plain words. Master keys (depth 0) are
+  unchanged.
+* **A destination of another script type than its account's path is refused.** From a plain `xpub`
+  the app proposed `wpkh` first: the coins of a BIP 44 account went to P2WPKH addresses on
+  `m/44h/...`, which neither the wallet nor a restore of the seed looks for. `bmk plan` refuses a
+  `pkh`, `sh(wpkh)` or `wpkh` destination whose key origin names the purpose of another type (BIP
+  44, 49, 84, 86), naming the path and the type to give (`bmk_inputs::account`); the app offers no
+  such destination and proposes a receive address of the type that holds most of the coins, then,
+  when the coins cannot tell, a plain `xpub`'s own (`pkh`).
+
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and
   their relative links (`../CHANGELOG.md`, `RELEASING.md`, `PUBLISHING.md`, `INTEGRATING.md`,
   `../THREAT-MODEL.md`) answered 404 on the page of the release 0.1.1. The workflow now writes the

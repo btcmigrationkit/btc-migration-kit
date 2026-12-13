@@ -102,6 +102,8 @@ ignore needs a new format name.
 | `bmk-scan` | `Declarations` | struct | non_exhaustive | declaration kinds grow; build it with Default and push |
 | `bmk-scan` | `ScanOptions` | struct | non_exhaustive | settings grow; build it with ScanOptions::new |
 | `bmk-scan` | `FactsInfo` | struct | non_exhaustive | build it with FactsInfo::new |
+| `bmk-scan` | `ScriptUse` | struct | exhaustive | a plain record (used, holding) that the sources of facts build for `derivation_reach` |
+| `bmk-scan` | `DerivationReach` | struct | non_exhaustive | what the derivation rule reached; may say more |
 | `bmk-scan` | `ScanError` | enum | non_exhaustive | errors grow; bmk maps an unknown one to exit code 1 |
 | `bmk-scan` | `PdfError` | struct | non_exhaustive | an error that may say more |
 | `bmk-scan` | `Report` | struct | non_exhaustive | part of the report, read by consumers; new members are added under the same format name only when old readers can ignore them |

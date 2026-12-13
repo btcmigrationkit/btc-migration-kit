@@ -1,16 +1,15 @@
-//! The wallet's scripts, derived with the kit's own `Deriver` and the same gap
-//! limit rule as the kit's scan, so that the facts a source writes cover
-//! exactly the scripts the scan will look up. The source answers "used?" for a
-//! batch of scripts at a time.
+//! The wallet's scripts, derived with the kit's own `Deriver` and the scan's own
+//! derivation rule ([`bmk_scan::derivation_reach`]: the gap limit, then room for
+//! a migration plan's new addresses), so that the facts a source writes cover
+//! exactly the scripts the scan will look up. The source answers "used? holding
+//! unspent outputs?" for a batch of scripts at a time.
 
 use bitcoin::ScriptBuf;
 use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
 use bmk_core::keys::{six_encodings, XCoord};
 use bmk_inputs::descriptors::{Deriver, ParsedDescriptor, SingleDescriptor, SingleForm};
+use bmk_scan::{derivation_reach, ScriptUse, MAX_DERIVATION_INDEX};
 use miniscript::descriptor::DescriptorType;
-
-/// Highest unhardened derivation index.
-const MAX_INDEX: u32 = 0x7fff_ffff;
 
 pub struct WalletScript {
     pub script: ScriptBuf,
@@ -40,49 +39,36 @@ fn derive_one(deriver: &Deriver, single: &SingleDescriptor, index: u32) -> Resul
     Ok(WalletScript { script: d.script_pubkey, keys: d.keys, inner })
 }
 
-/// The source's answer to "which of these scripts are used?", one flag per script.
-pub type UsedScripts<'a> = dyn FnMut(&[ScriptBuf]) -> Result<Vec<bool>, String> + 'a;
+/// The source's answer for a batch of scripts, one per script: whether it was used, and whether it
+/// holds unspent outputs.
+pub type UsedScripts<'a> = dyn FnMut(&[ScriptBuf]) -> Result<Vec<ScriptUse>, String> + 'a;
 
-/// Derives every script of the descriptors. A ranged descriptor is derived
-/// until `gap_limit` consecutive scripts after the last used one are unused.
+/// Derives every script of the descriptors, by the scan's rule ([`bmk_scan::derivation_reach`]): a
+/// ranged descriptor until `gap_limit` consecutive scripts after the last used one are unused, then
+/// every ranged descriptor at least up to the wallet's highest used index, plus one, plus one per
+/// script holding unspent outputs (the room a migration plan needs for its new addresses). The
+/// scripts come out descriptor by descriptor, in index order.
 pub fn derive_wallet(
     parsed: &[ParsedDescriptor],
     gap_limit: u32,
     used: &mut UsedScripts<'_>,
 ) -> Result<Vec<WalletScript>, String> {
     let deriver = Deriver::default();
-    let mut out = Vec::new();
-    for p in parsed {
-        for single in &p.singles {
-            if !single.ranged {
-                let ws = derive_one(&deriver, single, 0)?;
-                used(std::slice::from_ref(&ws.script))?;
-                out.push(ws);
-                continue;
-            }
-            let mut next: u64 = 0;
-            let mut last_used: Option<u64> = None;
-            loop {
-                let end = last_used.map_or(u64::from(gap_limit), |u| u + 1 + u64::from(gap_limit));
-                let end = end.min(u64::from(MAX_INDEX) + 1);
-                if next >= end {
-                    break;
-                }
-                let batch: Vec<WalletScript> =
-                    (next..end).map(|i| derive_one(&deriver, single, i as u32)).collect::<Result<_, _>>()?;
-                let scripts: Vec<ScriptBuf> = batch.iter().map(|w| w.script.clone()).collect();
-                let flags = used(&scripts)?;
-                for (k, (ws, f)) in batch.into_iter().zip(flags).enumerate() {
-                    if f {
-                        last_used = Some(next + k as u64);
-                    }
-                    out.push(ws);
-                }
-                next = end;
-            }
+    let singles: Vec<&SingleDescriptor> = parsed.iter().flat_map(|p| p.singles.iter()).collect();
+    let ranged: Vec<bool> = singles.iter().map(|s| s.ranged).collect();
+    let mut derived: Vec<Vec<WalletScript>> = singles.iter().map(|_| Vec::<WalletScript>::new()).collect();
+    derivation_reach(&ranged, gap_limit, MAX_DERIVATION_INDEX, &mut |k, start, end| {
+        let batch: Vec<WalletScript> =
+            (start..end).map(|i| derive_one(&deriver, singles[k], i)).collect::<Result<_, _>>()?;
+        let scripts: Vec<ScriptBuf> = batch.iter().map(|w| w.script.clone()).collect();
+        let uses = used(&scripts)?;
+        if uses.len() != scripts.len() {
+            return Err("the source's answer misses a script".to_string());
         }
-    }
-    Ok(out)
+        derived[k].extend(batch);
+        Ok(uses)
+    })?;
+    Ok(derived.into_iter().flatten().collect())
 }
 
 fn p2pkh(h: &[u8; 20]) -> ScriptBuf {
