@@ -2,7 +2,8 @@
 //
 //   links     every relative link of every Markdown file leads to a file of the repository (and, with a
 //             #fragment into a Markdown file, to one of its headings);
-//   neutral   the kit names no product or company of its authors: it is a neutral tool;
+//   neutral   the kit names no product or company of its authors: it is a neutral tool (the site alone
+//             says who makes it, from one file, web/authors.mjs, in two spellings);
 //   texts     no em dash and no emoji in any text file; the documents written for people who check
 //             their addresses (the guide, SECURITY, CONTRIBUTING, the templates) and every Markdown
 //             file a reader meets (all but the proofs of concept's notes in pocs/) say what the chain
@@ -30,6 +31,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALLOWED_NAMES } from '../web/authors.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -66,6 +68,17 @@ export const headings = (text) => [...text.replace(/```[\s\S]*?```/g, '').matchA
 
 /** Names the kit must not carry: it is a neutral tool. */
 export const NAMES = /\blocker\b/i;
+/** The one file that may name the authors' project, for the site alone (the owner's decision of
+ * 2026-12-13): web/authors.mjs, from which the site writes one line under every page's footer and the
+ * section "Who we are" of its page for custodians. It may name the project only in these spellings,
+ * each whole; the app, the crates, the command line and the documentation name none of it. */
+export const AUTHORS_FILE = 'web/authors.mjs';
+export { ALLOWED_NAMES as AUTHORS_NAMES } from '../web/authors.mjs';
+/** Whether a file names a product of the kit's authors where it must not. */
+export function namesProduct(file, text) {
+    const rest = file === AUTHORS_FILE ? ALLOWED_NAMES.reduce((t, n) => t.split(n).join(''), text) : text;
+    return NAMES.test(rest) || NAMES.test(file);
+}
 /** No em dash and no emoji anywhere. */
 export const TYPOGRAPHY = new RegExp(`${String.fromCodePoint(0x2014)}|\\p{Extended_Pictographic}`, 'u');
 /** The documents written for the people who check their addresses. */
@@ -313,7 +326,7 @@ export function findings(root = ROOT) {
         const text = readFileSync(join(root, file), 'utf8');
         if (file.endsWith('.md')) for (const t of brokenLinks(file, text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
         if (file.endsWith('.md')) for (const t of brokenRepositoryLinks(text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
-        if (NAMES.test(text) || NAMES.test(file)) out.push(`neutral: ${file} names a product of the kit's authors`);
+        if (namesProduct(file, text)) out.push(`neutral: ${file} names a product of the kit's authors`);
         if (TYPOGRAPHY.test(text)) out.push(`texts: ${file} holds an em dash or an emoji`);
         if ((PEOPLE_DOCS(file) || PUBLIC_DOCS(file)) && CLAIMS.test(text)) out.push(`texts: ${file} claims a protection the levels do not give`);
         if (PUBLIC_DOCS(file) && LOT_NAMES.test(text)) out.push(`texts: ${file} names an internal work unit (${text.match(LOT_NAMES)[0]})`);

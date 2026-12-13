@@ -23,11 +23,12 @@
 //            laptop the footer holds on one row; the open language menu stays inside the screen; the
 //            pages write nothing to the console.
 //
-// The header of every page (Check, Learn, Docs, Download) and the figures under it, in every language:
+// The header of every page (Check, Learn, Docs, For custodians, Download) and the figures under it, in
+// every language:
 //
-//   PASSING  on a laptop the four buttons and the language button are on screen, each answering a
+//   PASSING  on a laptop the five buttons and the language button are on screen, each answering a
 //            click at its middle; on a phone they fold into the menu, which the keyboard opens (Enter
-//            on its button, then Tab to the first of the four) and closes;
+//            on its button, then Tab to the first of the five) and closes;
 //   BREAKING  on a phone the row of buttons is hidden, nothing of it left to click;
 //   NEUTRAL   opening the menu asks for nothing and moves nothing of the page under it;
 //   INVERSE  in Arabic and Hebrew the header runs right to left (the mark on the right, the buttons
@@ -60,6 +61,22 @@
 //     SMOKE_LIVE=1     also checks, against every public server the page offers, the example addresses
 //                      and the genesis block's address (which public servers refuse): a result each time
 //
+// The page for custodians, the line under every footer and the download page's first launch:
+//
+//   PASSING  in every language the page for custodians opens in its language and direction, its seven
+//            pictures load, its button to write is on the first screen and answers a click; a click
+//            opens the download page's first launch;
+//   BREAKING  the first launch is closed when the download page opens, its steps out of sight;
+//   NEUTRAL   the page for custodians asks for nothing beyond the site's own files;
+//   INVERSE  the review of BIP 362 reads left to right, in English, in a page of either direction;
+//   DERIVED   nothing of the page is wider than a laptop or a phone, its footer holds on one row on a
+//            laptop; on every kind of page the line under the footer sits below the row, inside the
+//            screen, links the team's site, and runs right to left in Arabic and Hebrew only; the first
+//            launch, open, fits a laptop and a phone.
+//     SMOKE_SHOTS=dir  also: the page for custodians in English (first screen and whole page, 1440 and
+//                      390 px), the home page with its line to it, the footer in English and Arabic,
+//                      the download page's check in English, its first launch closed and open
+//
 // Not part of scripts/ci.sh: it needs a browser. Exit 0 when every check passes.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -67,7 +84,9 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
-import { REPO, build, downloadPath, learnPath } from './build.mjs';
+import { REPO, build, custodyPath, downloadPath, learnPath } from './build.mjs';
+import { AUTHORS } from './authors.mjs';
+import { MAILTO } from './custody.mjs';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { plainOf } from './learn.mjs';
 import { fill, isolate } from './model.js';
@@ -422,8 +441,8 @@ for (const lang of LANGUAGES) {
 check('BREAKING: in every language an Ethereum address is refused with its network named, a near miss with the plain refusal, and a Bitcoin address is still read', otherWrong.length === 0, otherWrong.join(' '));
 
 // The header of every page, in every language (see the families at the top): the home page, the
-// download page, the list of articles and an article, on a laptop (1280 px, and 1061 px, the narrowest
-// width that keeps the row) and on a phone (390 px, and 320 px).
+// download page, the page for custodians, the list of articles and an article, on a laptop (1280 px, and
+// 1180 px, the narrowest width that keeps the row) and on a phone (390 px, and 320 px).
 const HEADER_ROW = `(() => {
   window.scrollTo(0, 0);
   const wrap = document.querySelector('.top .wrap'); const w = document.documentElement.clientWidth;
@@ -455,7 +474,7 @@ const HEADER_ROW = `(() => {
 // phone: the mark, the language button, the menu's button), from left to right or from right to left.
 const HEADER_ORDER = `(() => {
   const phone = getComputedStyle(document.querySelector('.nav-menu')).display !== 'none';
-  const sels = phone ? ['.top .logo', '.langs summary', '.nav-menu summary'] : ['.top .logo', '.top-nav .nav-check', '.top-nav .nav-learn', '.top-nav .nav-docs', '.top-nav .nav-dl', '.langs summary'];
+  const sels = phone ? ['.top .logo', '.langs summary', '.nav-menu summary'] : ['.top .logo', '.top-nav .nav-check', '.top-nav .nav-learn', '.top-nav .nav-docs', '.top-nav .nav-custody', '.top-nav .nav-dl', '.langs summary'];
   const xs = sels.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return (r.left + r.right) / 2; });
   const rtl = document.documentElement.dir === 'rtl';
   return xs.every((x, i) => i === 0 || (rtl ? x < xs[i - 1] : x > xs[i - 1])) ? '' : 'out of order: ' + xs.map(Math.round).join(','); })()`;
@@ -468,7 +487,7 @@ const MENU_OPEN = `(() => {
   const panel = document.querySelector('.menu-panel').getBoundingClientRect();
   if (panel.width === 0 || panel.left < 0 || panel.right > w || panel.bottom > window.innerHeight) return 'the menu runs from ' + Math.round(panel.left) + ' to ' + Math.round(panel.right) + ', down to ' + Math.round(panel.bottom);
   const links = [...document.querySelectorAll('.menu-panel a')];
-  if (links.map((a) => a.className).join() !== 'nav-check,nav-learn,nav-docs,nav-dl') return 'the menu holds ' + links.map((a) => a.className).join();
+  if (links.map((a) => a.className).join() !== 'nav-check,nav-learn,nav-docs,nav-custody,nav-dl') return 'the menu holds ' + links.map((a) => a.className).join();
   for (const a of links) {
     const r = a.getBoundingClientRect(); const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
     if (!hit || !a.contains(hit)) return a.className + ' covered by ' + (hit?.className?.toString() || hit?.tagName);
@@ -490,14 +509,14 @@ const keyWrong = [];
 const dirWrong = [];
 const menuMoved = [];
 for (const lang of LANGUAGES) {
-  const paths = [lang === 'en' ? 'index.html' : `${lang}/index.html`, downloadPath(lang), learnPath(lang), learnPath(lang, 'public-key-vs-address')];
+  const paths = [lang === 'en' ? 'index.html' : `${lang}/index.html`, downloadPath(lang), custodyPath(lang), learnPath(lang), learnPath(lang, 'public-key-vs-address')];
   for (const path of paths) {
     await send('Page.navigate', { url: `${origin}/${path}` });
     await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
-    for (const width of [1280, 1061]) {
+    for (const width of [1280, 1180]) {
       await viewport(width);
       const row = await evaluate(HEADER_ROW);
-      if (row !== '6 items') rowWrong.push(`${path}@${width}: ${row}`);
+      if (row !== '7 items') rowWrong.push(`${path}@${width}: ${row}`);
       const order = await evaluate(HEADER_ORDER);
       if (order) dirWrong.push(`${path}@${width}: ${order}`);
     }
@@ -526,10 +545,10 @@ for (const lang of LANGUAGES) {
     }
   }
 }
-check('PASSING: on a laptop the header\'s four buttons and the language button are on screen, each answering a click, on every page in every language', rowWrong.filter((x) => / covered | off screen/.test(x)).length === 0, rowWrong.join(' '));
-check('DERIVED: at 1280 px (and down to 1061 px) the header holds on one line, every item on one axis, none over another or under the ribbon, on every page in every language', rowWrong.length === 0, rowWrong.join(' '));
+check('PASSING: on a laptop the header\'s five buttons and the language button are on screen, each answering a click, on every page in every language', rowWrong.filter((x) => / covered | off screen/.test(x)).length === 0, rowWrong.join(' '));
+check('DERIVED: at 1280 px (and down to 1180 px) the header holds on one line, every item on one axis, none over another or under the ribbon, on every page in every language', rowWrong.length === 0, rowWrong.join(' '));
 check('PASSING: on a phone the keyboard opens the menu (Enter on its button), goes into it (Tab to Check) and closes it, on every page in every language', keyWrong.length === 0, keyWrong.join(' '));
-check('BREAKING: on a phone the row of buttons is hidden, nothing of it left to click, and the open menu holds the four buttons inside the screen; the mark, the language button and the menu\'s button hold on one line clear of the ribbon', foldWrong.length === 0, foldWrong.join(' '));
+check('BREAKING: on a phone the row of buttons is hidden, nothing of it left to click, and the open menu holds the five buttons inside the screen; the mark, the language button and the menu\'s button hold on one line clear of the ribbon', foldWrong.length === 0, foldWrong.join(' '));
 check('NEUTRAL: opening the menu asks for nothing and moves nothing of the page under it', menuMoved.length === 0, menuMoved.join(' '));
 check('INVERSE: in Arabic and Hebrew the header runs right to left, on a laptop and in the phone\'s menu, and left to right in the other languages', dirWrong.length === 0, dirWrong.join(' '));
 
@@ -741,6 +760,113 @@ check('INVERSE: a Windows browser gets the Windows card first, a Linux one the L
   JSON.stringify([others.windows, others.linux]));
 check('BREAKING: a phone\'s browser gets no system put first: the three cards stay alike', JSON.stringify(others.phone) === JSON.stringify([3, null, null, null, true, null]), JSON.stringify(others.phone));
 await viewport(1280);
+
+// The page for custodians, the line under every footer and the download page's first launch, in every
+// language (see the families at the top).
+const FOOT_LINE = `(() => { const p = document.querySelector('.foot-by p'); if (!p) return 'no line';
+  const row = Math.max(...[...document.querySelectorAll('.site-foot .wrap > *')].map((e) => e.getBoundingClientRect().bottom));
+  const r = p.getBoundingClientRect(); const w = document.documentElement.clientWidth;
+  if (r.top < row - 0.5) return 'the line overlaps the row'; if (r.width === 0 || r.left < -0.5 || r.right > w + 0.5) return 'the line runs off the screen';
+  const a = p.querySelector('a.foot-project'); if (!a || a.href !== ${JSON.stringify(`${AUTHORS.url}/`)}) return 'the link is ' + (a && a.href);
+  return getComputedStyle(p).direction; })()`;
+const cuWrong = [];
+const cuWide = [];
+const cuAsked = [];
+const cuDir = [];
+const footLine = [];
+const launchWrong = [];
+for (const lang of LANGUAGES) {
+  const dir = RTL.has(lang) ? 'rtl' : 'ltr';
+  await viewport(1280);
+  const from = events.length;
+  await send('Page.navigate', { url: `${origin}/${custodyPath(lang)}` });
+  await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
+  await evaluate(`document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; })`);
+  await waitFor(`[...document.querySelectorAll('.cu-shot img')].every((i) => i.complete && i.naturalWidth > 0)`);
+  const seen = await evaluate(`[document.documentElement.lang, document.documentElement.dir, document.querySelector('h1')?.textContent ?? '', document.querySelectorAll('.cu-shot img').length,
+    [...document.querySelectorAll('.cu-shot img')].every((i) => i.naturalWidth > 0), document.querySelectorAll('.cu-sec').length]`);
+  const want = [lang, dir, load(lang).custody.h1, 7, true, 7];
+  if (want.some((v, i) => v !== seen[i])) cuWrong.push(`${lang}: ${JSON.stringify(seen)}`);
+  // The button that writes to the team, in the hero: on the first screen, answering a click at its middle.
+  const mail = await evaluate(`(() => { window.scrollTo(0, 0); const a = document.querySelector('.cu-hero .cu-mail'); const r = a.getBoundingClientRect();
+    const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return [a.getAttribute('href'), r.bottom <= window.innerHeight, !!hit && a.contains(hit)]; })()`);
+  if (mail[0] !== MAILTO || !mail[1] || !mail[2]) cuWrong.push(`${lang} mail: ${JSON.stringify(mail)}`);
+  const review = await evaluate(`getComputedStyle(document.querySelector('.cu-review')).direction`);
+  if (review !== 'ltr') cuDir.push(`${lang}: the review of BIP 362 runs ${review}`);
+  for (const width of [1280, 390]) {
+    await viewport(width);
+    const off = await evaluate(OFF_SCREEN);
+    if (off) cuWide.push(`${lang}@${width}: ${off}`);
+    const foot = width === 1280 ? await evaluate(FOOT_ROW) : '';
+    if (foot) cuWide.push(`${lang}@${width} footer: ${foot}`);
+    const line = await evaluate(`(() => { window.scrollTo(0, document.body.scrollHeight); return ${FOOT_LINE}; })()`);
+    if (line !== dir) footLine.push(`${custodyPath(lang)}@${width}: ${line}`);
+  }
+  const asked = events.slice(from).filter((e) => e.method === 'Network.requestWillBeSent').map((e) => e.params.request.url).filter((u) => !u.startsWith(origin) && !u.startsWith('data:'));
+  if (asked.length) cuAsked.push(`${lang}: ${asked.join(' ')}`);
+  // The line under the footer on every other kind of page.
+  for (const path of [lang === 'en' ? 'index.html' : `${lang}/index.html`, downloadPath(lang), learnPath(lang), learnPath(lang, 'address-reuse')]) {
+    await send('Page.navigate', { url: `${origin}/${path}` });
+    await waitFor(`document.readyState === 'complete'`);
+    for (const width of [1280, 390]) {
+      await viewport(width);
+      const line = await evaluate(`(() => { window.scrollTo(0, document.body.scrollHeight); return ${FOOT_LINE}; })()`);
+      if (line !== dir) footLine.push(`${path}@${width}: ${line}`);
+    }
+  }
+  // The download page's first launch: closed when the page opens, open on a click, inside the screen.
+  await viewport(1280);
+  await openDownload(lang);
+  const closed = await evaluate(`(() => { const d = document.querySelector('.first-launch'); return !!d && !d.open && !d.querySelector('.first-launch-body').checkVisibility(); })()`);
+  await evaluate(`document.querySelector('.first-launch').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+  await click('.first-launch summary');
+  const opened = await waitFor(`document.querySelector('.first-launch').open && document.querySelector('.first-launch-body').checkVisibility()`, 3000);
+  let offOpen = '';
+  for (const width of [1280, 390]) {
+    await viewport(width);
+    offOpen ||= await evaluate(OFF_SCREEN);
+  }
+  if (!closed || !opened || offOpen) launchWrong.push(`${lang}: ${JSON.stringify([closed, opened, offOpen])}`);
+}
+check('PASSING: in every language the page for custodians opens in its language and direction, its seven pictures loaded, its button to write on the first screen and answering a click', cuWrong.length === 0, cuWrong.join(' '));
+check('NEUTRAL: the page for custodians asks for nothing beyond the site\'s own files', cuAsked.length === 0, cuAsked.join(' '));
+check('DERIVED: nothing of the page for custodians is wider than a laptop or a phone, in any language, and on a laptop its footer holds on one row', cuWide.length === 0, cuWide.join(' '));
+check('INVERSE: in every language the review of BIP 362 reads left to right, in English, in a page of either direction', cuDir.length === 0, cuDir.join(' '));
+check('DERIVED: on every kind of page, in every language, the line under the footer sits below its row, inside the screen of a laptop and a phone, links the team\'s site, and runs right to left in Arabic and Hebrew only', footLine.length === 0, footLine.join(' '));
+check('BREAKING: the download page\'s first launch is closed when the page opens, its steps out of sight; PASSING: a click opens it, and open it fits a laptop and a phone, in every language', launchWrong.length === 0, launchWrong.join(' '));
+if (shots) {
+  const lazy = `document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; })`;
+  for (const width of [1440, 390]) {
+    await viewport(width);
+    await send('Page.navigate', { url: `${origin}/${custodyPath('en')}` });
+    await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
+    await evaluate(lazy);
+    await waitFor(`[...document.querySelectorAll('.cu-shot img')].every((i) => i.complete && i.naturalWidth > 0)`);
+    await shoot(`custodians-en-${width}-top`, width, false);
+    await shoot(`custodians-en-${width}-full`, width, true);
+  }
+  for (const lang of ['en', 'ar']) {
+    await viewport(1440);
+    await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
+    if (lang === 'en') await shoot('home-en-1440-custodians', 1440, false);
+    for (const width of [1440, 390]) {
+      await viewport(width);
+      await evaluate(`window.scrollTo(0, document.body.scrollHeight)`);
+      await shoot(`footer-${lang}-${width}`, width, false);
+    }
+  }
+  for (const width of [1440, 390]) {
+    await viewport(width);
+    await openDownload('en');
+    await evaluate(`document.getElementById('verify').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+    await shoot(`download-en-${width}-verify-closed`, width, false);
+    await evaluate(`(() => { const d = document.querySelector('.first-launch'); d.open = true; d.scrollIntoView({ block: 'start', behavior: 'instant' }); })()`);
+    await shoot(`download-en-${width}-launch-open`, width, false);
+    await evaluate(`document.querySelector('.first-launch').open = false`);
+    await shoot(`download-en-${width}-full`, width, true);
+  }
+}
 
 // An address the site does not hold, at any depth: the 404 page, styled, its links leading home.
 await viewport(1280);

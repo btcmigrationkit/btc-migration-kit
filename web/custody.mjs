@@ -1,0 +1,269 @@
+// The page for custodians (/custodians/, in the sixteen languages): where a custody team that got a
+// mail from the project lands. It says what the kit's custodian mode does, step by step with pictures
+// of the app, what a custodian would otherwise build, what anyone can check of it, and the offer: a
+// pilot at no cost, a sponsored partnership, and the way to write to the team.
+//
+// What it says is held here, apart from its words (web/i18n/<lang>.json, `custody`):
+//
+//   * the figures, each read from its source when the site is built, never typed into a text: the
+//     exposure census (web/data/exposure-census.json, as every page), the tests the public CI runs
+//     (counted in the repository: the Rust tests of the workspace and of the app, the JavaScript
+//     tests of every file scripts/ci.sh runs), the vectors (vectors/), the crates published
+//     (`publish = true`), and the audits of 2026-12-13, each figure tied to the public sentence or
+//     the tests that state it;
+//   * the links: the documentation, the repository's files, the registries, the mail address;
+//   * the one sentence on the review of BIP 362, in the exact words the owner gave, never
+//     paraphrased and never translated;
+//   * the pictures of the app (web/shots/custody-*.webp), cropped from the window's walk
+//     (desktop/dev/smoke.mjs, docs/guide/images/custodian/) and held to their size and SHA-256;
+//   * the proof on the main chain: its page is linked only once it exists (`live`), which the deploy
+//     checks against the network (node web/custody.mjs --check-links); until then the page says, in
+//     neutral words, that it comes next.
+//
+// And what the page must never say (claimFaults): a client, a certification, an external audit made,
+// or the author of BIP 362 in any words but the sentence below.
+//
+//   node web/custody.mjs                print the figures as the build reads them
+//   node web/custody.mjs --check-links  the deploy's check: the main chain's proof answers, if linked
+
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { REPO, RELEASE } from './download.mjs';
+
+const DIR = dirname(fileURLToPath(import.meta.url));
+export const KIT = join(DIR, '..');
+
+/** The mail address of the team, and the mail a button opens. */
+export const CONTACT = 'contact@lockerprotocol.com';
+export const MAILTO = `mailto:${CONTACT}?subject=${encodeURIComponent('BTC Migration Kit: custodian pilot')}`;
+
+/** Where the page leads. */
+export const LINKS = Object.freeze({
+  guide: 'https://docs.btcmigrationkit.com/guide/custodian-mode',
+  cli: 'https://docs.btcmigrationkit.com/command-line/custodian-mode',
+  api: 'https://docs.btcmigrationkit.com/developers/api',
+  ci: `${REPO}/actions/workflows/ci.yml`,
+  threat: `${REPO}/blob/main/THREAT-MODEL.md`,
+  notes: `${REPO}/blob/main/docs/release-notes-${RELEASE.version}.md`,
+  crates: 'https://crates.io/crates/bmk-custody',
+  npm: 'https://www.npmjs.com/package/@btcmigrationkit/wasm',
+  bip362: 'https://github.com/bitcoin/bips/pull/2294',
+});
+
+/** The files of the repository the links above lead into, which must exist. */
+export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md'];
+
+/** The review of BIP 362, in the owner's exact words: shown as it is, in English, on every language's
+ * page, and the only words the page may use of the BIP's author. */
+export const BIP362_REVIEW = 'the author of BIP 362 acknowledged our review and plans to merge our test vectors with his next revision unless review changes the conventions';
+
+/** The proof on the main chain: linked once its page exists (`live`), checked by the deploy. */
+export const MAINNET_PROOF = Object.freeze({ url: 'https://docs.btcmigrationkit.com/mainnet-proof', live: false });
+/** The day the whole migration was played on testnet4, as the release notes of 0.1.1 say it. */
+export const TESTNET4 = { date: '2026-12-13', source: 'docs/release-notes-0.1.1.md', sentence: 'It was played end to end on testnet4 on 2026-12-13' };
+
+/** The day of the page, for the sitemap; fixed here, never read from a clock. */
+export const CUSTODY_DATE = '2026-12-13';
+
+/** The commands the page shows, as docs/CUSTODY.md writes them. */
+export const CLI_LINES = [
+  'bmk-custody approve --policy policy.json --secret-key-file approver.key --approvals approvals.jsonl',
+  'bmk psbt --plan plan.json ... --policy policy.json --approvals approvals.jsonl --log audit.log',
+  'bmk-custody log-verify --log audit.log --policy policy.json',
+  'bmk-custody export --plan plan.json ... --out-json export.json --out-csv export.csv',
+];
+/** How a download's provenance is checked, as the release notes write it. */
+export const ATTESTATION_COMMAND = 'gh attestation verify <file> --repo btcmigrationkit/btc-migration-kit';
+
+/** The seven steps of the custodian mode, in the window's order, each with its icon and its picture:
+ * a crop of the window's walk (the source picture of docs/guide/images/custodian/, and the region). */
+export const STEPS = [
+  { key: 'policy', icon: 'shield-check', from: '04-policy.png', crop: [0, 0, 1440, 900] },
+  { key: 'plan', icon: 'list-checks', from: '07-plan-held.png', crop: [236, 802, 1204, 752] },
+  { key: 'signers', icon: 'qr-code', from: '08-signers.png', crop: [0, 0, 1440, 900] },
+  { key: 'finalize', icon: 'send', from: '11-finalized.png', crop: [0, 0, 1440, 900] },
+  { key: 'after', icon: 'history', from: '12-after.png', crop: [0, 0, 1440, 900] },
+  { key: 'export', icon: 'file-spreadsheet', from: '13-export.png', crop: [0, 0, 1440, 900] },
+  { key: 'log', icon: 'scroll-text', from: '14-log.png', crop: [0, 0, 1440, 900] },
+];
+
+/** The pictures, files of the site in web/shots/: size and SHA-256, held by the build. */
+export const CUSTODY_SHOTS = [
+  { file: 'custody-policy.webp', width: 1440, height: 900, sha256: '204b3aba6e18f62f34d8da86ca7562265bbab69676e968c458e3313e3b3e305c', step: 'policy' },
+  { file: 'custody-plan.webp', width: 1204, height: 752, sha256: '929a14e4166fe43a3ec3ca3ff9d321f448d36851104101654a32ba3efe98a8aa', step: 'plan' },
+  { file: 'custody-signers.webp', width: 1440, height: 900, sha256: '97f9aaa660bb760d7b7e00d336a0a5c69305d5bd5610c55ca4eec6a73690c11e', step: 'signers' },
+  { file: 'custody-finalize.webp', width: 1440, height: 900, sha256: 'e4d317f574af4c61eb1f9b6961e176024f23e06cad606dcd9cfd190e056b1076', step: 'finalize' },
+  { file: 'custody-after.webp', width: 1440, height: 900, sha256: 'c8e373ba14dcc36302f6bbdd891e98c90465f1e54c9fc1a5d0ff1423178f318f', step: 'after' },
+  { file: 'custody-export.webp', width: 1440, height: 900, sha256: 'a842537339152054a4eaeae063987cfefdba6b1b3cd86ce8dceed001049a9026', step: 'export' },
+  { file: 'custody-log.webp', width: 1440, height: 900, sha256: '3a0464d0536fdd32f816fb13f82f38bb819d288333dc90f31e5194b533f3c6af', step: 'log' },
+];
+
+/** The four audits of 2026-12-13, each figure with its public source: a sentence of the repository's
+ * notes, or the tests that hold the verdicts. */
+export const AUDIT_DATE = '2026-12-13';
+export const AUDITS = [
+  {
+    key: 'code',
+    icon: 'code-xml',
+    figure: 67,
+    // Each verdict of the first audit is a test: its seven files, its one case added to the docs'
+    // test, and its JavaScript cases.
+    tests: ['crates/bmk-api/tests/audit_api.rs', 'crates/bmk-cli/tests/audit_claims.rs', 'crates/bmk-cli/tests/audit_migration.rs', 'crates/bmk-core/tests/audit_classify.rs', 'crates/bmk-custody/tests/audit_gate.rs', 'crates/bmk-inputs/tests/audit_secrets.rs', 'crates/bmk-sources/tests/audit_reorg.rs', 'scripts/audit-kit.test.mjs'],
+    named: [['crates/bmk-cli/tests/docs.rs', 'inverse_every_subcommand_of_bmk_facts_appears_in_the_docs']],
+  },
+  { key: 'security', icon: 'shield-check', figure: 16, medium: 5, low: 11, source: `docs/release-notes-${RELEASE.version}.md`, sentence: 'The second security audit found sixteen defects in 0.1.1, none critical: five of medium severity\nand eleven low. All are fixed in this release, each held by a test' },
+  { key: 'completeness', icon: 'route', figure: 6, source: `docs/release-notes-${RELEASE.version}.md`, sentence: '**Six blockers lifted.**' },
+  { key: 'comprehension', icon: 'users', figure: 3, source: 'CHANGELOG.md', sentence: 'its three blocking points' },
+];
+
+/** The words of the sentences above, as numbers. */
+export const NUMBER_WORDS = { three: 3, five: 5, six: 6, eleven: 11, sixteen: 16 };
+
+/** The team, by name (never translated), each with the keys of their words. */
+export const TEAM = [
+  { name: "Mounir R'Quiba", role: 'who_mounir_role', text: 'who_mounir', icon: 'code-xml' },
+  { name: "Dounia R'Quiba", role: 'who_dounia_role', text: 'who_dounia', icon: 'handshake' },
+];
+
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const read = (file) => readFileSync(join(KIT, file), 'utf8');
+
+/** Every file under `dir` (relative to the kit) with one of `exts`, skipping build output. */
+function walk(dir, exts, acc = []) {
+  const abs = join(KIT, dir);
+  if (!existsSync(abs)) return acc;
+  for (const e of readdirSync(abs, { withFileTypes: true })) {
+    if (e.isDirectory()) {
+      if (/^(target.*|node_modules|\.git|gen|dist)$/.test(e.name)) continue;
+      walk(join(dir, e.name), exts, acc);
+    } else if (exts.some((x) => e.name.endsWith(x))) acc.push(join(dir, e.name));
+  }
+  return acc;
+}
+
+/** The Rust tests of a text: one per `#[test]` line. */
+export const rustTestsOf = (text) => (text.match(/^[ \t]*#\[test\][ \t]*$/gm) ?? []).length;
+/** The JavaScript tests of a text: one per call of node:test's `test(` at the start of a line. */
+export const jsTestsOf = (text) => (text.match(/^[ \t]*test\(/gm) ?? []).length;
+/** The JavaScript test files scripts/ci.sh runs, in its order. */
+export const ciTestFiles = (ci = read('scripts/ci.sh')) => [...new Set([...ci.replace(/^\s*#.*$/gm, '').matchAll(/[\w./-]+\.test\.mjs/g)].map((m) => m[0]))];
+
+/** The tests the public CI runs: the Rust tests of the workspace (crates/) and of the app
+ * (desktop/src-tauri), and the JavaScript tests of every file scripts/ci.sh names. */
+export function testCounts() {
+  const rust = [...walk('crates', ['.rs']), ...walk('desktop/src-tauri', ['.rs'])].reduce((n, f) => n + rustTestsOf(read(f)), 0);
+  const js = ciTestFiles().reduce((n, f) => n + jsTestsOf(read(f)), 0);
+  return { rust, js, total: rust + js };
+}
+
+/** The vectors: the reference implementation's, the BIP text's, the end-to-end migration cases. */
+export function vectorCounts() {
+  const ref = JSON.parse(read('vectors/reference/test_vectors.json'));
+  const text = JSON.parse(read('vectors/bip362-0.8.1-text.json'));
+  const migration = JSON.parse(read('vectors/migration/migration-vectors-1.json'));
+  return {
+    reference: ['script_vectors', 'history_vectors', 'classification_vectors', 'extraction_vectors'].reduce((n, k) => n + ref[k].length, 0),
+    text: text.script_vectors.length + text.history_vectors.length,
+    migration: migration.cases.length,
+  };
+}
+
+/** The crates published on crates.io: those whose Cargo.toml says `publish = true`. */
+export const publishedCrates = () => readdirSync(join(KIT, 'crates')).filter((c) => existsSync(join(KIT, 'crates', c, 'Cargo.toml')) && /^publish = true$/m.test(read(`crates/${c}/Cargo.toml`))).sort();
+
+/** The tests of a file that hold the first audit's verdicts. */
+export const auditTests = (file) => (file.endsWith('.rs') ? rustTestsOf(read(file)) : jsTestsOf(read(file)));
+
+/** Each audit's figures recounted from its public source: the tests, or the words of its sentence. */
+export function auditSources(audits = AUDITS) {
+  return audits.map((a) => {
+    if (a.tests) {
+      const named = a.named.filter(([f, name]) => new RegExp(`#\\[test\\]\\s*\\n\\s*fn ${name}\\(`).test(read(f))).length;
+      return { key: a.key, figure: a.tests.reduce((n, f) => n + auditTests(f), 0) + named };
+    }
+    const text = read(a.source).replace(/\s+/g, ' ');
+    const sentence = a.sentence.replace(/\s+/g, ' ');
+    if (!text.includes(sentence)) return { key: a.key, figure: null, missing: `${a.source} no longer says "${sentence}"` };
+    const words = [...sentence.toLowerCase().matchAll(/[a-z]+/g)].map((m) => m[0]).filter((w) => w in NUMBER_WORDS).map((w) => NUMBER_WORDS[w]);
+    return a.key === 'security' ? { key: a.key, figure: words[0], medium: words[1], low: words[2] } : { key: a.key, figure: words[0] };
+  });
+}
+
+/** Everything the page states as a number, read from the repository. */
+export function kitFacts() {
+  return { tests: testCounts(), vectors: vectorCounts(), crates: publishedCrates().length, audits: AUDITS };
+}
+
+/** What is wrong with the pictures: missing, another size, another hash, too heavy, not WebP. */
+export { checkShots as checkPictures } from './download.mjs';
+
+// ---- What the page never says ----------------------------------------------------------------------
+
+/** Claims the page must never make, in the text a reader sees: a client or a customer, a
+ * certification, an external audit made. */
+export const CLAIMS = [
+  { what: 'a client', re: /\b(our )?(clients?|customers?)\b/i },
+  { what: 'a client', re: /\b(trusted|used|relied on|chosen|adopted|deployed|backed|endorsed) by\b/i },
+  { what: 'a client', re: /\b(in production|live) (at|with)\b|\bpartner(ed|s)? with\b/i },
+  { what: 'a certification', re: /\bSOC ?[123]\b|\bISO(\/IEC)? ?27001\b|\bPCI[- ]?DSS\b|\bFIPS ?140|\bCCSS\b|\b(certified|certification|accredited)\b/i },
+  { what: 'an external audit made', re: /\b(externally|independently|third[- ]party)[- ]audited\b|\baudited by\b|\b(external|independent|third[- ]party) (security |code )?audits? (was|were|has been|have been) (done|completed|made|carried out|finished|passed)\b|\bpassed (an? )?(external|independent|third[- ]party) (security |code )?audit\b/i },
+];
+/** The author of BIP 362, named in other words than the sentence above. */
+const AUTHOR = /\bauthor of BIP\s362\b|\bBIP\s362('s|’s)? author\b|\bBIP\s362 author\b/i;
+
+/** The text a reader sees of a page: no tags, no scripts, entities read back. */
+export const visibleText = (html) => html.replace(/<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;| /g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+
+/** What the page claims that it must not: each claim named. The review of BIP 362 must be there once,
+ * in its exact words; outside it, the BIP's author is never named. */
+export function claimFaults(html) {
+  const faults = [];
+  const text = visibleText(html);
+  for (const c of CLAIMS) {
+    const m = text.match(c.re);
+    if (m) faults.push(`the page claims ${c.what}: "${m[0]}"`);
+  }
+  const count = text.split(BIP362_REVIEW).length - 1;
+  if (count !== 1) faults.push(`the page says the review of BIP 362 ${count} times in its exact words, not once`);
+  const rest = text.split(BIP362_REVIEW).join(' ');
+  const m = rest.match(AUTHOR);
+  if (m) faults.push(`the page names the author of BIP 362 in other words: "${m[0]}"`);
+  return faults;
+}
+
+// ---- The deploy's check -------------------------------------------------------------------------------
+
+/** The links the deploy checks against the network: the main chain's proof, once the page links it. */
+export const linksToCheck = (proof = MAINNET_PROOF) => (proof.live ? [proof.url] : []);
+
+/** Checks each link with `fetch` (a stub in the tests): the faults, one per link that does not answer
+ * 200 once redirects are followed. */
+export async function checkLinks(urls = linksToCheck(), get = fetch) {
+  const faults = [];
+  for (const url of urls) {
+    try {
+      const r = await get(url, { method: 'GET', redirect: 'follow' });
+      if (r.status !== 200) faults.push(`${url} answers ${r.status}`);
+    } catch (e) {
+      faults.push(`${url} does not answer (${e.message})`);
+    }
+  }
+  return faults;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--check-links')) {
+    const urls = linksToCheck();
+    const faults = await checkLinks(urls);
+    for (const f of faults) console.error(`custodians page: ${f}`);
+    console.log(urls.length ? `custodians page: ${urls.length - faults.length} of ${urls.length} links answer` : 'custodians page: the proof on the main chain is not linked yet, nothing to check');
+    process.exit(faults.length ? 1 : 0);
+  }
+  const f = kitFacts();
+  console.log(JSON.stringify({ tests: f.tests, vectors: f.vectors, crates: f.crates, audits: auditSources() }, null, 2));
+}
+
+export { sha256 };

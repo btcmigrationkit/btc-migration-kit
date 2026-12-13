@@ -19,6 +19,11 @@
 // page shows the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
 // its levels add up to its total: on the home page the three counters, first of all; on every other
 // page a band of the first one; the file is served too, at /data/exposure-census.json.
+// The page for custodians (/custodians/, in every language), rendered from web/learn.html,
+// web/custody.mjs's registry (its figures read from the repository, its links, its pictures in
+// web/shots/) and the texts `custody` of each language: the header leads to it, beside Download, and
+// the home page names it under its counters. Under every page's footer, one line says who makes the
+// kit (web/authors.mjs), linked to the authors' site.
 // The same sources give the same bytes: no date is read from a clock.
 //
 //   node web/build.mjs          writes web/dist/
@@ -33,7 +38,9 @@ import { iconSvg } from './icons.js';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
 import { SERVERS, serverOrigins } from './model.js';
-import { checkCensus, loadCensus, renderBand, renderCensus } from './census.mjs';
+import { checkCensus, figures, loadCensus, renderBand, renderCensus } from './census.mjs';
+import { AUTHORS, footerLine } from './authors.mjs';
+import { ATTESTATION_COMMAND, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
 import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +90,9 @@ export const learnUrl = (lang, slug) => `${SITE}/${learnPath(lang, slug)}`;
 /** The path and the address of the download page, in a language. */
 export const downloadPath = (lang) => `${pathOf(lang)}download/`;
 export const downloadUrl = (lang) => `${SITE}/${downloadPath(lang)}`;
+/** The path and the address of the page for custodians, in a language. */
+export const custodyPath = (lang) => `${pathOf(lang)}custodians/`;
+export const custodyUrl = (lang) => `${SITE}/${custodyPath(lang)}`;
 /** From a page at `path` (a folder, '' for the root) back to the root, relatively. */
 const rootOf = (path) => '../'.repeat(path.split('/').filter(Boolean).length);
 
@@ -161,24 +171,26 @@ export const HEADER_BUTTONS = [
   { key: 'check', cls: 'nav-check', icon: 'search' },
   { key: 'learn', cls: 'nav-learn', icon: 'graduation-cap' },
   { key: 'docs', cls: 'nav-docs', icon: 'book-open' },
+  { key: 'custody', cls: 'nav-custody', icon: 'landmark' },
   { key: 'download', cls: 'nav-dl', icon: 'download' },
 ];
 
 /**
  * The header's buttons of a page, from `root`: the address check (on the home page itself, its
- * section), the articles (when the site holds them), the documentation (another site) and the
- * download page. `current` is the page the reader is on: check (the home page), learn (the list of
- * articles), article (one of them, which marks Learn as the part of the site it belongs to) or
- * download.
+ * section), the articles (when the site holds them), the documentation (another site), the page
+ * for custodians and the download page. `current` is the page the reader is on: check (the home
+ * page), learn (the list of articles), article (one of them, which marks Learn as the part of the
+ * site it belongs to), custody or download.
  */
 function headerLinks(lang, dict, root, { learn = true, current = null } = {}) {
   const target = {
     check: current === 'check' ? '#check' : `${root}${pathOf(lang)}#check`,
     learn: `${root}${learnPath(lang)}`,
     docs: DOCS,
+    custody: `${root}${custodyPath(lang)}`,
     download: `${root}${downloadPath(lang)}`,
   };
-  const words = { check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, download: dict.download.nav };
+  const words = { check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, custody: dict.custody.nav, download: dict.download.nav };
   const out = iconSvg('arrow-up-right', 13).replace('class="ic"', 'class="ic out flip"');
   return HEADER_BUTTONS.filter((b) => learn || b.key !== 'learn').map((b) => {
     const here = current === b.key ? ' aria-current="page"' : current === 'article' && b.key === 'learn' ? ' aria-current="true"' : '';
@@ -283,6 +295,12 @@ function learnSection(lang, dict, learn, articles, root) {
 `;
 }
 
+/** Under the home page's counters: the way to the page for custodians. */
+function custodyCall(lang, dict, root) {
+  const arrow = iconSvg('arrow-right', 15).replace('class="ic"', 'class="ic flip"');
+  return `<p class="cu-call"><span class="cu-call-ic">${iconSvg('landmark', 17)}</span><span class="cu-call-text">${escapeHtml(dict.custody.home_text)}</span><a class="how-link cu-call-link" href="${root}${custodyPath(lang)}">${escapeHtml(dict.custody.nav)} ${arrow}</a></p>`;
+}
+
 /** One language's page. With no article (`articles` empty), the page holds no link to the learn pages. */
 export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICLES, census = loadCensus()) {
   const dict = load(lang);
@@ -318,7 +336,9 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     nav: navOf(lang, dict, root, { learn: articles.length > 0, current: 'check' }),
     menu: menuOf(lang, dict, root, { learn: articles.length > 0, current: 'check' }),
     census: renderCensus(census, dict, lang),
+    custody_call: custodyCall(lang, dict, root),
     download: `${root}${downloadPath(lang)}`,
+    foot_by: footerLine(dict.footer.project),
   };
   return keepTogether(fill(template, dict, values, lang));
 }
@@ -346,6 +366,7 @@ function learnValues(lang, dict, path, pathIn, current, census) {
     og_locale: OG_LOCALE[lang],
     body_class: 'learn',
     head_more: '',
+    foot_by: footerLine(dict.footer.project),
   };
 }
 
@@ -518,7 +539,6 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <h2 id="get-title">${escapeHtml(d.systems_title)}</h2>
 <ul class="os-list">${systems}</ul>
 <p class="dl-all">${out(LATEST, `${escapeHtml(d.all_files)} ${arrow(15)}`)}</p>
-<p class="move-note">${iconSvg('triangle-alert', 16)} <span>${said(d.status, { version })}</span></p>
 </section>
 <section class="dl-sec" id="app" aria-labelledby="app-title">
 <h2 id="app-title">${escapeHtml(d.shots_title)}</h2>
@@ -535,7 +555,6 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <section class="dl-sec" id="need" aria-labelledby="need-title">
 <h2 id="need-title">${escapeHtml(d.need_title)}</h2>
 ${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', '<ul class="need">')}
-<aside class="first"><h3>${escapeHtml(d.first_title)}</h3><p>${escapeHtml(d.first_text)}</p></aside>
 </section>
 <section class="dl-sec" id="verify" aria-labelledby="verify-title">
 <h2 id="verify-title">${escapeHtml(d.verify_title)}</h2>
@@ -546,14 +565,17 @@ ${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', 
 <div class="cmd-card"><h3>Linux</h3>${commands(cmds.linux)}</div>
 <div class="cmd-card"><h3>Windows</h3>${commands(cmds.windows)}<p>${escapeHtml(d.verify_windows)}</p></div>
 </div>
-<p class="dl-limit">${escapeHtml(d.verify_limit)}</p>
-<h3 class="dl-h3">${escapeHtml(d.launch_title)}</h3>
+<div class="dl-attest">${iconSvg('badge-check', 18)}<div><p>${escapeHtml(d.provenance_text)}</p>${commands([ATTESTATION_COMMAND])}</div></div>
+<details class="first-launch"><summary>${iconSvg('monitor', 17)}<span>${escapeHtml(d.launch_title)}</span>${iconSvg('chevron-down', 18)}</summary>
+<div class="first-launch-body">
 <p>${escapeHtml(d.launch_text)}</p>
 <div class="cmd-cards">
 <div class="cmd-card"><h3>macOS</h3><p>${escapeHtml(d.launch_macos)}</p>${commands(macosCommands())}</div>
 <div class="cmd-card"><h3>Windows</h3><p>${escapeHtml(d.launch_windows)}</p></div>
 <div class="cmd-card"><h3>Linux</h3><p>${escapeHtml(d.launch_linux)}</p>${commands(linuxCommands())}</div>
 </div>
+</div>
+</details>
 </section>
 <section class="dl-sec" id="cli" aria-labelledby="cli-title">
 <h2 id="cli-title">${escapeHtml(d.cli_title)}</h2>
@@ -606,6 +628,171 @@ ${toCheck(dict, `${v.home}#check`)}
   }, `${lang} download`));
 }
 
+/** A whole number as a language writes it (Arabic with the digits its other texts use). */
+export function numberIn(lang, n) {
+  return new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { maximumFractionDigits: 0 }).format(n);
+}
+
+/**
+ * The page for custodians, in one language: what the custodian mode does, step by step with the
+ * app's pictures; what a custodian would otherwise build, with the figures read from the repository
+ * (`facts`, web/custody.mjs); what anyone can check (the audits, the CI, the provenance, the signing
+ * policy, the review of BIP 362, the proof on the main chain); the offer and the way to write; who
+ * makes the kit; and the questions an institution asks.
+ */
+export function renderCustody(lang, template, census = loadCensus(), facts = kitFacts()) {
+  const dict = load(lang);
+  const t = dict.custody;
+  const path = custodyPath(lang);
+  const v = learnValues(lang, dict, path, (l) => custodyPath(l), 'custody', census);
+  const url = custodyUrl(lang);
+  const f = figures(census, lang);
+  const e = escapeHtml;
+  const n = (x) => `<data value="${x}">${e(numberIn(lang, x))}</data>`;
+  const arrow = (size = 15) => iconSvg('arrow-right', size).replace('class="ic"', 'class="ic flip"');
+  const out = iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"');
+  const go = (href, words, cls = 'how-link') => `<a class="${cls}" href="${e(href)}">${e(words)} ${href.startsWith('https://') ? out : arrow()}</a>`;
+  const ic = (name, size = 20) => `<span class="cu-ic">${iconSvg(name, size)}</span>`;
+  const sectionHead = (key, id, title = e(t[`${key}_title`]), text = t[`${key}_text`] === undefined ? '' : e(t[`${key}_text`])) =>
+    `<div class="cu-head"><p class="eyebrow">${e(t[`${key}_eyebrow`])}</p><h2 id="${id}">${title}</h2>${text ? `<p>${text}</p>` : ''}</div>`;
+  const shotOf = (step) => CUSTODY_SHOTS.find((s) => s.step === step);
+  const mail = (words, cls = 'btn btn-primary cu-mail') => `<a class="${cls}" href="${e(MAILTO)}">${iconSvg('mail', 17)} <span>${e(words)}</span></a>`;
+  const checks = (keys) => `<ul class="cu-checks">${keys.map((k) => `<li>${iconSvg('check', 16)}<span>${e(t[k])}</span></li>`).join('')}</ul>`;
+  const visible = f.levels.visible;
+  // A command breaks between its words only: a line never ends with the "--" of an option.
+  const tokens = (line) => line.split(' ').map((w) => `<span class="tok">${e(w)}</span>`).join(' ');
+
+  const hero = `<section class="cu-hero" aria-labelledby="cu-title"><div class="wrap">
+${crumbs(dict, [[BRAND, v.home], [t.nav, null]])}
+<div class="cu-hero-grid">
+<div class="cu-hero-text">
+<p class="eyebrow">${e(t.eyebrow)}</p>
+<h1 id="cu-title">${e(t.h1)}</h1>
+<p class="cu-lead">${e(t.lead)}</p>
+<div class="cu-ctas">${mail(t.cta_pilot)}<a class="btn btn-secondary" href="${LINKS.guide}">${iconSvg('book-open', 17)} <span>${e(t.cta_guide)}</span></a></div>
+<ul class="cu-tags"><li>${iconSvg('code-xml', 15)}<span>${e(t.tag_license)}</span></li><li>${iconSvg('package', 15)}<span>${e(t.tag_library)}</span></li><li>${iconSvg('key-round', 15)}<span>${e(t.tag_keys)}</span></li><li>${iconSvg('cloud-off', 15)}<span>${e(t.tag_offline)}</span></li></ul>
+</div>
+<div class="cu-cli"><p class="cu-cli-head">${iconSvg('terminal', 16)}<span>${e(t.cli_title)}</span></p><pre><code>${CLI_LINES.map((l) => `<span class="cmd">${tokens(l)}</span>`).join('')}</code></pre><p class="cu-cli-foot">${go(LINKS.cli, dict.download.docs_link)}</p></div>
+</div>
+</div></section>`;
+
+  const problem = `<section class="cu-sec cu-problem" aria-labelledby="cu-problem-title"><div class="wrap">
+${sectionHead('problem', 'cu-problem-title', said(t.problem_title, { p: visible.share }), said(t.problem_text, { btc: visible.btc, height: f.height, date: f.date }))}
+<ul class="cu-cards">${[['search', 1], ['shield-check', 2], ['file-check', 3]].map(([icon, i]) => `<li>${ic(icon)}<h3>${e(t[`problem_${i}_title`])}</h3><p>${e(t[`problem_${i}_text`])}</p></li>`).join('')}</ul>
+</div></section>`;
+
+  const steps = STEPS.map((s, i) => {
+    const shot = shotOf(s.key);
+    const title = t[`step_${s.key}_title`];
+    const alt = t.shot_alt.replace('{step}', title);
+    return `<li class="cu-step" id="step-${s.key}"><div class="cu-step-text"><p class="cu-step-n"><span>${numberIn(lang, i + 1)}</span>${iconSvg(s.icon, 18)}</p><h3>${e(title)}</h3><p>${e(t[`step_${s.key}_text`])}</p></div>`
+      + `<figure class="cu-shot"><a class="shot" href="${v.root}shots/${shot.file}"><img src="${v.root}shots/${shot.file}" width="${shot.width}" height="${shot.height}" alt="${e(alt)}" loading="lazy" decoding="async"></a></figure></li>`;
+  }).join('\n');
+  const design = [['keys', 'key-round'], ['offline', 'cloud-off'], ['gate', 'shield-check'], ['log', 'scroll-text'], ['api', 'plug']]
+    .map(([k, icon]) => `<li>${ic(icon, 18)}<div><b>${e(t[`design_${k}_title`])}</b><p>${e(t[`design_${k}_text`])}</p></div></li>`).join('');
+  const how = `<section class="cu-sec" id="steps" aria-labelledby="cu-steps-title"><div class="wrap">
+${sectionHead('steps', 'cu-steps-title')}
+<ol class="cu-steps">
+${steps}
+</ol>
+<div class="cu-design"><h3>${e(t.design_title)}</h3><ul class="cu-design-list">${design}</ul><p class="cu-more">${go(LINKS.threat, t.design_link)}</p></div>
+</div></section>`;
+
+  const stats = [[facts.tests.total, 'stat_tests', 'tests'], [facts.vectors.reference, 'stat_vectors', 'vectors'], [facts.vectors.migration, 'stat_cases', 'cases'], [facts.crates, 'stat_crates', 'crates']]
+    .map(([x, k, key]) => `<li data-stat="${key}"><b>${n(x)}</b><span>${e(t[k])}</span></li>`).join('');
+  const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+    const kit = said(t[`build_${i}_kit`], { version: bip362Version(), reference: numberIn(lang, facts.vectors.reference) });
+    return `<tr><th scope="row"><span class="cu-row-n">${numberIn(lang, i)}</span><span>${e(t[`build_${i}_need`])}</span></th><td>${iconSvg('check', 17)}<span>${kit}</span></td></tr>`;
+  }).join('');
+  const build = `<section class="cu-sec" id="build" aria-labelledby="cu-build-title"><div class="wrap">
+${sectionHead('build', 'cu-build-title')}
+<ul class="cu-stats">${stats}</ul>
+<table class="cu-compare"><thead><tr><th scope="col">${e(t.build_need)}</th><th scope="col">${e(t.build_kit)}</th></tr></thead><tbody>${rows}</tbody></table>
+<div class="cu-license"><p>${e(t.license_text)}</p><ul class="doc-links"><li><a class="btn btn-secondary btn-sm" href="${LINKS.crates}">${iconSvg('package', 15)} ${e(t.license_crates)}</a></li><li><a class="btn btn-secondary btn-sm" href="${LINKS.npm}">${iconSvg('package', 15)} ${e(t.license_npm)}</a></li><li><a class="btn btn-secondary btn-sm" href="${REPO}">${iconSvg('github', 15)} ${e(dict.header.github)}</a></li></ul></div>
+</div></section>`;
+
+  const audits = AUDITS.map((a) => {
+    const text = a.key === 'security' ? said(t.audit_security_text, { medium: numberIn(lang, a.medium), low: numberIn(lang, a.low) }) : e(t[`audit_${a.key}_text`]);
+    return `<li class="cu-audit" data-audit="${a.key}"><p class="cu-audit-name">${iconSvg(a.icon, 16)}<span>${e(t[`audit_${a.key}_title`])}</span></p><p class="cu-audit-figure"><b>${n(a.figure)}</b><span>${e(t[`audit_${a.key}_figure`])}</span></p><p class="cu-audit-text">${text}</p></li>`;
+  }).join('');
+  const proof = MAINNET_PROOF.live
+    ? `<p>${e(t.mainnet_live)}</p>${go(MAINNET_PROOF.url, t.mainnet_link)}`
+    : `<p>${said(t.mainnet_soon, { date: dateIn(lang, TESTNET4.date) })}</p>`;
+  const evidence = `<section class="cu-sec" id="evidence" aria-labelledby="cu-proof-title"><div class="wrap">
+${sectionHead('proof', 'cu-proof-title')}
+<div class="cu-audits"><div class="cu-audits-head"><h3>${said(t.audits_title, { date: dateIn(lang, AUDIT_DATE) })}</h3><p>${e(t.audits_text)}</p></div>
+<ul class="cu-audit-list">${audits}</ul>
+<p class="cu-more">${go(LINKS.notes, t.audits_notes)}</p></div>
+<ul class="cu-proofs">
+<li class="cu-proof">${ic('workflow')}<h3>${e(t.ci_title)}</h3><p>${e(t.ci_text)}</p>${go(LINKS.ci, t.ci_link)}</li>
+<li class="cu-proof">${ic('badge-check')}<h3>${e(t.provenance_title)}</h3><p>${e(t.provenance_text)}</p><pre><code><span class="cmd">${tokens(ATTESTATION_COMMAND)}</span></code></pre></li>
+<li class="cu-proof">${ic('file-check')}<h3>${e(t.signing_title)}</h3><p>${e(t.signing_text)}</p>${go(SIGNING_POLICY, t.signing_link)}</li>
+<li class="cu-proof cu-bip">${ic('book-open')}<h3>${e(t.bip_title)}</h3><p>${e(t.bip_text)}</p><blockquote class="cu-review" lang="en" dir="ltr"><p>${e(BIP362_REVIEW)}.</p></blockquote>${go(LINKS.bip362, t.bip_link)}</li>
+<li class="cu-proof cu-mainnet" data-live="${MAINNET_PROOF.live}">${ic('bitcoin')}<h3>${e(t.mainnet_title)}</h3>${proof}</li>
+</ul>
+</div></section>`;
+
+  const offer = `<section class="cu-sec" id="offer" aria-labelledby="cu-offer-title"><div class="wrap">
+${sectionHead('offer', 'cu-offer-title')}
+<div class="cu-offer">
+<article class="cu-offer-card">${ic('flask-conical')}<h3>${e(t.pilot_title)}</h3><p>${e(t.pilot_text)}</p>${checks(['pilot_1', 'pilot_2', 'pilot_3'])}</article>
+<article class="cu-offer-card">${ic('handshake')}<h3>${e(t.partner_title)}</h3><p>${e(t.partner_text)}</p>${checks(['partner_1', 'partner_2', 'partner_3'])}</article>
+</div>
+<aside class="cu-contact"><div><h3>${e(t.contact_title)}</h3><p>${e(t.contact_text)}</p><p class="cu-address">${iconSvg('mail', 15)}<a href="mailto:${CONTACT}">${CONTACT}</a></p></div>${mail(t.contact_button, 'btn btn-primary cu-mail cu-contact-btn')}</aside>
+</div></section>`;
+
+  const project = `<a class="cu-project" href="${AUTHORS.url}"><bdi>${e(AUTHORS.wallet)}</bdi></a>`;
+  const team = TEAM.map((p) => {
+    const text = e(t[p.text]).replace('{wallet}', project).replace('{vault}', `<bdi>${e(AUTHORS.vault)}</bdi>`);
+    return `<li class="cu-person"><span class="cu-avatar">${iconSvg(p.icon, 22)}</span><div><h3>${e(p.name)}</h3><p class="cu-role">${e(t[p.role])}</p><p>${text}</p></div></li>`;
+  }).join('');
+  const who = `<section class="cu-sec cu-who" id="who" aria-labelledby="cu-who-title"><div class="wrap">
+<div class="cu-head"><h2 id="cu-who-title">${e(t.who_title)}</h2></div>
+<ul class="cu-team">${team}</ul>
+</div></section>`;
+
+  const faqItems = [1, 2, 3, 4, 5, 6].map((i) => {
+    const answer = i === 3 ? said(t.faq_a3, { date: dateIn(lang, AUDIT_DATE) }) : e(t[`faq_a${i}`]);
+    return `<details${i === 1 ? ' open' : ''}><summary>${e(t[`faq_q${i}`])} ${iconSvg('chevron-down', 20)}</summary><p>${answer}</p></details>`;
+  }).join('\n');
+  const faq = `<section class="cu-sec" id="faq" aria-labelledby="cu-faq-title"><div class="wrap">
+${sectionHead('faq', 'cu-faq-title')}
+<div class="faq">
+${faqItems}
+</div>
+</div></section>`;
+
+  const main = `<div class="cu">
+${hero}
+${problem}
+${how}
+${build}
+${evidence}
+${offer}
+${who}
+${faq}
+</div>`;
+  const plain = (text) => text.replace('{date}', dateIn(lang, AUDIT_DATE));
+  const ld = [
+    { '@context': 'https://schema.org', '@type': 'WebPage', name: t.title, description: t.description, url, inLanguage: lang, isPartOf: { '@id': WEBSITE['@id'] }, publisher: ORGANIZATION },
+    breadcrumbLd([[BRAND, urlOf(lang)], [t.nav, url]]),
+    { '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang, mainEntity: [1, 2, 3, 4, 5, 6].map((i) => ({ '@type': 'Question', name: t[`faq_q${i}`], acceptedAnswer: { '@type': 'Answer', text: plain(t[`faq_a${i}`]) } })) },
+  ];
+  return keepTogether(fill(template, dict, {
+    ...v,
+    title: escapeHtml(`${t.title}${SEPARATOR}${BRAND}`),
+    description: escapeHtml(t.description),
+    head_links: head(url, (l) => custodyUrl(l)),
+    og_type: 'website',
+    og_title: escapeHtml(t.title),
+    og_url: `<meta property="og:url" content="${url}">`,
+    og_more: ogMore(lang),
+    jsonld: `<script type="application/ld+json">${scriptJson(ld)}</script>`,
+    body_class: 'learn custody',
+    main,
+  }, `${lang} custodians`));
+}
+
 /** The page served for an address the site does not hold, at any depth: every link starts at the
  * root, and it says, in the sixteen languages, where the address check and the articles are. */
 export function renderNotFound(template, census = loadCensus()) {
@@ -635,6 +822,7 @@ ${rows}
     nav: navOf('en', dict, '/'),
     menu: menuOf('en', dict, '/'),
     figures: renderBand(census, dict, 'en', '/#census-method'),
+    foot_by: footerLine(dict.footer.project),
     body_class: 'learn',
     head_more: '',
     langs_menu: languageMenu('en', '/', pathOf),
@@ -660,6 +848,7 @@ export function sitemapPages(articles = ARTICLES) {
     ...(articles.length ? [{ urlIn: (l) => learnUrl(l), lastmod: latest }] : []),
     ...articles.map((x) => ({ urlIn: (l) => learnUrl(l, x.slug), lastmod: x.modified })),
     { urlIn: downloadUrl, lastmod: RELEASE.date },
+    { urlIn: custodyUrl, lastmod: CUSTODY_DATE },
   ];
 }
 
@@ -686,17 +875,18 @@ export function build(out, { census = loadCensus() } = {}) {
     cpSync(join(KIT_DIR, 'wasm', 'pkg', name), join(out, 'pkg', name));
   }
   const wasmSha256 = sha256(readFileSync(join(out, 'pkg', 'bmk_wasm_bg.wasm')));
-  const shotFaults = checkShots();
+  const shotFaults = [...checkShots(), ...checkShots(CUSTODY_SHOTS)];
   if (shotFaults.length) throw new Error(shotFaults.join('; '));
   const censusFaults = checkCensus(census);
   if (censusFaults.length) throw new Error(censusFaults.join('; '));
   mkdirSync(join(out, 'data'), { recursive: true });
   writeFileSync(join(out, 'data', 'exposure-census.json'), `${JSON.stringify(census, null, 2)}\n`);
   mkdirSync(join(out, 'shots'), { recursive: true });
-  for (const s of SHOTS) cpSync(join(WEB_DIR, 'shots', s.file), join(out, 'shots', s.file));
+  for (const s of [...SHOTS, ...CUSTODY_SHOTS]) cpSync(join(WEB_DIR, 'shots', s.file), join(out, 'shots', s.file));
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   const bip362 = bip362Version();
   const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
+  const facts = kitFacts();
   const write = (path, html) => {
     mkdirSync(join(out, path), { recursive: true });
     writeFileSync(join(out, path, 'index.html'), html);
@@ -706,6 +896,7 @@ export function build(out, { census = loadCensus() } = {}) {
     write(learnPath(lang), renderHub(lang, learnTemplate, ARTICLES, census));
     for (const article of ARTICLES) write(learnPath(lang, article.slug), renderArticle(lang, learnTemplate, article, ARTICLES, census));
     write(downloadPath(lang), renderDownload(lang, learnTemplate, census));
+    write(custodyPath(lang), renderCustody(lang, learnTemplate, census, facts));
   }
   writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate, census));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));

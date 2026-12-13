@@ -5,10 +5,11 @@
 //
 //   node --test web/header.test.mjs
 //
-//   PASSING  every page (the home page, the download page, the list of articles and each article, in
-//            the sixteen languages, and the 404 page) opens with the header: the kit's mark, then Check,
-//            Learn, Docs and Download, each with its icon and its word in the page's language, Download
-//            the main action, then the language button, and the same four in the phone's menu; the
+//   PASSING  every page (the home page, the download page, the page for custodians, the list of
+//            articles and each article, in the sixteen languages, and the 404 page) opens with the
+//            header: the kit's mark, then Check, Learn, Docs, For custodians (added on 2026-12-13) and
+//            Download, each with its icon and its word in the page's language, Download the main
+//            action, then the language button, and the same five in the phone's menu; the
 //            page the reader is on is marked; the main content opens with the figures: the three
 //            counters on the home page, the band of the first one on every other page;
 //   BREAKING  a page without the header, without one of the buttons or with them out of order, a
@@ -37,7 +38,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, downloadPath, learnPath, pathOf, renderArticle, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
+import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
+import { withoutAllowed } from './authors.mjs';
 import { DOCS, LATEST, RELEASE, SUMS, offeredFiles, releaseUrl } from './download.mjs';
 import { LEVELS, loadCensus } from './census.mjs';
 import { ARTICLES } from './learn.mjs';
@@ -75,18 +77,18 @@ function pages() {
   return [...FILES.keys()].filter((n) => n.endsWith('.html')).sort().map((name) => {
     const html = FILES.get(name).toString('utf8');
     const lang = html.match(/<html lang="([a-z]{2})"/)[1];
-    const kind = name === '404.html' ? 'notfound' : name === `${pathOf(lang)}index.html` ? 'home' : name === `${downloadPath(lang)}index.html` ? 'download' : name === `${learnPath(lang)}index.html` ? 'learn' : 'article';
+    const kind = name === '404.html' ? 'notfound' : name === `${pathOf(lang)}index.html` ? 'home' : name === `${downloadPath(lang)}index.html` ? 'download' : name === `${custodyPath(lang)}index.html` ? 'custody' : name === `${learnPath(lang)}index.html` ? 'learn' : 'article';
     return { name, html, lang, kind };
   });
 }
 const pageOf = (name) => pages().find((p) => p.name === name);
 
 /** Where each button of a page in `lang` leads, as a file of the site and its anchor. */
-const targets = (lang) => ({ check: `${pathOf(lang)}index.html#check`, learn: `${learnPath(lang)}index.html`, docs: DOCS, download: `${downloadPath(lang)}index.html` });
+const targets = (lang) => ({ check: `${pathOf(lang)}index.html#check`, learn: `${learnPath(lang)}index.html`, docs: DOCS, custody: `${custodyPath(lang)}index.html`, download: `${downloadPath(lang)}index.html` });
 /** The words of each button, in a language. */
-const words = (dict) => ({ check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, download: dict.download.nav });
+const words = (dict) => ({ check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, custody: dict.custody.nav, download: dict.download.nav });
 /** The button a kind of page marks, and how: the address check is the home page, an article belongs to the articles. */
-const MARKED = { home: ['check', 'page'], learn: ['learn', 'page'], article: ['learn', 'true'], download: ['download', 'page'], notfound: null };
+const MARKED = { home: ['check', 'page'], learn: ['learn', 'page'], article: ['learn', 'true'], download: ['download', 'page'], custody: ['custody', 'page'], notfound: null };
 
 /** The buttons of the header's row or of the phone's menu: what each is, where it leads, how it is marked. */
 function buttonsOf(html, which) {
@@ -219,15 +221,16 @@ function figuresFaults({ name, html, lang, kind }, c = CENSUS) {
 
 test('PASSING: every page, in the sixteen languages, opens with the header: the mark, then Check, Learn, Docs and Download with their icons and words, then the language button, the same four in the phone\'s menu, the page the reader is on marked', () => {
   const all = pages();
-  assert.equal(all.length, (3 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+  assert.equal(all.length, (4 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
   const kinds = {};
   for (const p of all) {
     assert.deepEqual(headerFaults(p), [], p.name);
     kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
   }
-  assert.deepEqual(kinds, { home: 16, learn: 16, article: 16 * ARTICLES.length, download: 16, notfound: 1 });
-  // In the order the owner gave them, Download last: the main action, styled as the site's main buttons.
-  assert.deepEqual(HEADER_BUTTONS.map((b) => b.key), ['check', 'learn', 'docs', 'download']);
+  assert.deepEqual(kinds, { home: 16, learn: 16, article: 16 * ARTICLES.length, download: 16, custody: 16, notfound: 1 });
+  // In the order the owner gave them, the page for custodians before Download, which stays last: the
+  // main action, styled as the site's main buttons.
+  assert.deepEqual(HEADER_BUTTONS.map((b) => b.key), ['check', 'learn', 'docs', 'custody', 'download']);
   const css = readFileSync(join(WEB_DIR, 'style.css'), 'utf8');
   for (const sel of ['.top-nav .nav-dl {', '.menu-panel .nav-dl {']) {
     const rule = css.slice(css.indexOf(sel), css.indexOf('}', css.indexOf(sel)));
@@ -276,7 +279,7 @@ test('BREAKING: a page without its header, a button missing, out of order, leadi
   has(altered(fr, (h) => inRow(h, (n) => n.replace(/<a class="nav-check"[\s\S]*?<\/a>/, ''))), 'the row has no check button');
   has(altered(article, (h) => h.replace(/\n {4}<details class="nav-menu"[\s\S]*?<\/details>/, '')), 'the header has no phone menu');
   // Out of order: Learn after Docs.
-  has(altered(home, (h) => inRow(h, (n) => { const l = n.match(/<a class="nav-learn"[\s\S]*?<\/a>/)[0]; const d = n.match(/<a class="nav-docs"[\s\S]*?<\/a>/)[0]; return n.replace(l, '\u0000').replace(d, l).replace('\u0000', d); })), "the row's buttons are in the order check, docs, learn, download");
+  has(altered(home, (h) => inRow(h, (n) => { const l = n.match(/<a class="nav-learn"[\s\S]*?<\/a>/)[0]; const d = n.match(/<a class="nav-docs"[\s\S]*?<\/a>/)[0]; return n.replace(l, '\u0000').replace(d, l).replace('\u0000', d); })), "the row's buttons are in the order check, docs, learn, custody, download");
   // Leading elsewhere: Download to the English page from the French one, to the release on GitHub;
   // Check to another section; Docs to plain HTTP or to the repository; Learn to the download page.
   has(altered(fr, (h) => inRow(h, (n) => n.replace('href="../../fr/download/"', 'href="../../download/"'))), 'row: download leads to download/index.html, not fr/download/index.html');
@@ -360,6 +363,7 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
     assert.equal(strip(renderDownload(lang, learnTemplate)), renderDownload(lang, bareLearn), `${lang} download`);
     assert.equal(strip(renderHub(lang, learnTemplate)), renderHub(lang, bareLearn), `${lang} learn`);
     assert.equal(strip(renderArticle(lang, learnTemplate, ARTICLES[3])), renderArticle(lang, bareLearn, ARTICLES[3]), `${lang} ${ARTICLES[3].slug}`);
+    assert.equal(strip(renderCustody(lang, learnTemplate)), renderCustody(lang, bareLearn), `${lang} custodians`);
   }
   assert.equal(strip(renderNotFound(learnTemplate)), renderNotFound(bareLearn), '404');
   // The address check: its wizard, its data and its script, once each on every home page, before
@@ -385,7 +389,7 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
   // The CSP of before, the same on every page; each page runs the scripts it ran before, no style or
   // handler written in a tag.
   assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
-  const SCRIPTS = { home: ['type="application/ld+json"', 'type="application/json" id="page-data"', 'type="module" src="ROOTapp.js"'], download: ['type="application/ld+json"', 'type="module" src="ROOTdownload.js"'], learn: ['type="application/ld+json"'], article: ['type="application/ld+json"'], notfound: [] };
+  const SCRIPTS = { home: ['type="application/ld+json"', 'type="application/json" id="page-data"', 'type="module" src="ROOTapp.js"'], download: ['type="application/ld+json"', 'type="module" src="ROOTdownload.js"'], learn: ['type="application/ld+json"'], article: ['type="application/ld+json"'], custody: ['type="application/ld+json"'], notfound: [] };
   for (const p of pages()) {
     assert.ok(p.html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`), p.name);
     const root = p.kind === 'notfound' ? '/' : '../'.repeat(p.name.split('/').length - 1);
@@ -418,11 +422,11 @@ test('INVERSE: each figure, read back from the page, is its value in the census 
     assert.equal(f.time, CENSUS.block_time, p.name);
     assert.equal(digits(f.atHeight), CENSUS.height, `${p.name}: ${f.at}`);
   }
-  assert.equal(read, 16 * 3 + (16 * (2 + ARTICLES.length) + 1), 'three counters on each home page, one figure on every other page');
+  assert.equal(read, 16 * 3 + (16 * (3 + ARTICLES.length) + 1), 'three counters on each home page, one figure on every other page');
 });
 
 test('INVERSE: each button leads to the page that names it, in the same language, and that page marks it; the band leads to the method inside the home page\'s disclosure', () => {
-  const back = { check: 'home', learn: 'learn', download: 'download' };
+  const back = { check: 'home', learn: 'learn', custody: 'custody', download: 'download' };
   for (const p of pages()) {
     for (const which of ['row', 'menu']) {
       for (const l of buttonsOf(p.html, which).links) {
@@ -470,7 +474,7 @@ test('DERIVED: the header\'s icons are the Lucide icons of web/icons.js, drawn i
     // The one picture of the header is the kit's mark, a file of the site.
     assert.deepEqual([...header.matchAll(/<img [^>]*src="([^"]+)"/g)].map((m) => posix.basename(m[1])), ['logo.svg'], p.name);
   }
-  assert.deepEqual([...used].sort(), ['arrow-up-right', 'book-open', 'download', 'graduation-cap', 'languages', 'menu', 'search', 'x']);
+  assert.deepEqual([...used].sort(), ['arrow-up-right', 'book-open', 'download', 'graduation-cap', 'landmark', 'languages', 'menu', 'search', 'x']);
   assert.ok(FILES.has('LICENSE-Lucide.txt') && FILES.get('LICENSE-Lucide.txt').toString('utf8').includes('ISC'));
   assert.match(readFileSync(join(WEB_DIR, 'icons.js'), 'utf8'), /Lucide icons \(https:\/\/lucide\.dev, ISC license/);
 });
@@ -528,6 +532,6 @@ test('DERIVED: the new words pass each language\'s check, in its own script, wit
   // authors' product name.
   for (const p of pages()) {
     const text = p.html.replace(/<script[\s\S]*?<\/script>/g, '');
-    assert.ok(!TYPOGRAPHY.test(text) && !CLAIMS.test(text) && !NAMES.test(text), p.name);
+    assert.ok(!TYPOGRAPHY.test(text) && !CLAIMS.test(text) && !NAMES.test(withoutAllowed(text)), p.name);
   }
 });
