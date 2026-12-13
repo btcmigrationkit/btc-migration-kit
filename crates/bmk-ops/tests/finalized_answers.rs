@@ -251,7 +251,7 @@ fn derived_the_last_cosigner_s_transaction_carries_every_signature_and_counts_ea
     // The answer read from a transaction: the plan's unsigned transaction, its final fields set.
     assert_eq!(last.unsigned_tx, t.plan.txs[0].unsigned);
     assert!(last.inputs.iter().all(|i| i.final_script_witness.is_some() && i.partial_sigs.is_empty()));
-    let alone = finalize(&t.plan, 0, &ours, &[last.clone()]).expect("alone");
+    let alone = finalize(&t.plan, 0, &ours, std::slice::from_ref(&last)).expect("alone");
     assert_eq!(serialize_hex(&alone.tx), hex);
     assert_eq!(alone.signed.len(), 2);
     let first = answer(t.answers[0].as_bytes()).expect("the first cosigner's PSBT");

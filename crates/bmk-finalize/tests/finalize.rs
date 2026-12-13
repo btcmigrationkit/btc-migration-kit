@@ -375,7 +375,7 @@ fn every_type() -> Vec<(Descriptor<DefiniteDescriptorKey>, Vec<u8>)> {
 #[test]
 fn passing_a_transaction_its_signer_finalized_is_accepted_for_every_script_type() {
     for (descriptor, seeds) in every_type() {
-        let (base, expected) = plan(&[descriptor.clone()]);
+        let (base, expected) = plan(std::slice::from_ref(&descriptor));
         let tx = transaction_by(&base, &seeds);
         let done =
             finalize(&base, &[answer_from_transaction(&tx)], &expected).unwrap_or_else(|e| panic!("{descriptor}: {e}"));
@@ -479,7 +479,7 @@ fn neutral_a_transaction_s_own_scriptsigs_and_witnesses_are_never_copied() {
 #[test]
 fn inverse_the_kit_s_own_transaction_given_back_finalizes_to_itself_and_cosigners_mix_forms() {
     for (descriptor, seeds) in every_type() {
-        let (base, expected) = plan(&[descriptor.clone()]);
+        let (base, expected) = plan(std::slice::from_ref(&descriptor));
         let answers: Vec<Psbt> = seeds.iter().map(|s| signed_by(&base, *s)).collect();
         let done = finalize(&base, &answers, &expected).unwrap();
         let again = finalize(&base, &[answer_from_transaction(&done.tx)], &expected).unwrap();

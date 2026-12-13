@@ -137,19 +137,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmk-custody"
+version = "0.1.1"
+dependencies = [
+ "bitcoin",
+ "bmk-plan",
+ "bmk-scan",
+ "miniscript",
+ "serde_json",
+]
+
+[[package]]
+name = "bmk-finalize"
+version = "0.1.1"
+dependencies = [
+ "bitcoin",
+ "miniscript",
+]
+
+[[package]]
 name = "bmk-fuzz"
 version = "0.0.0"
 dependencies = [
  "bitcoin",
  "bmk-core",
  "bmk-inputs",
+ "bmk-ops",
  "bmk-psbt",
  "bmk-transport",
  "libfuzzer-sys",
+ "serde_json",
 ]
 
 [[package]]
 name = "bmk-inputs"
+version = "0.1.1"
+dependencies = [
+ "bitcoin",
+ "bmk-core",
+ "miniscript",
+ "serde_json",
+]
+
+[[package]]
+name = "bmk-ops"
+version = "0.1.1"
+dependencies = [
+ "bitcoin",
+ "bmk-core",
+ "bmk-custody",
+ "bmk-finalize",
+ "bmk-inputs",
+ "bmk-plan",
+ "bmk-psbt",
+ "bmk-scan",
+ "bmk-transport",
+ "miniscript",
+ "serde_json",
+]
+
+[[package]]
+name = "bmk-plan"
 version = "0.1.1"
 dependencies = [
  "bitcoin",
@@ -164,6 +212,17 @@ version = "0.1.1"
 dependencies = [
  "bitcoin",
  "psbt-v2",
+]
+
+[[package]]
+name = "bmk-scan"
+version = "0.1.1"
+dependencies = [
+ "bitcoin",
+ "bmk-core",
+ "bmk-inputs",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

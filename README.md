@@ -589,6 +589,10 @@ three ran 20 minutes each on 2026-12-10, with no crash), outside the
 workspace. On 2026-12-13 the PSBT reader ran 10 minutes with no crash (`fuzz run psbt`), and the
 QR decoders found a panic on a pasted text whose tenth byte falls inside a character, now refused
 and held by a test; after the fix the QR decoders ran 10 minutes with no crash (`fuzz run transport`).
+Once a signer's answer could be the transaction it finalized, the same day, the transport target ran
+4 minutes with its decoders (2.2 million inputs), and a new target that reads any answer and holds it
+to the plans of the migration vectors ran 4 minutes (3.0 million inputs, `fuzz run answer`), each
+under AddressSanitizer with no crash.
 
 ## Layout
 
