@@ -187,6 +187,22 @@ jobs:
           mkdir -p "dist/$BMK_NAME"
           for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"
+      - name: Windows, each program's version resource read back
+        # Written by each program's build script (crates/bmk-custody/windows-resource.rs): the product
+        # name and version SignPath holds every file it signs to, the publisher and the file's name.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          foreach ($b in 'bmk', 'bmk-facts', 'bmk-custody', 'bmk-api') {
+            $v = (Get-Item "dist/$env:BMK_NAME/$b.exe").VersionInfo
+            if ($v.ProductName -ne 'BTC Migration Kit' -or $v.ProductVersion -ne $env:VERSION -or $v.FileVersion -ne $env:VERSION -or $v.CompanyName -ne 'The btc-migration-kit contributors' -or $v.OriginalFilename -ne "$b.exe") {
+              Write-Error "${b}.exe: its version resource says $($v.ProductName) $($v.ProductVersion), $($v.CompanyName), $($v.OriginalFilename)"
+              exit 1
+            }
+            "${b}.exe: $($v.ProductName) $($v.ProductVersion), $($v.FileDescription), $($v.CompanyName)"
+          }
       - name: macOS, Developer ID, the four programs signed (only with the Apple secrets)
         # A keychain of this job only, deleted at the end of the step; the hardened runtime and a
         # secure timestamp, as the notarization requires.

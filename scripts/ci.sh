@@ -47,8 +47,13 @@
 #            file attested, each signing step under its settings, the release unchanged without
 #            them: scripts/release-signing.test.mjs) and the signature of SHA256SUMS
 #            (scripts/sign-sums.test.mjs),
-#            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), and the tree
-#            of the documentation site written from docs/ (scripts/publish-docs.test.mjs)
+#            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), the tree
+#            of the documentation site written from docs/ (scripts/publish-docs.test.mjs), the
+#            third-party components of each program as the lock files give them
+#            (scripts/third-party.mjs --check, from cargo tree), the Windows installer's licence
+#            and privacy text as LICENSE-MIT and PRIVACY.md give it (scripts/installer-text.mjs
+#            --check) and the readiness for SignPath Foundation (scripts/signpath-readiness.test.mjs:
+#            the privacy policy against the code, the pipeline policy, the GitHub rulesets)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
@@ -111,7 +116,9 @@ step_desktop() {
 }
 step_repo() {
     node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs scripts/audit2.test.mjs &&
-        python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs
+        python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs &&
+        node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
+        node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then

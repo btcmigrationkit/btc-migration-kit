@@ -13,6 +13,24 @@
   trusted comment `btc-migration-kit X.Y.Z SHA256SUMS, signed by the maintainer`. minisign asks for
   each password; the script never sees one. 0.1.2 is the first release signed (by hand, in that
   form). The release workflow takes both signatures off when it writes the sums again.
+* **Ready for SignPath Foundation's conditions** ([docs/RELEASING.md](docs/RELEASING.md), "SignPath
+  Foundation readiness", criterion by criterion, with what remains):
+  * a privacy policy, [PRIVACY.md](PRIVACY.md), each statement checked against the code by
+    `scripts/signpath-readiness.test.mjs`, linked from the README and the code signing policy;
+  * the Windows installer shows the licence and the privacy policy before it installs anything
+    (`desktop/src-tauri/tauri.windows.conf.json`, its text written by `scripts/installer-text.mjs`);
+    the macOS and Linux bundles do not change;
+  * a Windows version resource in `bmk.exe`, `bmk-facts.exe`, `bmk-custody.exe` and `bmk-api.exe`
+    (product name, version, publisher, description), written by each crate's build script for a
+    Windows target linked by link.exe, with no crate and no tool added, byte for byte what LLVM's
+    resource compiler gives; the release reads it back before signing, so SignPath can sign the
+    command line too;
+  * [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), the crates of each program with their
+    licences, written from the lock files by `scripts/third-party.mjs` and checked in the CI;
+  * SignPath's pipeline policy for GitHub
+    ([.signpath/policies/btc-migration-kit/release-signing.yml](.signpath/policies/btc-migration-kit/release-signing.yml),
+    its names to replace with SignPath's), and the two GitHub rulesets to set on `main` and the
+    tags `v*`.
 
 ## 0.1.2 (2026-12-13)
 

@@ -326,6 +326,9 @@ The files of a release ([docs/RELEASING.md](docs/RELEASING.md)) can be checked t
 No file is signed with a developer certificate yet. The release workflow is ready to sign the macOS
 files (Developer ID and notarization) and the Windows ones (Authenticode) once their settings
 exist. Who signs what, and under which rules: the [Code signing policy](CODE-SIGNING-POLICY.md).
+What the programs send, to whom, and what they keep: the [Privacy policy](PRIVACY.md). The
+components of other projects each program is built from, with their licences:
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Documentation
 
@@ -346,6 +349,10 @@ command line, and the pages for developers.
   each signing route, how to check a download, and what they do not have yet;
 * [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md): the code signing policy, who signs the files of
   a release, how, and what a signature tells;
+* [PRIVACY.md](PRIVACY.md): the privacy policy, what the window and the command line send, only to
+  the server the person chooses, what they keep and how to remove everything;
+* [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): the crates and other components of each
+  program, with their licences, written from the lock files;
 * [docs/API.md](docs/API.md): the local API's reference;
 * [docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md) and [docs/API-STABILITY.md](docs/API-STABILITY.md);
   [THREAT-MODEL.md](THREAT-MODEL.md).

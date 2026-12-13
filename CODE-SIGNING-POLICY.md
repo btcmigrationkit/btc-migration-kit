@@ -42,7 +42,9 @@ Only the files a release attaches, built by
   ```
 
 Never signed: a build made on a person's machine, by a fork, from a pull request or from a branch;
-anything the workflow did not build from the tag; a file of another project. The libraries the
+anything the workflow did not build from the tag; a file of another project. The components of other
+projects each program is built from, all open source, are listed with their licences in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The libraries the
 installers carry from Tauri, NSIS or Microsoft keep the signature of their own makers, or none: they
 are not signed under the project's certificates. The Linux files (`.AppImage`, `.deb`) carry no
 certificate's signature: their attestation and the signed `SHA256SUMS` cover them.
@@ -104,8 +106,9 @@ A signature does not replace your own check: compare the SHA-256 of what you dow
 
 ## Privacy
 
-The kit's programs transfer no information to other networked systems unless the person using them
-asks for it:
+The full policy is [PRIVACY.md](PRIVACY.md); the Windows installer of the releases after 0.1.2
+shows it, with the licence, before it installs anything. In short, the kit's programs
+transfer no information to other networked systems unless the person using them asks for it:
 
 * `bmk` and `bmk-custody` open no connection;
 * `bmk-api` listens on the machine it runs on (a loopback address or a Unix socket) and connects
