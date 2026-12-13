@@ -185,6 +185,35 @@ test('DERIVED: whatever rate a server estimates, the plan pays no more than the 
   server.close();
 });
 
+// RED: the fee rate is an <input type="number">: in Chrome (the engine of the Windows web view), once
+// the field has the focus, the mouse wheel over it no longer scrolls the page, it changes the rate, one
+// sat/vB for each notch or each step of a two-finger scroll. A person who clicks in the field and
+// then scrolls to "Make the plan" makes the plan at another rate than the one typed, up (overpaying,
+// bounded by the most fee) or down to the lowest rate (a transaction that waits). The field and the
+// plan's card show the new rate; nothing says it changed. On the macOS web view the wheel was not
+// driven (NOT VERIFIED). Severity: MEDIUM.
+// Smallest fix: the same as for the decimal comma (audit3-locale.test.mjs): the rate as a text field
+// (inputmode="decimal"), which the wheel and the arrow keys leave alone. No change of the vectors nor
+// of the crates' API.
+test('BREAKING: scrolling with the pointer over the fee rate field leaves the rate as typed', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, c);
+  await page.click('[data-next="migrate-plan"]');
+  await page.fill('[data-input="fee-rate"]', '2');
+  await page.click('[data-input="fee-rate"]');
+  const box = await page.locator('[data-input="fee-rate"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const rate = () => personalState(page, (p) => p.form.fee_rate);
+  for (let i = 0; i < 10; i += 1) await page.mouse.wheel(0, -30);
+  await page.waitForTimeout(300);
+  const up = await rate();
+  for (let i = 0; i < 40; i += 1) await page.mouse.wheel(0, 30);
+  await page.waitForTimeout(300);
+  const down = await rate();
+  await page.close();
+  assert.deepEqual({ up, down }, { up: '2', down: '2' }, `typed 2 sat/vB; after ten steps of the wheel up: ${up}; after forty down: ${down}`);
+});
+
 /** A person's migration read from `server`, up to "Yes, send it" for its one transaction. */
 async function toConfirm(page, server) {
   await toWallet(page, win.origin, c);
