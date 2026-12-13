@@ -244,9 +244,8 @@ fn derived_the_facts_format_page_names_the_tool_that_writes_facts_files() {
     assert!(page.contains("bmk-facts"), "docs/FACTS-FORMAT.md never names bmk-facts");
 }
 
-/// RED until the README lists it (README.md belongs to the main lot): `bmk psbt`, `bmk finalize`
-/// and `bmk after` exit with 7 when a check fails, which the API's reference gives as -32007, but
-/// the README's list of exit codes stops at 6.
+/// `bmk psbt`, `bmk finalize` and `bmk after` exit with 7 when a check fails, which the API's
+/// reference gives as -32007. Was RED on 0.1.0: the README's list of exit codes stopped at 6.
 #[test]
 fn derived_every_exit_code_of_bmk_is_in_the_readme_s_list() {
     says("docs/API.md", "| -32007 | a check before or after the broadcast failed");
@@ -261,9 +260,9 @@ fn derived_every_exit_code_of_bmk_is_in_the_readme_s_list() {
     }
 }
 
-/// RED until the README and the threat model say it (both belong to the main lot): fuzz/ holds five
-/// libFuzzer targets, and the documents report runs of three (facts, inputs, classifier); the QR
-/// decoders (transport) and the PSBT reader have targets whose runs nothing reports.
+/// fuzz/ holds five libFuzzer targets, and the documents report a run of each. Was RED on 0.1.0:
+/// they reported runs of three (facts, inputs, classifier), none of the QR decoders (transport) and
+/// of the PSBT reader; their runs of 2026-12-13 found a panic in the QR decoders, now fixed.
 #[test]
 fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
     let targets: Vec<String> = std::fs::read_dir(root().join("fuzz/fuzz_targets"))
@@ -288,8 +287,7 @@ fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
 /// The owner's rule of 2026-12-13: no one is asked to run a node; a public server is the normal path,
 /// one's own node an option. docs/MIGRATING.md reads the facts, the previous transactions and the
 /// broadcast through the public server, its node an option, and the help of `bmk-facts` names both.
-/// RED until the README's migration follows it (the main lot): it still sends the transaction "on
-/// your own node".
+/// Was RED on 0.1.0: the README's migration sent the transaction "on your own node".
 #[test]
 fn breaking_the_migration_documents_ask_for_no_node_at_any_step() {
     let node_only = [
