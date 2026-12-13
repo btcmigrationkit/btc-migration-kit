@@ -1,4 +1,4 @@
-//! Exports for reporting (E4, lot M4e): one batch, the plan with the reports before it and, once
+//! Exports for reporting: one batch, the plan with the reports before it and, once
 //! its transactions are confirmed, after it, written as JSON (`custody-export/1`) and as CSV, each
 //! tied to the head of the audit log.
 //!
@@ -19,16 +19,21 @@ use serde_json::{json, Value};
 use crate::log;
 use crate::policy::Policy;
 
+/// The format name of an export's JSON.
 pub const FORMAT: &str = "custody-export/1";
 const LEVELS: [&str; 4] = ["EXPOSED_AT_REST", "UNDETERMINED", "EXPOSED_ON_SPEND", "NOT_EXPOSED"];
 
 /// What an export is made from.
 pub struct ExportInput<'a> {
+    /// The plan (`migration-plan/1`).
     pub plan: &'a Value,
+    /// The report the plan was made from (`exposure-report/1`).
     pub before: &'a Value,
     /// The report after the migration, and the confirmations each planned output needs.
     pub after: Option<(&'a Value, u64)>,
+    /// The policy in force.
     pub policy: &'a Policy,
+    /// The text of the audit log, which must verify.
     pub log_text: &'a str,
     /// The Unix time of the export.
     pub at: u64,
@@ -37,7 +42,9 @@ pub struct ExportInput<'a> {
 /// An export: its JSON (with its digest) and its CSV.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Export {
+    /// The export as JSON (`custody-export/1`), its digest included.
     pub json: Value,
+    /// The export as CSV, one row per output.
     pub csv: String,
 }
 

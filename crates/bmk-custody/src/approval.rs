@@ -51,8 +51,11 @@ pub fn message(subject: &Subject) -> [u8; 32] {
 /// One approval.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Approval {
+    /// The policy or the plan approved.
     pub subject: Subject,
+    /// The approver's x-only key (BIP 340).
     pub key: XOnlyPublicKey,
+    /// The BIP 340 signature over [`message`] of the subject.
     pub signature: [u8; 64],
 }
 
@@ -127,10 +130,12 @@ pub struct Quorum {
     pub invalid: usize,
     /// Valid signatures by keys the policy does not list.
     pub unknown_keys: usize,
+    /// How many approvers the policy requires for this subject.
     pub needed: usize,
 }
 
 impl Quorum {
+    /// Whether enough approvers signed.
     pub fn met(&self) -> bool {
         self.approved_by.len() >= self.needed
     }

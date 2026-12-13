@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@btcmigrationkit/wasm in a page</title>
+<!-- Without a bundler, the import map names where the package's glue is: here, in the repository;
+     in a project, node_modules/@btcmigrationkit/wasm/pkg/bmk_wasm.js. -->
+<script type="importmap">
+{ "imports": { "@btcmigrationkit/wasm": "../pkg/bmk_wasm.js" } }
+</script>
+<script type="module" src="./browser.js"></script>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }
+  table { border-collapse: collapse; }
+  th, td { padding: 0.3rem 0.8rem; text-align: left; border-bottom: 1px solid #ddd; }
+  td:first-child { font-family: ui-monospace, monospace; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>The regtest example, classified in this page</h1>
+<p id="status" data-state="loading">Loading the module.</p>
+<table id="outputs" hidden>
+  <thead><tr><th>Address</th><th>Value (sats)</th><th>Level</th><th>Action</th></tr></thead>
+  <tbody></tbody>
+</table>
+</body>
+</html>

@@ -10,11 +10,17 @@
 //             name none of the authors' internal work units (lot M2g, M4d, POC-K4);
 //   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other;
 //   version   the documents that state the kit's version (the README, the threat model, the API
-//             stability page, the changelog's first released entry, the release notes, the window's
-//             Cargo.toml) state the workspace's, and a release leaves no development version of
-//             itself in a text (the notes of pocs/ keep their history);
+//             stability page, the changelog's first released entry, after its Unreleased section if
+//             it has one, the release notes, the window's Cargo.toml, the npm package) state the
+//             workspace's, and a release leaves no development version of itself in a text (the
+//             notes of pocs/ keep their history);
 //   tests     every Rust test (`#[test]`, in the crates, the window, the fuzz targets and the proofs of
-//             concept) is named by its class: passing_, breaking_, neutral_, inverse_ or derived_.
+//             concept) is named by its class: passing_, breaking_, neutral_, inverse_ or derived_;
+//   publish   every crate is published or internal as docs/PUBLISHING.md says, in an order where
+//             each comes after the crates it uses; a published crate carries the metadata crates.io
+//             shows, its README and the two licence files, documents its public items, uses only
+//             published crates, and its documentation names no internal work unit; a link into
+//             the repository on GitHub (as a README on crates.io or npm needs) leads to a file of it.
 //
 //   node scripts/repo-checks.mjs      every check, one line per finding (exit 1 if any)
 //
@@ -86,10 +92,25 @@ export const VERSION_STATED = (v) => [
     ['README.md', (t) => t.includes(`Status: version ${v},`)],
     ['docs/API-STABILITY.md', (t) => t.includes(`The kit is version ${v}.`)],
     ['THREAT-MODEL.md', (t) => t.includes(`Version covered: ${v},`)],
-    // The first released entry: an `## Unreleased` section may sit above it, for the changes since.
-    ['CHANGELOG.md', (t) => t.match(/^## (?!Unreleased\b)(\S+)/m)?.[1] === v],
+    ['CHANGELOG.md', (t) => changelogVersion(t) === v],
     [`docs/release-notes-${v}.md`, (t) => t.startsWith(`# btc-migration-kit ${v}\n`)],
+    ['wasm/package.json', (t) => jsonOf(t)?.version === v],
 ];
+
+/** The changelog's first released entry: the first `## X`, after a section Unreleased that may come first; null if out of order. */
+export function changelogVersion(text) {
+    const entries = [...text.matchAll(/^## (\S+)/gm)].map((m) => m[1]);
+    if (entries.indexOf('Unreleased') > 0) return null;
+    return entries.find((e) => e !== 'Unreleased') ?? null;
+}
+
+const jsonOf = (text) => {
+    try {
+        return JSON.parse(text);
+    } catch {
+        return null;
+    }
+};
 
 /**
  * The faults of the version: no version declared, a document missing or stating another version,
@@ -164,6 +185,125 @@ export function workflowSteps(text) {
     return [...new Set(steps)].sort();
 }
 
+/** The repository on GitHub, where the links of a README shown by crates.io or npm lead. */
+export const REPOSITORY = 'https://github.com/btcmigrationkit/btc-migration-kit';
+
+/** The links of a Markdown text into the repository on GitHub (`.../blob/main/PATH#FRAGMENT`) that lead nowhere. */
+export function brokenRepositoryLinks(text, exists = (p) => existsSync(join(ROOT, p)), headingsOf = (p) => headings(readFileSync(join(ROOT, p), 'utf8'))) {
+    const out = [];
+    const prose = text.replace(/```[\s\S]*?```/g, '');
+    const own = new RegExp(`\\]\\((${REPOSITORY.replace(/[./]/g, '\\$&')}/(?:blob|tree)/main/([^)#\\s]+)(?:#([^)\\s]+))?)\\)`, 'g');
+    for (const [, url, path, fragment] of prose.matchAll(own)) {
+        if (!exists(path)) out.push(url);
+        else if (fragment && path.endsWith('.md') && !headingsOf(path).includes(fragment)) out.push(url);
+    }
+    return out;
+}
+
+/**
+ * A Cargo manifest as the checks read it: its `[package]` fields (raw TOML values), whether it says
+ * `publish = true`, the kit's crates it uses (normal, dev and build dependencies), its `[lints.rust]`
+ * and whether it takes the workspace's lints instead.
+ */
+export function manifestOf(text) {
+    const sections = new Map([['', []]]);
+    let section = '';
+    for (const line of text.split('\n')) {
+        const header = /^\[\[?([^\]]+)\]\]?\s*$/.exec(line);
+        if (header) {
+            section = header[1];
+            if (!sections.has(section)) sections.set(section, []);
+        } else sections.get(section).push(line);
+    }
+    const lines = (name) => sections.get(name) ?? [];
+    const pkg = lines('package').join('\n');
+    const field = (key) => new RegExp(`^${key.replace(/\./g, '\\.')} = (.+)$`, 'm').exec(pkg)?.[1].trim() ?? null;
+    const uses = new Set();
+    for (const s of ['dependencies', 'dev-dependencies', 'build-dependencies']) {
+        for (const line of lines(s)) {
+            const m = /^(bmk-[a-z]+)(?:\.workspace)?\s*=/.exec(line);
+            if (m) uses.add(m[1]);
+        }
+    }
+    const lintsOf = (name) => Object.fromEntries(lines(name).map((l) => /^([a-z_]+) = "([a-z]+)"/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
+    return {
+        name: field('name')?.replace(/"/g, '') ?? null,
+        field,
+        published: field('publish') === 'true',
+        uses: [...uses].sort(),
+        lints: lintsOf('lints.rust'),
+        workspaceLints: lintsOf('workspace.lints.rust'),
+        inheritsLints: lines('lints').some((l) => /^workspace = true/.test(l)),
+    };
+}
+
+/** What docs/PUBLISHING.md says: crate by crate whether it is published, the order, and the commands. */
+export function publishingPlan(text) {
+    return {
+        table: new Map([...text.matchAll(/^\| `(bmk-[a-z]+)` \| (yes|no) \|/gm)].map((m) => [m[1], m[2] === 'yes'])),
+        order: [...text.matchAll(/^\d+\. `(bmk-[a-z]+)`/gm)].map((m) => m[1]),
+        commands: [...text.matchAll(/^cargo publish --locked -p (bmk-[a-z]+)$/gm)].map((m) => m[1]),
+    };
+}
+
+/** Words of the authors' own work that a reader of the published documentation cannot follow. */
+export const INTERNAL_REFERENCES = /study of \d{4}-\d{2}-\d{2}|\bmilestone \d/;
+
+/**
+ * The faults of the publication: `files` the repository's files, `read` a file's text. Every crate is
+ * published or internal as docs/PUBLISHING.md says; the order and the commands name the published
+ * crates, each after the crates it uses; a published crate has its metadata, README and licences,
+ * documents its public items, keeps the workspace's lints, uses only published crates, and its
+ * documentation (description, `//!` and `///` lines) names no internal work unit.
+ */
+export function publishFindings(files, read) {
+    const out = [];
+    const crates = files.filter((f) => /^crates\/[^/]+\/Cargo\.toml$/.test(f)).map((f) => ({ dir: dirname(f), ...manifestOf(read(f)) }));
+    const published = crates.filter((c) => c.published).map((c) => c.name).sort();
+    if (!files.includes('docs/PUBLISHING.md')) return ['publish: docs/PUBLISHING.md is missing'];
+    const plan = publishingPlan(read('docs/PUBLISHING.md'));
+    for (const c of crates) {
+        if (!plan.table.has(c.name)) out.push(`publish: docs/PUBLISHING.md does not say whether ${c.name} is published`);
+        else if (plan.table.get(c.name) !== c.published) out.push(`publish: ${c.dir}/Cargo.toml ${c.published ? 'publishes' : 'does not publish'} ${c.name}, docs/PUBLISHING.md says otherwise`);
+    }
+    for (const name of plan.table.keys()) if (!crates.some((c) => c.name === name)) out.push(`publish: docs/PUBLISHING.md names ${name}, which is not a crate of crates/`);
+    if (plan.order.join() !== plan.commands.join()) out.push(`publish: docs/PUBLISHING.md orders ${plan.order.join(', ')} but its commands publish ${plan.commands.join(', ')}`);
+    if ([...plan.order].sort().join() !== published.join()) out.push(`publish: docs/PUBLISHING.md orders ${plan.order.join(', ')}; the crates that say publish = true are ${published.join(', ')}`);
+    plan.order.forEach((name, i) => {
+        for (const dep of crates.find((c) => c.name === name)?.uses ?? []) {
+            if (!plan.order.slice(0, i).includes(dep)) out.push(`publish: docs/PUBLISHING.md publishes ${name} before ${dep}, which it uses`);
+        }
+    });
+    const workspaceLints = manifestOf(read('Cargo.toml')).workspaceLints;
+    for (const c of crates.filter((x) => x.published)) {
+        const at = `${c.dir}/Cargo.toml`;
+        for (const dep of c.uses) if (!published.includes(dep)) out.push(`publish: ${c.name} uses ${dep}, which is not published`);
+        const expected = { documentation: `"https://docs.rs/${c.name}"`, readme: '"README.md"', 'license.workspace': 'true', 'repository.workspace': 'true', 'homepage.workspace': 'true' };
+        for (const [key, value] of Object.entries(expected)) if (c.field(key) !== value) out.push(`publish: ${at} needs ${key} = ${value}`);
+        const description = c.field('description') ?? '';
+        if (description.length < 20) out.push(`publish: ${at} has no description`);
+        if (LOT_NAMES.test(description) || INTERNAL_REFERENCES.test(description)) out.push(`publish: the description of ${c.name} names an internal work unit`);
+        for (const key of ['keywords', 'categories']) {
+            const n = [...(c.field(key) ?? '').matchAll(/"[^"]+"/g)].length;
+            if (n < 1 || n > 5) out.push(`publish: ${at} needs 1 to 5 ${key}, not ${n}`);
+        }
+        const include = c.field('include') ?? '';
+        for (const path of ['/src', '/README.md', '/LICENSE-MIT', '/LICENSE-APACHE']) if (!include.includes(`"${path}"`)) out.push(`publish: ${at} does not include ${path}`);
+        for (const file of ['README.md', 'LICENSE-MIT', 'LICENSE-APACHE']) if (!files.includes(`${c.dir}/${file}`)) out.push(`publish: ${c.dir}/${file} is missing`);
+        for (const licence of ['LICENSE-MIT', 'LICENSE-APACHE']) {
+            if (files.includes(`${c.dir}/${licence}`) && read(`${c.dir}/${licence}`) !== read(licence)) out.push(`publish: ${c.dir}/${licence} is not the repository's`);
+        }
+        if (c.inheritsLints || !['warn', 'deny', 'forbid'].includes(c.lints.missing_docs)) out.push(`publish: ${at} does not warn on missing_docs ([lints.rust])`);
+        for (const [lint, level] of Object.entries(workspaceLints)) if (c.lints[lint] !== level) out.push(`publish: ${at} drops the workspace's lint ${lint} = "${level}"`);
+        for (const file of files.filter((f) => f.startsWith(`${c.dir}/src/`) && f.endsWith('.rs'))) {
+            const docs = read(file).split('\n').filter((l) => /^\s*\/\/[/!]/.test(l)).join('\n');
+            const m = docs.match(LOT_NAMES) ?? docs.match(INTERNAL_REFERENCES);
+            if (m) out.push(`publish: ${file} names an internal work unit in its documentation (${m[0]})`);
+        }
+    }
+    return out;
+}
+
 /** Every finding of the checks, one sentence each. */
 export function findings(root = ROOT) {
     const out = [];
@@ -172,6 +312,7 @@ export function findings(root = ROOT) {
         if (!isText(file)) continue;
         const text = readFileSync(join(root, file), 'utf8');
         if (file.endsWith('.md')) for (const t of brokenLinks(file, text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
+        if (file.endsWith('.md')) for (const t of brokenRepositoryLinks(text)) out.push(`links: ${file} links to ${t}, which is not in the repository`);
         if (NAMES.test(text) || NAMES.test(file)) out.push(`neutral: ${file} names a product of the kit's authors`);
         if (TYPOGRAPHY.test(text)) out.push(`texts: ${file} holds an em dash or an emoji`);
         if ((PEOPLE_DOCS(file) || PUBLIC_DOCS(file)) && CLAIMS.test(text)) out.push(`texts: ${file} claims a protection the levels do not give`);
@@ -186,13 +327,14 @@ export function findings(root = ROOT) {
     for (const s of script) if (!workflow.includes(s)) out.push(`ci: the workflow does not run the step ${s} of scripts/ci.sh`);
     for (const s of workflow) if (!script.includes(s)) out.push(`ci: the workflow runs ${s}, which scripts/ci.sh does not declare`);
     out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
+    out.push(...publishFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
     return out;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = findings();
     for (const f of found) console.error(`repo-checks: ${f}`);
-    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, test names, the CI's steps and version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} all hold`);
+    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, test names, the CI's steps, version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} and the publication all hold`);
     process.exit(found.length === 0 ? 0 : 1);
 }
 

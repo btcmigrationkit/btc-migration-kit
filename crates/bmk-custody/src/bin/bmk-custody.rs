@@ -1,4 +1,4 @@
-//! `bmk-custody`: the custodian mode's command (lot M4).
+//! `bmk-custody`: the custodian mode's command.
 //!
 //!   bmk-custody pubkey --secret-key-file KEY
 //!   bmk-custody approve (--policy FILE | --plan FILE) --secret-key-file KEY [--approvals FILE]

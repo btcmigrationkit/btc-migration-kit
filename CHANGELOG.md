@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### The library, ready for wallet makers
+
+* **Nine crates ready for crates.io** (`bmk-core`, `bmk-inputs`, `bmk-scan`, `bmk-plan`,
+  `bmk-psbt`, `bmk-transport`, `bmk-finalize`, `bmk-custody`, `bmk-ops`), not published yet: each
+  with its description, licence files, repository, documentation link, keywords, categories and
+  README, every public item documented (`missing_docs`), and examples the CI compiles and runs.
+  `bmk-sources`, `bmk-api`, `bmk-cli` and `bmk-wasm` stay in the repository.
+  [docs/PUBLISHING.md](docs/PUBLISHING.md) says why, in what order the nine go out, and with which
+  commands; the CI's `build` step packages them as crates.io would receive them (`cargo package`)
+  and builds their documentation with warnings refused (`cargo doc`), which found an ambiguous link
+  in `bmk-psbt`, now fixed.
+* **The npm package `@btcmigrationkit/wasm`** (`wasm/`), not published yet: the WebAssembly module
+  unchanged, an entry for Node.js that instantiates it at import, TypeScript declarations of the
+  functions and of the JSON they return, a README, and an example for Node.js and one for a page,
+  held by `wasm/package.test.mjs`.
+* **The integration guide** ([docs/INTEGRATING.md](docs/INTEGRATING.md)) shows how a wallet
+  classifies its outputs and prepares a migration with the library, from JavaScript and from Rust;
+  every snippet of the guide and of the READMEs is part of an example the CI runs, and a test holds
+  them to it.
+* `bmk_ops::Failure` implements `std::error::Error`.
+
 ### Fixed
 
 * **A server whose name gives several addresses is read at the first one that can be reached.**
