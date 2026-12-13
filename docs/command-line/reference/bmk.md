@@ -107,17 +107,19 @@ Options:
       --fee-rate <SAT_PER_VB>     The fee rate, in sat/vB
       --max-fee <SATS>            The most one transaction may pay, in sats
       --per-cluster               One transaction per BIP 329 cluster, instead of one for every output
-      --include-small             Move outputs of 1,000 sats or less too (they may carry an inscription or a rune)
+      --include-small             Move outputs of 10,000 sats or less too (they may carry an inscription or a rune)
       --labels <PATH>             BIP 329 labels (JSON lines): the label of an address or of an output is its cluster
       --out <PATH>                Where to write the plan (JSON)
   -h, --help                      Print help
 ```
 
 What moves: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output of one script
-together. What stays: outputs at `EXPOSED_ON_SPEND`, outputs of 1,000 sats or less unless
+together. What stays: outputs at `EXPOSED_ON_SPEND`, outputs of 10,000 sats or less unless
 `--include-small`, and outputs no descriptor derives. Each migrated script gets its own fresh index
-of the destination. The plan is a JSON file with its own digest; every later step refuses a plan
-that was changed.
+of the destination. A wallet too large for one transaction a node relays (400,000 weight units) gets
+several, and the command says so. Each transaction's lock time is the height of the facts' tip, as
+wallets set it. The plan is a JSON file with its own digest; every later step refuses a plan that
+was changed.
 
 ```
 bmk plan --report report.json --facts facts.json --network bitcoin \

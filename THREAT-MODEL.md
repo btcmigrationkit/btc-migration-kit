@@ -156,8 +156,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   address, nor another form of its key or script, nor the key itself, is in a transaction the server
   listed; the plan's context records it (`freshness`), under its digest. Each migrated script gets
   its own destination index, with no history and no published key in the facts; `tr()` and destinations that commit to a key are
-  refused; every output of one script moves together; outputs of 1,000 sats or less stay (they may
-  carry an inscription). The fee is computed on an upper bound of the signed weight, under
+  refused; every output of one script moves together; outputs of 10,000 sats or less stay (they may
+  carry an inscription), and the outputs that pay the fee come last so that the first sat of each
+  input stays in a new output (the plan names any input whose first sat would go to the fee). The fee is computed on an upper bound of the signed weight, under
   `--max-fee`. The plan is made only from the facts the report was computed from (the report records
   their SHA-256). The plan carries its SHA-256, and every later step refuses a plan whose digest does
   not match, or one whose outputs do not pay its destination at the indexes it gives them. The PSBTs carry the derivations of the inputs and of the destination, so that a signer

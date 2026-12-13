@@ -1,19 +1,20 @@
 //! Audit of completeness, 2026-12-13: what the planner leaves out for a real migration on the main
-//! network. Five test classes. A test marked RED fails on purpose on main (64b0213): it holds a gap
-//! the audit found, with the correction it proposes; the owner decides the corrections.
+//! network. Five test classes. The five gaps of the planner the audit held by a test failing on main
+//! (64b0213) are fixed (B5, B6, I4 and the lock time, branch lot/fix-plan): their tests pass, and
+//! `audit_gaps_fixes.rs` holds the five classes of each fix.
 //!
 //!   PASSING   every input signals replacement, and a plan made again from the same outputs at a
 //!             higher fee rate spends the same outputs to the same scripts with a fee that meets
 //!             BIP 125: re-planning is a fee bump;
-//!   BREAKING  RED: a large wallet gets one transaction above the standard weight (400,000 WU), which
-//!             no node relays; RED: a fee above the coins of the largest migrated script gives no
-//!             plan, since the whole fee comes from that one output; RED: an output of 10,000 sats, the default postage ord used for its
-//!             inscriptions, moves with the rest; RED: when the fee is at least the last input's
-//!             value, the first sat of that input (where an inscription sits) goes to the miner;
+//!   BREAKING  a large wallet gets transactions within the standard weight (400,000 WU) a node
+//!             relays; a fee above the coins of the largest migrated script still gets a plan; an
+//!             output of 10,000 sats, the default postage ord used for its inscriptions, stays
+//!             unless asked; the first sat of no input (where an inscription sits) goes to the
+//!             miner when one output can pay the fee;
 //!   NEUTRAL   outputs of 1,000 sats or less still stay unless asked;
 //!   INVERSE   with include_small they move;
-//!   DERIVED   RED: the lock time of every planned transaction is 0, where Bitcoin Core, Sparrow and
-//!             Electrum set the chain's tip (fee sniping, and a fingerprint of the kit); every
+//!   DERIVED   the lock time of every planned transaction is the chain's tip, as Bitcoin Core,
+//!             Sparrow and Electrum set it (fee sniping, and no fingerprint of the kit); every
 //!             migrated script gets an output of its own, 31 vB each for P2WPKH.
 
 use std::str::FromStr as _;
@@ -31,6 +32,8 @@ use miniscript::{Descriptor, DescriptorPublicKey};
 const MAX_STANDARD_TX_WEIGHT: u64 = 400_000;
 /// The postage ord gave an inscription by default for years (`TARGET_POSTAGE`, 10,000 sats).
 const ORD_DEFAULT_POSTAGE: u64 = 10_000;
+/// The height of the chain's tip the facts were read at.
+const TIP: u32 = 900_000;
 
 fn xpub(seed: u8) -> Xpub {
     let master = Xpriv::new_master(NetworkKind::Test, &[seed; 32]).expect("master");
@@ -70,6 +73,7 @@ fn options(rate: u64, include_small: bool) -> Options {
         max_fee: Amount::from_sat(10_000_000),
         grouping: Grouping::OneTransaction,
         include_small,
+        tip_height: Some(bitcoin::absolute::Height::from_consensus(TIP).expect("a height")),
     }
 }
 
@@ -110,9 +114,9 @@ fn passing_every_input_signals_replacement_and_a_plan_made_again_at_a_higher_rat
     assert!(b.fee.to_sat() >= a.fee.to_sat() + b.weight.to_vbytes_ceil(), "{} then {}", a.fee, b.fee);
 }
 
-/// RED. Correction proposed (bmk-plan, `plan_transaction`): cut a group of scripts into several
-/// transactions so that each signed weight bound stays at or under 400,000 WU (less a margin), in
-/// both groupings; refuse a single script whose outputs alone pass it. Vectors: unchanged (every case
+/// Failed on main (64b0213). Fixed (bmk-plan `cut_by_weight`): a group of scripts is cut into several
+/// transactions so that each signed weight bound stays at or under 400,000 WU, in both groupings; a
+/// single script whose outputs alone pass it is refused. Vectors: unchanged by this fix (every case
 /// is far below).
 #[test]
 fn breaking_a_large_wallet_gets_transactions_within_the_standard_weight_a_node_relays() {
@@ -123,35 +127,35 @@ fn breaking_a_large_wallet_gets_transactions_within_the_standard_weight_a_node_r
     let heaviest = p.transactions.iter().map(|t| t.weight.to_wu()).max().expect("a transaction");
     assert!(
         heaviest <= MAX_STANDARD_TX_WEIGHT,
-        "RED: one transaction of {} inputs weighs up to {heaviest} WU, above the {MAX_STANDARD_TX_WEIGHT} WU \
+        "one transaction of {} inputs weighs up to {heaviest} WU, above the {MAX_STANDARD_TX_WEIGHT} WU \
          a node relays: signed, it would be refused at the broadcast",
         p.transactions[0].inputs.len()
     );
 }
 
-/// RED. The whole fee of a transaction is taken from its largest output: when it is more than the
-/// coins of the largest migrated script, no plan, and the message speaks of "an output of 0 sats
-/// after the fee below the dust threshold". A wallet of many small deposits (thirty of 20,000 sats,
-/// as regular purchases withdrawn each to a new address leave) gets no plan once the fees rise to
-/// 10 sat/vB. Correction proposed (bmk-plan `plan_transaction`): take what the largest output cannot
-/// pay from the next ones, largest first, each kept above the dust threshold, and refuse only when
-/// the fee is more than the outputs can pay. Vectors: unchanged (in every case the largest output
-/// pays the whole fee).
+/// Failed on main (64b0213): the whole fee of a transaction was taken from its largest output, so when it was
+/// more than the coins of the largest migrated script there was no plan ("an output of 0 sats after
+/// the fee below the dust threshold"). A wallet of many small deposits (thirty of 20,000 sats, as
+/// regular purchases withdrawn each to a new address leave) got no plan once the fees rose to 10
+/// sat/vB. Fixed (bmk-plan `plan_transaction`): what the largest output cannot pay is taken from the
+/// next ones, largest first, each kept at its dust threshold; refused only when the fee is more than
+/// the outputs can pay. Vectors: unchanged by this fix (in every case the largest output pays the
+/// whole fee).
 #[test]
 fn breaking_a_fee_above_the_coins_of_the_largest_script_still_gets_a_plan() {
     let candidates: Vec<Candidate> = (0..30).map(|i| candidate(i, i, 20_000, Level::Undetermined)).collect();
     let p = plan(&candidates, &destination(), &options(10, false));
     assert!(
         p.is_ok(),
-        "RED: 30 addresses of 20,000 sats (600,000 sats) at 10 sat/vB, a fee near 30,000 sats: {}",
+        "30 addresses of 20,000 sats (600,000 sats) at 10 sat/vB, a fee near 30,000 sats: {}",
         p.err().map(|e| e.to_string()).unwrap_or_default()
     );
 }
 
-/// RED. Correction proposed (bmk-plan): `SMALL_OUTPUT_SATS` at 10,000 (ord's default postage), and
-/// the docs and the window's checkbox say "10,000 sats or less". Vectors: unchanged (their outputs
-/// are 800 sats or 20,000 and more); `bmk-plan/tests/plan.rs` moves a 10,000-sat output in its
-/// passing case and would change with it.
+/// Failed on main (64b0213). Fixed (bmk-plan): `SMALL_OUTPUT_SATS` at 10,000 (ord's default postage), and
+/// the docs and the window's checkbox say "10,000 sats or less". Vectors: unchanged by the threshold
+/// (their outputs are 800 sats or 20,000 and more); `bmk-plan/tests/plan.rs` moved a 10,000-sat
+/// output in its passing case, now one of 12,000.
 #[test]
 fn breaking_an_output_of_ord_s_default_postage_stays_unless_asked() {
     let candidates = vec![
@@ -161,14 +165,15 @@ fn breaking_an_output_of_ord_s_default_postage_stays_unless_asked() {
     let p = plan(&candidates, &destination(), &options(2, false)).expect("plan");
     assert!(
         kept_small(&p, candidates[1].outpoint),
-        "RED: an output of {ORD_DEFAULT_POSTAGE} sats (where ord put an inscription by default) is consolidated \
+        "an output of {ORD_DEFAULT_POSTAGE} sats (where ord put an inscription by default) is consolidated \
          with the rest; only outputs of 1,000 sats or less stay"
     );
 }
 
-/// RED. Correction proposed (bmk-plan): order the inputs so that the fee is taken from the end of
-/// the largest one (its group last), or keep any input smaller than the fee out of the last place.
-/// Vectors: changed (the input order, so the txids, of the cases with several scripts).
+/// Failed on main (64b0213). Fixed (bmk-plan `plan_transaction`): the scripts that pay the fee come last, the
+/// largest last, and each script's outputs smallest first, so that the fee is taken from the end of
+/// the largest output. Vectors: changed (the input order, so the txids, of the cases with several
+/// outputs).
 #[test]
 fn breaking_the_first_sat_of_no_input_goes_to_the_fee() {
     // 39 scripts of 50,000 sats and one of 10,000 at 5 sat/vB: a fee near 20,000 sats.
@@ -186,7 +191,7 @@ fn breaking_the_first_sat_of_no_input_goes_to_the_fee() {
         .collect();
     assert!(
         burned.is_empty(),
-        "RED: with a fee of {} sats, the first sat of {} goes to the miner: an inscription there is lost",
+        "with a fee of {} sats, the first sat of {} goes to the miner: an inscription there is lost",
         t.fee.to_sat(),
         burned.join(", ")
     );
@@ -208,19 +213,19 @@ fn inverse_with_include_small_the_small_outputs_move() {
     assert_eq!(p.transactions[0].inputs.len(), 2);
 }
 
-/// RED. Correction proposed (bmk-plan `Options` and bmk-ops `plan`): the lock time of each
-/// transaction is the facts' tip height (as Bitcoin Core, which sometimes takes up to 100 blocks
-/// less, Sparrow and Electrum do): no miner gains by re-mining the tip with it, and the kit's
-/// transactions look like a wallet's. The plan's context records it. Vectors: changed (every
+/// Failed on main (64b0213). Fixed (bmk-plan `Options::tip_height`, given by bmk-ops from the facts): the
+/// lock time of each transaction is the facts' tip height (as Bitcoin Core, which sometimes takes up
+/// to 100 blocks less, Sparrow and Electrum do): no miner gains by re-mining the tip with it, and the
+/// kit's transactions look like a wallet's. The plan's context records it. Vectors: changed (every
 /// unsigned transaction, txid, PSBT, signature and finalized transaction).
 #[test]
 fn derived_a_planned_transaction_carries_the_chain_tip_as_its_lock_time_as_wallets_do() {
     let candidates = vec![candidate(0, 0, 300_000, Level::ExposedAtRest)];
     let p = plan(&candidates, &destination(), &options(2, false)).expect("plan");
     let lock_time = p.transactions[0].unsigned_tx.lock_time.to_consensus_u32();
-    assert_ne!(
-        lock_time, 0,
-        "RED: nLockTime 0: no protection against fee sniping, and a mark Bitcoin Core, Sparrow and Electrum \
+    assert_eq!(
+        lock_time, TIP,
+        "nLockTime 0: no protection against fee sniping, and a mark Bitcoin Core, Sparrow and Electrum \
          transactions do not carry"
     );
 }

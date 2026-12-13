@@ -59,7 +59,7 @@ pub(crate) struct PlanArgs {
     /// One transaction per BIP 329 cluster, instead of one for every output.
     #[arg(long)]
     per_cluster: bool,
-    /// Move outputs of 1,000 sats or less too (they may carry an inscription or a rune).
+    /// Move outputs of 10,000 sats or less too (they may carry an inscription or a rune).
     #[arg(long)]
     include_small: bool,
     /// BIP 329 labels (JSON lines): the label of an address or of an output is its cluster.

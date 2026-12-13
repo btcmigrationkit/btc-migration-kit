@@ -47,17 +47,18 @@ fn options() -> Options {
         max_fee: Amount::from_sat(100_000),
         grouping: Grouping::OneTransaction,
         include_small: false,
+        tip_height: None,
     }
 }
 
 /// Script 0 holds two outputs at rest, script 1 one undetermined output, script 2 one output at
-/// rest, script 3 one output exposed on spend.
+/// rest (above the small outputs' threshold), script 3 one output exposed on spend.
 fn wallet_candidates() -> Vec<Candidate> {
     vec![
         candidate("wpkh", 0, 0, 30_000, Level::ExposedAtRest, None),
         candidate("wpkh", 0, 1, 20_000, Level::ExposedAtRest, None),
         candidate("wpkh", 1, 2, 200_000, Level::Undetermined, None),
-        candidate("wpkh", 2, 3, 10_000, Level::ExposedAtRest, None),
+        candidate("wpkh", 2, 3, 12_000, Level::ExposedAtRest, None),
         candidate("wpkh", 3, 4, 500_000, Level::ExposedOnSpend, None),
     ]
 }
@@ -68,16 +69,16 @@ fn passing_exposed_scripts_move_first_by_level_then_value_each_to_a_fresh_destin
     assert_eq!(p.transactions.len(), 1);
     let t = &p.transactions[0];
     let vouts: Vec<u32> = t.inputs.iter().map(|i| i.candidate.outpoint.vout).collect();
-    // Script 0 (50,000 at rest, its two outputs together), script 2 (10,000 at rest), then
-    // script 1 (undetermined).
-    assert_eq!(vouts, [0, 1, 3, 2]);
+    // Script 0 (50,000 at rest, its two outputs together, smallest first), script 2 (12,000 at
+    // rest), then script 1 (undetermined), which pays the fee and so comes last anyway.
+    assert_eq!(vouts, [1, 0, 3, 2]);
     let indexes: Vec<u32> = t.outputs.iter().map(|o| o.index).collect();
     assert_eq!(indexes, [4, 5, 6]);
     for (o, i) in t.outputs.iter().zip(4u32..) {
         assert_eq!(o.script_pubkey, destination().descriptor.at_derivation_index(i).unwrap().script_pubkey());
     }
     let paid: u64 = t.outputs.iter().map(|o| o.value.to_sat()).sum();
-    assert_eq!(paid + t.fee.to_sat(), 260_000);
+    assert_eq!(paid + t.fee.to_sat(), 262_000);
     // The fee comes from the largest output, the undetermined script's.
     assert_eq!(t.outputs[2].value.to_sat(), 200_000 - t.fee.to_sat());
 }
@@ -114,8 +115,17 @@ fn breaking_a_fee_over_the_cap_an_output_below_dust_or_nothing_to_move_is_refuse
         max_fee: Amount::from_sat(10_000_000),
         ..options()
     };
-    let small = vec![candidate("wpkh", 0, 0, 5_000, Level::ExposedAtRest, None)];
-    assert!(matches!(plan(&small, &destination(), &expensive), Err(PlanError::Dust { transaction: 0, .. })));
+    let small = vec![candidate("wpkh", 0, 0, 15_000, Level::ExposedAtRest, None)];
+    assert!(matches!(plan(&small, &destination(), &expensive), Err(PlanError::FeeAboveOutputs { transaction: 0, .. })));
+    // An output below the dust threshold that pays no fee (moved with --include-small).
+    let dusty = vec![
+        candidate("wpkh", 0, 0, 80_000, Level::ExposedAtRest, None),
+        candidate("wpkh", 1, 1, 200, Level::ExposedAtRest, None),
+    ];
+    assert_eq!(
+        plan(&dusty, &destination(), &Options { include_small: true, ..options() }).unwrap_err(),
+        PlanError::Dust { transaction: 0, value: Amount::from_sat(200) }
+    );
     let none = vec![candidate("wpkh", 3, 4, 500_000, Level::ExposedOnSpend, None)];
     assert_eq!(plan(&none, &destination(), &options()).unwrap_err(), PlanError::NothingToMove);
 }

@@ -153,7 +153,9 @@ fn passing_the_outputs_at_rest_move_to_the_first_fresh_destination_and_the_other
     let v = read(&p);
     let t = &v["transactions"][0];
     let moved: Vec<&str> = t["inputs"].as_array().unwrap().iter().map(|i| i["outpoint"].as_str().unwrap()).collect();
-    assert_eq!(moved, [format!("{}:0", txid()), format!("{}:1", txid())]);
+    // The two outputs of one script, smallest first (20,000 then 30,000): the script pays the fee,
+    // which is taken from the end of its largest output (the audit of 2026-12-13, I4).
+    assert_eq!(moved, [format!("{}:1", txid()), format!("{}:0", txid())]);
     assert_eq!(t["outputs"][0]["index"], 1, "the destination's index 0 has history");
     assert_eq!(t["outputs"][0]["script_pubkey"], script(&wpkh(DEST), 1));
     let kept: Vec<(String, String)> = v["kept"]

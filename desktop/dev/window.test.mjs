@@ -39,7 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { args, fileOf } from './serve.mjs';
 import { writeDemo } from './demo.mjs';
 import { ICONS } from '../ui/icons.js';
-import { PUSH_PAGES, count, eventText, utc } from '../ui/app.js';
+import { PUSH_PAGES, count, eventText, planWarning, utc } from '../ui/app.js';
 import { LEVELS, PUBLIC_SERVERS } from '../ui/personal.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -185,6 +185,26 @@ test('DERIVED: the helpers count, date and read every log event; every icon is d
   assert.doesNotMatch(code, /style:|\.style\b|setAttribute\('style'/, 'the CSP allows no style attribute');
   assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML/, 'no text is read as HTML');
   for (const f of ['app.js', 'personal.js', 'app.css', 'index.html']) assert.doesNotMatch(readFileSync(join(UI, f), 'utf8'), new RegExp(String.fromCodePoint(0x2014)), f);
+});
+
+test('INVERSE: every kind of warning a plan carries reads in the custodian window as a titled sentence, and one it does not know is named', () => {
+  // The kinds bmk-plan writes in a plan's warnings (Plan::to_value_with).
+  const lib = readFileSync(join(KIT, 'crates/bmk-plan/src/lib.rs'), 'utf8');
+  const kinds = [...lib.matchAll(/json!\(\{ "([a-z_]+)": \{/g)].map((m) => m[1]).sort();
+  assert.deepEqual(kinds, ['cut_by_weight', 'first_sat_to_fee', 'links_clusters']);
+  const samples = {
+    links_clusters: { transaction: 0, clusters: ['salary', 'savings'] },
+    cut_by_weight: { transactions: [0, 1, 2], max_weight: 400000 },
+    first_sat_to_fee: { transaction: 1, outpoints: ['aa:0'] },
+  };
+  assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 0 to 2: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);
+  assert.deepEqual(planWarning({ first_sat_to_fee: samples.first_sat_to_fee }), ['A first sat goes to the fee', 'Transaction 1: the fee is large enough that the first sat of aa:0 goes to it; an inscription or a rune on that sat would be lost.']);
+  assert.match(planWarning({ links_clusters: samples.links_clusters })[1], /^Transaction 0 spends outputs of salary, savings:/);
+  for (const k of kinds) {
+    const [title, text] = planWarning({ [k]: samples[k] });
+    assert.ok(title && /\.$/.test(text) && !/undefined|\[object/.test(text), k);
+  }
+  assert.match(planWarning({ something_new: {} })[1], /something_new/, 'a kind the window does not know is named, not dropped');
 });
 
 // ---- Migrate a wallet: the window's own commands -------------------------------------------------

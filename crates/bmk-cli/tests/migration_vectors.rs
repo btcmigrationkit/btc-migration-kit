@@ -906,6 +906,34 @@ fn inverse_passing_cases_reach_the_check_after_and_breaking_ones_stop_at_their_s
     assert_eq!(per_cluster["finalized"].as_array().map(Vec::len), Some(2), "two clusters, two transactions");
 }
 
+/// The audit of 2026-12-13 (A1): every planned transaction's lock time was 0. It is now the height of
+/// the facts' tip (300 in every case), as wallets set it, and the plan's context records it; the
+/// finalized transaction keeps it.
+#[test]
+fn derived_every_planned_transaction_s_lock_time_is_the_height_of_the_facts_tip() {
+    let v = committed();
+    let mut planned = 0;
+    for c in v["cases"].as_array().expect("cases") {
+        let Some(text) = c["plan"]["text"].as_str() else { continue };
+        let plan: Value = serde_json::from_str(text).expect("plan");
+        let facts: Value = serde_json::from_str(c["facts"].as_str().expect("facts")).expect("facts");
+        let tip = facts["tip"]["height"].as_u64().expect("a tip height");
+        assert_eq!(plan["context"]["lock_time"], tip, "{}", c["id"]);
+        for (n, t) in plan["transactions"].as_array().expect("transactions").iter().enumerate() {
+            let tx: Transaction =
+                bitcoin::consensus::encode::deserialize_hex(t["unsigned_tx"].as_str().expect("hex")).expect("tx");
+            assert_eq!(u64::from(tx.lock_time.to_consensus_u32()), tip, "{}: tx {n}", c["id"]);
+            planned += 1;
+        }
+        for f in c["finalized"].as_array().into_iter().flatten() {
+            let Some(h) = f["hex"].as_str() else { continue };
+            let tx: Transaction = bitcoin::consensus::encode::deserialize_hex(h).expect("tx");
+            assert_eq!(u64::from(tx.lock_time.to_consensus_u32()), tip, "{}: finalized", c["id"]);
+        }
+    }
+    assert!(planned >= 10, "{planned} planned transactions");
+}
+
 #[test]
 fn derived_each_finalized_transaction_spends_the_planned_inputs_and_pays_the_planned_outputs() {
     let v = committed();

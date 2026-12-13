@@ -61,10 +61,24 @@ complete history: the destination is then checked against the whole chain, with 
 
 What moves and in what order: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output
 of one script together (spending one shows the key of the others). What stays: outputs at
-`EXPOSED_ON_SPEND`, outputs of 1,000 sats or less (they may carry an inscription; `--include-small`
+`EXPOSED_ON_SPEND`, outputs of 10,000 sats or less (they may carry an inscription; `--include-small`
 moves them) and outputs no descriptor derives. Each migrated script gets its own fresh destination
 index, checked in the facts: no history and no published key. The fee is computed on an upper bound
-of the signed weight, and no transaction pays more than `--max-fee`.
+of the signed weight, and no transaction pays more than `--max-fee`. The largest output pays it;
+what that output cannot pay and stay at or above the dust threshold, the next largest pays. The
+outputs that pay come last in the transaction, so that the first sat of each input, where an
+inscription sits, stays in a new output; when the fee is too large for that, `bmk plan` names the
+inputs whose first sat goes to the fee.
+
+A wallet with many addresses may need more than one transaction: one for everything would weigh
+more than the 400,000 weight units a node relays, and no node would take it. The plan then makes
+several, in order, each within that weight, every output of a script in the same one; `bmk plan`
+says how many and why. Sign, finalize and broadcast each one (`tx-0`, `tx-1`, ...); `bmk after`
+checks them all.
+
+Each transaction's lock time is the height of the facts' tip, as Bitcoin Core, Sparrow and Electrum
+set it: the transaction is valid from the next block, and a miner who mines the tip again cannot
+take it with it. The plan's context records it (`lock_time`).
 
 With BIP 329 labels (`--labels labels.jsonl`), a transaction that spends outputs of several labels
 links them: the plan warns, and `--per-cluster` makes one transaction per label instead.
