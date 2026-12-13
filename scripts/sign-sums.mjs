@@ -10,7 +10,8 @@
 // 2. minisign is 2.0 or later (the first to sign with SLH-DSA);
 // 3. the release's SHA256SUMS is downloaded (gh) into a temporary folder and read: one line per file
 //    of the convention at the tag's version, `<sha256>  <name>`, and nothing else;
-// 4. minisign signs it twice, with a trusted comment that names the tag, asking for each key's
+// 4. minisign signs it twice, with the trusted comment "btc-migration-kit X.Y.Z SHA256SUMS, signed
+//    by the maintainer" (the form of 0.1.2's, the first release signed), asking for each key's
 //    password itself (the script never reads, keeps or prints one): with the Ed25519 key in the
 //    legacy format (-l), SHA256SUMS.minisig, which every minisign reads, 0.11 included; with the
 //    SLH-DSA key, SHA256SUMS.minisig2, which minisign 2.0 and later read;
@@ -70,8 +71,11 @@ export const KEYS = [CLASSIC, SLH_DSA];
 /** The first minisign that signs with SLH-DSA. */
 export const MINISIGN_MAJOR = 2;
 
-/** The trusted comment of both signatures: minisign signs it with the file, and prints it on a check. */
-export const trustedComment = (tag) => `btc-migration-kit ${tag} ${SUMS}`;
+/**
+ * The trusted comment of both signatures, for a version (`0.1.2`, without the v of the tag): minisign
+ * signs it with the file, and prints it on a check. The form of 0.1.2's, the first release signed.
+ */
+export const trustedComment = (version) => `btc-migration-kit ${version} ${SUMS}, signed by the maintainer`;
 
 /** The command line, read: { tag, version, secretKeys: { [option]: path }, upload }; throws the usage on anything else. */
 export function parseArgs(argv) {
@@ -169,12 +173,12 @@ export const minisignMajor = (printed) => {
  * The commands, in order: download, then for each key its signature, then for each key its check,
  * then one upload of both. Each is [program, args]. `publicKeys` maps a key's publicKey to its path.
  */
-export function commands({ tag, dir, secretKeys = {}, publicKeys, upload }) {
+export function commands({ tag, version, dir, secretKeys = {}, publicKeys, upload }) {
     const sums = join(dir, SUMS);
     const out = [['gh', ['release', 'download', tag, '--repo', REPO, '--pattern', SUMS, '--dir', dir]]];
     for (const key of KEYS) {
         const secret = secretKeys[key.option];
-        out.push(['minisign', ['-S', ...key.sign, ...(secret ? ['-s', secret] : []), '-m', sums, '-x', join(dir, key.signature), '-t', trustedComment(tag)]]);
+        out.push(['minisign', ['-S', ...key.sign, ...(secret ? ['-s', secret] : []), '-m', sums, '-x', join(dir, key.signature), '-t', trustedComment(version)]]);
     }
     for (const key of KEYS) out.push(['minisign', ['-V', '-p', publicKeys[key.publicKey], '-m', sums, '-x', join(dir, key.signature)]]);
     if (upload) out.push(['gh', ['release', 'upload', tag, ...KEYS.map((key) => join(dir, key.signature)), '--repo', REPO, '--clobber']]);
@@ -244,9 +248,9 @@ export function main(argv, io = {}) {
         for (const [k, key] of KEYS.entries()) {
             const checked = run(...checks[k]);
             if (checked.status !== 0) return fail(`${key.signature} does not verify against ${key.publicKey}: was it made with another key? Nothing is attached`);
-            if (!`${checked.stdout}\n${checked.stderr}`.includes(`Trusted comment: ${trustedComment(args.tag)}`)) return fail(`the trusted comment of ${key.signature} is not "${trustedComment(args.tag)}": nothing is attached`);
+            if (!`${checked.stdout}\n${checked.stderr}`.includes(`Trusted comment: ${trustedComment(args.version)}`)) return fail(`the trusted comment of ${key.signature} is not "${trustedComment(args.version)}": nothing is attached`);
         }
-        const classic = classicSignatureFaults(read(join(dir, CLASSIC.signature)), read(publicKeys[CLASSIC.publicKey]), readBytes(sumsPath), trustedComment(args.tag));
+        const classic = classicSignatureFaults(read(join(dir, CLASSIC.signature)), read(publicKeys[CLASSIC.publicKey]), readBytes(sumsPath), trustedComment(args.version));
         if (classic.length) return fail(`${classic.join('; ')}: nothing is attached`);
         for (const key of KEYS) log(`${key.signature}: signed and checked against ${key.publicKey} (${key.name}, ${publicKeyId(read(publicKeys[key.publicKey]))})`);
         if (!upload) {

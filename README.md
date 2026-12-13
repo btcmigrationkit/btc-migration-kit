@@ -8,8 +8,10 @@ only its window broadcasts one, once the person confirms it, through the server 
 
 Status: version 0.1.2, with its [CHANGELOG.md](CHANGELOG.md): the app and the command line can be
 downloaded for macOS, Windows and Linux ([btcmigrationkit.com/download](https://btcmigrationkit.com/download/),
-[docs/RELEASING.md](docs/RELEASING.md)) or built from source. The files are not signed; the first
-signed, reproducible release is planned ([Checking a download](#checking-a-download)).
+[docs/RELEASING.md](docs/RELEASING.md)) or built from source. The files carry no developer
+certificate's signature yet; from 0.1.2, their `SHA256SUMS` is signed by the maintainer's two keys
+([Checking a download](#checking-a-download)). A release signed with certificates, and reproducible
+builds, are planned.
 
 ## What it does today
 
@@ -314,8 +316,8 @@ The files of a release ([docs/RELEASING.md](docs/RELEASING.md)) can be checked t
   ```
 
   says whether that file was built by this repository's workflow, and from which commit.
-* **The maintainer's two signatures of `SHA256SUMS`**, once the release carries them, with the
-  two keys of [keys/](keys/README.md): the Ed25519 one, `SHA256SUMS.minisig`, with any minisign,
+* **The maintainer's two signatures of `SHA256SUMS`**, from 0.1.2 (the first release signed), with
+  the two keys of [keys/](keys/README.md): the Ed25519 one, `SHA256SUMS.minisig`, with any minisign,
   `minisign -Vm SHA256SUMS -p minisign.pub` (the key of `keys/minisign.pub`, `9B21A5EE7AD201FF`);
   the SLH-DSA one (hash-based signatures), `SHA256SUMS.minisig2`, with minisign 2.0 or later,
   `minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub` (the key of

@@ -9,9 +9,10 @@
   signatures, `3122616FB16070E1` (`keys/minisign2.pub`). `scripts/sign-sums.mjs` signs a release's
   `SHA256SUMS` with both, `SHA256SUMS.minisig` in minisign's legacy format, which every minisign
   reads, and `SHA256SUMS.minisig2`, which minisign 2.0 and later read; it checks each against its
-  key, the classic one once more as minisign 0.11 does, and attaches both or neither. minisign asks
-  for each password; the script never sees one. The release workflow takes both signatures off when
-  it writes the sums again.
+  key, the classic one once more as minisign 0.11 does, and attaches both or neither, with the
+  trusted comment `btc-migration-kit X.Y.Z SHA256SUMS, signed by the maintainer`. minisign asks for
+  each password; the script never sees one. 0.1.2 is the first release signed (by hand, in that
+  form). The release workflow takes both signatures off when it writes the sums again.
 
 ## 0.1.2 (2026-12-13)
 

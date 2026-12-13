@@ -4,7 +4,8 @@
 // proof runs the real minisign 2 where it is installed, with keys made for it and thrown away.
 //
 //   PASSING   the sums of 0.1.1 as published are read without a fault; the two keys the repository
-//             publishes are read as their kinds; with both committed, the script downloads, signs
+//             publishes are read as their kinds; the classic signature of 0.1.2, the first release
+//             signed, is read as minisign 0.11 reads it, with the comment the script writes; with both committed, the script downloads, signs
 //             with the Ed25519 key (classic format) then the SLH-DSA key, checks each, checks the
 //             classic one as minisign 0.11 does, then attaches both at once; a classic signature made
 //             as minisign 0.11 makes it is accepted; the real minisign 2 gives what the script expects;
@@ -46,6 +47,21 @@ dfe855fe171744b3d2b24435190d4767aaaea05345ffbb2eef750b2bf619ea7a  btc-migration-
 2ddb6c32dc1c6dc5affb4dbf8fe8e4137e6c911cf78d52f22f04a197095ec089  bmk-0.1.1-x86_64-unknown-linux-gnu.tar.gz
 e058f7baaca2c542cf822cca0870d949ba98f9c9d6439a8c6bc59bf7dcb7d2c7  bmk-0.1.1-x86_64-pc-windows-msvc.zip
 `;
+/** SHA256SUMS of the release 0.1.2, the first signed, and its classic signature, as attached to the release. */
+const SUMS_012 = `3af92dca3c0b8f5347a2f59c83e010d86614a9e99fa71ea651789e1758ba6e58  btc-migration-kit_0.1.2_macos_universal.dmg
+4f84f6a959d9c6b0cd28a6a915322d41e33f6e18ce5c5256c4e0182a4e8916ce  btc-migration-kit_0.1.2_windows_x64-setup.exe
+eaccfda2ff97c0818c4827b69421a8f56efc4a30244be4e8ff62a6dbdcd819da  btc-migration-kit_0.1.2_linux_amd64.AppImage
+56bf50cb70de0ce289da6825dfe668154ed016c091210361ae968460a2dddf2b  btc-migration-kit_0.1.2_linux_amd64.deb
+79ec407c1f0a31dfdd2db15e840450d32fea39c12019af86c94b398537175fdf  bmk-0.1.2-aarch64-apple-darwin.tar.gz
+72fb220c9e2b92e55c97944a3be0496858f326f97b556c9056ed1549dcc2ad7a  bmk-0.1.2-x86_64-apple-darwin.tar.gz
+1c4a25d60b2df4058b1220264aab676cd80f0484d393500b3edf0cc496512900  bmk-0.1.2-x86_64-unknown-linux-gnu.tar.gz
+c32c72fec137e85e5c30807f816208a1f1e6d5f36802540496327971bc480af7  bmk-0.1.2-x86_64-pc-windows-msvc.zip
+`;
+const SIGNATURE_012 = `untrusted comment: signature from minisign secret key
+RWT/AdJ67qUhm+lx/jMeB2Hj9VUSKZdol4WzOjLhED3zfYpREAh/Ln19+j3NaiohFxiPybeRMxZ5uiioh9mlgCz/9CvwAMlFUAw=
+trusted comment: btc-migration-kit 0.1.2 SHA256SUMS, signed by the maintainer
+EaEM8ONzqDUIvyYM3fbBLzQ9yQZSrHOaRxLZV0m0y221ESMh733L3+XniucXEtNnc9zAG+Mi7aaNQfplDuGXBQ==
+`;
 const DIR = '/tmp/sign-sums-test';
 /** The two maintainer keys, as the repository publishes them. */
 const PUBLISHED = { classic: ['9B21A5EE7AD201FF', 'RWT/AdJ67qUhm0xBYJq26xuaUghOyF8ECdedCD3XwX0YSh6zF8l98h7j'], slh: ['3122616FB16070E1', 'U0zhcGCxb2EiMao8mdrKKUKdVSLf979E0eqCZqhwZ52mMeCWRoYLnxb0'] };
@@ -72,10 +88,10 @@ function classicSign(key, data, comment, algorithm = 'Ed') {
 
 const ED = edKey();
 const SLH = slhKey();
-const SIGNATURE_011 = classicSign(ED, Buffer.from(SUMS_011), trustedComment('v0.1.1'));
+const SIGNATURE_011 = classicSign(ED, Buffer.from(SUMS_011), trustedComment('0.1.1'));
 
 /** A machine for main(): records each program run, answers as gh and minisign 2 would, reads `files`. */
-function machine({ files = {}, missing = [], fail = {}, tracked = () => true, comment = trustedComment('v0.1.1'), version = 'minisign 2.0.1\n' } = {}) {
+function machine({ files = {}, missing = [], fail = {}, tracked = () => true, comment = trustedComment('0.1.1'), version = 'minisign 2.0.1\n' } = {}) {
     const calls = [];
     const errors = [];
     const logs = [];
@@ -143,16 +159,25 @@ test('PASSING: with both keys committed, the script downloads the sums, signs th
     assert.equal(main(['v0.1.1', '--secret-key', '/Volumes/OFFLINE/ed25519.key', '--secret-key2', '/Volumes/OFFLINE/slh-dsa.key'], io), 0, errors.join('\n'));
     assert.deepEqual(calls.map((c) => c.what), ['minisign -v', 'gh release download', ...SIGNING, 'minisign -V SHA256SUMS.minisig', 'minisign -V SHA256SUMS.minisig2', 'gh release upload']);
     assert.deepEqual(calls[1].args, ['release', 'download', 'v0.1.1', '--repo', REPO, '--pattern', 'SHA256SUMS', '--dir', DIR]);
-    const comment = ['-t', 'btc-migration-kit v0.1.1 SHA256SUMS'];
+    const comment = ['-t', 'btc-migration-kit 0.1.1 SHA256SUMS, signed by the maintainer'];
     assert.deepEqual(calls[2].args, ['-S', '-l', '-s', '/Volumes/OFFLINE/ed25519.key', '-m', join(DIR, 'SHA256SUMS'), '-x', join(DIR, 'SHA256SUMS.minisig'), ...comment]);
     assert.deepEqual(calls[3].args, ['-S', '-s', '/Volumes/OFFLINE/slh-dsa.key', '-m', join(DIR, 'SHA256SUMS'), '-x', join(DIR, 'SHA256SUMS.minisig2'), ...comment]);
     assert.deepEqual(calls[6].args, ['release', 'upload', 'v0.1.1', join(DIR, 'SHA256SUMS.minisig'), join(DIR, 'SHA256SUMS.minisig2'), '--repo', REPO, '--clobber']);
 });
 
+test('PASSING: the classic signature the maintainer attached to 0.1.2, the first release signed, is read as minisign 0.11 reads it, by keys/minisign.pub, with the comment the script writes', () => {
+    const key = readFileSync(join(ROOT, CLASSIC.publicKey), 'utf8');
+    assert.deepEqual(sumsFaults(SUMS_012, '0.1.2'), []);
+    assert.deepEqual(classicSignatureFaults(SIGNATURE_012, key, Buffer.from(SUMS_012), trustedComment('0.1.2')), []);
+    assert.equal(SIGNATURE_012.length, 322);
+    // One byte of the sums changed, and it no longer verifies.
+    assert.match(classicSignatureFaults(SIGNATURE_012, key, Buffer.from(SUMS_012.replace('3af9', '3af8')), trustedComment('0.1.2')).join(), /does not verify/);
+});
+
 test('PASSING: a classic signature made as minisign 0.11 makes it, of the file (Ed) or of its BLAKE2b-512 (ED), is accepted', () => {
     const data = Buffer.from(SUMS_011);
     for (const algorithm of ['Ed', 'ED']) {
-        assert.deepEqual(classicSignatureFaults(classicSign(ED, data, trustedComment('v0.1.1'), algorithm), ED.text, data, trustedComment('v0.1.1')), [], algorithm);
+        assert.deepEqual(classicSignatureFaults(classicSign(ED, data, trustedComment('0.1.1'), algorithm), ED.text, data, trustedComment('0.1.1')), [], algorithm);
     }
 });
 
@@ -186,10 +211,10 @@ test('PASSING: with the real minisign 2, keys made for the test and thrown away,
         assert.deepEqual(uploads, [], 'nothing sent');
         const classic = readFileSync(join(work, 'dir', 'SHA256SUMS.minisig'), 'utf8');
         assert.equal(Buffer.from(classic.split('\n')[1], 'base64').subarray(0, 2).toString('latin1'), 'Ed', 'the legacy format, which every minisign reads');
-        assert.deepEqual(classicSignatureFaults(classic, readFileSync(join(work, 'keys', 'minisign.pub'), 'utf8'), Buffer.from(SUMS_011), trustedComment('v0.1.1')), []);
+        assert.deepEqual(classicSignatureFaults(classic, readFileSync(join(work, 'keys', 'minisign.pub'), 'utf8'), Buffer.from(SUMS_011), trustedComment('0.1.1')), []);
         const slh = spawnSync('minisign', ['-Vm', join(work, 'dir', 'SHA256SUMS'), '-x', join(work, 'dir', 'SHA256SUMS.minisig2'), '-p', join(work, 'keys', 'minisign2.pub')], { encoding: 'utf8' });
         assert.equal(slh.status, 0, slh.stderr);
-        assert.match(slh.stdout, /Trusted comment: btc-migration-kit v0\.1\.1 SHA256SUMS/);
+        assert.match(slh.stdout, /Trusted comment: btc-migration-kit 0\.1\.1 SHA256SUMS, signed by the maintainer/);
         // The check a person makes, with the default name of each signature for its key.
         const plain = spawnSync('minisign', ['-Vm', join(work, 'dir', 'SHA256SUMS'), '-p', join(work, 'keys', 'minisign.pub')], { encoding: 'utf8' });
         assert.equal(plain.status, 0, plain.stderr);
@@ -239,7 +264,7 @@ test('BREAKING: sums of another release, with a file missing, one added, one twi
         ['v0.1.1', SUMS_011.trimEnd(), /does not end with a new line/],
     ];
     for (const [tag, sums, message] of cases) {
-        const { io, calls, errors } = machine({ files: { [join(DIR, 'SHA256SUMS')]: sums }, comment: trustedComment(tag) });
+        const { io, calls, errors } = machine({ files: { [join(DIR, 'SHA256SUMS')]: sums }, comment: trustedComment(tag.slice(1)) });
         assert.equal(main([tag], io), 1, String(message));
         assert.match(errors.join('\n'), message);
         assert.ok(!calls.some((c) => c.what.startsWith('minisign -S')), `${message}: not signed`);
@@ -251,7 +276,7 @@ test('BREAKING: an SLH-DSA signature without the classic one is never attached: 
     const data = Buffer.from(SUMS_011);
     const sigAt = join(DIR, CLASSIC.signature);
     // What minisign 2 writes with an SLH-DSA key, and a classic file whose signature is not Ed or ED.
-    const slhSignature = `untrusted comment: signature from minisign2 secret key\n${Buffer.concat([Buffer.from('SL'), ED.id, randomBytes(7856)]).toString('base64')}\ntrusted comment: ${trustedComment('v0.1.1')}\n`;
+    const slhSignature = `untrusted comment: signature from minisign2 secret key\n${Buffer.concat([Buffer.from('SL'), ED.id, randomBytes(7856)]).toString('base64')}\ntrusted comment: ${trustedComment('0.1.1')}\n`;
     const lines = SIGNATURE_011.split('\n');
     const notEd = [lines[0], Buffer.concat([Buffer.from('SL'), ED.id, randomBytes(64)]).toString('base64'), ...lines.slice(2)].join('\n');
     const cases = [
@@ -259,10 +284,10 @@ test('BREAKING: an SLH-DSA signature without the classic one is never attached: 
         [{ fail: { 'minisign -V SHA256SUMS.minisig': true } }, /SHA256SUMS\.minisig does not verify against keys\/minisign\.pub: was it made with another key\? Nothing is attached/],
         [{ files: { [sigAt]: slhSignature } }, /SHA256SUMS\.minisig is not a signature in minisign's classic format/],
         [{ files: { [sigAt]: notEd } }, /SHA256SUMS\.minisig is not in minisign's classic format \(Ed or ED, then the key id and 64 bytes\): minisign 0\.11 cannot read it/],
-        [{ files: { [sigAt]: classicSign(other, data, trustedComment('v0.1.1')) } }, /SHA256SUMS\.minisig is signed by the key [0-9A-F]{16}, not by keys\/minisign\.pub/],
-        [{ files: { [sigAt]: classicSign(ED, Buffer.from(SUMS_011.replace('d755', 'e755')), trustedComment('v0.1.1')) } }, /SHA256SUMS\.minisig does not verify against keys\/minisign\.pub for these sums/],
-        [{ files: { [sigAt]: classicSign(ED, data, trustedComment('v0.1.0')) } }, /the trusted comment of SHA256SUMS\.minisig is "btc-migration-kit v0\.1\.0 SHA256SUMS", not "btc-migration-kit v0\.1\.1 SHA256SUMS"/],
-        [{ files: { [sigAt]: SIGNATURE_011.replace('trusted comment: btc-migration-kit v0.1.1', 'trusted comment: btc-migration-kit v9.9.9') } }, /the trusted comment of SHA256SUMS\.minisig is not the one its key signed/],
+        [{ files: { [sigAt]: classicSign(other, data, trustedComment('0.1.1')) } }, /SHA256SUMS\.minisig is signed by the key [0-9A-F]{16}, not by keys\/minisign\.pub/],
+        [{ files: { [sigAt]: classicSign(ED, Buffer.from(SUMS_011.replace('d755', 'e755')), trustedComment('0.1.1')) } }, /SHA256SUMS\.minisig does not verify against keys\/minisign\.pub for these sums/],
+        [{ files: { [sigAt]: classicSign(ED, data, trustedComment('0.1.0')) } }, /the trusted comment of SHA256SUMS\.minisig is "btc-migration-kit 0\.1\.0 SHA256SUMS, signed by the maintainer", not "btc-migration-kit 0\.1\.1 SHA256SUMS, signed by the maintainer"/],
+        [{ files: { [sigAt]: SIGNATURE_011.replace('trusted comment: btc-migration-kit 0.1.1', 'trusted comment: btc-migration-kit 9.9.9') } }, /the trusted comment of SHA256SUMS\.minisig is not the one its key signed/],
     ];
     for (const [setup, message] of cases) {
         const { io, calls, errors } = machine(setup);
@@ -280,7 +305,7 @@ test('BREAKING: the SLH-DSA signature failing to sign, to verify or naming anoth
     for (const [setup, message] of [
         [{ fail: { 'minisign -S SHA256SUMS.minisig2': true } }, /minisign did not sign with the SLH-DSA key/],
         [{ fail: { 'minisign -V SHA256SUMS.minisig2': true } }, /SHA256SUMS\.minisig2 does not verify against keys\/minisign2\.pub/],
-        [{ comment: trustedComment('v0.1.0') }, /the trusted comment of SHA256SUMS\.minisig is not "btc-migration-kit v0\.1\.1 SHA256SUMS"/],
+        [{ comment: trustedComment('0.1.0') }, /the trusted comment of SHA256SUMS\.minisig is not "btc-migration-kit 0\.1\.1 SHA256SUMS, signed by the maintainer"/],
         [{ fail: { 'gh release upload': true } }, /SHA256SUMS\.minisig and SHA256SUMS\.minisig2 could not be attached/],
     ]) {
         const { io, calls, errors } = machine(setup);
@@ -314,7 +339,7 @@ test('NEUTRAL: --no-upload signs and checks and attaches nothing; each secret ke
     assert.match(logs.at(-1), /^--no-upload: .*SHA256SUMS\.minisig and .*SHA256SUMS\.minisig2 are left for you, not attached$/);
     // The sums are passed to minisign by their path, never written by the script.
     assert.ok(calls.every((c) => !c.args.some((a) => a.includes(SUMS_011.slice(0, 64)))));
-    const plain = commands({ tag: 'v0.1.1', dir: DIR, publicKeys: { [CLASSIC.publicKey]: 'k1', [SLH_DSA.publicKey]: 'k2' }, upload: true });
+    const plain = commands({ tag: 'v0.1.1', version: '0.1.1', dir: DIR, publicKeys: { [CLASSIC.publicKey]: 'k1', [SLH_DSA.publicKey]: 'k2' }, upload: true });
     for (const [, args] of plain.filter(([p, a]) => p === 'minisign' && a[0] === '-S')) assert.ok(!args.includes('-s'), 'minisign signs with its own default key');
     assert.deepEqual(parseArgs(['v1.20.300']), { tag: 'v1.20.300', version: '1.20.300', secretKeys: {}, upload: true });
 });
@@ -333,7 +358,7 @@ test('NEUTRAL: the passwords stay between minisign and the terminal: only the tw
 
 test('INVERSE: what each key signs is checked back with the published key of the same kind, on the same sums and the same signature file; the workflow takes both off when it writes the sums again', () => {
     const publicKeys = { [CLASSIC.publicKey]: join(ROOT, CLASSIC.publicKey), [SLH_DSA.publicKey]: join(ROOT, SLH_DSA.publicKey) };
-    const all = commands({ tag: 'v0.1.1', dir: DIR, publicKeys, upload: true });
+    const all = commands({ tag: 'v0.1.1', version: '0.1.1', dir: DIR, publicKeys, upload: true });
     const after = (args, flag) => args[args.indexOf(flag) + 1];
     for (const [k, key] of KEYS.entries()) {
         const [, sign] = all[1 + k];
@@ -353,10 +378,10 @@ test('INVERSE: what each key signs is checked back with the published key of the
 
 test('INVERSE: a classic signature verifies with the key that made it and with no other; made then checked, the sums and the comment come back as they were', () => {
     const data = Buffer.from(SUMS_011);
-    const signed = classicSign(ED, data, trustedComment('v0.1.2'));
-    assert.deepEqual(classicSignatureFaults(signed, ED.text, data, trustedComment('v0.1.2')), []);
-    assert.match(classicSignatureFaults(signed, edKey().text, data, trustedComment('v0.1.2')).join(), /is signed by the key/);
-    assert.equal(signed.split('\n')[2], 'trusted comment: btc-migration-kit v0.1.2 SHA256SUMS');
+    const signed = classicSign(ED, data, trustedComment('0.1.2'));
+    assert.deepEqual(classicSignatureFaults(signed, ED.text, data, trustedComment('0.1.2')), []);
+    assert.match(classicSignatureFaults(signed, edKey().text, data, trustedComment('0.1.2')).join(), /is signed by the key/);
+    assert.equal(signed.split('\n')[2], 'trusted comment: btc-migration-kit 0.1.2 SHA256SUMS, signed by the maintainer');
     assert.equal(keyId(Buffer.from(signed.split('\n')[1], 'base64').subarray(2, 10)), publicKeyId(ED.text));
 });
 
@@ -374,7 +399,7 @@ test('DERIVED: the names the script accepts are those the release workflow sums 
     accepted('0.1.1');
     accepted('10.20.30');
     assert.equal(`https://github.com/${REPO}`, SITE_REPO);
-    assert.equal(trustedComment('v0.1.1'), 'btc-migration-kit v0.1.1 SHA256SUMS');
+    assert.equal(trustedComment('0.1.1'), 'btc-migration-kit 0.1.1 SHA256SUMS, signed by the maintainer');
     assert.deepEqual(KEYS.map((k) => [k.publicKey, k.signature, k.name]), [['keys/minisign.pub', 'SHA256SUMS.minisig', 'Ed25519'], ['keys/minisign2.pub', 'SHA256SUMS.minisig2', 'SLH-DSA']]);
 });
 

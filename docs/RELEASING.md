@@ -33,8 +33,8 @@ Two more things come with a release:
   in which run;
 * **`SHA256SUMS.minisig` and `SHA256SUMS.minisig2`**, the maintainer's two minisign signatures of
   `SHA256SUMS`, one with an Ed25519 key and one with an SLH-DSA key (hash-based signatures), made on
-  the maintainer's own machine once the release is published ([keys/](../keys/README.md)); a release
-  has them once the maintainer has run `scripts/sign-sums.mjs` on it.
+  the maintainer's own machine once the release is published ([keys/](../keys/README.md)); 0.1.2 is
+  the first release that has them.
 
 ## How a release is made
 
@@ -302,8 +302,9 @@ U0zhcGCxb2EiMao8mdrKKUKdVSLf979E0eqCZqhwZ52mMeCWRoYLnxb0
    minisign's defaults: `~/.minisign/minisign.key` and `~/.minisign/minisign2.key`). The script
    refuses unless both public keys are committed and of their kind. It downloads the release's
    `SHA256SUMS`, refuses it unless it lists exactly the files of the convention at that version,
-   then signs it twice with a trusted comment that names the tag, minisign asking for each key's
-   password in turn (the script never reads, keeps or prints a password): with the Ed25519 key in
+   then signs it twice with the trusted comment `btc-migration-kit X.Y.Z SHA256SUMS, signed by the
+   maintainer` (the form of 0.1.2's), minisign asking for each key's password in turn (the script
+   never reads, keeps or prints a password): with the Ed25519 key in
    the legacy format (`minisign -S -l`), which every minisign reads, and with the SLH-DSA key. It
    checks each signature against its key with minisign, checks `SHA256SUMS.minisig` once more as
    minisign 0.11 does (its format, its key, the sums, the trusted comment, with Node's own Ed25519),
@@ -330,7 +331,7 @@ signatures off: sign again after it.
    `--signer-workflow btcmigrationkit/btc-migration-kit/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z`.
    The same command checks `SHA256SUMS` and each of the other files.
 3. **The maintainer's signatures of `SHA256SUMS`**, with minisign and the keys of
-   [keys/](../keys/README.md) (written out above), once the release carries them. In the folder of
+   [keys/](../keys/README.md) (written out above), from 0.1.2, the first release signed. In the folder of
    `SHA256SUMS`, `SHA256SUMS.minisig` and `minisign.pub`, any minisign checks the Ed25519 signature:
 
    ```
@@ -343,8 +344,9 @@ signatures off: sign again after it.
    minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub
    ```
 
-   Each prints `Trusted comment: btc-migration-kit vX.Y.Z SHA256SUMS`: the tag must be the version
-   downloaded. Either signature checked is enough; then step 1 ties each file to the signed sums.
+   Each prints `Trusted comment: btc-migration-kit X.Y.Z SHA256SUMS, signed by the maintainer`: X.Y.Z
+   must be the version downloaded. Either signature checked is enough; then step 1 ties each file to
+   the signed sums.
 4. **The code signature**, once a release is signed: on macOS, `spctl --assess --type open
    --context context:primary-signature -v` on the `.dmg`, or `spctl --assess -v` on the app; on
    Windows, the installer's Properties, Digital Signatures, or `Get-AuthenticodeSignature` in
@@ -361,11 +363,10 @@ For more, build the same version from its tag.
 * **Reproducible builds.** Two builds of the same commit are not yet proven to give the same bytes;
   the files are the ones GitHub's runners built, and `SHA256SUMS` only lets a person check that
   what they downloaded is what was attached.
-* **A signed `SHA256SUMS` on every release.** The two keys exist and `scripts/sign-sums.mjs` signs
-  with them, but a release carries the signatures only once the maintainer has run it on that
-  release: until then, its sums are attached by the same workflow and catch a damaged download, not
-  a replaced release; the attestations of the releases after 0.1.1 add a check that GitHub's
-  workflow of this repository built them.
+* **A signed `SHA256SUMS` on the releases before 0.1.2.** 0.1.0 and 0.1.1 have only their sums,
+  attached by the workflow that built them: they catch a damaged download, not a replaced release.
+  From 0.1.2, the maintainer's two signatures cover the sums; a release made by the workflow carries
+  them once the maintainer has run `scripts/sign-sums.mjs` on it.
 
 ## The first launch
 

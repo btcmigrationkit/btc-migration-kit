@@ -21,5 +21,7 @@ The keys are also written out in [docs/RELEASING.md](../docs/RELEASING.md) and i
 of three files. How the keys were made, how a release's sums are signed and how a download is checked:
 [docs/RELEASING.md](../docs/RELEASING.md); the rules: [CODE-SIGNING-POLICY.md](../CODE-SIGNING-POLICY.md).
 
-No release carries the two signatures until the maintainer has run the script on it: a release
-without them has only its `SHA256SUMS` and the attestations of its files.
+0.1.2 is the first release signed: its `SHA256SUMS.minisig` and `SHA256SUMS.minisig2` carry the
+trusted comment `btc-migration-kit 0.1.2 SHA256SUMS, signed by the maintainer`, the form the script
+writes for every later release. The releases before it, 0.1.0 and 0.1.1, have only their
+`SHA256SUMS`.
