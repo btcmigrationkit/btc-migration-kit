@@ -1,7 +1,7 @@
 [package]
 name = "bmk-desktop"
 description = "The window of the migration kit: a person's migration of a wallet and the custodian mode, the window of desktop/ui, the kit's local API in the same process. Holds no key; connects only to the server a person chooses for the facts of their wallet."
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"

@@ -11,12 +11,12 @@
     "wasmOpt": "wasm-opt version 117 (version_117)",
     "clang": "clang version 23.1.2 (https://github.com/llvm/llvm-project 85ac560262434c9ccfc0c183ec22d4138ed647fb)"
   },
-  "cargo_lock_sha256": "e217471e18d825d766c42422e857078f09a22d5a75e1a63a5dd687dbdfe87ce0",
+  "cargo_lock_sha256": "d57c7cc8b530875edad4b3d29f0f190a665cedb356526bfeabd1463da7ecc822",
   "artifacts": [
     {
       "file": "bmk_wasm_bg.wasm",
-      "bytes": 715003,
-      "sha256": "08882250094fd31687f500c6ef74527b9f416252dac8424fdf5821cd9d78c990"
+      "bytes": 714902,
+      "sha256": "c981e95b62911c8298d4493f7cde0899e58d6afa8da7c2c6d6e3d798e58a1fd9"
     },
     {
       "file": "bmk_wasm.js",

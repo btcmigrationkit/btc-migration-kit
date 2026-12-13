@@ -1,6 +1,6 @@
 {
   "name": "@btcmigrationkit/wasm",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "The BIP 362 exposure classification of btc-migration-kit as a WebAssembly module: an address list scanned against a chain facts document, the report byte for byte the one the bmk command writes. It opens no connection.",
   "keywords": [
     "bitcoin",

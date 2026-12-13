@@ -1,7 +1,8 @@
 # Threat model
 
-Version covered: 0.1.1, the second release: the exposure scanner, the sources of chain facts, the
-migration, the custodian mode, the local API, the kit's window and the address-check page.
+Version covered: 0.1.2, not released yet (0.1.1 is the second release): the exposure scanner, the
+sources of chain facts, the migration, the custodian mode, the local API, the kit's window and the
+address-check page.
 This document is revised with every version.
 
 ## What the tool does
