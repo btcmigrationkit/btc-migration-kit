@@ -48,6 +48,18 @@
 //            the code only; its title and description stay within bounds; the manifest hashes its
 //            pictures.
 //
+// Its link to SHA256SUMS (0.1.1 said "Download SHA256SUMS" and linked only the release's page):
+//
+//   PASSING  the page links the sums of its release, once, where it says to download them, before
+//            the commands that read them, in the sixteen languages;
+//   BREAKING  a page without that link, as 0.1.1 was, or with the sums of another version or of the
+//            latest release, is refused;
+//   NEUTRAL   the eight files' buttons and names, the links to the release's page and the commands
+//            stay as they were;
+//   INVERSE  from the link back to the file: the sums the release workflow writes over the eight
+//            files the page offers, the same link in every language;
+//   DERIVED   every file the page offers, the sums included, has its own link at the page's version.
+//
 // The exposure counters (web/census.mjs, web/data/exposure-census.json), on the home page and the
 // download page:
 //
@@ -86,7 +98,7 @@ import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
-import { LUCIDE } from './icons.js';
+import { LUCIDE, iconSvg } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
 import { CANDIDATES, EXCLUDED, ORIGIN, asBrowser, judge } from './servers.mjs';
 import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
@@ -1037,7 +1049,7 @@ test('DERIVED: the version the page offers is not older than the kit\'s; its lin
   assert.ok(compareVersions(RELEASE.version, kit) >= 0, `the page offers ${RELEASE.version}, the kit is ${kit}`);
   assert.equal(compareVersions('0.1.10', '0.1.9') > 0, true);
   assert.equal(compareVersions('0.1.1', '0.1.1'), 0);
-  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, loadCensus().source.url, ...offeredFiles().filter((f) => f !== SUMS).map((f) => releaseUrl(f))]);
+  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, loadCensus().source.url, ...offeredFiles().map((f) => releaseUrl(f))]);
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
@@ -1059,6 +1071,107 @@ test('DERIVED: the version the page offers is not older than the kit\'s; its lin
     assert.deepEqual([listed.bytes, listed.sha256], [bytes.length, createHash('sha256').update(bytes).digest('hex')], s.file);
   }
   for (const lang of LANGUAGES) assert.ok(manifest.files.some((f) => f.path === `${downloadPath(lang)}index.html`), lang);
+});
+
+// ---- The sums: the page says to download SHA256SUMS, and links the file itself.
+
+/** The links of a page to a file named SHA256SUMS. */
+const sumsLinks = (html) => attr(html, /<a [^>]*?href="([^"]+)"/g).map(unescaped).filter((h) => /\/SHA256SUMS$/.test(h));
+/** What is wrong with a download page's link to the sums of `version`: none, several, another version's. */
+function sumsFaults(html, version = RELEASE.version) {
+  const want = releaseUrl(SUMS, version);
+  const links = sumsLinks(html);
+  const faults = links.filter((h) => h !== want).map((h) => `links ${h}, not the sums of ${version}`);
+  const n = links.filter((h) => h === want).length;
+  if (n === 0) faults.push(`no link to ${want}`);
+  if (n > 1) faults.push(`${want} linked ${n} times`);
+  return faults;
+}
+/** The section of a download page that says how to check a file. */
+const verifyOf = (html) => html.match(/<section class="dl-sec" id="verify"[\s\S]*?<\/section>/)[0];
+/** The button to the sums, as a language writes it: the files' word for a download, the file named. */
+const sumsButton = (lang) => `<a class="btn btn-secondary btn-sm sums-get" href="${releaseUrl(SUMS)}">${iconSvg('download', 15)} <span>${escaped(load(lang).download.get).replace('{kind}', `<bdi>${SUMS}</bdi>`)}</span></a>`;
+
+test('PASSING: the download page links SHA256SUMS of its release, once, where it says to download it and before the commands that read it, in the sixteen languages', () => {
+  for (const lang of LANGUAGES) {
+    const html = downloadPage(lang);
+    const d = load(lang).download;
+    assert.deepEqual(sumsFaults(html), [], lang);
+    assert.deepEqual(sumsLinks(html), [`${REPO}/releases/download/v${RELEASE.version}/SHA256SUMS`], lang);
+    const verify = verifyOf(html);
+    const button = sumsButton(lang);
+    assert.ok(verify.includes(`<p class="dl-sums">${button}</p>`), lang);
+    assert.ok(d.verify_text.includes(SUMS), `${lang}: the text names the file`);
+    const [said, link, commands] = [verify.indexOf(shown(d.verify_text)), verify.indexOf(button), verify.indexOf('<div class="cmd-cards">')];
+    assert.ok(said > 0 && said < link && link < commands, `${lang}: the text, the link, then the commands`);
+  }
+});
+
+test('BREAKING: a download page without its link to SHA256SUMS, as 0.1.1 was, or with the sums of another version or of the latest release, is refused', () => {
+  const html = downloadPage('en');
+  const want = releaseUrl(SUMS);
+  // 0.1.1: the text said to download SHA256SUMS, and only the release's page was linked.
+  const before = html.replace(/<p class="dl-sums">[\s\S]*?<\/p>\n/, '');
+  assert.notEqual(before, html);
+  assert.ok(before.includes(`href="${LATEST}"`) && verifyOf(before).includes('Download SHA256SUMS into the folder of your file'));
+  assert.deepEqual(sumsFaults(before), [`no link to ${want}`]);
+  const older = releaseUrl(SUMS, '0.1.0');
+  assert.deepEqual(sumsFaults(html.replace(`href="${want}"`, `href="${older}"`)), [`links ${older}, not the sums of ${RELEASE.version}`, `no link to ${want}`]);
+  const latest = `${REPO}/releases/latest/download/SHA256SUMS`;
+  assert.deepEqual(sumsFaults(html.replace(`href="${want}"`, `href="${latest}"`)), [`links ${latest}, not the sums of ${RELEASE.version}`, `no link to ${want}`]);
+  assert.deepEqual(sumsFaults(`${html}<a href="${want}">SHA256SUMS</a>`), [`${want} linked 2 times`]);
+  // Near misses of the name are not the sums, and another version names other sums.
+  for (const near of ['SHA256SUMS.txt', 'sha256sums', 'SHA256SUMS.asc']) assert.ok(CONVENTION.every((re) => !re.test(near)) && !/\/SHA256SUMS$/.test(releaseUrl(near)), near);
+  assert.notEqual(releaseUrl(SUMS, '0.1.2'), want);
+});
+
+test('NEUTRAL: with the link to the sums, the eight files\' buttons and names, the links to the release\'s page and the commands stay as they were', () => {
+  for (const lang of LANGUAGES) {
+    const html = downloadPage(lang);
+    assert.deepEqual(attr(html, /<a class="btn btn-secondary os-get" href="([^"]+)">/g), appFiles().flatMap((s) => s.files.map((f) => releaseUrl(f.file))), lang);
+    assert.deepEqual(attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g), cliFiles().map((x) => releaseUrl(x.file)), lang);
+    assert.deepEqual(attr(html, /<code class="os-file">([^<]+)<\/code>/g), offeredFiles().filter((f) => f !== SUMS), lang);
+    // Every file of the version, and the notes, still at the release's page.
+    assert.equal(attr(html, /<a [^>]*?href="([^"]+)"/g).filter((h) => h === LATEST).length, 2, lang);
+    const cmds = attr(verifyOf(html), /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...linuxCommands()], lang);
+  }
+  // The script that puts the visitor's system first marks the systems' buttons only, never the sums'.
+  const html = downloadPage('en');
+  const cards = html.match(/<li class="os" data-os="[a-z]+">[\s\S]*?<\/ul><\/li>/g).join('');
+  assert.ok(!cards.includes('sums-get') && !verifyOf(html).includes('os-get'));
+  const doc = fakeDocument(html);
+  assert.ok(markSystem(doc, 'macos'));
+  assert.equal(doc.cards.flatMap((c) => c.buttons).length, 4);
+});
+
+test('INVERSE: from the link back to the file: the sums the page links are those the release workflow writes over the eight files the page offers, the same link in every language', () => {
+  const workflow = readFileSync(join(KIT_DIR, '.github', 'workflows', 'release.yml'), 'utf8');
+  assert.match(workflow, /sha256sum \$EXPECTED > SHA256SUMS\n/);
+  assert.match(workflow, /gh release upload "\$TAG" SHA256SUMS /);
+  const covered = workflow.match(/EXPECTED="([^"]+)"/)[1].replaceAll('${V}', RELEASE.version).split(' ');
+  assert.deepEqual([...covered].sort(), offeredFiles().filter((f) => f !== SUMS).sort());
+  const en = sumsLinks(downloadPage('en'));
+  for (const lang of LANGUAGES) {
+    const links = sumsLinks(downloadPage(lang));
+    assert.deepEqual(links, en, lang);
+    const [, version, name] = links[0].match(/^https:\/\/github\.com\/btcmigrationkit\/btc-migration-kit\/releases\/download\/v(\d+\.\d+\.\d+)\/([^/]+)$/);
+    assert.deepEqual([version, name], [RELEASE.version, SUMS], lang);
+    assert.equal(CONVENTION.filter((re) => re.test(name)).length, 1, lang);
+  }
+});
+
+test('DERIVED: every file the page offers, the sums included, has its own link at the version the page states, and the sums\' button needs no text of its own', () => {
+  for (const lang of LANGUAGES) {
+    const links = new Set(attr(downloadPage(lang), /<a [^>]*?href="([^"]+)"/g).map(unescaped));
+    for (const f of offeredFiles()) assert.ok(links.has(releaseUrl(f)), `${lang}: ${f}`);
+    const downloads = [...links].filter((h) => h.includes('/releases/download/'));
+    assert.deepEqual(downloads.sort(), offeredFiles().map((f) => releaseUrl(f)).sort(), lang);
+    // The files' own word for a download names the sums too: no language lacks it, none has to translate a new text.
+    assert.match(load(lang).download.get, /\{kind\}/, lang);
+    assert.ok(downloadPage(lang).includes(sumsButton(lang)), lang);
+  }
+  assert.equal(offeredFiles().length, 9);
 });
 
 // ---- The exposure counters: the census file, written into the home page and the download page.

@@ -494,6 +494,7 @@ ${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', 
 <section class="dl-sec" id="verify" aria-labelledby="verify-title">
 <h2 id="verify-title">${escapeHtml(d.verify_title)}</h2>
 <p>${escapeHtml(d.verify_text)}</p>
+<p class="dl-sums"><a class="btn btn-secondary btn-sm sums-get" href="${releaseUrl(SUMS)}">${iconSvg('download', 15)} <span>${said(d.get, { kind: SUMS })}</span></a></p>
 <div class="cmd-cards">
 <div class="cmd-card"><h3>macOS</h3>${commands(cmds.macos)}</div>
 <div class="cmd-card"><h3>Linux</h3>${commands(cmds.linux)}</div>

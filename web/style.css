@@ -481,6 +481,8 @@ h1, h2, h3 { text-wrap: balance; }
 .dl-wrap pre .cmd { display: block; padding-inline-start: 2ch; text-indent: -2ch; }
 .dl-wrap pre .cmd::before { content: '$ '; color: var(--dim); user-select: none; }
 .dl-limit { color: var(--muted) !important; font-size: 15px !important; }
+.dl-sums { margin: 0 0 18px; }
+.dl-sums .btn { text-decoration: none; }
 .programs { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 16px; }
 .programs li { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 14.5px; color: var(--muted); }
 .programs code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; font-weight: 700; color: var(--orange-soft); direction: ltr; unicode-bidi: isolate; }
