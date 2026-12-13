@@ -5,9 +5,8 @@
 //! serving a small regtest chain), `bmk scan`, `bmk plan`, `bmk psbt`, signs on their signer (here
 //! test keys of fixed seeds), and `bmk finalize`. The facts of an Esplora server say
 //! `history: partial`, and `bmk plan` of 0.1.0 refuses them: a fresh destination is proven only
-//! from a complete history. The lot that opens the plan to a server's index (`lot/app-personal`,
-//! option `--accept-partial-history` in its work at the time of the audit) makes the passing case
-//! green; until it lands, that case is RED, as expected.
+//! from a complete history unless the person accepts the server's index: with
+//! `--accept-partial-history` the passing case reaches a finalized transaction.
 //!
 //! The `bmk` binary is the workspace's (`cargo test --workspace` builds it next to `bmk-facts`).
 
@@ -382,8 +381,8 @@ fn plan_args<'a>(f: &'a str, r: &'a str, out: &'a str, w: &'a str, dest: &'a str
     ]
 }
 
-/// RED until the plan accepts a server's index (lot/app-personal): from the facts of a plain Esplora
-/// server to a finalized transaction that pays the destination, the person's signer alone signing.
+/// From the facts of a plain Esplora server to a finalized transaction that pays the destination, the
+/// person's signer alone signing, the server's index accepted (`--accept-partial-history`).
 #[test]
 fn passing_a_person_with_an_esplora_server_reaches_a_finalized_transaction() {
     let (d, f, r) = facts_and_report("passing");

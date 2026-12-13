@@ -41,7 +41,7 @@ once the person confirms it.
 | Wrong or partial chain facts (a source hides a spend, a published key or a revealed script) | Levels lower than the truth | Fail-closed rule: without `history: complete`, hash-committed outputs with no positive evidence are `UNDETERMINED`. `complete` also asserts that every confirmed spend of the scanned P2PKH, P2WPKH, P2SH and P2WSH scripts is counted, and the spends of listed transactions are counted whether or not they published a key. Every raw transaction's id is recomputed; heights above the tip, entries listed twice, malformed entries, and listed transactions that contradict the unspent outputs, each other or the per-script counts refuse the whole file, with the location. The report carries the facts file's SHA-256 and tip. | The tool cannot verify offline that transactions are confirmed, in the best chain, or that a `complete` claim is true. A Merkle proof shows a transaction exists, never that another does not. `bmk-facts` writes facts from the user's own node (full mode) and adds the records of a chain-wide index (tables); cross-checking two sources is not done yet. |
 | Hostile input files (descriptors, address lists, facts, signed messages) | Crash, memory exhaustion, endless run, wrong parse | Strict parsers: unknown or repeated JSON members refused, nesting limited by `serde_json`, file sizes capped (facts 256 MiB, lists 64 MiB, messages 1 MiB), transactions decoded by rust-bitcoin with its allocation limits. The gap limit is capped at 100,000; derivation stops at the last unhardened index with a warning; only scripts holding unspent outputs are kept in memory. Randomized tests run the script decoder and classifier on tens of thousands of generated scripts. | A facts file that marks ever further scripts as used makes a ranged descriptor derive that far, up to the last unhardened index: a long run, not a wrong level. Coverage-guided fuzzing: the targets of the facts parser, the input parsers (Coldcard files included) and the classifier ran 20 minutes each under AddressSanitizer on 2026-12-10 (39.1, 14.7 and 22.8 million inputs), with no crash; longer and continuous runs are not done yet. |
 | A secret pasted by mistake (private key material, a recovery phrase) | Secret written to a terminal, a log or a report | Extended private keys and WIF keys are detected before parsing and refused, anywhere in an input; so is what looks like a recovery phrase (12 or more words of 3 to 8 letters in a row) where a descriptor, an extended key, an address or a signature is expected. Error messages are fixed texts with at most a position; no parser's own message is shown, since it may quote the input; facts errors name a location, never a value. A command line that cannot be read is shown back only when no argument looks like a secret; a path that does is not shown. | Detection is by form: a phrase of fewer than 12 words, or in a script other than ASCII letters, is not named as a secret, but it is not repeated either. Comment lines and the text of a signed message are prose and are not checked for a phrase. |
-| Supply chain (a dependency or a binary is altered) | Anything | `Cargo.lock` pins the workspace's 102 packages (the WebAssembly module's included), all listed in it; a test fails if a networking crate enters it, another if a source file outside `bmk-sources` uses a socket API or runs another program, if `bmk-sources` runs any program but `curl` or from any file but its Esplora source, or if a library crate performs I/O. No build script of ours. | `cargo-deny` runs in the CI on the workspace (licences, advisories, the banned networking crates), and the WebAssembly module is rebuilt there and compared byte for byte. The window (`desktop/src-tauri`) is a workspace of its own, with Tauri and a web view in its own `Cargo.lock`; `cargo-deny` does not run on it yet. `cargo-vet`, reproducible builds of the command-line tools and signed releases are not done yet: 0.1.0 is not signed. |
+| Supply chain (a dependency or a binary is altered) | Anything | `Cargo.lock` pins the workspace's 102 packages (the WebAssembly module's included), all listed in it; a test fails if a networking crate enters it, another if a source file outside `bmk-sources` uses a socket API or runs another program, if `bmk-sources` runs any program but `curl` or from any file but its Esplora source, or if a library crate performs I/O. No build script of ours. | `cargo-deny` runs in the CI on the workspace (licences, advisories, the banned networking crates), and the WebAssembly module is rebuilt there and compared byte for byte. The window (`desktop/src-tauri`) is a workspace of its own, with Tauri and a web view in its own `Cargo.lock`; `cargo-deny` reads it too (licences, sources, advisories, `desktop/src-tauri/deny.toml`), without the networking ban, which Tauri's runtime would break. `cargo-vet`, reproducible builds of the command-line tools and signed releases are not done yet: 0.1.0 is not signed. |
 | Network observer | Linking the user's addresses | The scanner (`bmk`) opens no connection. `bmk-facts` connects only to the server named, only on this machine unless `--allow-remote` is given; a remote server is then recorded in the facts, the report warns, and the Esplora source prints a warning before it starts. The window, in a person's migration, connects only to the server the person chose, a server on another machine only once the person agreed that it sees the wallet's addresses (the window says so before anything is asked). | A remote server, or an observer of plain `http://` traffic, sees every script asked. Tor or another proxy is the user's choice: `curl` honours its proxy variables for an `https://` Esplora, but the kit resolves the name once itself, to check whether the server is on this machine. |
 | Misreading the report | False assurance | `EXPOSED_ON_SPEND` is described as "no exposure found on chain"; a fixed notice says what levels do not cover; no score; `NOT_EXPOSED` is never assigned; attributes never change a level. Tests check that the tool's prose carries no word of assurance. | `bmk report-pdf` renders the report as a PDF after checking its digest, with the same levels and notice; [docs/GUIDE.md](docs/GUIDE.md) explains each level to the person who checks. |
 | Consensus changes (soft fork, BIP 360 activation, new leaf versions or signature schemes) | Levels that no longer match the rules in force | The rules implemented are stated (BIP 362 0.8.1, BIP 360 0.13.0); the P2MR pre-activation flag is reported; reports carry the tool and standard versions. | Re-release when the rules change; BIP 362 itself notes that an older implementation can report `EXPOSED_AT_REST` where newer rules give another level. |
@@ -158,12 +158,14 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   its own destination index, with no history and no published key in the facts; `tr()` and destinations that commit to a key are
   refused; every output of one script moves together; outputs of 1,000 sats or less stay (they may
   carry an inscription). The fee is computed on an upper bound of the signed weight, under
-  `--max-fee`. The plan carries its SHA-256, and every later step refuses a plan whose digest does
-  not match. The PSBTs carry the derivations of the inputs and of the destination, so that a signer
+  `--max-fee`. The plan is made only from the facts the report was computed from (the report records
+  their SHA-256). The plan carries its SHA-256, and every later step refuses a plan whose digest does
+  not match, or one whose outputs do not pay its destination at the indexes it gives them. The PSBTs carry the derivations of the inputs and of the destination, so that a signer
   can show the destination as its own. `bmk finalize` keeps nothing of an answer but its signatures,
   verifies each against a sighash recomputed from the plan, and holds the transaction to the plan:
   its inputs, sequences and outputs, its fee under the cap and, when every input is segwit, the txid
-  the plan fixed before signing. Every QR decoder is bounded before it allocates. `bmk after`
+  the plan fixed before signing. Every QR decoder is bounded before it allocates; a PSBT too large for its signer's QR
+  codes is still written as a file, with a warning. `bmk after`
   checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
   kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,
   a transaction that links several is reported, and `--per-cluster` makes one transaction per label.
@@ -219,21 +221,26 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 
 * **Assets.** The same as the command line's, the audit log when the server is started with
   `--log`, and the cookie.
-* **Adversaries and failures.** Another user of the machine, or another host, calling it; a process
-  of the same user; oversized or slow requests.
+* **Adversaries and failures.** Another host calling it; another user of the machine, who can
+  connect to its loopback address (only the cookie's holder can call it); a process of the same
+  user, who can read the cookie; oversized or slow requests.
 * **What the kit defends.** It listens on a loopback address (any other is refused at start) or on a
   Unix socket readable by its owner only, and drops a connection from any other address. HTTP basic
   authentication by a cookie of 32 random bytes, written at each start into a file only its owner
   can read, as Bitcoin Core does. It connects nowhere and runs no program (a test checks its
   sources), never holds a key and never broadcasts. A call computes and returns what the command
   line would on the same texts; the one state it changes is the audit log, and a call whose events
-  cannot be appended to it returns nothing. One request per connection, headers of 16 KiB and
-  bodies of 300 MiB at most, a read timeout of 60 seconds.
+  cannot be appended to it returns nothing. One request per connection, headers of 16 KiB and bodies of 300 MiB at most, a read timeout of 60 seconds. A
+  larger body is refused from its headers, before it is read. Each connection is read in a thread
+  of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other; the
+  calls are answered one at a time.
 * **What it does not.** It does not tell apart the processes of the same user: any of them can read
-  the cookie and call the API. Requests are served one at a time.
-* **Residual risks.** A slow or large call delays the next: a local denial of service by a process
-  of the same user, which could stop the server anyway. Without `/dev/urandom` the cookie file must
-  be made by the user.
+  the cookie and call the API.
+* **Residual risks.** Any user of the machine, not only its owner, can open connections to the
+  loopback address without the cookie: past 32 at once, a new connection is closed unanswered until
+  one of them ends (60 seconds at most each), a local denial of service; the Unix socket
+  (`--socket`), readable by its owner only, is not open to it. A slow or large call of the owner's
+  delays the next. Without `/dev/urandom` the cookie file must be made by the user.
 
 ## The kit's window (`desktop/`)
 
@@ -310,5 +317,4 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 * Continuous fuzzing (bounded runs only so far: 20 minutes per target, `fuzz/`).
 * Reproducible, signed builds of the command-line tools and of the window: 0.1.0 is built from
   source and not signed.
-* `cargo-deny` on the window's own workspace; cross-checking two sources of facts; an external
-  anchoring of the audit log's head.
+* Cross-checking two sources of facts; an external anchoring of the audit log's head.

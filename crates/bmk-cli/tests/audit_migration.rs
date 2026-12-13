@@ -2,8 +2,9 @@
 //! end-to-end vectors do not hold. Five test classes.
 //!
 //! Test keys only, from fixed seeds: anyone can recompute them. The facts are synthetic, not chain
-//! data. Three cases are RED on the code of 0.1.0; their fixes belong to the crates bmk-ops and
-//! bmk-plan, which another lot holds, and the audit's report routes them there.
+//! data. Four cases were RED on the code of 0.1.0. Three are fixed in bmk-ops (the facts held to the
+//! report's SHA-256, every output of a plan held to its destination, a PSBT too large for QR codes
+//! written as a file); the relative lock time (bmk-plan) stays RED, routed by the audit's report.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -151,8 +152,8 @@ fn rewritten(plan: &Value, change: impl FnOnce(&mut Value)) -> Value {
     p
 }
 
-/// RED on 0.1.0 (bmk-ops): `bmk plan` reads the facts it is given without checking that they are
-/// those the report was computed from, which the report records by their SHA-256. Here the report's
+/// Was RED on 0.1.0 (bmk-ops), fixed: `bmk plan` read the facts it was given without checking that
+/// they are those the report was computed from, which the report records by their SHA-256. Here the report's
 /// facts show the destination's index 0 used; other facts, where it is not, make the plan pay it.
 #[test]
 fn breaking_a_plan_from_facts_other_than_the_report_s_is_refused() {
@@ -197,8 +198,9 @@ fn breaking_a_wallet_whose_only_path_needs_a_relative_lock_time_gets_no_unspenda
     }
 }
 
-/// RED on 0.1.0 (bmk-ops): `bmk psbt` writes the destination's derivation on each output without
-/// checking that the output pays that destination (`update_with_descriptor_unchecked`). A plan
+/// Was RED on 0.1.0 (bmk-ops), fixed: `bmk psbt` wrote the destination's derivation on each output
+/// without checking that the output pays that destination (`update_with_descriptor_unchecked`); a
+/// plan whose output does not pay its destination at its index is now refused when it is read. A plan
 /// rewritten with its digest that pays another script gets a PSBT that tells the signer the output
 /// is the owner's own.
 #[test]
@@ -288,7 +290,8 @@ fn derived_the_signed_transaction_weighs_no_more_than_the_plan_s_bound_for_five_
     assert!(bound * 100 <= tx.weight().to_wu() * 110, "bound {bound}, signed {}", tx.weight().to_wu());
 }
 
-/// RED on 0.1.0 (bmk-ops): a UR code carries at most 10,000 fragments, 1.2 MB at the kit's 120-byte
+/// Was RED on 0.1.0 (bmk-ops), fixed (the file is written, the QR parts are not, and a warning says
+/// so): a UR code carries at most 10,000 fragments, 1.2 MB at the kit's 120-byte
 /// fragments, and a BBQr code at most 1,295 parts of a QR code of version 12. A migration of many
 /// outputs carries every input's previous transaction; past those sizes `bmk psbt` writes nothing at
 /// all, not even the PSBT file the signer could read from a card. Here 14 outputs of one funding

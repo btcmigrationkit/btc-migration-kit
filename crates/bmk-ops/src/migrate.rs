@@ -17,7 +17,7 @@ use std::str::FromStr as _;
 
 use bitcoin::consensus::encode::deserialize;
 use bitcoin::hashes::Hash as _;
-use bitcoin::hex::FromHex as _;
+use bitcoin::hex::{DisplayHex as _, FromHex as _};
 use bitcoin::{Amount, FeeRate, Network, OutPoint, ScriptBuf, Transaction};
 use bmk_core::facts_json::parse_network;
 use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
@@ -183,8 +183,10 @@ pub struct PlanRequest<'a> {
     pub network: &'a str,
     /// The exposure report (`exposure-report/1`), its digest checked.
     pub report: &'a Value,
-    /// The facts the report was computed from (`chain-facts/1`, with the complete history).
-    pub facts: &'a Value,
+    /// The text of the facts the report was computed from (`chain-facts/1`, as `bmk-facts` wrote
+    /// it): its SHA-256 must be the one the report records. A complete history, or a partial one
+    /// with [`PlanRequest::accept_partial_history`].
+    pub facts: &'a str,
     /// The wallet's descriptors, each one the report's scan derived.
     pub descriptors: &'a [String],
     /// The destination: one ranged descriptor the report's scan derived, never `tr()`.
@@ -237,7 +239,17 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     if bmk_scan::canonical::report_digest(report) != report["digest"].as_str().unwrap_or_default() {
         return Err(fail(EXIT_INPUT, "report refused: its digest is not the SHA-256 of its content"));
     }
-    let facts = r.facts;
+    let facts_sha256 = bmk_core::hashes::sha256(r.facts.as_bytes()).to_lower_hex_string();
+    let facts = &crate::json_text(r.facts, "facts file", EXIT_FACTS)?;
+    if report["facts"]["sha256"].as_str() != Some(facts_sha256.as_str()) {
+        return Err(fail(
+            EXIT_FACTS,
+            format!(
+                "facts refused: they are not those the report was computed from (the report names facts of SHA-256 {}, these are {facts_sha256})",
+                report["facts"]["sha256"].as_str().unwrap_or("none")
+            ),
+        ));
+    }
     let complete = facts["history"].as_str() == Some("complete");
     if !complete && !r.accept_partial_history {
         // The option is named where it could apply; elsewhere the refusal is the one it always was.
@@ -388,7 +400,7 @@ fn last_used_index(d: &Descriptor<DescriptorPublicKey>, seen: &Seen) -> Result<O
 /// 3. The user declared no disclosure of the destination's extended public key (`bmk scan
 ///    --disclosed-xpub`): a key given to a third party lets it see, or pay, every address.
 ///
-/// Then, for each destination index the plan takes ([`partial_index_fresh`]): the index is beyond
+/// Then, for each destination index the plan takes: the index is beyond
 /// every index the wallet used, and within the window; the address and every other form of its
 /// key have no transaction the server listed, and the key appears in none.
 pub fn partial_freshness(
@@ -623,12 +635,26 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
             }
             inputs.push((outpoint, prevout, descriptor));
         }
-        let output_indexes = t["outputs"]
+        let output_indexes: Vec<u32> = t["outputs"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|o| o["index"].as_u64().map(|i| i as u32))
             .collect();
+        // A PSBT tells the signer that each output is the destination's own: an output that does
+        // not pay the destination at its index would be shown as the owner's.
+        if output_indexes.len() != unsigned.output.len() {
+            return Err(bad("its outputs are not those of its unsigned transaction"));
+        }
+        for (o, index) in output_indexes.iter().enumerate() {
+            let paid = destination
+                .at_derivation_index(*index)
+                .map(|d| d.script_pubkey() == unsigned.output[o].script_pubkey)
+                .unwrap_or(false);
+            if !paid {
+                return Err(bad(&format!("its output {o} does not pay the destination at index {index}")));
+            }
+        }
         let fee = Amount::from_sat(t["fee_sats"].as_u64().ok_or_else(|| bad("a transaction without its fee"))?);
         txs.push(PlannedTx { unsigned, inputs, output_indexes, fee });
     }
@@ -643,6 +669,8 @@ pub struct WrittenPsbt {
     pub qr: Option<(&'static str, Vec<String>)>,
     /// How many inputs the transaction spends.
     pub inputs: usize,
+    /// Why a signer that reads QR codes gets the file only (the PSBT is too large for its codes).
+    pub qr_note: Option<String>,
 }
 
 /// The signer of a name, or the usage error `bmk` gives.
@@ -701,20 +729,30 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
         }
         let written =
             bmk_psbt::for_signer(&psbt.serialize(), signer, false).map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
-        let qr = match signer.qr() {
-            bmk_psbt::QrPreference::UrCryptoPsbt => Some((
-                "ur",
+        // A code too large for the signer's QR format leaves the file: it is written all the same.
+        let encoded = match signer.qr() {
+            bmk_psbt::QrPreference::UrCryptoPsbt => Some(
                 bmk_transport::ur_encode(&written.bytes, bmk_transport::UrType::CryptoPsbt, 120, 0)
-                    .map_err(|e| fail(EXIT_INPUT, e.to_string()))?,
-            )),
-            bmk_psbt::QrPreference::Bbqr => Some((
-                "bbqr",
+                    .map(|parts| ("ur", parts)),
+            ),
+            bmk_psbt::QrPreference::Bbqr => Some(
                 bmk_transport::bbqr_encode(&written.bytes, bmk_transport::BbqrEncoding::Zlib, 12)
-                    .map_err(|e| fail(EXIT_INPUT, e.to_string()))?,
-            )),
+                    .map(|parts| ("bbqr", parts)),
+            ),
             bmk_psbt::QrPreference::FileOnly => None,
         };
-        out.push(WrittenPsbt { bytes: written.bytes, qr, inputs: t.inputs.len() });
+        let (qr, qr_note) = match encoded {
+            Some(Ok(code)) => (Some(code), None),
+            Some(Err(e)) => (
+                None,
+                Some(format!(
+                    "{} bytes, too large for the signer's QR codes ({e}): carry the file",
+                    written.bytes.len()
+                )),
+            ),
+            None => (None, None),
+        };
+        out.push(WrittenPsbt { bytes: written.bytes, qr, inputs: t.inputs.len(), qr_note });
     }
     Ok(out)
 }

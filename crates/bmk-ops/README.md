@@ -42,7 +42,8 @@ for output in &report.outputs {
 let planned = plan(&PlanRequest {
     network: "regtest",
     report: &report,
-    facts: &facts,
+    // The facts' exact text: its SHA-256 must be the one the report records.
+    facts: facts_document,
     descriptors: &wallet,
     destination: &destination,
     fee_rate: 2,     // sat/vB
@@ -50,6 +51,8 @@ let planned = plan(&PlanRequest {
     per_cluster: false,
     include_small: false,
     labels: None,
+    // A complete history here; facts read from a server need the person's acceptance.
+    accept_partial_history: false,
 })?;
 ```
 

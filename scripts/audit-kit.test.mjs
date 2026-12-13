@@ -5,8 +5,8 @@
 //             page checks its module's SHA-256 before it runs it, and refuses a recovery phrase
 //             written on a line without repeating it;
 //   BREAKING  a workflow comment that says its actions are not pinned yet, when they are (fixed by the
-//             audit); a lock file of code the kit ships that cargo-deny never reads (RED until the
-//             window's lot runs cargo-deny on desktop/src-tauri); a phrase written one word per line
+//             audit); a lock file of code the kit ships that cargo-deny never reads (fixed: the
+//             step deny reads desktop/src-tauri too); a phrase written one word per line
 //             not named as a phrase (RED, the module's and the page's lots);
 //             with CARGO_TARGET_DIR set, the steps that run a built binary looked in target/ (vectors
 //             and desktop fixed by the audit in scripts/ci.sh; RED for wasm/module.test.mjs, the
@@ -121,10 +121,9 @@ test('BREAKING: no workflow comment says its actions are named by version or sti
     for (const f of WORKFLOWS) assert.deepEqual(staleClaims(read(f)), [], f);
 });
 
-// RED until the window's lot (desktop/, scripts/ci.sh for the window) runs cargo-deny on
-// desktop/src-tauri/Cargo.lock: the window is downloadable from 0.1.1, and its Tauri, web view and
-// async runtime come from a lock file no licence, source or advisory check reads. THREAT-MODEL.md
-// lists it as an open item.
+// Was RED (fixed in scripts/ci.sh, step deny, with desktop/src-tauri/deny.toml): the window is
+// downloadable from 0.1.1, and its Tauri, web view and async runtime came from a lock file no
+// licence, source or advisory check read.
 test('BREAKING: every lock file of code the kit ships is read by cargo-deny in the CI', () => {
     const ci = read('scripts/ci.sh');
     const dirs = shippedLockDirs(repoFiles());

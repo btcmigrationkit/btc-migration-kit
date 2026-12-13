@@ -74,7 +74,8 @@ fn getinfo() -> String {
     json!({ "jsonrpc": "2.0", "id": 1, "method": "getinfo", "params": {} }).to_string()
 }
 
-/// RED on 0.1.0 (bmk-api): the owner's call waits for the connection of a client without the cookie.
+/// Was RED on 0.1.0 (bmk-api), fixed: the owner's call waited for the connection of a client without
+/// the cookie. Each connection is now read in a thread of its own.
 #[test]
 fn breaking_a_connection_without_the_cookie_does_not_hold_the_owner_s_calls() {
     let d = dir("idle");
@@ -191,8 +192,8 @@ fn derived_an_address_that_is_not_a_loopback_one_is_refused_at_start() {
     }
 }
 
-/// Found by the main agent during the audit. RED on 0.1.0 (bmk-api, the window's lot): `bmk-api
-/// --help` answers "error: --help needs a value" with exit code 2. A person cannot learn the
+/// Found by the main agent during the audit. Was RED on 0.1.0 (bmk-api), fixed: `bmk-api --help`
+/// answered "error: --help needs a value" with exit code 2. A person cannot learn the
 /// command's options without reading its source.
 #[test]
 fn passing_bmk_api_help_exits_0_and_names_every_option() {

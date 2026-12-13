@@ -48,14 +48,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..ScanRequest::default()
     };
     let report = bmk_ops::scan::run(&request)?.to_value();
-    let facts: Value = serde_json::from_str(facts_document)?;
 
     // The plan: the outputs whose key is on the chain move to the first index of the destination
     // that the facts show unused; the outputs that only need care when spent stay.
     let planned = plan(&PlanRequest {
         network: "regtest",
         report: &report,
-        facts: &facts,
+        // The facts' exact text: its SHA-256 must be the one the report records.
+        facts: facts_document,
         descriptors: &wallet,
         destination: &destination,
         fee_rate: 2,     // sat/vB
@@ -63,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         per_cluster: false,
         include_small: false,
         labels: None,
+        // A complete history here; facts read from a server need the person's acceptance.
+        accept_partial_history: false,
     })?;
     println!(
         "plan: {} transaction(s), {} output(s) moving, {} kept",

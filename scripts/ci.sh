@@ -16,8 +16,9 @@
 #            own results
 #   clippy   cargo clippy, every target, warnings refused
 #   fmt      cargo fmt --check
-#   deny     cargo-deny: licences, sources, banned crates, advisories (deny.toml); CARGO_DENY names
-#            the binary if it is not cargo-deny on the PATH
+#   deny     cargo-deny: licences, sources, banned crates, advisories, of the workspace (deny.toml)
+#            and of the window's own workspace (desktop/src-tauri/deny.toml); CARGO_DENY names the
+#            binary if it is not cargo-deny on the PATH
 #   vectors  bmk vectors (the BIP 362 text vectors and the 145 reference vectors), then the
 #            differential bench against the reference implementation of BIP 362, read from the
 #            checkout KIT_REFERENCE_DIR names (github.com/duncan0k/pubkey-exposure-classification),
@@ -74,7 +75,10 @@ step_test() {
 }
 step_clippy() { cargo clippy --locked --workspace --all-targets -- -D warnings; }
 step_fmt() { cargo fmt --all --check; }
-step_deny() { "${CARGO_DENY:-cargo-deny}" check; }
+step_deny() {
+    "${CARGO_DENY:-cargo-deny}" check || return 1
+    "${CARGO_DENY:-cargo-deny}" --manifest-path desktop/src-tauri/Cargo.toml --config desktop/src-tauri/deny.toml check
+}
 step_vectors() {
     cargo run --locked --release --quiet --package bmk-cli --bin bmk -- vectors || return 1
     if [ -z "${KIT_REFERENCE_DIR:-}" ]; then
