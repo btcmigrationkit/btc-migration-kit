@@ -24,7 +24,7 @@ use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
 use bmk_core::keys::six_encodings;
 use bmk_core::Level;
 use bmk_inputs::descriptors::{parse_descriptor, SingleForm};
-use bmk_plan::{Candidate, Destination, Grouping, Options};
+use bmk_plan::{Candidate, Destination, Grouping, Kept, KeptReason, Options};
 use miniscript::descriptor::DescriptorType;
 use miniscript::{Descriptor, DescriptorPublicKey, ForEachKey as _};
 use serde_json::{json, Value};
@@ -299,8 +299,23 @@ pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failur
     Ok(network)
 }
 
-/// Makes the plan (`bmk plan`).
+/// Makes the plan (`bmk plan`): every output the report says to migrate moves, those at
+/// `UNDETERMINED` included ([`plan_keeping`] with `keep_undetermined` false).
 pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
+    plan_keeping(r, false)
+}
+
+/// Makes the plan; with `keep_undetermined`, the outputs at `UNDETERMINED` stay where they are,
+/// every output of a script all of whose outputs are at that level, each one listed in the plan's
+/// `kept` with the reason `undetermined`.
+///
+/// Read from a server's partial history, every output that commits to its key by a hash and whose
+/// spend no server showed is `UNDETERMINED` (BIP 362), the coins a migration just moved included:
+/// moving them by default would never end, each time at a fee, each time linking the wallet's
+/// addresses. The outputs whose key the facts show (`EXPOSED_AT_REST`) move either way. The app
+/// keeps them by default on a partial history, and moves them when the person asks (the local
+/// API's `keep_undetermined`); `bmk plan` moves them.
+pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
     let network = precheck_plan(r.network, r.fee_rate)?;
     let report = r.report;
     if bmk_scan::canonical::report_digest(report) != report["digest"].as_str().unwrap_or_default() {
@@ -409,9 +424,31 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         include_small: r.include_small,
         tip_height,
     };
-    let planned =
-        bmk_plan::plan(&candidates, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
+    // A script moves whole: it stays as undetermined only when none of its outputs is at another level.
+    let held: BTreeSet<&ScriptBuf> = if keep_undetermined {
+        let elsewhere: BTreeSet<&ScriptBuf> =
+            candidates.iter().filter(|c| c.level != Level::Undetermined).map(|c| &c.script_pubkey).collect();
+        candidates.iter().map(|c| &c.script_pubkey).filter(|s| !elsewhere.contains(s)).collect()
+    } else {
+        BTreeSet::new()
+    };
+    let moving: Vec<Candidate> = candidates.iter().filter(|c| !held.contains(&c.script_pubkey)).cloned().collect();
+    let mut planned =
+        bmk_plan::plan(&moving, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
             .map_err(|e| fail(EXIT_INPUT, format!("no plan: {e}")))?;
+    if !held.is_empty() {
+        // Every kept output in the report's order: the planner's own reasons, and the undetermined.
+        let mut by_outpoint: BTreeMap<OutPoint, Kept> = planned.kept.drain(..).map(|k| (k.outpoint, k)).collect();
+        planned.kept = candidates
+            .iter()
+            .filter_map(|c| {
+                by_outpoint.remove(&c.outpoint).or_else(|| {
+                    held.contains(&c.script_pubkey)
+                        .then_some(Kept { outpoint: c.outpoint, reason: KeptReason::Undetermined })
+                })
+            })
+            .collect();
+    }
     for t in &planned.transactions {
         for o in &t.outputs {
             let keys = xcoords_at(&destination, o.index)?;

@@ -2,12 +2,17 @@
 
 BTC Migration Kit in a desktop window, two ways through it:
 
-* **Migrate a wallet**, for a person: the wallet's public descriptors (or an extended public key, a
-  Coldcard export, Bitcoin Core's `listdescriptors`, an address list), the chain read through a
-  public server with nothing to install, the exposure report (BIP 362), the plan to a new address
-  of the same wallet, the PSBT for the person's signer (file or animated QR code), the signer's
-  answer checked against the plan, the broadcast, and the check after the confirmation.
-  [docs/MIGRATING.md](../docs/MIGRATING.md) says the same with the command line.
+* **Migrate a wallet**, for a person: the wallet's public descriptors (or an extended public key
+  with its origin, a Coldcard export, Bitcoin Core's `listdescriptors`; an address list can be
+  checked, not migrated), the chain read through a public server with nothing to install, the
+  exposure report (BIP 362, its levels named as the site names them), the plan to a new address of
+  the same wallet at a rate from the server's fee estimates, the PSBT for the person's signer (file
+  or animated QR code) with what the signer must show, the signer's answer checked against the plan,
+  the broadcast, "Raise the fee" for a transaction that waits, and the check after six
+  confirmations, as the command line counts them. Read through a public server, the outputs whose
+  key was never seen read Not known and stay unless the person asks: a coin just migrated reads so
+  too. Every refusal says what to do in the window, the kit's own words folded under Details
+  (`ui/plain.js`). [docs/MIGRATING.md](../docs/MIGRATING.md) says the same with the command line.
 * **Custodian mode**, for a custodian ([docs/CUSTODY.md](../docs/CUSTODY.md)): policy, plan,
   signers, finalize, after, export, audit log.
 
@@ -42,7 +47,8 @@ server can leave a transaction out: the address is new as far as that server kno
 ## Layout
 
 * `ui/`: the page. Plain HTML, CSS and JavaScript modules (`app.js`, the window and the custodian
-  mode; `personal.js`, "Migrate a wallet"), no framework and nothing loaded from another origin: the
+  mode; `personal.js`, "Migrate a wallet"; `plain.js`, the levels' names and the kit's refusals in
+  plain words), no framework and nothing loaded from another origin: the
   Inter font, the Lucide icons (`icons.js`) and the QR code generator
   (`vendor/qrcode-generator-2.0.4.mjs`, MIT, SHA-256 `ea91d711...`) are carried here with their
   licences. Its CSP allows its own files and the window's commands only, and no style attribute.
@@ -51,8 +57,9 @@ server can leave a transaction out: the address is new as far as that server kno
   unchanged, at the versions of the kit's lock. Its commands: `rpc` (a call of the API, with the
   audit log chosen), `choose_log` (open an audit log or start one), `save_text` and `save_bytes`
   (save what the kit wrote, where the person says), and for a person's migration (`src/personal.rs`)
-  `wallet`, `facts`, `addresses`, `report_pdf` and `broadcast` (`src/broadcast.rs`, the one file
-  that runs a program: `curl`).
+  `wallet`, `facts`, `fees` (the fee estimates of the server the facts came from, and of no other),
+  `addresses`, `report_pdf` and `broadcast` (`src/broadcast.rs`, the one file that runs a program:
+  `curl`).
 * `dev/`: the page in a browser, for development and for its proofs. `serve.mjs` serves `ui/` on
   a loopback address, passes the API's calls to a `bmk-api` it starts (with a cookie and an audit
   log) and the window's own commands to `bmk-window-native` (the same functions, built only with
@@ -86,6 +93,11 @@ The demo's keys are test keys (32 times 0x11, 0x22 and 0x33): never send coins t
 
 * `node --test desktop/dev/window.test.mjs`: the development server, the page's helpers and the
   window's own commands against the real `bmk-api` (five classes);
+* `node --test desktop/dev/audit-ux.test.mjs`: the findings of the comprehension audit of
+  2026-12-13, each held on the pages the window draws from the real kit's answers;
+* `node --test desktop/dev/fix-window.test.mjs`: what that audit and the completeness audit asked of
+  "Migrate a wallet" (fee estimates, Not known kept unless asked, Raise the fee, refusals in plain
+  words, six confirmations), the window's own calls reaching the real kit (five classes);
 * `cd desktop/src-tauri && cargo test`: the native side on Tauri's mock runtime, the page's calls
   as the window sends them, with and without an audit log, the window's configuration held to its
   page, and a whole migration through the window's commands against a fake Esplora server on this
@@ -96,4 +108,4 @@ The demo's keys are test keys (32 times 0x11, 0x22 and 0x33): never send coins t
   `migrate-13-after.png`, then `01-policy-empty.png` to `16-plan-made.png`). Not part of
   `scripts/ci.sh`: it needs a browser.
 
-`scripts/ci.sh desktop` runs the first two.
+`scripts/ci.sh desktop` runs all but the last.

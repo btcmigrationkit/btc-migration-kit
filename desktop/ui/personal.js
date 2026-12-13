@@ -4,9 +4,12 @@
 // the custodian mode. The window holds no key: the person's signer signs.
 
 import {
-  ANSWER_FILES, SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, qrSvg,
+  ANSWER_FILES, SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
   readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
+import { ACTIONS, LEVELS, afterCheck, levelName, levelTone, planNote, reportNote } from './plain.js';
+
+export { LEVELS };
 
 export const PERSONAL_STEPS = [
   ['wallet', 'Wallet', 'key-round'],
@@ -36,14 +39,21 @@ export const PUBLIC_SERVERS = {
   regtest: [],
 };
 
-// What each level means, in BIP 362's words: never "safe".
-export const LEVELS = [
-  ['EXPOSED_AT_REST', 'Exposed at rest', 'bad', 'Its public key is on the chain now.'],
-  ['UNDETERMINED', 'Undetermined', 'warn', 'The facts cannot tell: the history examined is partial.'],
-  ['EXPOSED_ON_SPEND', 'Exposed on spend', 'warn', 'No exposure found on chain; its key will show when it is spent.'],
-  ['NOT_EXPOSED', 'Not exposed', 'good', 'Never assigned by this version.'],
-];
-const ACTIONS = { MIGRATE: 'Migrate', SWEEP_WHEN_SPENDING: 'Sweep when spending', NONE: 'None' };
+/** The guide's page on where each wallet shows its public data (docs/guide/find-your-public-data.md). */
+export const PUBLIC_DATA_PAGE = 'docs.btcmigrationkit.com/guide/find-your-public-data';
+
+/**
+ * Confirmations before the window calls a migration complete: six, as `bmk after` asks by default.
+ * A block can be replaced by another for a while (a reorganisation), rarely beyond a few: saying
+ * "complete" after one would let a reorganisation undo what was said done.
+ */
+export const CONFIRMATIONS = 6;
+
+/** The fee rate proposed when the server gives no estimate (a facts file, a regtest server), by network. */
+const FALLBACK_RATE = { bitcoin: 4 };
+
+/** The three speeds the plan offers, from the server's estimates (Esplora /fee-estimates, Electrum blockchain.estimatefee). */
+const SPEEDS = [['slow', 'Slow', 'about a day'], ['normal', 'Normal', 'about an hour'], ['fast', 'Fast', 'the next blocks']];
 
 export const p = {
   step: 'wallet',
@@ -58,9 +68,12 @@ export const p = {
   source: null, // { kind, address, label, remote, agreed } or { kind: 'file' }
   facts: null, // text
   summary: null,
+  fees: null, // the fees command's answer: the server's estimates, read with the facts
   report: null, // { text, value }
   form: null,
   plan: null, // { text, value, freshness, addresses }
+  earlier: [], // the plans "Raise the fee" replaced, whose transaction may still confirm first
+  raising: null, // { from, to, txids } while the plan is made again at a higher rate
   signer: 'coldcard-q',
   psbts: null,
   answers: {},
@@ -68,8 +81,8 @@ export const p = {
   finalized: {},
   sent: {},
   confirm: null,
-  minConf: '1',
-  after: null, // { report, result }
+  minConf: String(CONFIRMATIONS),
+  after: null, // { report, result, plan }
 };
 
 /** The window's own commands: in the desktop window, in this process; in a browser, the development server's. */
@@ -90,6 +103,7 @@ const go = (step) => { p.step = step; state.error = null; render(); };
 const next = (step, label) => h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-next': step, onclick: () => go(step) }, label, icon('arrow-right', 16)));
 const needs = (what, step) => banner('info', what, `Go back to step ${PERSONAL_STEPS.findIndex(([id]) => id === step) + 1}.`);
 const singles = () => p.wallet?.descriptors ?? [];
+const serverName = () => (p.source && p.source.kind !== 'file' ? p.source.label : null) ?? 'the server';
 
 /** The gap limit set on the Chain data step, as a number; refused when it is not one the window reads with. */
 export function gapLimit() {
@@ -98,6 +112,25 @@ export function gapLimit() {
   return g;
 }
 const txCount = () => p.plan?.value?.transactions?.length ?? 0;
+
+/** Whether the report was read from a partial history: a server's index, never a complete one. */
+const partial = () => p.report?.value?.facts?.history === 'partial';
+
+// The kind of address each type of descriptor gives, and its first letters on each network.
+const TYPE_NAMES = {
+  wpkh: ['SegWit', 'q'], 'sh-wpkh': ['Nested SegWit', '3'], pkh: ['Legacy', '1'], tr: ['Taproot', 'p'],
+  wsh: ['SegWit script', 'q'], 'wsh-sortedmulti': ['SegWit multisig', 'q'], 'sh-wsh': ['Nested SegWit script', '3'],
+  'sh-wsh-sortedmulti': ['Nested SegWit multisig', '3'], sh: ['Script', '3'], 'sh-sortedmulti': ['Script multisig', '3'],
+  address: ['An address', ''], raw: ['A script', ''], rawtr: ['Taproot', 'p'], bare: ['A bare script', ''],
+};
+/** A descriptor's type as a person knows it: "SegWit (bc1q)", "Legacy (1)", with the network's own letters. */
+export function typeName(type, network = p.network) {
+  const [name, mark] = TYPE_NAMES[type] ?? [type, ''];
+  const hrp = { bitcoin: 'bc1', regtest: 'bcrt1' }[network] ?? 'tb1';
+  const start = { q: `${hrp}q`, p: `${hrp}p`, 3: network === 'bitcoin' ? '3' : '2', 1: network === 'bitcoin' ? '1' : 'm or n' }[mark];
+  return start ? `${name} (${start})` : name;
+}
+const pathName = (d) => ({ receive: 'receiving addresses', change: 'change addresses' }[d.path] ?? (d.ranged ? 'addresses' : 'one address'));
 
 export function personalDone(step) {
   switch (step) {
@@ -127,7 +160,7 @@ function busyBanner(text) {
 function clearFrom(step) {
   const order = PERSONAL_STEPS.map(([id]) => id);
   const at = order.indexOf(step);
-  if (at <= order.indexOf('chain')) { p.facts = null; p.summary = null; p.report = null; p.source = null; }
+  if (at <= order.indexOf('chain')) { p.facts = null; p.summary = null; p.report = null; p.source = null; p.fees = null; p.earlier = []; p.raising = null; }
   if (at <= order.indexOf('migrate-plan')) { p.plan = null; }
   if (at <= order.indexOf('migrate-sign')) { p.psbts = null; p.answers = {}; p.pasted = {}; }
   if (at <= order.indexOf('migrate-finalize')) { p.finalized = {}; p.sent = {}; p.confirm = null; }
@@ -153,16 +186,35 @@ async function readWallet() {
   }
 }
 
+/** Where each wallet shows its public data: the ways of the guide's page, each checked against its maker's pages. */
+function whereToFind() {
+  const ways = [
+    ['Sparrow', 'File, Export Wallet..., then Output Descriptor: a text file of the wallet\'s descriptors, with their origin. Open it here, or paste its lines.'],
+    ['Electrum', 'Wallet, then Information: the Master Public Key, its Derivation path and its BIP32 root fingerprint. Paste them as [fingerprint/path]zpub..., the path without its m/.'],
+    ['Bitcoin Core', 'Window, then Console: type listdescriptors, and paste the whole answer. Never add true after it: that shows the private keys.'],
+    ['Coldcard', 'Advanced/Tools, Export Wallet, then Generic JSON: open coldcard-export.json here.'],
+    ['Ledger Wallet, Trezor Suite', 'They show the xpub without the master fingerprint, which is not enough to sign: connect the device to Sparrow (File, New Wallet, Connected Hardware Wallet), then export the descriptor from Sparrow.'],
+  ];
+  return h('details', { class: 'fold mt-10', 'data-fold': 'where-to-find' },
+    h('summary', {}, 'Where do I find it?'),
+    h('ul', { class: 'ways' }, ways.map(([name, way]) => h('li', {}, h('b', {}, `${name}:`), ' ', way))),
+    h('p', { class: 'dim small m-0 mt-8' }, 'It shows your addresses, never your keys: whoever holds it sees your balance and history, and cannot move a coin. Step by step, with sources, in the guide: ', h('span', { class: 'mono nowrap' }, PUBLIC_DATA_PAGE)));
+}
+
 function walletPage() {
   const body = [head('key-round', 'Wallet', 'The public side of your wallet: what lets the kit see its coins, never what spends them.'), errorBanner()];
+  const pick = (id) => { p.network = id; p.server = 0; p.wallet = null; clearFrom('wallet'); state.error = null; render(); };
+  const netButton = ([id, name]) => h('button', { class: p.network === id ? 'on' : '', 'data-network': id, onclick: () => pick(id) }, name);
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Network'),
-    h('div', { class: 'signers' }, NETWORKS.map(([id, name]) => h('button', { class: p.network === id ? 'on' : '', 'data-network': id, onclick: () => { p.network = id; p.server = 0; p.wallet = null; clearFrom('wallet'); state.error = null; render(); } }, name)))));
+    h('div', { class: 'signers' }, netButton(NETWORKS[0]), h('span', { class: 'group-label dim small' }, 'Test networks:'), NETWORKS.slice(1).map(netButton)),
+    h('p', { class: 'dim small m-0 mt-8' }, 'Bitcoin is the real network; the test networks carry coins of no value, to try the kit first.')));
   body.push(h('div', { class: 'card mt-12' },
-    h('label', { class: 'field' }, h('span', {}, 'Descriptors (one per line), an extended public key (xpub, zpub, tpub...), or addresses'),
+    h('label', { class: 'field' }, h('span', {}, 'Descriptors (one per line), or an extended public key (xpub, zpub, tpub...) with its origin'),
       h('textarea', { 'data-input': 'wallet-text', rows: '5', spellcheck: 'false', oninput: (e) => { p.text = e.target.value; } }, p.text)),
     h('p', { class: 'dim small m-0 mt-8' }, 'Never a recovery phrase or a private key: the kit refuses them, and needs neither.'),
-    h('p', { class: 'dim small m-0 mt-8' }, 'An extended public key goes with its origin, as in [d34db33f/84h/0h/0h]zpub...: your signer finds its keys by it. The descriptor your wallet exports carries it.')));
+    h('p', { class: 'dim small m-0 mt-8' }, 'An extended public key goes with its origin, as in [d34db33f/84h/0h/0h]zpub...: your signer finds its keys by it. The descriptor your wallet exports carries it. A list of addresses can be checked, not migrated.'),
+    whereToFind()));
   const opened = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file'));
   body.push(h('div', { class: 'card file mt-12', 'data-card': 'wallet-files' },
     h('span', { class: 'ico' }, icon('file', 20)),
@@ -175,13 +227,22 @@ function walletPage() {
   }, icon('key-round', 16), 'Read the wallet')));
   if (!p.wallet) return body;
   const list = singles();
-  body.push(h('div', { class: 'mt-14' }, banner('good', `${count(list.length, 'descriptor')} read`, `${list.filter((d) => d.destination).length} of them can receive the migrated coins. Nothing was sent anywhere.`)));
-  for (const n of p.wallet.notes) body.push(banner('warn', 'Not read', n));
+  const receivers = list.filter((d) => d.destination).length;
+  if (receivers) {
+    body.push(h('div', { class: 'mt-14' }, banner('good', `${count(list.length, 'descriptor')} read`, `${receivers} of them can receive the migrated coins. Nothing was sent anywhere.`)));
+  } else {
+    // Checked, not migrated: say it now, not at step 4.
+    const addressesOnly = list.every((d) => d.type === 'address');
+    body.push(h('div', { class: 'mt-14', 'data-wallet': 'check-only' }, banner('warn',
+      addressesOnly ? 'These addresses can be checked, not migrated' : 'This wallet can be checked, not migrated',
+      `To move coins, the kit needs a new address of your wallet, and ${addressesOnly ? 'a list of addresses gives none' : 'none of these descriptors can receive them (a Taproot address shows its key once paid)'}: add your xpub/zpub with its origin, or your descriptors (Where do I find it?, above). You can still read the chain and see the report. Nothing was sent anywhere.`)));
+  }
+  for (const note of p.wallet.notes) body.push(banner('warn', 'Not read', note));
   body.push(h('div', { class: 'card' }, h('table', { 'data-descriptors': '' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Type'), h('th', {}, 'Path'), h('th', {}, 'Descriptor'), h('th', {}, 'Destination'))),
     h('tbody', {}, list.map((d) => h('tr', {},
-      h('td', {}, h('span', { class: 'tag' }, d.type)),
-      h('td', {}, d.path ?? (d.ranged ? 'ranged' : 'one script')),
+      h('td', {}, h('span', { class: 'tag', title: d.type }, typeName(d.type))),
+      h('td', {}, pathName(d)),
       h('td', { class: 'mono' }, short(d.descriptor, 26)),
       h('td', {}, d.destination ? h('span', { class: 'tag good' }, 'can receive') : h('span', { class: 'dim small' }, d.off_path ? `${d.off_path} is ${d.path_type}'s path` : ''))))))));
   body.push(next('chain', 'Read the chain'));
@@ -189,6 +250,18 @@ function walletPage() {
 }
 
 // ---- 2. Chain data ------------------------------------------------------------------------------
+
+/** The lowest fee rate a plan takes, in sat/vB: Bitcoin Core's default minimum relay fee since 29.1. */
+export const MIN_RATE = 0.1;
+
+/** A rate in sat/vB rounded up to the tenth, never below MIN_RATE: what the window proposes. */
+export const upToTenth = (r) => Math.max(MIN_RATE, Math.ceil(Number((r * 10).toFixed(6))) / 10);
+
+/** The fee rate the plan proposes: the server's estimate for `speed` (about an hour by default), else the network's fallback. */
+export function proposedRate(speed = 'normal') {
+  const e = p.fees?.[speed]?.sat_vb;
+  return e ? upToTenth(e) : FALLBACK_RATE[p.network] ?? 2;
+}
 
 async function readFacts(source) {
   clearFrom('chain');
@@ -202,6 +275,13 @@ async function readFacts(source) {
   p.facts = r.facts;
   p.summary = r.summary;
   p.source = { ...source, remote: Boolean(r.remote) };
+  // The server's fee estimates, from the same server, as agreed: optional, a plan is made without them.
+  try {
+    p.fees = await native('fees', {});
+  } catch {
+    p.fees = null;
+  }
+  if (p.form) { p.form.fee_rate = String(proposedRate()); p.form.speed = p.fees?.normal ? 'normal' : null; }
   await scan();
 }
 
@@ -277,35 +357,90 @@ function chainPage() {
 
 // ---- 3. Report ----------------------------------------------------------------------------------
 
+/** Whether an output of the report is one the server cannot vouch for: Not known on a partial history. */
+const unknown = (o) => partial() && o.level === 'UNDETERMINED';
+
+/** The planner's limit for the small outputs it keeps unless asked (bmk-plan SMALL_OUTPUT_SATS). */
+export const SMALL_SATS = 10_000;
+/** Whether an output the report says to migrate is one the plan keeps for its size, as the form stands. */
+const small = (o) => o.action === 'MIGRATE' && o.value_sats <= SMALL_SATS && !form().include_small;
+
+/** The outputs the plan would move as the form stands: the report's to migrate, Not known and small ones only when asked. */
+function moving() {
+  const f = form();
+  return (p.report?.value?.outputs ?? []).filter((o) => o.action === 'MIGRATE' && (!unknown(o) || f.move_unknown) && !small(o));
+}
+
+/** What the report says to do with an output, as the window plans it. */
+function actionOf(o) {
+  if (unknown(o) && !form().move_unknown) return 'Optional';
+  if (small(o)) return 'Kept: 10,000 sats or less';
+  if (unknown(o)) return 'Move it (you asked)';
+  return ACTIONS[o.action] ?? o.action;
+}
+
+/** The box that moves the small outputs too, on the report, when only they hold a visible key. */
+function moveSmallBox() {
+  const f = form();
+  const outs = (p.report?.value?.outputs ?? []).filter((o) => o.action === 'MIGRATE' && o.value_sats <= SMALL_SATS && (!unknown(o) || f.move_unknown));
+  if (!outs.length || (moving().length && !f.include_small)) return null;
+  return h('div', { class: 'card mt-12', 'data-card': 'move-small' },
+    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, 'data-input': 'move-small', onchange: (e) => { f.include_small = e.target.checked; clearFrom('migrate-plan'); render(); } }),
+      `Also move the outputs of 10,000 sats or less (${count(outs.length, 'output')}, ${sats(outs.reduce((m, o) => m + o.value_sats, 0))})`),
+    h('p', { class: 'dim small m-0 mt-8' }, 'They stay by default: one of them may carry an inscription or a rune, which a move could spoil, and a small output can cost most of its value in fee.'));
+}
+
+/** The box that moves the Not known outputs too: unticked by default, on the report and on the plan. */
+function moveUnknownBox() {
+  const outs = (p.report?.value?.outputs ?? []).filter(unknown);
+  if (!outs.length) return null;
+  const f = form();
+  const value = outs.reduce((m, o) => m + o.value_sats, 0);
+  return h('div', { class: 'card mt-12', 'data-card': 'move-unknown' },
+    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.move_unknown, 'data-input': 'move-unknown', onchange: (e) => { f.move_unknown = e.target.checked; clearFrom('migrate-plan'); render(); } }),
+      `Also move the Not known outputs (${count(outs.length, 'output')}, ${sats(value)})`),
+    h('p', { class: 'dim small m-0 mt-8' }, `${serverName()} cannot vouch for them: their key was never seen, and they read Not known even right after a migration. Moving them costs a fee each time, links these addresses on the chain, and they will read Not known again from a server.`));
+}
+
 function reportPage() {
   const body = [head('shield-check', 'Report', 'Each unspent output of the wallet, its BIP 362 level, and what to do.'), errorBanner()];
   if (!p.report) return [...body, needs('No report yet', 'chain')];
   const r = p.report.value;
-  body.push(h('div', { class: 'grid four' }, LEVELS.map(([key, name, , meaning]) => {
+  body.push(h('div', { class: 'grid four' }, LEVELS.map(([key, name, tone, meaning]) => {
     const l = r.summary.by_level[key];
-    return h('div', { class: 'card metric', 'data-level': key },
-      h('div', { class: 'k' }, name),
+    // On a card, for all its outputs: what to do with them.
+    const onCard = { MIGRATE: 'to move', SWEEP_WHEN_SPENDING: 'nothing to do now', NONE: 'nothing to do' };
+    const action = key === 'UNDETERMINED' && partial() ? (form().move_unknown ? 'to move (you asked)' : 'optional') : onCard[l.action] ?? l.action;
+    return h('div', { class: `card metric${tone ? ` lv-${tone}` : ''}`, 'data-level': key },
+      h('div', { class: 'k' }, name, h('span', { class: 'code-sm' }, key)),
       h('div', { class: 'v' }, sats(l.value_sats)),
-      h('div', { class: 's' }, `${count(l.outputs, 'output')}; ${ACTIONS[l.action] ?? l.action}`),
+      h('div', { class: 's' }, `${count(l.outputs, 'output')}; ${action}`),
       h('div', { class: 's mt-8' }, meaning));
   })));
-  for (const w of r.warnings) body.push(h('div', { class: 'mt-12' }, banner('warn', 'Note', w)));
+  const server = serverName();
+  for (const w of r.warnings) body.push(h('div', { class: 'mt-12' }, banner('warn', 'Note', reportNote(w, server))));
+  if (r.outputs.some(unknown)) {
+    body.push(h('div', { class: 'mt-12', 'data-banner': 'not-known-expected' }, banner('info', 'Not known is expected from a public server',
+      `Read through ${server}, coins whose key was never seen read Not known, even right after a migration. That is expected, not a failure: only your own node can show Visible when spent. The plan moves the coins whose key is visible; the Not known ones stay unless you ask.`)));
+  }
   body.push(h('h2', {}, 'Unspent outputs'), h('div', { class: 'card' }, r.outputs.length ? h('table', { 'data-outputs': '' },
-    h('thead', {}, h('tr', {}, h('th', {}, 'Address'), h('th', {}, 'Level'), h('th', {}, 'Action'), h('th', { class: 'num' }, 'Amount'))),
-    h('tbody', {}, r.outputs.map((o) => {
-      const tone = LEVELS.find(([k]) => k === o.level)?.[2] ?? '';
-      return h('tr', {},
-        h('td', {}, h('div', { class: 'mono' }, short(o.address ?? o.script_pubkey, 14)), h('div', { class: 'dim small' }, short(o.outpoint, 10))),
-        h('td', {}, h('span', { class: `tag ${tone}` }, LEVELS.find(([k]) => k === o.level)?.[1] ?? o.level)),
-        h('td', {}, ACTIONS[o.action] ?? o.action),
-        h('td', { class: 'num' }, sats(o.value_sats)));
-    }))) : h('p', { class: 'dim m-0' }, 'This wallet holds no unspent output at this block.')));
+    h('thead', {}, h('tr', {}, h('th', {}, 'Address'), h('th', {}, 'Level'), h('th', {}, 'What to do'), h('th', { class: 'num' }, 'Amount'))),
+    h('tbody', {}, r.outputs.map((o) => h('tr', {},
+      h('td', {}, h('div', { class: 'mono' }, short(o.address ?? o.script_pubkey, 14)), h('div', { class: 'dim small' }, short(o.outpoint, 10))),
+      h('td', {}, h('span', { class: `tag ${levelTone(o.level)}` }, levelName(o.level)), unknown(o) ? h('div', { class: 'dim small' }, `no key seen by ${server}`) : null),
+      h('td', {}, actionOf(o)),
+      h('td', { class: 'num' }, sats(o.value_sats)))))) : h('p', { class: 'dim m-0' }, 'This wallet holds no unspent output at this block.')));
+  const box = moveUnknownBox();
+  if (box) body.push(box);
+  const smallBox = moveSmallBox();
+  if (smallBox) body.push(smallBox);
   body.push(h('div', { class: 'actions' },
     h('button', { class: 'btn', 'data-action': 'save-report-json', onclick: () => saveText('report.json', p.report.text) }, icon('download', 16), 'Save the report (JSON)'),
     h('button', { class: 'btn', 'data-action': 'save-report-pdf', onclick: () => run(async () => { const pdf = await native('report_pdf', { report: p.report.text }); await saveBytes('report.pdf', pdf.base64); }) }, icon('download', 16), 'Save the report (PDF)')));
-  const moving = r.outputs.filter((o) => o.action === 'MIGRATE').length;
-  if (moving) body.push(next('migrate-plan', 'Plan the migration'));
-  else body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to migrate now', 'No output of this wallet has its key visible on chain, as far as these facts show.')));
+  const visibleSmall = r.outputs.some((o) => o.level === 'EXPOSED_AT_REST' && small(o));
+  if (moving().length) body.push(next('migrate-plan', 'Plan the migration'));
+  else if (visibleSmall) body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to move now', 'The outputs whose key is visible hold 10,000 sats or less: they stay unless you tick Also move the outputs of 10,000 sats or less, above.')));
+  else body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to move now', `No output of this wallet has its key visible on chain, as far as ${p.source?.kind === 'file' || !p.source ? 'these facts show' : `${server} knows`}.`)));
   return body;
 }
 
@@ -330,16 +465,28 @@ export function form() {
     const order = ['pkh', 'sh-wpkh', 'wpkh', 'wsh', 'wsh-sortedmulti', 'sh-wsh', 'sh-wsh-sortedmulti', 'sh', 'sh-sortedmulti'];
     const held = heldByType(p.report?.value);
     dests.sort((a, b) => (a.path === 'receive' ? 0 : 1) - (b.path === 'receive' ? 0 : 1) || (held[b.type] ?? 0) - (held[a.type] ?? 0) || order.indexOf(a.type) - order.indexOf(b.type));
-    p.form = { destination: dests[0]?.checksum ?? null, fee_rate: p.network === 'bitcoin' ? '4' : '2', max_fee: p.network === 'bitcoin' ? '20000' : '2000', per_cluster: false, include_small: false };
+    p.form = {
+      destination: dests[0]?.checksum ?? null,
+      // From the server's estimates (Esplora /fee-estimates), read with the chain; a fallback without them.
+      fee_rate: String(proposedRate()),
+      speed: p.fees?.normal ? 'normal' : null,
+      max_fee: p.network === 'bitcoin' ? '20000' : '2000',
+      per_cluster: false,
+      include_small: false,
+      move_unknown: false,
+    };
   }
   return p.form;
 }
 
-async function makePlan() {
+/** Makes the plan from the report and the form, as the Plan step's button does. */
+export async function makePlan() {
   clearFrom('migrate-plan');
   const f = form();
+  // Checked here first, as the kit reads it: a whole number or a decimal of at most three places, at least 0.1.
+  if (!/^\d+(\.\d{1,3})?$/.test(String(f.fee_rate).trim()) || Number(f.fee_rate) < MIN_RATE) throw new Error('Give a fee rate of at least 0.1 sat/vB: a whole number or a decimal of at most three places, such as 2 or 1.5.');
+  if (!/^\d+$/.test(String(f.max_fee).trim()) || Number(f.max_fee) < 1) throw new Error('Give the most fee for one transaction as a whole number of sats, such as 20000.');
   const dest = singles().find((d) => d.checksum === f.destination);
-  const partial = p.report.value.facts.history === 'partial';
   const r = await rpc('plan', {
     network: p.network,
     report: p.report.text,
@@ -351,13 +498,9 @@ async function makePlan() {
     per_cluster: f.per_cluster,
     include_small: f.include_small,
     labels: f.per_cluster ? state.files['p-labels']?.text ?? null : null,
-    accept_partial_history: partial,
-  }).catch((e) => {
-    // The new addresses go past those the server was asked about: what to do, in the window.
-    if (/the server was asked about the destination's first \d+ addresses only/.test(e?.message ?? '')) {
-      throw { ...e, message: `${e.message}. In this window: raise the gap limit on step 2 (Chain data), read the chain again, then make the plan.` };
-    }
-    throw e;
+    accept_partial_history: partial(),
+    // On a partial history, the Not known outputs stay unless the person asked to move them.
+    keep_undetermined: partial() && !f.move_unknown,
   });
   const value = JSON.parse(r.plan);
   const scripts = value.transactions.flatMap((t) => t.outputs.map((o) => o.script_pubkey));
@@ -365,50 +508,117 @@ async function makePlan() {
   p.plan = { text: r.plan, value, freshness: r.freshness, warnings: r.warnings, addresses: Object.fromEntries(scripts.map((s, i) => [s, addresses[i]])) };
 }
 
+/** Why an output stays, in a person's words, with what would move it. */
+export function keptReason(reason, server = 'the server') {
+  return {
+    exposed_on_spend: 'Visible when spent: nothing to do now; when you spend from it, spend all of it.',
+    not_exposed: 'Not exposed: nothing to do.',
+    small: '10,000 sats or less: kept so that a move does not spoil an inscription or a rune on it. Tick Move outputs of 10,000 sats or less too to move it.',
+    no_descriptor: 'No descriptor of this wallet gives its address: nothing here could sign it.',
+    undetermined: `Not known: no key seen by ${server}. Tick Also move the Not known outputs to move it.`,
+  }[reason] ?? reason.replace(/_/g, ' ');
+}
+
+/** The fee rate as speeds from the server's estimates, and the field; a warning when the rate is far from them. */
+function feeChoice(f) {
+  const fees = p.fees;
+  const choose = (speed) => { f.speed = speed; f.fee_rate = String(proposedRate(speed)); clearFrom('migrate-plan'); render(); };
+  const rate = Number(f.fee_rate);
+  const out = [];
+  if (fees?.normal) {
+    out.push(h('div', { class: 'k dim label-sm' }, 'Fee rate'),h('div', { class: 'signers', 'data-fees': '' }, SPEEDS.filter(([s]) => fees[s]).map(([s, name, when]) => h('button', { class: f.speed === s ? 'on' : '', 'data-speed': s, title: `${fees[s].blocks} blocks`, onclick: () => choose(s) }, `${name}, ${when}: ${proposedRate(s)} sat/vB`))));
+  }
+  out.push(h('div', { class: 'row mt-10' },
+    h('label', { class: 'field w-220' }, h('span', {}, 'Fee rate (sat/vB)'), h('input', { type: 'number', min: String(MIN_RATE), step: 'any', value: f.fee_rate, 'data-input': 'fee-rate', oninput: (e) => { f.fee_rate = e.target.value; f.speed = SPEEDS.find(([s]) => fees?.[s] && proposedRate(s) === Number(e.target.value))?.[0] ?? null; } })),
+    h('p', { class: 'dim small m-0 grow' }, fees?.normal
+      ? `From ${fees.server}'s estimates, read with the chain: a guess of the rate that confirms in that time, not a promise.`
+      : 'No estimate from the server: this rate is a default. Take the rate your wallet proposes for a transaction that can wait a few hours.')));
+  if (fees?.slow && rate > 0 && rate < fees.slow.sat_vb) out.push(h('div', { class: 'mt-10' }, banner('warn', 'Below the slow estimate', `${fees.server} expects about ${proposedRate('slow')} sat/vB to confirm within a day: at ${rate}, the transaction may wait for days. If it does, Raise the fee replaces it.`)));
+  if (fees?.fast && rate > 2 * fees.fast.sat_vb) out.push(h('div', { class: 'mt-10' }, banner('warn', 'More than twice the fast estimate', `${fees.server} expects about ${proposedRate('fast')} sat/vB for the next blocks: at ${rate}, you would pay more than needed.`)));
+  return out;
+}
+
 function freshnessBanner() {
-  const partial = p.report.value.facts.history === 'partial';
-  const server = p.source?.label ?? 'the server of the facts';
-  return partial
-    ? banner('info', `The new address is checked by ${server}'s index`, `${server} was asked about every address of this wallet and the other forms of their keys. The plan takes an address past every one the wallet has used, that no transaction ${server} knows of has touched, and whose key appears in none. A server can leave a transaction out: the address is new as far as ${server} knows.`, 'shield-check')
+  const server = serverName();
+  return partial()
+    ? banner('info', `The new address is checked by ${server}'s index`, `It is past every address the wallet used, and no transaction ${server} knows of touched it or shows its key: new as far as ${server} knows, as a server can leave a transaction out.`, 'shield-check')
     : banner('info', 'The new address is checked against the complete history', 'The facts cover every block of the chain: an address with no transaction in them has none.', 'shield-check');
 }
+
+/** The input scripts a transaction of the plan spends together. */
+const spentTogether = (t) => new Set(t.inputs.map((i) => i.script_pubkey)).size;
 
 function planPage() {
   const body = [head('route', 'Plan', 'Where the coins go: a new address of your own wallet, at the fee you set.'), errorBanner()];
   if (!p.report) return [...body, needs('No report yet', 'chain')];
   const f = form();
   const dests = singles().filter((d) => d.destination);
-  if (!dests.length) return [...body, banner('bad', 'No descriptor of this wallet can receive the coins', 'Give a descriptor whose addresses commit to their key by a hash (wpkh, sh(wpkh), wsh, pkh), with a range (/*), of the type its account\'s path names (pkh on m/44h, sh(wpkh) on m/49h, wpkh on m/84h): a tr() address shows its key once paid, and another type on that path is one your wallet does not look for.')];
+  if (!dests.length) return [...body, banner('bad', 'Nothing here can receive the coins', 'To move coins, the kit needs a new address of your wallet: add your xpub/zpub with its origin, or your descriptors, on step 1. A Taproot descriptor cannot receive them (its addresses show their key once paid), nor one of another type than its account\'s path (pkh on m/44h, sh(wpkh) on m/49h, wpkh on m/84h).')];
+  if (p.raising) {
+    body.push(banner('info', `Raising the fee: ${p.raising.from} to ${p.raising.to} sat/vB`, `The plan is made again from the same chain data: the same coins, to the same new address, at a higher rate. Signed and sent, the new transaction replaces the one waiting (${p.raising.txids.map((t) => short(t, 6)).join(', ') || 'not sent through this window'}), as every transaction of a plan allows (BIP 125).`, 'refresh-cw'));
+  }
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Send to a new address of'),
-    h('div', { class: 'signers' }, dests.map((d) => h('button', { class: f.destination === d.checksum ? 'on' : '', 'data-destination': d.checksum, onclick: () => { f.destination = d.checksum; clearFrom('migrate-plan'); render(); } }, `${d.type}${d.path ? `, ${d.path}` : ''} (${d.checksum})`))),
-    h('div', { class: 'grid two mt-12' },
-      h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), h('input', { type: 'number', min: '1', value: f.fee_rate, 'data-input': 'fee-rate', oninput: (e) => { f.fee_rate = e.target.value; } })),
-      h('label', { class: 'field' }, h('span', {}, 'Most fee for one transaction (sats)'), h('input', { type: 'number', min: '1', value: f.max_fee, 'data-input': 'max-fee', oninput: (e) => { f.max_fee = e.target.value; } }))),
+    h('div', { class: 'signers' }, dests.map((d) => {
+      // Two descriptors of the same kind and path (two accounts): told apart by the checksum their descriptor ends with.
+      const name = `${typeName(d.type)}, ${pathName(d)}`;
+      const twin = dests.filter((x) => `${typeName(x.type)}, ${pathName(x)}` === name).length > 1;
+      return h('button', { class: f.destination === d.checksum ? 'on' : '', 'data-destination': d.checksum, title: `${d.type} (${d.checksum})`, onclick: () => { f.destination = d.checksum; clearFrom('migrate-plan'); render(); } }, twin ? `${name}, #${d.checksum}` : name);
+    })),
+    h('div', { class: 'mt-14' }, feeChoice(f)),
+    h('div', { class: 'row mt-10' },
+      h('label', { class: 'field w-220' }, h('span', {}, 'Most fee for one transaction (sats)'), h('input', { type: 'number', min: '1', value: f.max_fee, 'data-input': 'max-fee', oninput: (e) => { f.max_fee = e.target.value; } })),
+      h('p', { class: 'dim small m-0 grow' }, 'The plan is refused rather than pay more than this for one transaction.')),
     h('div', { class: 'row mt-10' },
       h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, 'data-input': 'per-cluster', onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
       h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
     f.per_cluster ? h('div', { class: 'mt-12' }, fileCard('p-labels', 'BIP 329 labels', 'The labels your wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null));
+  const box = moveUnknownBox();
+  if (box) body.push(box);
   body.push(h('div', { class: 'mt-12' }, freshnessBanner()));
   body.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': 'make-personal-plan', onclick: () => run(makePlan) }, icon('route', 16), 'Make the plan')));
   if (!p.plan) return body;
   const v = p.plan.value;
   const moved = v.transactions.reduce((n, t) => n + t.inputs.reduce((m, i) => m + i.value_sats, 0), 0);
   const fees = v.transactions.reduce((n, t) => n + t.fee_sats, 0);
-  body.push(h('div', { class: 'mt-14' }, banner('good', `Plan ${short(v.digest, 8)}`, `The destination is new by the facts' ${p.plan.freshness}.`)));
-  for (const w of p.plan.warnings) body.push(banner('warn', 'Read before signing', w));
+  const server = serverName();
+  body.push(h('div', { class: 'mt-14' }, banner('good', `Plan ${short(v.digest, 8)}`, partial()
+    ? `The new address is new as far as ${server} knows: a server can leave a transaction out.`
+    : 'The new address has no transaction in the complete history.')));
+  for (const w of v.warnings ?? []) body.push(banner('warn', ...planWarning(w)));
+  // What the kit says before signing beyond the plan's file: a payment waiting in the mempool, in plain words.
+  for (const w of p.plan.warnings ?? []) {
+    const note = planNote(w);
+    if (note) body.push(h('div', { 'data-banner': 'plan-note' }, banner('warn', ...note)));
+  }
+  // One transaction joins every address it spends: the site's words, and the way to keep groups apart.
+  v.transactions.forEach((t, n) => {
+    const together = spentTogether(t);
+    if (together < 2) return;
+    body.push(h('div', { 'data-banner': 'links-addresses' }, banner('warn', `${v.transactions.length > 1 ? `Transaction ${n + 1}` : 'This transaction'} spends ${together} addresses together`,
+      `Moving several addresses in one transaction tells the chain they belong together: anyone can link them to one wallet. ${f.per_cluster ? 'These share a BIP 329 label, or have none.' : 'To keep groups apart, tick One transaction per BIP 329 label, with your wallet\'s labels.'}`, 'eye')));
+  });
   body.push(h('div', { class: 'grid four' },
     metric('route', 'Transactions', String(v.transactions.length)),
     metric('coins', 'Moving', sats(moved), count(v.transactions.reduce((n, t) => n + t.inputs.length, 0), 'output')),
     metric('receipt', 'Fees', sats(fees), `at ${v.context.fee_rate_sat_vb} sat/vB`),
     metric('lock', 'Kept', String(v.kept.length), 'outputs that stay')));
   body.push(h('div', { class: 'card mt-12' }, h('table', { 'data-plan-outputs': '' },
-    h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'New address'), h('th', { class: 'num' }, 'Index'), h('th', { class: 'num' }, 'Receives'))),
+    h('thead', {}, h('tr', {}, h('th', {}, 'Transaction'), h('th', {}, 'New address'), h('th', { class: 'num' }, 'Index'), h('th', { class: 'num' }, 'Receives'))),
     h('tbody', {}, v.transactions.flatMap((t, n) => t.outputs.map((o) => h('tr', {},
-      h('td', {}, String(n)),
+      h('td', {}, String(n + 1)),
       h('td', { class: 'mono' }, p.plan.addresses[o.script_pubkey] ?? short(o.script_pubkey, 12)),
       h('td', { class: 'num' }, String(o.index)),
       h('td', { class: 'num' }, sats(o.value_sats)))))))));
+  if (v.kept.length) {
+    const byOutpoint = Object.fromEntries((p.report.value.outputs ?? []).map((o) => [o.outpoint, o]));
+    body.push(h('h2', {}, 'Kept where they are'), h('div', { class: 'card' }, h('table', { 'data-plan-kept': '' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Output'), h('th', {}, 'Why it stays'), h('th', { class: 'num' }, 'Amount'))),
+      h('tbody', {}, v.kept.map((k) => h('tr', {},
+        h('td', {}, h('div', { class: 'mono' }, short(byOutpoint[k.outpoint]?.address ?? '', 14)), h('div', { class: 'dim small' }, short(k.outpoint, 10))),
+        h('td', {}, keptReason(k.reason, server)),
+        h('td', { class: 'num' }, sats(byOutpoint[k.outpoint]?.value_sats))))))));
+  }
   body.push(h('div', { class: 'actions' },
     h('button', { class: 'btn', 'data-action': 'save-personal-plan', onclick: () => saveText('plan.json', p.plan.text) }, icon('download', 16), 'Save the plan'),
     h('button', { class: 'btn primary', 'data-next': 'migrate-sign', onclick: () => go('migrate-sign') }, 'Sign it', icon('arrow-right', 16))));
@@ -429,11 +639,21 @@ function prevTxs() {
   return [...new Set([...listed, ...file])].join('\n') || null;
 }
 
+/** What the signer must show for transaction `n`, to compare before it signs: each new address and amount, and the fee. */
+function mustShow(n) {
+  const t = p.plan.value.transactions[n];
+  return h('div', { class: 'must-show mt-10', 'data-must-show': String(n) },
+    h('div', { class: 'k dim label-sm' }, 'Your signer must show'),
+    h('ul', { class: 'checks' }, t.outputs.map((o) => h('li', {}, h('span', { class: 'ok' }, icon('arrow-right', 16)),
+      h('div', {}, h('b', {}, sats(o.value_sats)), ' to ', h('span', { class: 'mono' }, p.plan.addresses[o.script_pubkey] ?? o.script_pubkey))))),
+    h('p', { class: 'muted m-0 mt-8' }, `and ${sats(t.fee_sats)} of fee. If it shows another address, stop: do not sign.`));
+}
+
 function signPage() {
   const body = [head('qr-code', 'Sign', 'The unsigned transaction, for the signer that holds your keys; then its answer.'), errorBanner()];
   if (!p.plan) return [...body, needs('No plan yet', 'migrate-plan')];
   body.push(h('div', { class: 'card' },
-    h('div', { class: 'k dim label-sm' }, 'Your signer'),
+    h('div', { class: 'k dim label-sm' }, 'Your signer: choose yours first, each reads its own kind of code or file'),
     h('div', { class: 'signers' }, SIGNERS.map(([id, name]) => h('button', { class: p.signer === id ? 'on' : '', 'data-p-signer': id, onclick: () => { p.signer = id; p.psbts = null; render(); } }, name)))));
   if (!(JSON.parse(p.facts).transactions ?? []).length) {
     body.push(h('div', { class: 'mt-12' }, fileCard('p-prev', 'Previous transactions', 'Your facts list none: one hex transaction per line, for the inputs that need it, from the server the facts came from (mempool.space/api/tx/TXID/hex, for one) or your own node (getrawtransaction)', '.txt,.hex')));
@@ -441,25 +661,30 @@ function signPage() {
   body.push(h('div', { class: 'actions' }, h('button', {
     class: 'btn primary', 'data-action': 'p-write-psbts',
     onclick: () => run(async () => { p.psbts = await rpc('psbt', { plan: p.plan.text, prev_txs: prevTxs(), signer: p.signer }); }),
-  }, icon('qr-code', 16), 'Write the PSBT')));
+  }, icon('qr-code', 16), 'Prepare the transaction for your signer')));
   if (!p.psbts) return body;
+  const signerName = SIGNERS.find(([id]) => id === p.signer)?.[1] ?? p.signer;
   p.psbts.psbts.forEach((x, n) => {
     const parts = x.qr?.parts ?? [];
     const frame = parts.length ? parts[state.frame % parts.length] : null;
     const answers = p.answers[n] ?? [];
-    body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card qr' },
+    const how = !x.qr
+      ? p.signer === 'bitcoin-core' ? 'Save the file, then in Bitcoin Core: File, Load PSBT from file, and sign it.' : `Save the file and open it on ${signerName}.`
+      : parts.length > 1 ? `Show the code to ${signerName} until it has read every part, or save the file and carry it.` : `Show the code to ${signerName}, or save the file and carry it.`;
+    body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card qr' },
       frame ? h('div', { class: 'code', 'data-p-qr': String(n) }, qrSvg(frame)) : h('div', { class: 'empty' }, h('div', { class: 'ico' }, icon('file', 28)), 'This signer reads the file'),
       h('div', {},
-        h('div', { class: 'row' }, h('span', { class: 'tag' }, count(x.inputs, 'input')), x.qr ? h('span', { class: 'tag' }, `${x.qr.kind.toUpperCase()}, ${count(parts.length, 'part')}`) : null, parts.length > 1 ? h('span', { class: 'tag', 'data-p-frame': String(n) }, `part ${(state.frame % parts.length) + 1} of ${parts.length}`) : null),
-        h('p', { class: 'muted' }, !x.qr ? 'Save the file and open it on the signer.' : 'Show the code to the signer, or save the file and carry it. Check on the signer that the address it shows is the new one of the plan.'),
+        h('div', { class: 'row' }, h('span', { class: 'tag' }, count(x.inputs, 'input')), x.qr ? h('span', { class: 'tag', title: x.qr.kind.toUpperCase() }, parts.length > 1 ? `Animated code, ${count(parts.length, 'part')}` : 'Code, 1 part') : null, parts.length > 1 ? h('span', { class: 'tag', 'data-p-frame': String(n) }, `part ${(state.frame % parts.length) + 1} of ${parts.length}`) : null),
+        h('p', { class: 'muted' }, how),
+        mustShow(n),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn', 'data-action': `p-save-psbt-${n}`, onclick: () => saveText(`tx-${n}.psbt.txt`, `${x.base64}\n`) }, icon('download', 16), 'Save the PSBT (base64)'),
-          x.qr ? h('button', { class: 'btn', 'data-action': `p-save-qr-${n}`, onclick: () => saveText(`tx-${n}.${x.qr.kind}.txt`, `${parts.join('\n')}\n`) }, icon('download', 16), 'Save the QR parts') : null))));
+          h('button', { class: 'btn', 'data-action': `p-save-psbt-${n}`, onclick: () => saveText(`tx-${n + 1}.psbt.txt`, `${x.base64}\n`) }, icon('download', 16), 'Save the file for the signer'),
+          x.qr ? h('button', { class: 'btn', 'data-action': `p-save-qr-${n}`, onclick: () => saveText(`tx-${n + 1}.${x.qr.kind}.txt`, `${parts.join('\n')}\n`) }, icon('download', 16), 'Save the code\'s parts') : null))));
     body.push(h('div', { class: 'card mt-12', 'data-p-answers': String(n) },
       h('div', { class: 'k dim label-sm' }, 'The signer\'s answer'),
       answers.length ? h('ul', { class: 'checks' }, answers.map((a, i) => h('li', {}, h('span', { class: 'ok' }, icon('file', 16)), h('div', { class: 'grow' }, a.name),
-        h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-p-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete p.finalized[n]; render(); } }, icon('x', 15))))) : null,
-      h('label', { class: 'field mt-8' }, h('span', {}, 'Paste it (the PSBT in base64 or hex, the signed transaction in hex, or the QR parts one per line), or open the file'),
+        h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-p-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete p.finalized[n]; state.error = null; render(); } }, icon('x', 15))))) : null,
+      h('label', { class: 'field mt-8' }, h('span', {}, 'Paste what the signer gives back (the file\'s text, the signed transaction in hex, or the code\'s parts one per line), or open the file'),
         h('textarea', { 'data-input': `p-answer-${n}`, rows: '3', spellcheck: 'false', oninput: (e) => { p.pasted[n] = e.target.value; } }, p.pasted[n] ?? '')),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', 'data-action': `p-paste-${n}`, onclick: () => { const t = (p.pasted[n] ?? '').trim(); if (!t) return; (p.answers[n] ??= []).push({ name: `pasted answer ${answers.length + 1}`, text: `${t}\n` }); p.pasted[n] = ''; delete p.finalized[n]; render(); } }, icon('plus', 16), 'Add the pasted answer'),
@@ -471,10 +696,32 @@ function signPage() {
 
 // ---- 6. Finalize and send -----------------------------------------------------------------------
 
+/**
+ * "Raise the fee": back to the plan, with the same chain data and a higher rate. The facts ignore
+ * what waits in the mempool, so the plan made again spends the same outputs to the same new
+ * address; every input of a plan signals replacement (BIP 125), and the higher fee replaces the
+ * transaction that waits once the new one is signed and sent.
+ */
+export function raiseFee() {
+  const f = form();
+  const was = Number(p.plan?.value?.context?.fee_rate_sat_vb ?? f.fee_rate);
+  const fast = p.fees?.fast ? upToTenth(p.fees.fast.sat_vb) : 0;
+  // At least one sat/vB more: what a node that keeps the older relay rules asks of a replacement.
+  const to = upToTenth(Math.max(was + 1, was * 1.5, fast));
+  if (p.plan) p.earlier.unshift({ text: p.plan.text, value: p.plan.value, addresses: p.plan.addresses, sent: { ...p.sent } });
+  p.raising = { from: was, to, txids: Object.values(p.sent).map((s) => s.txid) };
+  f.fee_rate = String(to);
+  f.speed = null;
+  clearFrom('migrate-plan');
+  go('migrate-plan');
+}
+
+const raiseButton = (where) => h('button', { class: 'btn', 'data-action': `raise-fee-${where}`, onclick: raiseFee }, icon('refresh-cw', 16), 'Raise the fee');
+
 function finalizePage() {
   const body = [head('send-horizontal', 'Finalize and send', 'The signer\'s answer verified against the plan, then sent to the network.'), errorBanner()];
   if (!p.plan) return [...body, needs('No plan yet', 'migrate-plan')];
-  if (!p.psbts) return [...body, needs('No PSBT yet', 'migrate-sign')];
+  if (!p.psbts) return [...body, needs('No transaction prepared yet', 'migrate-sign')];
   const server = p.source && p.source.kind !== 'file' ? p.source : null;
   p.plan.value.transactions.forEach((t, n) => {
     const answers = p.answers[n] ?? [];
@@ -493,10 +740,11 @@ function finalizePage() {
         metric('send-horizontal', 'Sends', sats(out), count(t.outputs.length, 'output')),
         metric('receipt', 'Fee', sats(t.fee_sats), `${t.vsize_max} vB at most`),
         metric('route', 'To', short(p.plan.addresses[t.outputs[0]?.script_pubkey] ?? '', 8), `index ${t.outputs.map((o) => o.index).join(', ')}`),
-        metric('key-round', 'Txid', short(done.txid, 6))));
-      card.push(h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `p-save-tx-${n}`, onclick: () => saveText(`tx-${n}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction')));
+        metric('key-round', 'Transaction id', short(done.txid, 6))));
+      card.push(h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `p-save-tx-${n}`, onclick: () => saveText(`tx-${n + 1}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction')));
       if (sent) {
-        card.push(h('div', { class: 'mt-12' }, banner('good', `Sent through ${sent.label}`, `Transaction ${sent.txid}. Step 7 checks its arrival once it is confirmed.`)));
+        card.push(h('div', { class: 'mt-12' }, banner('good', `Sent through ${sent.label}`, `Transaction ${sent.txid}. Step 7 checks its arrival once it is confirmed. If it waits too long for a block, Raise the fee: the plan is made again at a higher rate, to the same new address, and the new transaction replaces this one.`)),
+          h('div', { class: 'actions mt-0' }, raiseButton(`finalize-${n}`)));
       } else if (server && p.confirm === n) {
         card.push(h('div', { class: 'mt-12', 'data-confirm': String(n) }, banner('warn', `Send this transaction through ${server.label} now?`, `${sats(out)} to your new address, ${sats(t.fee_sats)} of fee. Once sent it cannot be called back.`),
           h('div', { class: 'actions mt-0' },
@@ -512,7 +760,7 @@ function finalizePage() {
         card.push(h('div', { class: 'muted lead-in' }, 'The facts came from a file: the window has no server to send it through.'), ...broadcastHelp(p.network, done.hex));
       }
     }
-    body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card', 'data-p-tx': String(n) }, card));
+    body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card', 'data-p-tx': String(n) }, card));
   });
   if (Object.keys(p.sent).length || (!server && personalDone('migrate-finalize'))) body.push(next('migrate-after', 'Check the arrival'));
   return body;
@@ -520,7 +768,8 @@ function finalizePage() {
 
 // ---- 7. After -----------------------------------------------------------------------------------
 
-async function checkAfter() {
+/** Reads the chain again and checks the migration, as the After step's button does. */
+export async function checkAfter() {
   let facts;
   if (p.source?.kind === 'file') {
     if (!state.files['p-facts-after']) throw new Error('Open the facts read after the migration first.');
@@ -535,8 +784,18 @@ async function checkAfter() {
     })).facts;
   }
   const report = (await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts, gap_limit: gapLimit() })).report;
-  const result = await rpc('after', { plan: p.plan.text, before: p.report.text, after: report, min_confirmations: Number(p.minConf) });
-  p.after = { report: { text: report, value: JSON.parse(report) }, result };
+  const min = Number(p.minConf);
+  if (!Number.isInteger(min) || min < 1) throw new Error('Give the confirmations needed as a whole number, at least 1.');
+  const check = (plan) => rpc('after', { plan: plan.text, before: p.report.text, after: report, min_confirmations: min });
+  let result = await check(p.plan);
+  let plan = p.plan;
+  // A transaction whose fee was raised may confirm before its replacement: the migration is then complete with it.
+  for (const earlier of p.earlier) {
+    if (result.ok) break;
+    const r = await check(earlier);
+    if (r.ok) { result = r; plan = earlier; }
+  }
+  p.after = { report: { text: report, value: JSON.parse(report) }, result, plan };
 }
 
 function afterPage() {
@@ -546,36 +805,50 @@ function afterPage() {
   if (fromFile) body.push(fileCard('p-facts-after', 'Facts after', 'Read again once the transaction confirmed', '.json'));
   body.push(h('div', { class: 'card mt-12' }, h('div', { class: 'row' },
     h('label', { class: 'field w-220' }, h('span', {}, 'Confirmations needed'), h('input', { type: 'number', min: '1', value: p.minConf, 'data-input': 'min-conf', oninput: (e) => { p.minConf = e.target.value; } })),
-    h('div', { class: 'grow' }, fromFile ? null : h('p', { class: 'dim small m-0' }, `The chain is read again from ${p.source?.label ?? 'the same server'}, as agreed.`)),
+    h('div', { class: 'grow' },
+      h('p', { class: 'dim small m-0' }, `${CONFIRMATIONS}, as the command line counts: for a while a block can be replaced by another, rarely beyond a few. Fewer is faster, not as sure.`),
+      fromFile ? null : h('p', { class: 'dim small m-0 mt-8' }, `The chain is read again from ${p.source?.label ?? 'the same server'}, as agreed.`)),
     h('button', { class: 'btn primary', 'data-action': 'p-check-after', disabled: fromFile && !state.files['p-facts-after'], onclick: () => run(checkAfter) }, icon('history', 16), 'Check now'))));
   const busy = busyBanner('Reading the chain again');
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
   if (!p.after) return body;
   const a = p.after.result;
+  const plan = p.after.plan ?? p.plan;
   const after = p.after.report.value;
-  body.push(h('div', { class: 'mt-14' }, a.ok
-    ? banner('good', 'The migration is complete', 'Every planned output arrived and is confirmed enough; the old outputs are spent; nothing else moved.')
-    : banner('warn', 'Not complete yet', 'See the checks below; a transaction waiting for its confirmations shows here as not arrived.')));
-  for (const d of a.deposits_on_migrated_scripts) body.push(banner('bad', 'Paid to a migrated address', `${d} was paid to an address the plan left: its key is visible, move it too.`));
+  const need = Number(p.minConf);
   const tip = after.facts.tip.height;
-  const arrived = p.plan.value.transactions.flatMap((t) => t.outputs.map((o) => {
-    const found = after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats);
+  const found = plan.value.transactions.flatMap((t) => t.outputs.map((o) => ({ o, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) })));
+  const waiting = found.some((x) => !x.at);
+  const failed = a.checks.filter((x) => !x.ok);
+  const confirming = !waiting && failed.length > 0 && failed.every((x) => x.name === 'a planned output arrived, script and amount, confirmed enough');
+  body.push(h('div', { class: 'mt-14' }, a.ok
+    ? banner('good', 'The migration is complete', `Every planned output arrived with at least ${count(need, 'confirmation')}; the old outputs are spent; nothing else moved.`)
+    : banner('warn', 'Not complete yet', waiting
+      ? 'A planned output has not arrived: its transaction waits for a block. Check again later; if it waits too long, Raise the fee replaces it with one that pays more.'
+      : confirming
+        ? `The coins arrived; their transaction needs ${count(need, 'confirmation')}: check again later.`
+        : `${count(failed.length, 'check')} below did not hold: ${failed.map((x) => afterCheck(x).name.toLowerCase()).filter((x, i, l) => l.indexOf(x) === i).join('; ')}.`)));
+  if (plan !== p.plan) body.push(banner('info', 'The first transaction confirmed', 'The transaction whose fee you raised confirmed before its replacement: the migration is complete with it, and the replacement can no longer be sent.'));
+  if (!a.ok && waiting) body.push(h('div', { class: 'actions mt-0' }, raiseButton('after')));
+  for (const d of a.deposits_on_migrated_scripts) body.push(banner('bad', 'Paid to a migrated address', `${d} was paid to an address the plan left: its key is visible, move it too.`));
+  const arrived = found.map(({ o, at }) => {
+    const confirmations = at && at.height ? tip - at.height + 1 : 0;
     return h('tr', {},
-      h('td', { class: 'mono' }, p.plan.addresses[o.script_pubkey] ?? short(o.script_pubkey, 12)),
+      h('td', { class: 'mono' }, plan.addresses?.[o.script_pubkey] ?? p.plan.addresses[o.script_pubkey] ?? short(o.script_pubkey, 12)),
       h('td', { class: 'num' }, sats(o.value_sats)),
-      h('td', { class: 'num', 'data-confirmations': '' }, found ? String(tip - found.height + 1) : 'not yet'),
-      h('td', {}, found ? h('span', { class: `tag ${LEVELS.find(([k]) => k === found.level)?.[2] ?? ''}` }, LEVELS.find(([k]) => k === found.level)?.[1] ?? found.level) : ''));
-  }));
+      h('td', { class: 'num', 'data-confirmations': '' }, at ? (confirmations >= need ? `${confirmations}` : `${confirmations} of ${need}`) : 'not yet'),
+      h('td', {}, at ? h('span', { class: `tag ${levelTone(at.level)}` }, levelName(at.level)) : ''));
+  });
   body.push(h('h2', {}, 'Arrival'), h('div', { class: 'card' }, h('table', { 'data-arrival': '' },
     h('thead', {}, h('tr', {}, h('th', {}, 'New address'), h('th', { class: 'num' }, 'Amount'), h('th', { class: 'num' }, 'Confirmations'), h('th', {}, 'Level now'))),
     h('tbody', {}, arrived))));
   if (after.facts.history === 'partial' && after.outputs.some((x) => x.level === 'UNDETERMINED')) {
-    body.push(h('div', { class: 'mt-12' }, banner('info', 'Why the new address shows Undetermined', 'Read through a server, the history is partial: BIP 362 then cannot say "no exposure found on chain" for an address that commits to its key by a hash. This migration did not show its key; read with a complete history (your own node), the same address is at Exposed on spend.')));
+    body.push(h('div', { class: 'mt-12' }, banner('info', 'Why the new address shows Not known', `Read through ${serverName()}, the history is partial: no server can show that a key was never published, so an address that commits to its key by a hash reads Not known. This migration did not show its key; read with the complete history of your own node, the same address reads Visible when spent. Moving it again would only cost a fee.`)));
   }
-  body.push(h('div', { class: 'card mt-12' }, checkList(a.checks)));
+  body.push(h('div', { class: 'card mt-12' }, checkList(a.checks.map(afterCheck))));
   body.push(h('h2', {}, 'By level'), h('div', { class: 'card' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Level'), h('th', { class: 'num' }, 'Before'), h('th', { class: 'num' }, 'After'))),
-    h('tbody', {}, a.levels.map((l) => h('tr', {}, h('td', {}, LEVELS.find(([k]) => k === l.level)?.[1] ?? l.level), h('td', { class: 'num' }, sats(l.before.sats), h('div', { class: 'dim small' }, count(l.before.outputs, 'output'))), h('td', { class: 'num' }, sats(l.after.sats), h('div', { class: 'dim small' }, count(l.after.outputs, 'output')))))))));
+    h('tbody', {}, a.levels.map((l) => h('tr', {}, h('td', {}, levelName(l.level)), h('td', { class: 'num' }, sats(l.before.sats), h('div', { class: 'dim small' }, count(l.before.outputs, 'output'))), h('td', { class: 'num' }, sats(l.after.sats), h('div', { class: 'dim small' }, count(l.after.outputs, 'output')))))))));
   body.push(h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': 'save-report-after', onclick: () => saveText('report-after.json', p.after.report.text) }, icon('download', 16), 'Save the report after')));
   return body;
 }

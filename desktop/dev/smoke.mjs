@@ -359,7 +359,7 @@ check('PASSING: the signer\'s answer is finalized into the vectors\' transaction
   pdone?.hex === vector.finalized[0].hex && pdone.txid === vector.finalized[0].txid && commands && pq[0] === 'bbqr' && pq[1] > 1000, JSON.stringify([pdone?.txid, commands, pq]));
 await shoot('migrate-12-finalized');
 await click('[data-action="p-save-tx-0"]');
-const ptx = await saved('tx-0.hex');
+const ptx = await saved('tx-1.hex');
 check('DERIVED: the report\'s PDF and the transaction saved are the kit\'s', pdf?.startsWith('%PDF') && ptx === `${vector.finalized[0].hex}\n`, JSON.stringify([pdf?.slice(0, 8), ptx?.length]));
 
 // INVERSE: a new plan clears what follows it; the first plan made again is the same.
@@ -382,7 +382,7 @@ await idle();
 const pafter = await personal('after.result');
 check('PASSING: after the migration every check holds, the coins arrived and nothing was paid to a migrated address',
   pafter?.ok === true && pafter.checks.every((c) => c.ok) && pafter.deposits_on_migrated_scripts.length === 0 && (await evaluate('document.querySelectorAll("[data-arrival] tbody tr").length')) >= 1
-  && !(await text()).includes('Why the new address shows Undetermined'), JSON.stringify(pafter?.checks?.filter((c) => !c.ok)));
+  && !(await text()).includes('Why the new address shows Not known'), JSON.stringify(pafter?.checks?.filter((c) => !c.ok)));
 await shoot('migrate-13-after');
 
 const pbefore = rpcCalls() + nativeCalls();
@@ -411,8 +411,10 @@ await shoot('01-policy-empty');
 
 // BREAKING: a plan opened as a policy.
 await open('[data-open="policy"]', 'plan.json', 'policy');
-const asPolicy = [await state('error.code'), await state('policy'), (await text()).includes('Refused (-32003)'), await evaluate('document.querySelector(\'[data-card="policy"]\').classList.contains("bad")')];
-check('BREAKING: a plan opened as a policy is refused with the kit\'s code, the file marked, and no policy is shown', asPolicy[0] === -32003 && asPolicy[1] === null && asPolicy[2] && asPolicy[3], JSON.stringify(asPolicy));
+const asPolicy = [await state('error.code'), await state('policy'), (await text()).includes('This file is a plan, not a policy: open the policy file (custody-policy/1) here, and the plan in step 2.'),
+  await evaluate('document.querySelector(\'[data-card="policy"]\').classList.contains("bad")'), await evaluate('document.querySelector(\'[data-error] details\')?.textContent.includes("-32003") ?? false')];
+check('BREAKING: a plan opened as a policy is refused in plain words, the kit\'s code folded under Details, the file marked, and no policy is shown',
+  asPolicy[0] === -32003 && asPolicy[1] === null && asPolicy[2] && asPolicy[3] && asPolicy[4], JSON.stringify(asPolicy));
 await shoot('02-policy-refused');
 
 // The policy, then the approvals of the policy only.
@@ -476,7 +478,7 @@ check('PASSING: the PSBT is drawn as a QR code for a Coldcard Q (BBQr)', q.qr?.k
 check('INVERSE: Bitcoin Core gets a file and no code, a Coldcard Q a code', core[0] === null && core[1] === 0 && core[2], JSON.stringify(core));
 await shoot('08-signers');
 await click('[data-action="save-psbt-0"]');
-const psbtSaved = await saved('tx-0.psbt.txt');
+const psbtSaved = await saved('tx-1.psbt.txt');
 check('DERIVED: the PSBT saved is the one the kit wrote', psbtSaved === `${q.base64}\n`);
 
 // Finalize: another plan's answer refused, then the signer's answer.
@@ -496,7 +498,7 @@ const done = await state('finalized[0]');
 check('PASSING: the signer\'s answer is finalized into the vectors\' transaction, to the byte', done?.hex === vector.finalized[0].hex && done.txid === vector.finalized[0].txid, JSON.stringify(done?.txid));
 await shoot('11-finalized');
 await click('[data-action="save-tx-0"]');
-check('DERIVED: the transaction saved is the one the kit finalized', (await saved('tx-0.hex')) === `${vector.finalized[0].hex}\n`);
+check('DERIVED: the transaction saved is the one the kit finalized', (await saved('tx-1.hex')) === `${vector.finalized[0].hex}\n`);
 
 // After, export, log.
 await step('after');

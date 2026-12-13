@@ -242,6 +242,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                     "include_small",
                     "labels",
                     "accept_partial_history",
+                    "keep_undetermined",
                 ],
             )?;
             let network = p.text("network")?;
@@ -249,19 +250,22 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
             bmk_ops::migrate::precheck_plan(network, fee_rate)?;
             let report = json_param(p.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
             let descriptors = p.texts("descriptors")?;
-            let r = bmk_ops::migrate::plan(&PlanRequest {
-                network,
-                report: &report,
-                facts: p.text("facts")?,
-                descriptors: &descriptors,
-                destination: p.text("destination")?,
-                fee_rate,
-                max_fee: p.number("max_fee", None)?,
-                per_cluster: p.flag("per_cluster")?,
-                include_small: p.flag("include_small")?,
-                labels: p.opt_text("labels")?,
-                accept_partial_history: p.flag("accept_partial_history")?,
-            })?;
+            let r = bmk_ops::migrate::plan_keeping(
+                &PlanRequest {
+                    network,
+                    report: &report,
+                    facts: p.text("facts")?,
+                    descriptors: &descriptors,
+                    destination: p.text("destination")?,
+                    fee_rate,
+                    max_fee: p.number("max_fee", None)?,
+                    per_cluster: p.flag("per_cluster")?,
+                    include_small: p.flag("include_small")?,
+                    labels: p.opt_text("labels")?,
+                    accept_partial_history: p.flag("accept_partial_history")?,
+                },
+                p.flag("keep_undetermined")?,
+            )?;
             let mut text = serde_json::to_string_pretty(&r.value).expect("a plan always serializes");
             text.push('\n');
             Ok(answer(json!({

@@ -24,11 +24,12 @@ limits, its hours, its allowed destinations and its approvers, and who signed it
 
 *The custodian mode opens on the policy: the policy file and the approvals, nothing opened yet.*
 
-A file that is not a policy is refused, with the kit's error code, and nothing is shown:
+A file that is not a policy is refused, with what it is and which file to open, and nothing is
+shown; the kit's own words and error code are folded under **Details**:
 
 ![A plan opened as a policy, refused](images/custodian/02-policy-refused.png)
 
-*A plan opened where the policy is expected: refused with the kit's error code, the file marked, no policy shown.*
+*A plan opened where the policy is expected: "This file is a plan, not a policy", the file marked, no policy shown.*
 
 The policy read, before its approvals: it does not count yet.
 
