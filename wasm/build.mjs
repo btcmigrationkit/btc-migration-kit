@@ -49,6 +49,14 @@ export const LLVM = Object.freeze({
     clangLine: 'clang version 23.1.2 (https://github.com/llvm/llvm-project 85ac560262434c9ccfc0c183ec22d4138ed647fb)',
 });
 const LLVM_BIN = process.env.LLVM_BIN ?? join(homedir(), 'Library', 'Caches', 'bmk-llvm', LLVM.archive, 'bin');
+/**
+ * Where cargo writes what it builds from the kit: CARGO_TARGET_DIR when it is set and not empty (a
+ * relative one read from the kit's folder, where cargo runs), else target/, as scripts/ci.sh reads it
+ * (`${CARGO_TARGET_DIR:-target}`). The module's own build names its folder to cargo and does not use it.
+ */
+export function cargoTargetDir(env = process.env) {
+    return resolve(KIT_DIR, env.CARGO_TARGET_DIR || 'target');
+}
 /** What a copy of the sources needs to build the crate (the rest of the repository is not read). */
 const SOURCES = ['Cargo.toml', 'Cargo.lock', 'rustfmt.toml', 'crates', 'vectors', 'examples'];
 

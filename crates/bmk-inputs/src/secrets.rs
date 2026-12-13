@@ -9,7 +9,9 @@
 //!   letters written in lowercase, in capitals or with a capital first letter,
 //!   whatever separates them (spaces, commas, numbering). Every word of the
 //!   BIP 39 English list has that form, and no descriptor, extended key,
-//!   address or signature has twelve of them in a row.
+//!   address or signature has twelve of them in a row. In a file read line by
+//!   line, a phrase written across its lines (one word per line, numbered or
+//!   not, or a few per line) is one too: [`lines_hold_recovery_phrase`].
 //!
 //! Error messages elsewhere in this crate are fixed texts: no parser's own
 //! message is shown, since it may quote the input.
@@ -91,6 +93,41 @@ pub fn contains_recovery_phrase(text: &str) -> bool {
             }
         } else {
             words = 0;
+        }
+    }
+    false
+}
+
+/// Whether `lines` hold a recovery phrase written across them, as a phrase is
+/// most often written down: one word per line, numbered or not, or a few
+/// words per line. A line whose every run of ASCII letters passes
+/// [`is_phrase_word`] adds its words; a line with a run of letters of another
+/// form breaks the sequence; a line without letters (blank, or a number
+/// alone) is passed over. [`PHRASE_WORDS`] or more words on lines in a row are
+/// a phrase. Give the lines without their comments: comments are prose.
+///
+/// No line of an address list or of a descriptor file passes: each holds a
+/// run of letters of another form (`bc`, `tb`, a key's mixed case, a type
+/// longer than 8 letters, or a single letter).
+pub fn lines_hold_recovery_phrase<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    let mut words = 0usize;
+    for line in lines {
+        let mut tokens = line.split(|c: char| !c.is_ascii_alphabetic()).filter(|t| !t.is_empty()).peekable();
+        if tokens.peek().is_none() {
+            continue;
+        }
+        let mut on_line = 0usize;
+        for token in tokens {
+            if !is_phrase_word(token) {
+                on_line = 0;
+                words = 0;
+                break;
+            }
+            on_line += 1;
+        }
+        words += on_line;
+        if words >= PHRASE_WORDS {
+            return true;
         }
     }
     false

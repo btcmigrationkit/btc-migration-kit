@@ -2,8 +2,10 @@
 //! end-to-end vectors do not hold. Five test classes.
 //!
 //! Test keys only, from fixed seeds: anyone can recompute them. The facts are synthetic, not chain
-//! data. Three cases are RED on the code of 0.1.0; their fixes belong to the crates bmk-ops and
-//! bmk-plan, which another lot holds, and the audit's report routes them there.
+//! data. Three cases are RED on the code of 0.1.0; their fixes belong to the crate bmk-ops, which
+//! another lot holds, and the audit's report routes them there. A fourth, of bmk-plan (a wallet whose
+//! only path needs a relative lock time), was red too and is fixed: the plan sets the sequence the
+//! path needs.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -176,25 +178,55 @@ fn breaking_a_plan_from_facts_other_than_the_report_s_is_refused() {
     assert!(stderr(&o).contains("facts"), "{}", stderr(&o));
 }
 
-/// RED on 0.1.0 (bmk-plan): every planned input has the sequence 0xfffffffd, which disables relative
-/// lock times (BIP 68), and the lock time 0. A wallet whose only spending path needs `older(144)`
-/// gets a plan that no signature can ever make valid; the plan should refuse it, or set what the
-/// path needs.
+/// Red on 0.1.0 (bmk-plan), fixed: every planned input had the sequence 0xfffffffd, which disables
+/// relative lock times (BIP 68), and the lock time 0. A wallet whose only spending path needs
+/// `older(144)` got a plan that no signature could ever make valid. The plan now sets, in that
+/// input's sequence, the lock time the path needs.
 #[test]
 fn breaking_a_wallet_whose_only_path_needs_a_relative_lock_time_gets_no_unspendable_plan() {
     let wallet = vec![format!("wsh(and_v(v:pk({}/0/*),older(144)))", tpub(1))];
     let (d, f, r) = scanned("older", &wallet, &facts(&wallet, 50_000, 0));
     let out = d.join("plan.json");
     let o = plan(&wallet, &f, &r, &s(&out), "2");
-    if code(&o) == 0 {
-        let tx: Transaction =
-            deserialize_hex(read(&s(&out))["transactions"][0]["unsigned_tx"].as_str().expect("tx")).expect("tx");
-        let seq = tx.input[0].sequence;
-        assert!(
-            seq.is_relative_lock_time() && seq.to_consensus_u32() & 0xffff >= 144,
-            "the plan's input has the sequence {seq:#x}: older(144) can never be satisfied"
-        );
-    }
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let tx: Transaction =
+        deserialize_hex(read(&s(&out))["transactions"][0]["unsigned_tx"].as_str().expect("tx")).expect("tx");
+    let seq = tx.input[0].sequence;
+    assert!(
+        seq.is_relative_lock_time() && seq.to_consensus_u32() & 0xffff >= 144,
+        "the plan's input has the sequence {seq:#x}: older(144) can never be satisfied"
+    );
+}
+
+/// The other end of the fix: the plan of a wallet whose only path needs `older(144)` goes through
+/// `bmk psbt`, a signature and `bmk finalize`, which refused it before: the signed transaction keeps
+/// the plan's sequence, 144 blocks, still replaceable, and its txid is the one the plan fixed.
+#[test]
+fn derived_a_wallet_whose_only_path_needs_older_144_signs_and_finalizes_with_the_plan_s_sequence() {
+    let wallet = vec![format!("wsh(and_v(v:pk({}/0/*),older(144)))", tpub(1))];
+    let (d, f, r) = scanned("older-finalized", &wallet, &facts(&wallet, 50_000, 0));
+    let p = d.join("plan.json");
+    let o = plan(&wallet, &f, &r, &s(&p), "2");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let planned = read(&s(&p));
+    let prev = d.join("prev.txt");
+    std::fs::write(&prev, format!("{}\n", serialize_hex(&funding(&wallet, 50_000)))).expect("write");
+    let out = d.join("psbt");
+    let o =
+        bmk(&["psbt", "--plan", &s(&p), "--prev-txs", &s(&prev), "--signer", "bitcoin-core", "--out-dir", &s(&out)]);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let ours = out.join("tx-0.psbt");
+    let mut psbt = Psbt::deserialize(&std::fs::read(&ours).expect("psbt")).expect("psbt");
+    let _ = psbt.sign(&xpriv(1), &Secp256k1::new());
+    let answer = d.join("answer.psbt");
+    std::fs::write(&answer, psbt.serialize()).expect("write");
+    let tx_hex = d.join("tx.hex");
+    let o = bmk(&["finalize", "--plan", &s(&p), "--psbt", &s(&ours), "--answer", &s(&answer), "--out", &s(&tx_hex)]);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let tx: Transaction = deserialize_hex(std::fs::read_to_string(&tx_hex).expect("tx").trim()).expect("tx");
+    assert_eq!(tx.input[0].sequence, bitcoin::Sequence::from_height(144));
+    assert!(tx.input[0].sequence.is_rbf());
+    assert_eq!(planned["transactions"][0]["txid"].as_str(), Some(tx.compute_txid().to_string().as_str()));
 }
 
 /// RED on 0.1.0 (bmk-ops): `bmk psbt` writes the destination's derivation on each output without

@@ -20,7 +20,14 @@
 //!   transaction per cluster;
 //! * **what is fixed before signing**: each unsigned transaction, its txid when every input
 //!   is segwit (a P2SH-wrapped input counted with its scriptSig), its weight, fee and rate, and a
-//!   digest of the whole plan.
+//!   digest of the whole plan;
+//! * **what each input's script asks of the transaction**: every input is replaceable (BIP 125).
+//!   An input whose descriptor has a spending path without a lock time disables relative lock
+//!   times ([`SEQUENCE`]). One whose every path needs a relative lock time (`older()`) gets, in its
+//!   sequence, the earliest that opens a path (BIP 68: the version 2 transaction is valid once that
+//!   input has that many confirmations, or that much time). One whose every path needs an absolute
+//!   lock time (`after()`) is refused: the lock time is the whole transaction's, and the plan leaves
+//!   it at 0.
 //!
 //! The planner sees public data only and signs nothing. Checking that a destination is fresh needs
 //! the chain facts: the caller gives the first fresh index.
@@ -34,9 +41,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use bitcoin::absolute::LockTime;
 use bitcoin::hashes::{sha256, Hash as _};
 use bitcoin::transaction::Version;
+use bitcoin::{absolute, relative};
 use bitcoin::{Amount, FeeRate, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Weight, Witness};
 use bmk_core::Level;
 use miniscript::descriptor::{DefiniteDescriptorKey, DescriptorType};
+use miniscript::policy::Liftable as _;
 use miniscript::{Descriptor, DescriptorPublicKey};
 use serde_json::{json, Value};
 
@@ -45,7 +54,9 @@ use serde_json::{json, Value};
 /// 1,000 sats or less when their indexer does not answer.
 pub const SMALL_OUTPUT_SATS: u64 = 1_000;
 
-/// Every input replaceable (BIP 125), no relative lock time.
+/// Every input replaceable (BIP 125), no relative lock time: the sequence of an input whose
+/// descriptor has a spending path without a lock time. An input whose every path needs a relative
+/// lock time gets that lock time instead ([`sequence_for`]).
 pub const SEQUENCE: Sequence = Sequence::ENABLE_RBF_NO_LOCKTIME;
 
 /// An unspent output of the wallet, with its BIP 362 level.
@@ -202,6 +213,9 @@ pub enum PlanError {
     Derivation(String),
     /// A candidate whose satisfaction weight cannot be bounded.
     Unsatisfiable(OutPoint),
+    /// A candidate whose every spending path needs an absolute lock time (`after()`): a plan sets
+    /// none, so its transaction could never be valid.
+    NeedsAbsoluteLockTime(OutPoint),
     /// The fee of a transaction is above the cap.
     FeeOverCap {
         /// The transaction's position in the plan.
@@ -233,6 +247,11 @@ impl fmt::Display for PlanError {
             Self::DestinationNotRanged => write!(f, "the destination descriptor must be ranged (end in /*)"),
             Self::Derivation(e) => write!(f, "destination: {e}"),
             Self::Unsatisfiable(o) => write!(f, "{o}: its descriptor gives no bound of its signed weight"),
+            Self::NeedsAbsoluteLockTime(o) => write!(
+                f,
+                "{o}: every spending path of its descriptor needs an absolute lock time (after()), which a plan \
+                 does not set: its transaction could never be valid"
+            ),
             Self::FeeOverCap { transaction, fee, cap } => {
                 write!(
                     f,
@@ -273,6 +292,33 @@ fn check_destination(dest: &Destination) -> Result<(), PlanError> {
         return Err(PlanError::DestinationNotRanged);
     }
     derive(dest, dest.first_fresh_index).map(|_| ())
+}
+
+/// The sequence of an input spending `outpoint` with `descriptor` (BIP 68).
+///
+/// [`SEQUENCE`] when a spending path of the descriptor needs no lock time. Otherwise the earliest
+/// relative lock time among its `older()` that opens a path without an absolute lock time, blocks
+/// counted as 600 seconds and units of time as 512: the input stays replaceable (BIP 125, any
+/// sequence below `0xfffffffe`), and the version 2 transaction is valid once the output has that
+/// many confirmations, or that much time. A descriptor whose every path needs an absolute lock
+/// time is refused ([`PlanError::NeedsAbsoluteLockTime`]).
+pub fn sequence_for(descriptor: &Descriptor<DefiniteDescriptorKey>, outpoint: OutPoint) -> Result<Sequence, PlanError> {
+    let policy =
+        descriptor.lift().map_err(|_| PlanError::Unsatisfiable(outpoint))?.at_lock_time(absolute::LockTime::ZERO);
+    let opens = |age: relative::LockTime| !policy.clone().at_age(age).is_unsatisfiable();
+    if opens(relative::LockTime::ZERO) {
+        return Ok(SEQUENCE);
+    }
+    let mut ages: Vec<relative::LockTime> =
+        policy.relative_timelocks().into_iter().filter_map(|n| relative::LockTime::from_consensus(n).ok()).collect();
+    ages.sort_by_key(|age| match age {
+        relative::LockTime::Blocks(h) => u64::from(h.value()) * 600,
+        relative::LockTime::Time(t) => u64::from(t.value()) * 512,
+    });
+    ages.into_iter()
+        .find(|&age| opens(age))
+        .map(|age| age.to_sequence())
+        .ok_or(PlanError::NeedsAbsoluteLockTime(outpoint))
 }
 
 fn derive(dest: &Destination, index: u32) -> Result<ScriptBuf, PlanError> {
@@ -356,6 +402,7 @@ fn plan_transaction(
     options: &Options,
 ) -> Result<PlannedTransaction, PlanError> {
     let mut inputs = Vec::new();
+    let mut sequences = Vec::new();
     let mut outputs = Vec::new();
     let mut clusters = BTreeSet::new();
     for (script, outs) in group {
@@ -364,6 +411,7 @@ fn plan_transaction(
             let descriptor = c.descriptor.as_ref().expect("candidates without a descriptor are kept");
             let satisfaction_weight =
                 descriptor.max_weight_to_satisfy().map_err(|_| PlanError::Unsatisfiable(c.outpoint))?;
+            sequences.push(sequence_for(descriptor, c.outpoint)?);
             total += c.value;
             if let Some(k) = &c.cluster {
                 clusters.insert(k.clone());
@@ -379,10 +427,11 @@ fn plan_transaction(
         lock_time: LockTime::ZERO,
         input: inputs
             .iter()
-            .map(|i| TxIn {
+            .zip(&sequences)
+            .map(|(i, &sequence)| TxIn {
                 previous_output: i.candidate.outpoint,
                 script_sig: ScriptBuf::new(),
-                sequence: SEQUENCE,
+                sequence,
                 witness: Witness::new(),
             })
             .collect(),

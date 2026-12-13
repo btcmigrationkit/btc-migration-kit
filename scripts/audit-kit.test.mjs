@@ -7,10 +7,10 @@
 //   BREAKING  a workflow comment that says its actions are not pinned yet, when they are (fixed by the
 //             audit); a lock file of code the kit ships that cargo-deny never reads (RED until the
 //             window's lot runs cargo-deny on desktop/src-tauri); a phrase written one word per line
-//             not named as a phrase (RED, the module's and the page's lots);
+//             not named as a phrase by the module (fixed in bmk-inputs, the module rebuilt; the page's
+//             own reading of a paste, web/app.js, is the download page's lot);
 //             with CARGO_TARGET_DIR set, the steps that run a built binary looked in target/ (vectors
-//             and desktop fixed by the audit in scripts/ci.sh; RED for wasm/module.test.mjs, the
-//             library lot's);
+//             and desktop fixed by the audit in scripts/ci.sh, wasm/module.test.mjs fixed since);
 //   NEUTRAL   the page keeps nothing on the device and sends nothing to anyone it does not list;
 //   INVERSE   the site is published from main only, after every job of the CI passed on that commit;
 //   DERIVED   the digest the page checks is the one of the module the build copies, and the module's
@@ -94,12 +94,11 @@ test('PASSING: the page refuses a recovery phrase written on a line, as a secret
     }
 });
 
-// RED until the address list reads a phrase across its lines (crate bmk-inputs, addresses.rs; the
-// change rebuilds the module of wasm/pkg, which the library lot holds) and the page checks the whole
-// paste before it splits it into lines (web/app.js, the download page's lot). A phrase is most often
-// written one word per line, numbered: the module and the page then say "not a Bitcoin address" for
-// each line. Nothing is repeated or kept, but the person is not told that what they pasted is a
-// recovery phrase.
+// Red on 0.1.0, fixed for the module: a phrase is most often written one word per line, numbered,
+// and the module said "not a Bitcoin address" at its first line. The address list now reads a phrase
+// across its lines (crate bmk-inputs, secrets::lines_hold_recovery_phrase) and the module of wasm/pkg
+// is rebuilt from it. The page's own reading of a paste line by line (web/app.js) is the download
+// page's lot, not held here.
 test('BREAKING: a recovery phrase written one word per line is named as a recovery phrase', async () => {
     const glue = await module();
     const lines = PHRASE.split(' ').map((w, i) => `${i + 1}. ${w}`).join('\n');
@@ -162,14 +161,18 @@ test('BREAKING: with CARGO_TARGET_DIR set, every step that runs a built binary i
     }
 });
 
-// RED until the library lot (wasm/) reads CARGO_TARGET_DIR in wasm/module.test.mjs: it builds `bmk`
-// with cargo, then runs target/debug/bmk of the repository, which is not where cargo wrote it when
-// CARGO_TARGET_DIR is set; the step wasm then fails though the module rebuilds byte for byte.
-test('BREAKING: the module\'s test runs the bmk cargo built, wherever CARGO_TARGET_DIR puts it', () => {
+// Red on 0.1.0, fixed: wasm/module.test.mjs built `bmk` with cargo, then ran target/debug/bmk of the
+// repository, which is not where cargo wrote it when CARGO_TARGET_DIR is set; the step wasm then
+// failed though the module rebuilds byte for byte. It now runs it from wasm/build.mjs's
+// cargoTargetDir, which reads CARGO_TARGET_DIR as scripts/ci.sh does.
+test('BREAKING: the module\'s test runs the bmk cargo built, wherever CARGO_TARGET_DIR puts it', async () => {
     const test = read('wasm/module.test.mjs');
     const fn = test.slice(test.indexOf('function bmk()'), test.indexOf('\n}\n', test.indexOf('function bmk()')));
     assert.ok(fn.includes("spawnSync('cargo'"), 'it builds bmk with cargo');
-    assert.match(fn, /CARGO_TARGET_DIR/, 'wasm/module.test.mjs looks for bmk in target/debug whatever CARGO_TARGET_DIR says');
+    assert.match(fn, /return join\(cargoTargetDir\(process\.env\), 'debug', 'bmk'\);/, 'wasm/module.test.mjs looks for bmk in target/debug whatever CARGO_TARGET_DIR says');
+    const { cargoTargetDir, KIT_DIR } = await import(join(ROOT, 'wasm', 'build.mjs'));
+    assert.equal(cargoTargetDir({ CARGO_TARGET_DIR: '/shared/build' }), '/shared/build');
+    assert.equal(cargoTargetDir({}), join(KIT_DIR, 'target'));
 });
 
 test('NEUTRAL: the page keeps nothing on the device and asks no one it does not list', () => {

@@ -15,8 +15,8 @@
   "artifacts": [
     {
       "file": "bmk_wasm_bg.wasm",
-      "bytes": 710378,
-      "sha256": "4dfec4463e217f15158a52a01fe54c1bc895bb484d601a9233bd8e2c7521e489"
+      "bytes": 711243,
+      "sha256": "4d0ee446526ba008d28ac783487cc33d6a0664194ff6842824619bf914b0bda8"
     },
     {
       "file": "bmk_wasm.js",

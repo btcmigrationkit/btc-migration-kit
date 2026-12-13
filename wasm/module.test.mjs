@@ -15,6 +15,16 @@
 //            pinned clang's version line passes the same preflight that refuses another;
 //   DERIVED   no artifact names a path of this machine, and the manifest records the pinned tools, the
 //            clang of wasm/fetch-llvm.sh's release among them.
+//
+// And the `bmk` the first test compares with is the one cargo just built, wherever CARGO_TARGET_DIR
+// puts it (audit of 2026-12-13, line 67: it ran the repository's target/debug/bmk), in the five classes:
+//   PASSING   with CARGO_TARGET_DIR set, bmk is run from that folder, where cargo just wrote it;
+//   BREAKING  a folder set elsewhere is never replaced by the repository's target/, nor an empty value
+//            taken for the kit's folder itself;
+//   NEUTRAL   without CARGO_TARGET_DIR, the path is the one of before, the kit's target/debug/bmk;
+//   INVERSE   a relative CARGO_TARGET_DIR is read from the kit's folder, where cargo runs, not from the
+//            test's own working folder;
+//   DERIVED   the folder is the one scripts/ci.sh computes from the same variable, value by value.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,8 +32,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ARTIFACTS, KIT_DIR, LLVM, MANIFEST, PKG_DIR, STEM, compare, findLeaks, machinePaths, preflight, toolsDiffer } from './build.mjs';
+import { join, resolve } from 'node:path';
+import { ARTIFACTS, KIT_DIR, LLVM, MANIFEST, PKG_DIR, STEM, cargoTargetDir, compare, findLeaks, machinePaths, preflight, toolsDiffer } from './build.mjs';
 
 const FACTS = join(KIT_DIR, 'examples', 'regtest-facts.json');
 const ADDRESSES = join(KIT_DIR, 'examples', 'regtest-addresses.txt');
@@ -32,11 +42,14 @@ const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const glue = await import(join(PKG_DIR, `${STEM}.js`));
 glue.initSync({ module: readFileSync(join(PKG_DIR, `${STEM}_bg.wasm`)) });
 
-/** The kit's command line, built once by cargo (debug is enough: the report does not depend on the profile). */
+/**
+ * The kit's command line, built once by cargo (debug is enough: the report does not depend on the
+ * profile), run from where cargo wrote it: under CARGO_TARGET_DIR when it is set, as scripts/ci.sh.
+ */
 function bmk() {
     const built = spawnSync('cargo', ['build', '-q', '--locked', '-p', 'bmk-cli'], { cwd: KIT_DIR, encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
-    return join(KIT_DIR, 'target', 'debug', 'bmk');
+    return join(cargoTargetDir(process.env), 'debug', 'bmk');
 }
 
 /** A folder holding a `clang` that prints `line` as its version and offers the WebAssembly target. */
@@ -164,4 +177,49 @@ test('DERIVED: no artifact names a path of this machine; the manifest records th
     // The module was built at the workspace's version: a release rebuilds it.
     const workspace = readFileSync(join(KIT_DIR, 'Cargo.toml'), 'utf8').split(/^\[/m).find((x) => x.startsWith('workspace.package]'));
     assert.equal(JSON.parse(glue.kit_info()).module_version, workspace.match(/^version = "([^"]+)"$/m)[1]);
+});
+
+// The `bmk` the first test runs: where cargo wrote it (audit of 2026-12-13, line 67).
+const SHARED = join(tmpdir(), 'bmk-shared-target');
+
+test('PASSING: with CARGO_TARGET_DIR set, bmk is run from that folder, where cargo just wrote it', () => {
+    assert.equal(cargoTargetDir({ CARGO_TARGET_DIR: SHARED }), SHARED);
+    const path = bmk();
+    assert.equal(path, join(cargoTargetDir(process.env), 'debug', 'bmk'));
+    assert.ok(existsSync(path), `cargo wrote no ${path}`);
+    const help = spawnSync(path, ['--help'], { encoding: 'utf8' });
+    assert.equal(help.status, 0, help.stderr);
+});
+
+test('BREAKING: a folder set elsewhere is never replaced by the repository\'s target/, nor an empty value taken for the kit\'s folder', () => {
+    assert.ok(!cargoTargetDir({ CARGO_TARGET_DIR: SHARED }).startsWith(join(KIT_DIR, 'target')));
+    assert.equal(cargoTargetDir({ CARGO_TARGET_DIR: '' }), join(KIT_DIR, 'target'));
+    assert.notEqual(cargoTargetDir({ CARGO_TARGET_DIR: '' }), KIT_DIR);
+});
+
+test('NEUTRAL: without CARGO_TARGET_DIR, bmk is the kit\'s target/debug/bmk, as before', () => {
+    assert.equal(cargoTargetDir({}), join(KIT_DIR, 'target'));
+    assert.equal(cargoTargetDir({ PATH: process.env.PATH }), join(KIT_DIR, 'target'));
+});
+
+test('INVERSE: a relative CARGO_TARGET_DIR is read from the kit\'s folder, where cargo runs, not from the test\'s working folder', () => {
+    const cwd = process.cwd();
+    try {
+        process.chdir(tmpdir());
+        assert.equal(cargoTargetDir({ CARGO_TARGET_DIR: 'build/shared' }), join(KIT_DIR, 'build', 'shared'));
+    } finally {
+        process.chdir(cwd);
+    }
+});
+
+test('DERIVED: the folder is the one scripts/ci.sh computes from the same variable, value by value', () => {
+    const line = readFileSync(join(KIT_DIR, 'scripts', 'ci.sh'), 'utf8').split('\n').find((l) => l.startsWith('TARGET_DIR='));
+    assert.equal(line, 'TARGET_DIR=${CARGO_TARGET_DIR:-target}');
+    for (const value of [undefined, '', SHARED, 'build/shared', '../elsewhere/target']) {
+        const env = { PATH: process.env.PATH, ...(value === undefined ? {} : { CARGO_TARGET_DIR: value }) };
+        const ci = spawnSync('bash', ['-c', `${line}; printf %s "$TARGET_DIR"`], { cwd: KIT_DIR, env, encoding: 'utf8' });
+        assert.equal(ci.status, 0, ci.stderr);
+        // scripts/ci.sh runs from the kit's folder: a relative folder is read from there.
+        assert.equal(cargoTargetDir(env), resolve(KIT_DIR, ci.stdout), String(value));
+    }
 });
