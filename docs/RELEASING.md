@@ -1,7 +1,8 @@
 # Releasing
 
-How a version of the kit is built and published, what its downloadable files are, what they do not
-have yet, and what a person sees the first time they open them.
+How a version of the kit is built, signed and published, what its downloadable files are, how a
+person checks them, what they do not have yet, and what a person sees the first time they open
+them. Who signs what, under which rules: the [Code signing policy](../CODE-SIGNING-POLICY.md).
 
 ## What a release holds
 
@@ -24,6 +25,15 @@ one is always at `https://github.com/btcmigrationkit/btc-migration-kit/releases/
 Each command-line archive holds the four programs, the README and the two licences. The Linux
 builds are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later one.
 
+Two more things come with a release made by the current workflow (0.1.1 has neither):
+
+* **an attestation of build provenance for each of the nine files**, kept by GitHub (it is not a
+  file of the release): signed through Sigstore, it says that the file with this SHA-256 was built
+  by `.github/workflows/release.yml` of this repository, at which commit, in which run;
+* **`SHA256SUMS.minisig`**, once the maintainer's key exists (it does not yet, see
+  [keys/](../keys/README.md)): the maintainer's minisign signature of `SHA256SUMS`, made offline
+  after the release is published.
+
 ## How a release is made
 
 1. The version is set everywhere the kit states it (`scripts/repo-checks.mjs` lists the places:
@@ -31,18 +41,36 @@ builds are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later
    the API stability page, the changelog and the release notes); the window's version is the one
    of `desktop/src-tauri/Cargo.toml` (its `tauri.conf.json` states none). `scripts/ci.sh` passes.
 2. The commit is tagged `vX.Y.Z` and the tag pushed. `.github/workflows/release.yml` then:
+   * checks the signing settings first: each route (below) is set whole or not at all, and the
+     step says which files will be signed; a route set in part stops the release before anything
+     is built;
    * checks that the tag's version is the kit's and the window's, and makes a draft release with the
      release notes, each relative link made absolute at the tag by `scripts/release-body.mjs` (a
      release's page is not a file of the repository; a link to nothing stops the release);
    * builds the command line for the four targets (`cargo build --locked --release`), on macOS,
-     Linux and Windows runners, and attaches each archive;
+     Linux and Windows runners; signs and notarizes the macOS programs and signs the Windows ones
+     where their route is set; and attaches each archive;
    * builds the window with Tauri's command line (`cargo tauri build`, version pinned in the
-     workflow): the universal macOS `.dmg`, the Windows NSIS installer, the Linux `.AppImage` and
-     `.deb`, renamed to the names above and attached;
+     workflow): the universal macOS `.dmg` (with the Apple settings, Tauri signs and notarizes the
+     app and signs the disk image, which the workflow then notarizes too), the Windows NSIS
+     installer (signed where a Windows route is set), the Linux `.AppImage` and `.deb`, renamed to
+     the names above and attached;
    * downloads every file of the release, refuses a missing one or one of another name, writes
-     `SHA256SUMS`, attaches it, and publishes the release.
+     `SHA256SUMS`, attaches it, has GitHub attest the provenance of the nine files, and publishes
+     the release.
 3. Run by hand (`workflow_dispatch`) with an existing tag, the workflow does the same and leaves the
-   release a draft, for a maintainer to read before publishing it.
+   release a draft, for a maintainer to read before publishing it. Its files replace those already
+   attached to that tag's release: never run it on a version already published.
+4. Once the release is published, the maintainer signs its `SHA256SUMS` on their own machine:
+   `node scripts/sign-sums.mjs vX.Y.Z` (see "The signature of SHA256SUMS" below). A later run of
+   the workflow on the same tag writes `SHA256SUMS` again and takes the old signature off: sign
+   again after it.
+
+Without any signing setting, the release is the unsigned one: the same nine files under the same
+names, every signing step skipped. `scripts/release-signing.test.mjs` (step `repo` of
+`scripts/ci.sh`) holds the workflow to it: every file attested, every signing step under the
+condition of its route and on its system, the release unchanged without them, the actions pinned to
+a commit, each job's permissions no wider than it needs.
 
 What the workflow fetches, and how each is checked: the Rust toolchain by `rustup`; every crate by
 the checksums of `Cargo.lock` (`--locked`), Tauri's command line included; the three AppImage tools
@@ -50,7 +78,9 @@ Tauri's bundler would otherwise download unchecked (`AppRun`, `linuxdeploy` and 
 plugin, at fixed versions) by a SHA-256 written in the workflow; on Windows, the NSIS compiler and
 its Tauri plugin are fetched by Tauri's bundler, which checks them against hashes of its own (SHA-1
 for NSIS, SHA-256 for the plugin), not against a SHA-256 of ours. Its actions are pinned to a
-commit.
+commit, the signing and attestation ones included (`actions/attest-build-provenance`,
+`actions/upload-artifact`, `signpath/github-action-submit-signing-request`,
+`azure/artifact-signing-action`).
 
 To check the bundles on a machine before tagging (here macOS, for the processor of the machine):
 
@@ -60,26 +90,241 @@ cd desktop/src-tauri
 cargo tauri build --bundles dmg
 ```
 
+## Signing: the settings, route by route
+
+Each route turns on by itself once its settings are in the repository on GitHub: Settings,
+Secrets and variables, Actions, then the tab **Secrets** (New repository secret) or **Variables**
+(New repository variable). The GitHub CLI does the same: `gh secret set NAME --repo
+btcmigrationkit/btc-migration-kit` asks for the value (or reads it from a pipe), `gh variable set
+NAME --body VALUE --repo btcmigrationkit/btc-migration-kit` sets a variable. Every name the
+workflow reads:
+
+| Name | Kind | Route | What it holds |
+| --- | --- | --- | --- |
+| `APPLE_CERTIFICATE` | secret | macOS, signature | the Developer ID Application certificate with its private key, exported as `.p12`, in base64 |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | macOS, signature | the password given to that `.p12` |
+| `APPLE_SIGNING_IDENTITY` | secret | macOS, signature | the certificate's name, `Developer ID Application: NAME (TEAMID)` |
+| `APPLE_API_ISSUER` | secret | macOS, notarization | the Issuer ID of the App Store Connect API keys (a UUID) |
+| `APPLE_API_KEY` | secret | macOS, notarization | the key's Key ID |
+| `APPLE_API_PRIVATE_KEY` | secret | macOS, notarization | the content of `AuthKey_<Key ID>.p8`, its BEGIN and END lines included |
+| `WINDOWS_SIGNING` | variable | Windows | the route: `signpath` or `artifact-signing`; not set, nothing for Windows is signed |
+| `SIGNPATH_API_TOKEN` | secret | Windows, SignPath | the API token of SignPath's user that submits the requests |
+| `SIGNPATH_ORGANIZATION_ID` | variable | Windows, SignPath | the organisation's ID in SignPath |
+| `SIGNPATH_PROJECT_SLUG` | variable | Windows, SignPath | the project's slug |
+| `SIGNPATH_SIGNING_POLICY_SLUG` | variable | Windows, SignPath | the signing policy's slug |
+| `SIGNPATH_WINDOW_CONFIGURATION_SLUG` | variable | Windows, SignPath | the slug of the artifact configuration of the installer |
+| `SIGNPATH_CLI_CONFIGURATION_SLUG` | variable | Windows, SignPath | the slug of the artifact configuration of the four programs; not set, the Windows archive is not signed on this route |
+| `AZURE_TENANT_ID` | secret | Windows, Artifact Signing | the Microsoft Entra tenant (directory) ID |
+| `AZURE_CLIENT_ID` | secret | Windows, Artifact Signing | the application (client) ID of the app registration that signs |
+| `AZURE_CLIENT_SECRET` | secret | Windows, Artifact Signing | a client secret of that app registration |
+| `ARTIFACT_SIGNING_ENDPOINT` | variable | Windows, Artifact Signing | the account's endpoint, the one of its region, such as `https://weu.codesigning.azure.net` |
+| `ARTIFACT_SIGNING_ACCOUNT` | variable | Windows, Artifact Signing | the Artifact Signing account's name |
+| `ARTIFACT_SIGNING_PROFILE` | variable | Windows, Artifact Signing | the certificate profile's name |
+
+The macOS signature needs its three secrets, the notarization its three more; Windows needs
+`WINDOWS_SIGNING` and the settings of the route it names. A route given in part stops the release
+at its first step and says what is missing. When a release is signed for the first time, the page
+[Install](guide/install.md), the download page and the release notes are changed to say so.
+
+### macOS: Apple Developer ID and notarization
+
+1. Join the Apple Developer Program (developer.apple.com, 99 USD a year), as yourself or as the
+   company; a company needs its D-U-N-S number. The certificate shows the name enrolled.
+2. Make the certificate. Only the account holder can. On the Mac: Keychain Access, Certificate
+   Assistant, "Request a Certificate From a Certificate Authority", saved to disk. Then on
+   developer.apple.com: Certificates, Identifiers & Profiles, Certificates, the **+** button,
+   **Developer ID Application** (G2 Sub-CA), upload the request, download the certificate and open
+   it: it joins the login keychain with its private key.
+3. Export it: Keychain Access, My Certificates, the line "Developer ID Application: ...", Export, as
+   `.p12`, with a strong password. Then give the three secrets:
+
+   ```
+   security find-identity -v -p codesigning     # the exact name, for APPLE_SIGNING_IDENTITY
+   base64 -i DeveloperID.p12 | gh secret set APPLE_CERTIFICATE --repo btcmigrationkit/btc-migration-kit
+   gh secret set APPLE_CERTIFICATE_PASSWORD --repo btcmigrationkit/btc-migration-kit
+   gh secret set APPLE_SIGNING_IDENTITY --repo btcmigrationkit/btc-migration-kit
+   ```
+
+4. Make the notarization key: appstoreconnect.apple.com, Users and Access, Integrations, App Store
+   Connect API, **Team Keys**, the **+** button, a name ("btc-migration-kit notarization") and the
+   access **Developer**. Write down the Issuer ID (above the list) and the key's Key ID, and
+   download `AuthKey_<Key ID>.p8` (Apple lets you download it once). Then:
+
+   ```
+   gh secret set APPLE_API_ISSUER --repo btcmigrationkit/btc-migration-kit
+   gh secret set APPLE_API_KEY --repo btcmigrationkit/btc-migration-kit
+   gh secret set APPLE_API_PRIVATE_KEY --repo btcmigrationkit/btc-migration-kit < AuthKey_KEYID.p8
+   ```
+
+5. Keep the `.p12` and the `.p8` offline, off the Mac that builds. To try the signature on the Mac
+   before tagging (the certificate in the login keychain):
+
+   ```
+   cd desktop/src-tauri
+   APPLE_SIGNING_IDENTITY="Developer ID Application: NAME (TEAMID)" \
+       cargo tauri build --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
+   ```
+
+In the workflow, Tauri signs the app with the hardened runtime, notarizes it and staples its
+ticket, then signs the disk image; the workflow notarizes the disk image and staples its ticket,
+and checks it with `spctl`. The four programs of each macOS archive are signed in a keychain made
+for the job and deleted after it, with the hardened runtime and a secure timestamp, then
+notarized; a program outside an app cannot carry its ticket, so macOS asks Apple for it at the
+first launch. A signed program differs from the one a rebuild of the tag gives by its signature.
+
+### Windows through SignPath Foundation
+
+SignPath Foundation signs open-source projects for free, with its own certificate, after reviewing
+them. Its conditions: an OSI licence (the kit's MIT or Apache-2.0), no proprietary code, a project
+maintained and already released, two-factor authentication on every account, and a published code
+signing policy, named "Code signing policy" on the project's home page and on its download page
+(the README and [CODE-SIGNING-POLICY.md](../CODE-SIGNING-POLICY.md) are ready; the download page
+of btcmigrationkit.com does not link it yet).
+
+1. Apply on signpath.org (the open-source application), with the repository, its licence, the
+   release 0.1.1 and the policy.
+2. Once accepted, in SignPath (app.signpath.io):
+   * the organisation's ID (its settings) is `SIGNPATH_ORGANIZATION_ID`;
+   * add the predefined trusted build system **GitHub.com** to the organisation and link it to the
+     project; the SignPath GitHub App, installed on the repository, adds its audit;
+   * the project (slug, for instance `btc-migration-kit`, `SIGNPATH_PROJECT_SLUG`) and its signing
+     policy (for instance `release-signing`, `SIGNPATH_SIGNING_POLICY_SLUG`), with the
+     foundation's certificate and the maintainer as approver, every request approved by hand;
+   * the artifact configuration of the installer (`SIGNPATH_WINDOW_CONFIGURATION_SLUG`), to start
+     from (SignPath reviews it; the workflow sends the version as the parameter `version`):
+
+     ```
+     <?xml version="1.0" encoding="utf-8"?>
+     <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+       <parameters>
+         <parameter name="version" required="true" />
+       </parameters>
+       <zip-file>
+         <pe-file path="btc-migration-kit_${version}_windows_x64-setup.exe" product-name="BTC Migration Kit" product-version="${version}">
+           <authenticode-sign />
+         </pe-file>
+       </zip-file>
+     </artifact-configuration>
+     ```
+
+   * a user for the CI, with the role of submitter on that policy; its API token is
+     `SIGNPATH_API_TOKEN`.
+3. In GitHub: the variable `WINDOWS_SIGNING` set to `signpath`, and the settings above.
+4. At each release the Windows job waits up to an hour for the approver to approve the request in
+   SignPath (SignPath sends an e-mail); not approved in time, the release stays a draft.
+
+The four programs of the Windows archive are signed on this route only with
+`SIGNPATH_CLI_CONFIGURATION_SLUG`. SignPath Foundation requires a product name and version in every
+file it signs; the installer has them (Tauri writes them), the four programs do not yet, since
+their build adds no Windows version resource. Until it does, leave that variable unset: the Windows
+archive then stays unsigned on this route.
+
+### Windows through Microsoft's Artifact Signing
+
+Microsoft's Artifact Signing (formerly Trusted Signing) issues the certificate in the name of a
+validated organisation; Public Trust is open to organisations of the European Union, among others.
+
+1. In Azure, with a subscription of the company: register the resource provider
+   `Microsoft.CodeSigning` (Subscriptions, Resource providers), then create an **Artifact Signing
+   account** (pricing tier Basic) in a region of the service: its name is
+   `ARTIFACT_SIGNING_ACCOUNT`, the region's endpoint `ARTIFACT_SIGNING_ENDPOINT` (West Europe:
+   `https://weu.codesigning.azure.net`, North Europe: `https://neu.codesigning.azure.net`).
+2. Give yourself the role **Artifact Signing Identity Verifier** on the account, then Identity
+   validations, Organization, New identity, **Public**: the company's legal name, its website, a
+   monitored e-mail address on the company's domain, a business identifier (the SIREN, for a French
+   company) and its address; the person who represents it then proves their identity. Microsoft
+   takes 1 to 30 business days.
+3. Certificate profiles, Create, **Public Trust**, with that identity: its name is
+   `ARTIFACT_SIGNING_PROFILE`.
+4. Microsoft Entra ID, App registrations, New registration ("btc-migration-kit release signing"):
+   its Directory (tenant) ID is `AZURE_TENANT_ID`, its Application (client) ID `AZURE_CLIENT_ID`;
+   Certificates & secrets, New client secret: its value is `AZURE_CLIENT_SECRET` (write down when
+   it expires, and renew it before). On the Artifact Signing account, Access control (IAM), give
+   that app the role **Artifact Signing Certificate Profile Signer**.
+5. In GitHub: the variable `WINDOWS_SIGNING` set to `artifact-signing`, and the settings above.
+
+The workflow signs with the app's client secret, not with an OIDC token, so that no job that builds
+holds `id-token: write`. The installer and the four programs are signed, with a timestamp of
+Microsoft's.
+
+## The signature of SHA256SUMS
+
+The attestation says which workflow built the files; the maintainer's own signature of
+`SHA256SUMS`, with a key that never touches GitHub, says that the maintainer vouches for them.
+
+1. **Once**: make the key on a machine kept offline, the secret half on removable storage, with a
+   password, and commit the public half:
+
+   ```
+   minisign -G -p keys/minisign.pub -s /Volumes/OFFLINE/btc-migration-kit.key
+   ```
+
+   Then write the key (the second line of `keys/minisign.pub`) here and in the README, so that it is
+   published in more than one place.
+2. **At each release**, once it is published, on the maintainer's machine, the storage plugged in:
+
+   ```
+   node scripts/sign-sums.mjs vX.Y.Z --secret-key /Volumes/OFFLINE/btc-migration-kit.key
+   ```
+
+   The script refuses until `keys/minisign.pub` is committed. It downloads the release's
+   `SHA256SUMS`, refuses it unless it lists exactly the files of the convention at that version,
+   signs it (minisign asks for the password) with a trusted comment that names the tag, checks the
+   signature against `keys/minisign.pub`, and only then attaches `SHA256SUMS.minisig` to the
+   release. `--no-upload` stops before attaching.
+
+The key does not exist yet: no release has `SHA256SUMS.minisig` so far.
+
+## Checking a download
+
+1. **The SHA-256** against `SHA256SUMS`: on macOS and Linux,
+   `shasum -a 256 -c SHA256SUMS --ignore-missing` in the folder of the download; on Windows,
+   `Get-FileHash <file>` in PowerShell, compared by eye. It shows that the file is the one the
+   release lists.
+2. **The provenance** (the releases after 0.1.1), with the GitHub CLI, signed in:
+
+   ```
+   gh attestation verify btc-migration-kit_X.Y.Z_macos_universal.dmg --repo btcmigrationkit/btc-migration-kit
+   ```
+
+   It checks that GitHub attested this file's SHA-256 for a workflow of this repository. To hold it
+   to the release workflow and, for a release made by its tag, to the tag, add
+   `--signer-workflow btcmigrationkit/btc-migration-kit/.github/workflows/release.yml --source-ref refs/tags/vX.Y.Z`.
+   The same command checks `SHA256SUMS` and each of the other files.
+3. **The maintainer's signature of `SHA256SUMS`**, once the key exists, with minisign and the key of
+   `keys/minisign.pub` (at the release's tag, from the repository):
+
+   ```
+   minisign -Vm SHA256SUMS -p minisign.pub
+   ```
+
+   It prints `Trusted comment: btc-migration-kit vX.Y.Z SHA256SUMS`: the tag must be the version
+   downloaded. Then step 1 ties each file to the signed sums.
+4. **The code signature**, once a release is signed: on macOS, `spctl --assess --type open
+   --context context:primary-signature -v` on the `.dmg`, or `spctl --assess -v` on the app; on
+   Windows, the installer's Properties, Digital Signatures, or `Get-AuthenticodeSignature` in
+   PowerShell.
+
+For more, build the same version from its tag.
+
 ## What it does not have yet
 
-* **Code signing and notarization.** The files are not signed by a developer certificate: there is
-  no Apple Developer ID signature or notarization, and no Windows Authenticode signature. The macOS
-  window carries only the ad hoc signature that Apple Silicon requires to run any program; it says
-  nothing of who built it. Signed releases are a later step, not this one.
+* **Code signing and notarization.** No release is signed by a developer certificate yet: there is
+  no Apple Developer ID signature or notarization, and no Windows Authenticode signature, until the
+  settings above are in the repository. The macOS window of an unsigned release carries only the ad
+  hoc signature that Apple Silicon requires to run any program; it says nothing of who built it.
 * **Reproducible builds.** Two builds of the same commit are not yet proven to give the same bytes;
   the files are the ones GitHub's runners built, and `SHA256SUMS` only lets a person check that
   what they downloaded is what was attached.
-* **A signed `SHA256SUMS`.** The sums are attached by the same workflow, not signed by a key the
-  project publishes elsewhere: they catch a damaged download, not a replaced release.
-
-What a person can check today: the SHA-256 of the file against `SHA256SUMS` (on macOS and Linux,
-`shasum -a 256 -c SHA256SUMS --ignore-missing` in the folder of the download; on Windows,
-`Get-FileHash <file>` in PowerShell, compared by eye), and, for more, building the same version
-from its tag.
+* **A signed `SHA256SUMS`.** Ready (`scripts/sign-sums.mjs`), but the key is not made yet: until it
+  is, the sums are attached by the same workflow and catch a damaged download, not a replaced
+  release; the attestations of the releases after 0.1.1 add a check that GitHub's workflow of this
+  repository built them.
 
 ## The first launch
 
-Because the files are not signed, each system warns once:
+While the files are not signed (0.1.1, and any release made without the signing settings), each
+system warns once:
 
 * **macOS.** Opening the window from the `.dmg` (drag it to Applications first), macOS says that
   Apple could not verify that "BTC Migration Kit" is free of malware, and offers only to move it to
@@ -93,6 +338,9 @@ Because the files are not signed, each system warns once:
 * **Linux.** The `.AppImage` is made executable (`chmod +x`) and run; the `.deb` is installed with
   `sudo apt install ./btc-migration-kit_X.Y.Z_linux_amd64.deb`. No warning, and no signature
   checked either.
+
+Signed and notarized, the macOS window opens without the warning. Signed, the Windows installer
+names its publisher; SmartScreen may still warn while the certificate has little reputation.
 
 The window holds no key and asks for none. In "Migrate a wallet" it reads the chain through a
 public server (mempool.space by default) only after the person agrees that it sees the wallet's

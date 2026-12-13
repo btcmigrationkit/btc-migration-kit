@@ -9,7 +9,7 @@ only its window broadcasts one, once the person confirms it, through the server 
 Status: version 0.1.1, with its [CHANGELOG.md](CHANGELOG.md): the app and the command line can be
 downloaded for macOS, Windows and Linux ([btcmigrationkit.com/download](https://btcmigrationkit.com/download/),
 [docs/RELEASING.md](docs/RELEASING.md)) or built from source. The files are not signed; the first
-signed, reproducible release is planned.
+signed, reproducible release is planned ([Checking a download](#checking-a-download)).
 
 ## What it does today
 
@@ -296,6 +296,29 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
 * Not yet: the speed target for 100,000 addresses, `musig()` key expressions (BIP 390), BIP 322
   signed messages.
 
+## Checking a download
+
+The files of a release ([docs/RELEASING.md](docs/RELEASING.md)) can be checked three ways:
+
+* **Their SHA-256**: download `SHA256SUMS` with the file, then, in its folder,
+  `shasum -a 256 -c SHA256SUMS --ignore-missing` on macOS, `sha256sum -c SHA256SUMS --ignore-missing`
+  on Linux, `Get-FileHash <file>` on Windows ([Install](docs/guide/install.md)).
+* **Their provenance**, for the releases after 0.1.1: GitHub attests each file and `SHA256SUMS`
+  when the release workflow builds them. With the GitHub CLI:
+
+  ```
+  gh attestation verify <file> --repo btcmigrationkit/btc-migration-kit
+  ```
+
+  says whether that file was built by this repository's workflow, and from which commit.
+* **The maintainer's signature of `SHA256SUMS`**, once the key exists (it does not yet, see
+  [keys/](keys/README.md)): `minisign -Vm SHA256SUMS -p minisign.pub`, with the key of
+  `keys/minisign.pub`.
+
+No file is signed with a developer certificate yet. The release workflow is ready to sign the macOS
+files (Developer ID and notarization) and the Windows ones (Authenticode) once their settings
+exist. Who signs what, and under which rules: the [Code signing policy](CODE-SIGNING-POLICY.md).
+
 ## Documentation
 
 The documentation site, [docs.btcmigrationkit.com](https://docs.btcmigrationkit.com), is built from
@@ -311,7 +334,10 @@ command line, and the pages for developers.
 * [docs/PUBLISHING.md](docs/PUBLISHING.md): which crates go to crates.io and the npm package, why,
   in what order, and the commands (nothing is published yet);
 * [docs/RELEASING.md](docs/RELEASING.md): the files of a release (the app and the command line for
-  macOS, Windows and Linux, and their SHA-256), how a release is made, and what they do not have yet;
+  macOS, Windows and Linux, and their SHA-256), how a release is made and signed, the settings of
+  each signing route, how to check a download, and what they do not have yet;
+* [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md): the code signing policy, who signs the files of
+  a release, how, and what a signature tells;
 * [docs/API.md](docs/API.md): the local API's reference;
 * [docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md) and [docs/API-STABILITY.md](docs/API-STABILITY.md);
   [THREAT-MODEL.md](THREAT-MODEL.md).
@@ -614,6 +640,8 @@ and held by a test; after the fix the QR decoders ran 10 minutes with no crash (
 * `web/`: the kit's site, the address-check page, a static page that runs the WebAssembly module
   in the browser, and the learn pages (see "The address-check page" above).
 * `bench/differential/`: the kit against the reference implementation of BIP 362.
+* `keys/`: where the public key that signs each release's `SHA256SUMS` is published once it exists
+  (not yet); `scripts/sign-sums.mjs` makes that signature.
 * `fuzz/`: libFuzzer targets (nightly, outside the workspace).
 * `schema/`, `vectors/` (`reference/`: the 145 vectors of the reference implementation;
   `migration/`: the end-to-end migration vectors),

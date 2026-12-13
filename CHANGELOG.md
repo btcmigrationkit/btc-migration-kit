@@ -9,6 +9,33 @@
   tag `v0.1.1`. The integration guide, the npm package's README, the release notes and
   [docs/PUBLISHING.md](docs/PUBLISHING.md) now say so, and the guide gives the dependency by version.
 
+### Added
+
+* **The provenance of every file of a release.** `.github/workflows/release.yml` has GitHub attest
+  the eight files and `SHA256SUMS` (`actions/attest-build-provenance`, through Sigstore) before it
+  publishes the release, in the one job that holds `id-token: write` and `attestations: write`;
+  `gh attestation verify <file> --repo btcmigrationkit/btc-migration-kit` checks a download
+  ([docs/RELEASING.md](docs/RELEASING.md), the README's "Checking a download"). From the next
+  release on: 0.1.1 has no attestation.
+* **Code signing, ready and off until its settings exist.** With the Apple secrets, the workflow
+  signs the macOS app, its disk image and the four macOS programs with a Developer ID and has Apple
+  notarize them; with the variable `WINDOWS_SIGNING` (`signpath` or `artifact-signing`) and its
+  settings, it signs the Windows installer and programs with Authenticode, through SignPath
+  Foundation or Microsoft's Artifact Signing. Without them every signing step is skipped and the
+  release holds the same nine files under the same names, unsigned. A first step refuses a route
+  given in part. [docs/RELEASING.md](docs/RELEASING.md) gives each route step by step and the
+  exact name of every secret and variable; [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) says
+  who signs what, under which rules, and what a signature tells.
+* **The maintainer's signature of `SHA256SUMS`**, ready: `scripts/sign-sums.mjs` downloads a
+  release's sums, refuses any but the files of the convention, signs them with minisign and a key
+  kept offline, checks the signature against `keys/minisign.pub` and attaches
+  `SHA256SUMS.minisig`. The key is not made yet ([keys/](keys/README.md)), and the script refuses
+  until it is committed. A run of the workflow that writes `SHA256SUMS` again takes an older
+  signature off the release.
+* `scripts/release-signing.mjs` reads the release workflow and holds it to these rules; it and
+  `scripts/sign-sums.mjs` are proved in five classes (`scripts/release-signing.test.mjs`,
+  `scripts/sign-sums.test.mjs`, step `repo` of `scripts/ci.sh`).
+
 ### Fixed
 
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and

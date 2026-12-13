@@ -1,8 +1,17 @@
 # The downloadable builds of a version, attached to its GitHub release (docs/RELEASING.md): the
 # window (BTC Migration Kit) for macOS (universal .dmg), Windows (NSIS -setup.exe) and Linux
 # (.AppImage and .deb), the command-line tools (bmk, bmk-facts, bmk-custody, bmk-api) for four
-# targets, and SHA256SUMS. Not signed yet: the macOS window carries the ad hoc signature Apple
-# Silicon requires, nothing more; see docs/RELEASING.md for what a person sees at first launch.
+# targets, and SHA256SUMS. GitHub attests the provenance of each of these nine files (Sigstore)
+# before the release is published.
+#
+# Code signing is ready here and off until its settings exist (docs/RELEASING.md names each one,
+# CODE-SIGNING-POLICY.md says who signs what): with the Apple secrets, the macOS window and programs
+# are signed with a Developer ID and notarized; with the variable WINDOWS_SIGNING (signpath or
+# artifact-signing) and its settings, the Windows installer and programs carry an Authenticode
+# signature. Without them, every signing step is skipped and the release is the unsigned one, the
+# same files under the same names; the macOS window then carries only the ad hoc signature Apple
+# Silicon requires. A first step refuses settings given in part. scripts/release-signing.test.mjs
+# holds this file to these rules (step `repo` of scripts/ci.sh).
 #
 # Run by a tag v* (the release is published once every file and SHA256SUMS are attached), or by
 # hand with a tag that exists (the release stays a draft). The tag's version must be the kit's.
@@ -17,8 +26,10 @@ on:
         description: An existing tag, such as v0.1.1 (the release stays a draft)
         required: true
 
-permissions:
-  contents: write
+# Each job says what its token may do: write the release, read this run's artifacts (SignPath's
+# connector fetches the file to sign with the job's token), and, in the job that attests and in no
+# other, ask for an OIDC token and write the attestations.
+permissions: {}
 
 env:
   CARGO_TERM_COLOR: never
@@ -31,9 +42,74 @@ jobs:
   release:
     name: the release, as a draft
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      - name: The signing settings, each route whole or absent (docs/RELEASING.md)
+        # Only whether each secret is set reaches this step, never its value.
+        env:
+          APPLE_CERTIFICATE_SET: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          APPLE_CERTIFICATE_PASSWORD_SET: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          APPLE_SIGNING_IDENTITY_SET: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          APPLE_API_ISSUER_SET: ${{ secrets.APPLE_API_ISSUER != '' }}
+          APPLE_API_KEY_SET: ${{ secrets.APPLE_API_KEY != '' }}
+          APPLE_API_PRIVATE_KEY_SET: ${{ secrets.APPLE_API_PRIVATE_KEY != '' }}
+          WINDOWS_SIGNING: ${{ vars.WINDOWS_SIGNING }}
+          SIGNPATH_API_TOKEN_SET: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_WINDOW_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_WINDOW_CONFIGURATION_SLUG }}
+          SIGNPATH_CLI_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_CLI_CONFIGURATION_SLUG }}
+          AZURE_TENANT_ID_SET: ${{ secrets.AZURE_TENANT_ID != '' }}
+          AZURE_CLIENT_ID_SET: ${{ secrets.AZURE_CLIENT_ID != '' }}
+          AZURE_CLIENT_SECRET_SET: ${{ secrets.AZURE_CLIENT_SECRET != '' }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          fail=0
+          refuse() { echo "signing settings: $*" >&2; fail=1; }
+          # Whether every setting named is given (a secret's *_SET is true, a variable is not empty), or any is.
+          given() { case "$1" in *_SET) [ "${!1}" = true ] ;; *) [ -n "${!1}" ] ;; esac; }
+          all() { for n in "$@"; do given "$n" || return 1; done; }
+          any() { for n in "$@"; do given "$n" && return 0; done; return 1; }
+          SIGN="APPLE_CERTIFICATE_SET APPLE_CERTIFICATE_PASSWORD_SET APPLE_SIGNING_IDENTITY_SET"
+          NOTARY="APPLE_API_ISSUER_SET APPLE_API_KEY_SET APPLE_API_PRIVATE_KEY_SET"
+          if all $SIGN; then echo "macOS: signed with the Developer ID of APPLE_SIGNING_IDENTITY"
+          elif any $SIGN; then refuse "APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY go together: all three or none"
+          else echo "macOS: not signed (no Apple secret)"
+          fi
+          if all $NOTARY; then
+            if all $SIGN; then echo "macOS: notarized"; else refuse "the notarization needs the Developer ID signature (APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY)"; fi
+          elif any $NOTARY; then refuse "APPLE_API_ISSUER, APPLE_API_KEY and APPLE_API_PRIVATE_KEY go together: all three or none"
+          elif all $SIGN; then echo "macOS: not notarized (no App Store Connect key): Gatekeeper still warns at first launch"
+          fi
+          case "$WINDOWS_SIGNING" in
+            '')
+              echo "Windows: not signed (the variable WINDOWS_SIGNING is not set)"
+              if any SIGNPATH_API_TOKEN_SET AZURE_CLIENT_SECRET_SET; then echo "Windows: a signing secret is set, but nothing is signed until WINDOWS_SIGNING names its route"; fi
+              ;;
+            signpath)
+              if all SIGNPATH_API_TOKEN_SET SIGNPATH_ORGANIZATION_ID SIGNPATH_PROJECT_SLUG SIGNPATH_SIGNING_POLICY_SLUG SIGNPATH_WINDOW_CONFIGURATION_SLUG; then
+                echo "Windows: the installer signed through SignPath"
+                if given SIGNPATH_CLI_CONFIGURATION_SLUG; then echo "Windows: the command line signed through SignPath"; else echo "Windows: the command line not signed (SIGNPATH_CLI_CONFIGURATION_SLUG is not set)"; fi
+              else
+                refuse "WINDOWS_SIGNING is signpath: it needs the secret SIGNPATH_API_TOKEN and the variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG and SIGNPATH_WINDOW_CONFIGURATION_SLUG"
+              fi
+              ;;
+            artifact-signing)
+              if all AZURE_TENANT_ID_SET AZURE_CLIENT_ID_SET AZURE_CLIENT_SECRET_SET ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; then
+                echo "Windows: the installer and the command line signed through Microsoft's Artifact Signing"
+              else
+                refuse "WINDOWS_SIGNING is artifact-signing: it needs the secrets AZURE_TENANT_ID, AZURE_CLIENT_ID and AZURE_CLIENT_SECRET and the variables ARTIFACT_SIGNING_ENDPOINT, ARTIFACT_SIGNING_ACCOUNT and ARTIFACT_SIGNING_PROFILE"
+              fi
+              ;;
+            *) refuse "WINDOWS_SIGNING is \"$WINDOWS_SIGNING\": signpath, artifact-signing, or not set" ;;
+          esac
+          exit "$fail"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ env.TAG }}
@@ -66,6 +142,14 @@ jobs:
     name: command line, ${{ matrix.target }}
     needs: release
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+      actions: read
+    env:
+      BMK_NAME: bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}
+      # Whether the Apple steps run: each needs all of its secrets ('true' or 'false', never a secret's value).
+      SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+      NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -87,26 +171,141 @@ jobs:
           rustup default "$RUST_TOOLCHAIN"
       - name: Build bmk, bmk-facts, bmk-custody and bmk-api
         run: cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
-      - name: Package and attach
+      - name: The four programs, the README and the licences, in one folder
         run: |
-          V="${{ needs.release.outputs.version }}"
-          NAME="bmk-$V-${{ matrix.target }}"
           EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
-          mkdir -p "dist/$NAME"
-          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$NAME/"; done
-          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$NAME/"
+          mkdir -p "dist/$BMK_NAME"
+          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done
+          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"
+      - name: macOS, Developer ID, the four programs signed (only with the Apple secrets)
+        # A keychain of this job only, deleted at the end of the step; the hardened runtime and a
+        # secure timestamp, as the notarization requires.
+        if: runner.os == 'macOS' && env.SIGN_MACOS == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/bmk-signing.keychain-db"
+          P12="$RUNNER_TEMP/developer-id.p12"
+          PASS="$(openssl rand -hex 24)"
+          trap 'security delete-keychain "$KEYCHAIN" 2>/dev/null; rm -f "$P12"' EXIT
+          (umask 077; printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ' | base64 --decode > "$P12")
+          security create-keychain -p "$PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASS" "$KEYCHAIN"
+          security import "$P12" -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASS" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          for b in bmk bmk-facts bmk-custody bmk-api; do
+            codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "$APPLE_SIGNING_IDENTITY" "dist/$BMK_NAME/$b"
+            codesign --verify --strict --verbose=2 "dist/$BMK_NAME/$b"
+          done
+      - name: macOS, notarization, the four programs notarized (only with the Apple secrets)
+        # A program outside an app bundle cannot carry its ticket: Gatekeeper asks Apple for it at
+        # the first launch.
+        if: runner.os == 'macOS' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          trap 'rm -f "$KEY"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY")
+          ditto -c -k --keepParent "dist/$BMK_NAME" "$RUNNER_TEMP/$BMK_NAME.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/$BMK_NAME.zip" --key "$KEY" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json > "$RUNNER_TEMP/notary.json"
+          cat "$RUNNER_TEMP/notary.json"; echo
+          STATUS="$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")"
+          if [ "$STATUS" != Accepted ]; then
+            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" --key "$KEY" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            echo "the notarization of $BMK_NAME ended: $STATUS" >&2
+            exit 1
+          fi
+      - name: Windows, SignPath, the four programs as an artifact of this run (only when WINDOWS_SIGNING is signpath)
+        id: signpath-unsigned
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'signpath' && vars.SIGNPATH_CLI_CONFIGURATION_SLUG != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.BMK_NAME }}-unsigned
+          path: dist/${{ env.BMK_NAME }}/*.exe
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Windows, SignPath, the four programs signed once the approver approves (only when WINDOWS_SIGNING is signpath)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'signpath' && vars.SIGNPATH_CLI_CONFIGURATION_SLUG != ''
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_CLI_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.signpath-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(needs.release.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Windows, SignPath, the signed programs in place of the unsigned ones, each signature checked (only when WINDOWS_SIGNING is signpath)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'signpath' && vars.SIGNPATH_CLI_CONFIGURATION_SLUG != ''
+        shell: pwsh
+        run: |
+          $dir = "dist/$env:BMK_NAME"
+          foreach ($b in 'bmk', 'bmk-facts', 'bmk-custody', 'bmk-api') {
+            Copy-Item "signed/$b.exe" "$dir/$b.exe" -Force
+            $s = Get-AuthenticodeSignature "$dir/$b.exe"
+            if ($s.Status -ne 'Valid') { Write-Error "${b}.exe: $($s.Status) $($s.StatusMessage)"; exit 1 }
+            "${b}.exe: $($s.SignerCertificate.Subject)"
+          }
+      - name: Windows, Artifact Signing, the four programs signed (only when WINDOWS_SIGNING is artifact-signing)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'artifact-signing'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\${{ env.BMK_NAME }}
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: BTC Migration Kit
+          description-url: https://btcmigrationkit.com
+      - name: Windows, Artifact Signing, each program's signature checked (only when WINDOWS_SIGNING is artifact-signing)
+        if: runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'artifact-signing'
+        shell: pwsh
+        run: |
+          $dir = "dist/$env:BMK_NAME"
+          foreach ($b in 'bmk', 'bmk-facts', 'bmk-custody', 'bmk-api') {
+            $s = Get-AuthenticodeSignature "$dir/$b.exe"
+            if ($s.Status -ne 'Valid') { Write-Error "${b}.exe: $($s.Status) $($s.StatusMessage)"; exit 1 }
+            "${b}.exe: $($s.SignerCertificate.Subject)"
+          }
+      - name: Archive and attach
+        run: |
           cd dist
           if [ "${{ matrix.archive }}" = zip ]; then
-            pwsh -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip'"
+            pwsh -NoProfile -Command "Compress-Archive -Path '$BMK_NAME' -DestinationPath '$BMK_NAME.zip'"
           else
-            tar -czf "$NAME.tar.gz" "$NAME"
+            tar -czf "$BMK_NAME.tar.gz" "$BMK_NAME"
           fi
-          gh release upload "$TAG" "$NAME.${{ matrix.archive }}" --clobber
+          gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}" --clobber
 
   window:
     name: window, ${{ matrix.name }}
     needs: release
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # Whether the Apple steps run: each needs all of its secrets ('true' or 'false', never a secret's value).
+      SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
+      NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -147,10 +346,37 @@ jobs:
           chmod +x "$T/AppRun-x86_64" "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
       - name: Tauri's command line ${{ env.TAURI_CLI }}
         run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - name: macOS, Developer ID, the certificate Tauri signs the app and the disk image with (only with the Apple secrets)
+        # Tauri reads these variables (Tauri 2): set at all, even empty, it would try to sign, so they
+        # are written for the next steps only here. Notarization needs the hardened runtime, which
+        # the unsigned build leaves off: MACOS_SIGNING_CONFIG turns it on for the signed build only.
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          {
+            echo "APPLE_CERTIFICATE=$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
+            echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+            echo 'MACOS_SIGNING_CONFIG={"bundle":{"macOS":{"hardenedRuntime":true}}}'
+          } >> "$GITHUB_ENV"
+      - name: macOS, notarization, the App Store Connect key for Tauri and notarytool (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY")
+          { echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"; echo "APPLE_API_KEY=$APPLE_API_KEY"; echo "APPLE_API_KEY_PATH=$KEY"; } >> "$GITHUB_ENV"
       - name: Build the window
+        # Without the Apple secrets MACOS_SIGNING_CONFIG is not set, and this is the unsigned build.
         working-directory: desktop/src-tauri
-        run: cargo tauri build --ci ${{ matrix.build }} -- --locked
-      - name: Rename to the release's names and attach
+        run: cargo tauri build --ci ${{ matrix.build }} ${MACOS_SIGNING_CONFIG:+--config "$MACOS_SIGNING_CONFIG"} -- --locked
+      - name: Rename to the release's names
         run: |
           V="${{ needs.release.outputs.version }}"
           B=desktop/src-tauri/target
@@ -164,25 +390,130 @@ jobs:
               ;;
           esac
           ls -l dist
-          gh release upload "$TAG" dist/* --clobber
+      - name: macOS, Developer ID, the disk image's signature checked (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        run: |
+          DMG="dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
+          codesign --verify --strict --verbose=2 "$DMG"
+          codesign --display --verbose=2 "$DMG" 2>&1 | grep '^Authority=Developer ID Application: '
+      - name: macOS, notarization, the disk image notarized and its ticket stapled (only with the Apple secrets)
+        # Tauri notarized the app and stapled its ticket before it made the disk image; the image
+        # itself is notarized here, so that its own ticket travels with it.
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'
+        run: |
+          DMG="dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
+          xcrun notarytool submit "$DMG" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 1h --output-format json > "$RUNNER_TEMP/notary.json"
+          cat "$RUNNER_TEMP/notary.json"; echo
+          STATUS="$(plutil -extract status raw -o - "$RUNNER_TEMP/notary.json")"
+          if [ "$STATUS" != Accepted ]; then
+            xcrun notarytool log "$(plutil -extract id raw -o - "$RUNNER_TEMP/notary.json")" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            echo "the notarization of $DMG ended: $STATUS" >&2
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          rm -f "$APPLE_API_KEY_PATH"
+      - name: Windows, SignPath, the installer as an artifact of this run (only when WINDOWS_SIGNING is signpath)
+        id: signpath-unsigned
+        if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'signpath'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-windows-unsigned
+          path: dist/btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Windows, SignPath, the installer signed once the approver approves (only when WINDOWS_SIGNING is signpath)
+        if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'signpath'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_WINDOW_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.signpath-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(needs.release.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+      - name: Windows, SignPath, the signed installer in place of the unsigned one, its signature checked (only when WINDOWS_SIGNING is signpath)
+        if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'signpath'
+        shell: pwsh
+        run: |
+          $name = "btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe"
+          Copy-Item "signed/$name" "dist/$name" -Force
+          $s = Get-AuthenticodeSignature "dist/$name"
+          if ($s.Status -ne 'Valid') { Write-Error "${name}: $($s.Status) $($s.StatusMessage)"; exit 1 }
+          "${name}: $($s.SignerCertificate.Subject)"
+      - name: Windows, Artifact Signing, the installer signed (only when WINDOWS_SIGNING is artifact-signing)
+        if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'artifact-signing'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: BTC Migration Kit
+          description-url: https://btcmigrationkit.com
+      - name: Windows, Artifact Signing, the installer's signature checked (only when WINDOWS_SIGNING is artifact-signing)
+        if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'artifact-signing'
+        shell: pwsh
+        run: |
+          $name = "btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe"
+          $s = Get-AuthenticodeSignature "dist/$name"
+          if ($s.Status -ne 'Valid') { Write-Error "${name}: $($s.Status) $($s.StatusMessage)"; exit 1 }
+          "${name}: $($s.SignerCertificate.Subject)"
+      - name: Attach
+        run: gh release upload "$TAG" dist/* --clobber
 
   sums:
-    name: SHA256SUMS, then publish
+    name: SHA256SUMS and the provenance, then publish
     needs: [release, cli, window]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Every file of the convention, its SHA-256
         run: |
           V="${{ needs.release.outputs.version }}"
           mkdir dist && cd dist
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --clobber
-          rm -f SHA256SUMS
+          # A signature of the sums by the maintainer's key (scripts/sign-sums.mjs) signed the sums of
+          # an earlier run, which this one writes again: it is taken off the release, to be made anew.
+          if [ -e SHA256SUMS.minisig ]; then gh release delete-asset "$TAG" SHA256SUMS.minisig --repo "$GITHUB_REPOSITORY" --yes; fi
+          rm -f SHA256SUMS SHA256SUMS.minisig
           EXPECTED="btc-migration-kit_${V}_macos_universal.dmg btc-migration-kit_${V}_windows_x64-setup.exe btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb bmk-${V}-aarch64-apple-darwin.tar.gz bmk-${V}-x86_64-apple-darwin.tar.gz bmk-${V}-x86_64-unknown-linux-gnu.tar.gz bmk-${V}-x86_64-pc-windows-msvc.zip"
           for f in $EXPECTED; do [ -s "$f" ] || { echo "missing: $f" >&2; exit 1; }; done
           for f in *; do case " $EXPECTED " in *" $f "*) ;; *) echo "not of the convention: $f" >&2; exit 1 ;; esac; done
           sha256sum $EXPECTED > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+      - name: The provenance of each file and of SHA256SUMS, attested by GitHub
+        # The bytes attested are the ones attached, signed where signing is set: this job runs after
+        # every build. `gh attestation verify FILE --repo btcmigrationkit/btc-migration-kit` checks one.
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg
+            dist/btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe
+            dist/btc-migration-kit_${{ needs.release.outputs.version }}_linux_amd64.AppImage
+            dist/btc-migration-kit_${{ needs.release.outputs.version }}_linux_amd64.deb
+            dist/bmk-${{ needs.release.outputs.version }}-aarch64-apple-darwin.tar.gz
+            dist/bmk-${{ needs.release.outputs.version }}-x86_64-apple-darwin.tar.gz
+            dist/bmk-${{ needs.release.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz
+            dist/bmk-${{ needs.release.outputs.version }}-x86_64-pc-windows-msvc.zip
+            dist/SHA256SUMS
       - name: Publish, for a tag pushed
         if: github.event_name == 'push'
         run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
