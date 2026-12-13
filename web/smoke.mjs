@@ -20,11 +20,26 @@
 //            laptop the footer holds on one row; the open language menu stays inside the screen; the
 //            pages write nothing to the console.
 //
+// The download page, in every language:
+//
+//   PASSING  it opens in its language and direction, its three systems shown, this machine's system
+//            first, labelled and its button the main one;
+//   BREAKING  a phone's browser gets no system put first: the three cards stay alike;
+//   NEUTRAL   it asks for nothing beyond the site's own files;
+//   INVERSE  a Windows browser gets the Windows card first, a Linux one the Linux card;
+//   DERIVED   nothing of it is wider than a laptop or a phone, no command runs off the screen, the
+//            footer holds on one row on a laptop, and the menu's link to it is on screen and free of
+//            the corner ribbon on every page, on a laptop and a phone; nothing of the exposure
+//            counters runs off the screen on the home page or the download page, in any language.
+//
 //   CHROME_BIN=/path/to/chrome node web/smoke.mjs
 //     SMOKE_SHOTS=dir  also saves pictures: the three steps in English, then each language's first
 //                      screen on a desktop and its whole page on a phone; the learn pages (first
 //                      screen on a desktop, first screen, first command and whole page on a phone),
-//                      the 404 page, the home page's articles and the refusal naming another network
+//                      the 404 page, the home page's articles and the refusal naming another network;
+//                      the download page in English, French and Arabic (first screen and whole page at
+//                      1440 px, whole page at 390 px), its systems put first for Windows and a phone,
+//                      and the exposure counters of the home page in the same languages (1440 and 390 px)
 //     SMOKE_LIVE=1     also checks, against every public server the page offers, the example addresses
 //                      and the genesis block's address (which public servers refuse): a result each time
 //
@@ -35,7 +50,7 @@ import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize } from 'node:path';
-import { REPO, build, learnPath } from './build.mjs';
+import { REPO, build, downloadPath, learnPath } from './build.mjs';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { plainOf } from './learn.mjs';
 import { fill, isolate } from './model.js';
@@ -46,7 +61,7 @@ if (!CHROME || !existsSync(CHROME)) {
   process.exit(2);
 }
 const WIF = 'KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d';
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.xml': 'application/xml', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.xml': 'application/xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp' };
 
 const work = mkdtempSync(join(tmpdir(), 'bmk-web-smoke-'));
 const dist = join(work, 'dist');
@@ -452,6 +467,127 @@ check('PASSING: in every language the list of articles and three articles open i
 check('DERIVED: no learn page is wider than a laptop or a phone, and none of its codes, commands or lists runs off the screen', learnWide.length === 0, learnWide.join(' '));
 check('DERIVED: in Hebrew, on a laptop and a phone, no line of a learn page ends with a prefix cut from its word', prefixCut.length === 0, prefixCut.join(' '));
 check('DERIVED: on a laptop the footer holds on one row, on the home page and the learn pages, in every language', footWrapped.length === 0, footWrapped.join(' '));
+
+// The download page, in every language (see the families at the top).
+const OFF_SCREEN = `(() => {
+  const w = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > w) return 'the page is ' + document.documentElement.scrollWidth + ' wide';
+  for (const el of document.querySelectorAll('main *, header *, footer *')) {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && (r.right > w + 0.5 || r.left < -0.5)) return el.tagName.toLowerCase() + '.' + el.className + ' from ' + Math.round(r.left) + ' to ' + Math.round(r.right);
+  }
+  for (const pre of document.querySelectorAll('pre')) if (pre.scrollWidth > pre.clientWidth + 1) return 'a command scrolls: ' + pre.textContent.slice(0, 40);
+  return '';
+})()`;
+// The menu's link to the download page: on screen, and a click at its middle reaches it (the corner
+// ribbon covers none of it).
+const NAV_FREE = `(() => { window.scrollTo(0, 0); const a = document.querySelector('.nav-dl'); if (!a) return 'no link';
+  const r = a.getBoundingClientRect(); if (r.width === 0 || r.bottom > window.innerHeight || r.right > document.documentElement.clientWidth || r.left < 0) return 'off screen';
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return hit && a.contains(hit) ? '' : 'covered by ' + (hit?.className || hit?.tagName); })()`;
+const HERE = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform] ?? null;
+const CARDS = `(() => { const y = document.querySelector('.os.yours'); const cards = [...document.querySelectorAll('.os')];
+  const first = y ? cards.every((c) => (document.documentElement.dir === 'rtl' ? c.getBoundingClientRect().right <= y.getBoundingClientRect().right + 0.5 : c.getBoundingClientRect().left >= y.getBoundingClientRect().left - 0.5)
+    && c.getBoundingClientRect().top >= y.getBoundingClientRect().top - 0.5) : null;
+  return [cards.length, y?.dataset.os ?? null, y ? getComputedStyle(y.querySelector('.yours-tag')).display !== 'none' : null, first,
+    cards.filter((c) => c !== y).every((c) => c.querySelector('.yours-tag').hidden && [...c.querySelectorAll('.os-get')].every((a) => a.classList.contains('btn-secondary'))),
+    y ? [...y.querySelectorAll('.os-get')].every((a) => a.classList.contains('btn-primary')) : null]; })()`;
+const dlWrong = [];
+const dlWide = [];
+const navCovered = [];
+const dlAsked = [];
+const dlFoot = [];
+const censusOff = [];
+const CENSUS_OFF = OFF_SCREEN.replace("'main *, header *, footer *'", "'#census, #census *'");
+const openDownload = async (lang) => {
+  await send('Page.navigate', { url: `${origin}/${downloadPath(lang)}` });
+  await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
+  await sleep(150);
+};
+for (const lang of LANGUAGES) {
+  await viewport(1280);
+  const from = events.length;
+  await openDownload(lang);
+  const seen = await evaluate(`[document.documentElement.lang, document.documentElement.dir, document.querySelector('h1')?.textContent ?? '', document.querySelectorAll('.os-get').length, document.querySelectorAll('.shots img').length, [...document.querySelectorAll('.shots img')].every((i) => i.complete && i.naturalWidth > 0) || 'lazy']`);
+  const want = [lang, RTL.has(lang) ? 'rtl' : 'ltr', load(lang).download.h1, 4, 3];
+  if (want.some((v, i) => v !== seen[i])) dlWrong.push(`${lang}: ${JSON.stringify(seen)}`);
+  const cards = await evaluate(CARDS);
+  if (JSON.stringify(cards) !== JSON.stringify([3, HERE, true, true, true, true])) dlWrong.push(`${lang} cards: ${JSON.stringify(cards)}`);
+  const asked = events.slice(from).filter((e) => e.method === 'Network.requestWillBeSent').map((e) => e.params.request.url).filter((u) => !u.startsWith(origin) && !u.startsWith('data:'));
+  if (asked.length) dlAsked.push(`${lang}: ${asked.join(' ')}`);
+  for (const width of [1280, 390]) {
+    await viewport(width);
+    const off = await evaluate(OFF_SCREEN);
+    if (off) dlWide.push(`${lang}@${width}: ${off}`);
+    const foot = width === 1280 ? await evaluate(FOOT_ROW) : '';
+    if (foot) dlFoot.push(`${lang}: ${foot}`);
+    const nav = await evaluate(NAV_FREE);
+    if (nav) navCovered.push(`download ${lang}@${width}: ${nav}`);
+    const off2 = await evaluate(CENSUS_OFF);
+    if (off2) censusOff.push(`download ${lang}@${width}: ${off2}`);
+  }
+  // The menu of the home page and of the list of articles, in the same language.
+  for (const path of [lang === 'en' ? 'index.html' : `${lang}/index.html`, learnPath(lang)]) {
+    await send('Page.navigate', { url: `${origin}/${path}` });
+    await waitFor(`document.readyState === 'complete'`);
+    for (const width of [1280, 390]) {
+      await viewport(width);
+      const nav = await evaluate(NAV_FREE);
+      if (nav) navCovered.push(`${path}@${width}: ${nav}`);
+      if (!path.includes('learn/')) {
+        const off2 = await evaluate(CENSUS_OFF);
+        if (off2) censusOff.push(`${path}@${width}: ${off2}`);
+      }
+    }
+    if (shots && !path.includes('learn/') && ['en', 'fr', 'ar'].includes(lang)) {
+      for (const width of [1440, 390]) {
+        await viewport(width);
+        await evaluate(`document.getElementById('census').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+        await shoot(`census-${lang}-${width}`, width, false);
+      }
+    }
+  }
+  if (shots && ['en', 'fr', 'ar'].includes(lang)) {
+    await viewport(1440);
+    await openDownload(lang);
+    await evaluate(`document.querySelectorAll('img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; })`);
+    await waitFor(`[...document.querySelectorAll('.shots img')].every((i) => i.complete && i.naturalWidth > 0)`);
+    await shoot(`download-${lang}-1440`, 1440, false);
+    await shoot(`download-${lang}-1440-full`, 1440, true);
+    await shoot(`download-${lang}-390-top`, 390, false);
+    await shoot(`download-${lang}-390-full`, 390, true);
+  }
+}
+check('PASSING: in every language the download page opens in its language and direction, this machine\'s system first, labelled, its button the main one', dlWrong.length === 0, dlWrong.join(' '));
+check('NEUTRAL: the download page asks for nothing beyond the site\'s own files', dlAsked.length === 0, dlAsked.join(' '));
+check('DERIVED: nothing of the exposure counters runs off the screen, on the home page and the download page, on a laptop and a phone, in every language', censusOff.length === 0, censusOff.join(' '));
+check('DERIVED: nothing of the download page is wider than a laptop or a phone and no command runs off the screen, in any language; on a laptop its footer holds on one row', dlWide.length === 0 && dlFoot.length === 0, [...dlWide, ...dlFoot].join(' '));
+check('DERIVED: the menu\'s link to the download page is on screen and free of the corner ribbon, on the home page, the articles and the download page, on a laptop and a phone, in every language', navCovered.length === 0, navCovered.join(' '));
+// Another system's browser, then a phone's: the page is the same file, only the card put first changes.
+const AS = {
+  windows: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', platform: 'Win32', meta: 'Windows', mobile: false, touch: 0 },
+  linux: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', platform: 'Linux x86_64', meta: 'Linux', mobile: false, touch: 0 },
+  phone: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', platform: 'Linux armv81', meta: 'Android', mobile: true, touch: 5 },
+};
+const as = async (who) => {
+  const a = AS[who];
+  await send('Emulation.setUserAgentOverride', { userAgent: a.userAgent, platform: a.platform,
+    userAgentMetadata: { brands: [{ brand: 'Chromium', version: '131' }], fullVersion: '131.0.0.0', platform: a.meta, platformVersion: '10.0.0', architecture: 'x86', model: '', mobile: a.mobile } });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: a.touch > 0, maxTouchPoints: a.touch || 1 });
+};
+const others = {};
+for (const who of ['windows', 'linux', 'phone']) {
+  await as(who);
+  await viewport(who === 'phone' ? 390 : 1280);
+  await openDownload('en');
+  others[who] = await evaluate(CARDS);
+  if (shots && who !== 'linux') await shoot(`download-en-as-${who}`, who === 'phone' ? 390 : 1440, false);
+}
+await send('Emulation.setUserAgentOverride', { userAgent: version['User-Agent'] });
+await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+check('INVERSE: a Windows browser gets the Windows card first, a Linux one the Linux card', JSON.stringify(others.windows) === JSON.stringify([3, 'windows', true, true, true, true]) && JSON.stringify(others.linux) === JSON.stringify([3, 'linux', true, true, true, true]),
+  JSON.stringify([others.windows, others.linux]));
+check('BREAKING: a phone\'s browser gets no system put first: the three cards stay alike', JSON.stringify(others.phone) === JSON.stringify([3, null, null, null, true, null]), JSON.stringify(others.phone));
+await viewport(1280);
 
 // An address the site does not hold, at any depth: the 404 page, styled, its links leading home.
 await viewport(1280);

@@ -3,11 +3,17 @@
 // /<lang>/), each with its canonical address, the alternates of all sixteen, its structured data and
 // the texts its script needs; the learn pages, rendered from web/learn.html, web/learn.mjs's registry
 // and web/i18n/learn/<lang>.json: the list of articles at /learn/ and each article at
-// /learn/<slug>/, in every language (under /<lang>/ but English), with no script; one page for an
+// /learn/<slug>/, in every language (under /<lang>/ but English), with no script; the download page
+// at /download/ in every language, rendered from web/learn.html and web/download.mjs's registry (the
+// release it offers, its files, the pictures of the app in web/shots/, checked against their
+// SHA-256), whose one script (web/download.js) puts the visitor's system first; one page for an
 // address the site does not hold (404.html, in the sixteen languages); the stylesheet, the scripts,
 // the logo, the fonts and the kit's WebAssembly module from wasm/pkg/ (checked against its
 // manifest); a sitemap with every alternate, robots.txt, and a manifest of every file's SHA-256. The
 // Content-Security-Policy of every page opens its own files and the servers of web/model.js only.
+// Every page's menu leads to the articles and to the download page. The home page and the download
+// page show the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
+// its levels add up to its total; the file is served too, at /data/exposure-census.json.
 // The same sources give the same bytes: no date is read from a clock.
 //
 //   node web/build.mjs          writes web/dist/
@@ -22,6 +28,8 @@ import { iconSvg } from './icons.js';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
 import { SERVERS, serverOrigins } from './model.js';
+import { checkCensus, loadCensus, renderCensus } from './census.mjs';
+import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
 export const KIT_DIR = join(WEB_DIR, '..');
@@ -31,7 +39,7 @@ export const SITE = 'https://btcmigrationkit.com';
 export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
 /** The page's own files; og.png is the picture a shared link shows, touch-icon.png the mark a phone
  * puts on its home screen (both drawn by web/og.mjs). */
-export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
 export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'LICENSE-Inter.txt'];
 export const MODULE_FILES = ['bmk_wasm.js', 'bmk_wasm_bg.wasm'];
 const OG_LOCALE = {
@@ -64,6 +72,9 @@ export const urlOf = (lang) => `${SITE}/${pathOf(lang)}`;
 /** The path of the list of articles (no slug) or of an article, in a language. */
 export const learnPath = (lang, slug) => `${pathOf(lang)}learn/${slug ? `${slug}/` : ''}`;
 export const learnUrl = (lang, slug) => `${SITE}/${learnPath(lang, slug)}`;
+/** The path and the address of the download page, in a language. */
+export const downloadPath = (lang) => `${pathOf(lang)}download/`;
+export const downloadUrl = (lang) => `${SITE}/${downloadPath(lang)}`;
 /** From a page at `path` (a folder, '' for the root) back to the root, relatively. */
 const rootOf = (path) => '../'.repeat(path.split('/').filter(Boolean).length);
 
@@ -135,6 +146,17 @@ function fill(template, dict, values, where) {
   });
   if (/\{\{/.test(out)) throw new Error(`${where}: a placeholder is left`);
   return out;
+}
+
+/**
+ * The menu of every page, from `root`: the articles (when the site holds them) and the download page,
+ * the one the reader is on marked.
+ */
+export function navOf(lang, dict, root, { learn = true, current = null } = {}) {
+  const item = (cls, href, inner, here) => `<a class="${cls}" href="${href}"${here ? ' aria-current="page"' : ''}>${inner}</a>`;
+  const learnLink = learn ? item('nav-learn', `${root}${learnPath(lang)}`, escapeHtml(dict.learn.nav), current === 'learn') : '';
+  const dl = item('nav-dl', `${root}${downloadPath(lang)}`, `${iconSvg('download', 15)}<span>${escapeHtml(dict.download.nav)}</span>`, current === 'download');
+  return `<nav class="top-nav" aria-label="${escapeHtml(dict.header.nav)}">${learnLink}${dl}</nav>`;
 }
 
 /** The language menu: each language's own version of the page at `pathIn(lang)`, from `root`. */
@@ -221,7 +243,7 @@ function learnSection(lang, dict, learn, articles, root) {
 }
 
 /** One language's page. With no article (`articles` empty), the page holds no link to the learn pages. */
-export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICLES) {
+export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICLES, census = loadCensus()) {
   const dict = load(lang);
   const root = rootOf(pathOf(lang));
   const pageData = {
@@ -251,12 +273,15 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     bip362,
     learn_home: articles.length ? learnSection(lang, dict, loadLearn(lang), articles, root) : '',
     learn_foot: articles.length ? `    <a class="foot-learn" href="${root}${learnPath(lang)}">${escapeHtml(dict.learn.nav)}</a>\n` : '',
+    nav: navOf(lang, dict, root, { learn: articles.length > 0 }),
+    census: renderCensus(census, dict, lang),
+    download: `${root}${downloadPath(lang)}`,
   };
   return keepTogether(fill(template, dict, values, lang));
 }
 
 /** The values every learn page shares, for a page at `path` in `lang`. */
-function learnValues(lang, dict, path, pathIn) {
+function learnValues(lang, dict, path, pathIn, current = null) {
   const root = rootOf(path);
   return {
     lang,
@@ -268,8 +293,12 @@ function learnValues(lang, dict, path, pathIn) {
     root,
     home: `${root}${pathOf(lang)}`,
     hub: `${root}${learnPath(lang)}`,
+    download: `${root}${downloadPath(lang)}`,
+    nav: navOf(lang, dict, root, { current }),
     langs_menu: languageMenu(lang, root, pathIn),
     og_locale: OG_LOCALE[lang],
+    body_class: 'learn',
+    head_more: '',
   };
 }
 
@@ -299,7 +328,7 @@ export function renderHub(lang, template, articles = ARTICLES) {
   const dict = load(lang);
   const learn = loadLearn(lang);
   const path = learnPath(lang);
-  const v = learnValues(lang, dict, path, (l) => learnPath(l));
+  const v = learnValues(lang, dict, path, (l) => learnPath(l), 'learn');
   const title = `${dict.learn.hub_title}${SEPARATOR}${BRAND}`;
   const main = `<div class="wrap learn-wrap">
 ${crumbs(dict, [[BRAND, v.home], [dict.learn.nav, null]])}
@@ -392,6 +421,144 @@ ${toCheck(dict, resolveTarget(`tool#${article.tool}`, lang, v.root))}
   }, `${lang} ${article.slug}`));
 }
 
+/** A text of the page, escaped, its {placeholders} filled with values isolated from its direction
+ * (a version, a kind of file: left to right inside an Arabic or a Hebrew sentence). */
+const said = (text, values = {}) => escapeHtml(text).replace(/\{([a-z]+)\}/g, (m, k) => (k in values ? `<bdi>${escapeHtml(values[k])}</bdi>` : m));
+/** Commands as the learn pages show them: one per line, a prompt before each. */
+const commands = (lines) => `<pre><code>${lines.map((l) => `<span class="cmd">${escapeHtml(l)}</span>`).join('')}</code></pre>`;
+
+/**
+ * The download page, in one language: what the app is and does, the files of the release for each
+ * system (the visitor's put first by web/download.js), how to check them and open them the first time,
+ * what a person needs, the command line, and the way to the documentation and the code.
+ */
+export function renderDownload(lang, template, census = loadCensus()) {
+  const dict = load(lang);
+  const d = dict.download;
+  const path = downloadPath(lang);
+  const v = learnValues(lang, dict, path, (l) => downloadPath(l), 'download');
+  const url = downloadUrl(lang);
+  const version = RELEASE.version;
+  const arrow = (size) => iconSvg('arrow-right', size).replace('class="ic"', 'class="ic flip"');
+  const out = (href, inner, cls = 'how-link') => `<a class="${cls}" href="${escapeHtml(href)}">${inner}</a>`;
+  const systems = appFiles()
+    .map((s) => {
+      const gets = s.files
+        .map((f) => `<li><a class="btn btn-secondary os-get" href="${releaseUrl(f.file)}">${iconSvg('download', 17)} <span>${said(d.get, { kind: f.kind })}</span></a><code class="os-file">${f.file}</code></li>`)
+        .join('');
+      return `<li class="os" data-os="${s.system}"><div class="os-head"><h3>${s.name}</h3><span class="yours-tag" hidden>${escapeHtml(d.yours)}</span></div><p>${escapeHtml(d[`${s.system}_text`])}</p><ul class="os-files">${gets}</ul></li>`;
+    })
+    .join('');
+  // Each picture opens at its full size, a file of the site.
+  const shots = SHOTS.map((s) => `<figure><a class="shot" href="${v.root}shots/${s.file}"><img src="${v.root}shots/${s.file}" width="${s.width}" height="${s.height}" alt="${escapeHtml(d[s.caption])}" loading="lazy" decoding="async"></a><figcaption>${escapeHtml(d[s.caption])}</figcaption></figure>`).join('');
+  const list = (tag, keys, icon) => `<${tag}>${keys.map((k) => `<li>${icon ? iconSvg(icon, 16) : ''}<span>${escapeHtml(d[k])}</span></li>`).join('')}</${tag}>`;
+  const cmds = verifyCommands();
+  const programs = PROGRAMS.map((p) => `<li><code>${p}</code><span>${escapeHtml(d[`cli_${p === 'bmk' ? 'bmk' : p.slice(4)}`])}</span></li>`).join('');
+  const archives = cliFiles()
+    .map((x) => `<li><a class="btn btn-secondary btn-sm" href="${releaseUrl(x.file)}">${iconSvg('download', 15)} ${x.label}</a><code class="os-file">${x.file}</code></li>`)
+    .join('');
+  const main = `<div class="wrap learn-wrap dl-wrap">
+${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
+<div class="dl-hero">
+<p class="eyebrow">${escapeHtml(d.nav)}</p>
+<h1>${escapeHtml(d.h1)}</h1>
+<p class="dl-lead">${escapeHtml(d.lead)}</p>
+<ul class="dl-tags"><li>${iconSvg('badge-check', 15)}<span>${said(d.tag_version, { version })}</span></li><li>${iconSvg('code-xml', 15)}<span>${escapeHtml(d.tag_free)}</span></li><li>${iconSvg('monitor', 15)}<span>macOS, Windows, Linux</span></li></ul>
+</div>
+<section class="dl-sec" id="get" aria-labelledby="get-title">
+<h2 id="get-title">${escapeHtml(d.systems_title)}</h2>
+<ul class="os-list">${systems}</ul>
+<p class="dl-all">${out(LATEST, `${escapeHtml(d.all_files)} ${arrow(15)}`)}</p>
+<p class="move-note">${iconSvg('triangle-alert', 16)} <span>${said(d.status, { version })}</span></p>
+</section>
+<section class="dl-sec" id="app" aria-labelledby="app-title">
+<h2 id="app-title">${escapeHtml(d.shots_title)}</h2>
+<div class="shots">${shots}</div>
+</section>
+<section class="dl-sec" id="census" aria-labelledby="census-title">
+${renderCensus(census, dict, lang, { compact: true })}
+</section>
+<section class="dl-sec" id="uses" aria-labelledby="uses-title">
+<h2 id="uses-title">${escapeHtml(d.uses_title)}</h2>
+<div class="uses">
+<article class="use"><h3>${escapeHtml(d.person_title)}</h3><p class="in-app">${escapeHtml(d.in_app)} <b lang="en" dir="ltr">Migrate a wallet</b></p><p>${escapeHtml(d.person_for)}</p>${list('ol', ['person_1', 'person_2', 'person_3', 'person_4'])}</article>
+<article class="use"><h3>${escapeHtml(d.custody_title)}</h3><p class="in-app">${escapeHtml(d.in_app)} <b lang="en" dir="ltr">Custodian mode</b></p><p>${escapeHtml(d.custody_for)}</p>${list('ul', ['custody_1', 'custody_2', 'custody_3'], 'check')}</article>
+</div>
+<div class="never"><h3>${escapeHtml(d.never_title)}</h3>${list('ul', ['never_1', 'never_2', 'never_3'], 'x')}</div>
+</section>
+<section class="dl-sec" id="need" aria-labelledby="need-title">
+<h2 id="need-title">${escapeHtml(d.need_title)}</h2>
+${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', '<ul class="need">')}
+<aside class="first"><h3>${escapeHtml(d.first_title)}</h3><p>${escapeHtml(d.first_text)}</p></aside>
+</section>
+<section class="dl-sec" id="verify" aria-labelledby="verify-title">
+<h2 id="verify-title">${escapeHtml(d.verify_title)}</h2>
+<p>${escapeHtml(d.verify_text)}</p>
+<div class="cmd-cards">
+<div class="cmd-card"><h3>macOS</h3>${commands(cmds.macos)}</div>
+<div class="cmd-card"><h3>Linux</h3>${commands(cmds.linux)}</div>
+<div class="cmd-card"><h3>Windows</h3>${commands(cmds.windows)}<p>${escapeHtml(d.verify_windows)}</p></div>
+</div>
+<p class="dl-limit">${escapeHtml(d.verify_limit)}</p>
+<h3 class="dl-h3">${escapeHtml(d.launch_title)}</h3>
+<p>${escapeHtml(d.launch_text)}</p>
+<div class="cmd-cards">
+<div class="cmd-card"><h3>macOS</h3><p>${escapeHtml(d.launch_macos)}</p></div>
+<div class="cmd-card"><h3>Windows</h3><p>${escapeHtml(d.launch_windows)}</p></div>
+<div class="cmd-card"><h3>Linux</h3><p>${escapeHtml(d.launch_linux)}</p>${commands(linuxCommands())}</div>
+</div>
+</section>
+<section class="dl-sec" id="cli" aria-labelledby="cli-title">
+<h2 id="cli-title">${escapeHtml(d.cli_title)}</h2>
+<p>${escapeHtml(d.cli_text)}</p>
+<ul class="programs">${programs}</ul>
+<ul class="archives">${archives}</ul>
+<p>${escapeHtml(d.cli_source)} ${out(GUIDE_INSTALL, `${escapeHtml(d.cli_source_link)} ${arrow(14)}`)}</p>
+</section>
+<section class="dl-sec" id="docs" aria-labelledby="docs-title">
+<h2 id="docs-title">${escapeHtml(d.docs_title)}</h2>
+<p>${escapeHtml(d.docs_text)}</p>
+<ul class="doc-links"><li>${out(DOCS, `${iconSvg('book-open', 17)} ${escapeHtml(d.docs_link)}`, 'btn btn-primary')}</li><li>${out(DOCS_ON_GITHUB, `${iconSvg('book-open', 17)} ${escapeHtml(d.docs_github)}`, 'btn btn-secondary')}</li><li>${out(REPO, `${iconSvg('github', 17)} ${escapeHtml(dict.header.github)}`, 'btn btn-secondary')}</li><li>${out(LATEST, `${iconSvg('file-text', 17)} ${escapeHtml(d.notes_link)}`, 'btn btn-secondary')}</li></ul>
+</section>
+${toCheck(dict, `${v.home}#check`)}
+</div>`;
+  const ld = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: BRAND,
+      description: d.description,
+      url,
+      inLanguage: lang,
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'macOS, Windows, Linux',
+      softwareVersion: version,
+      downloadUrl: LATEST,
+      releaseNotes: LATEST,
+      isAccessibleForFree: true,
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      screenshot: SHOTS.map((s) => `${SITE}/shots/${s.file}`),
+      author: ORGANIZATION,
+      publisher: ORGANIZATION,
+    },
+    breadcrumbLd([[BRAND, urlOf(lang)], [d.nav, url]]),
+  ];
+  return keepTogether(fill(template, dict, {
+    ...v,
+    title: escapeHtml(`${d.title}${SEPARATOR}${BRAND}`),
+    description: escapeHtml(d.description),
+    head_links: head(url, (l) => downloadUrl(l)),
+    og_type: 'website',
+    og_title: escapeHtml(d.title),
+    og_url: `<meta property="og:url" content="${url}">`,
+    og_more: ogMore(lang),
+    jsonld: `<script type="application/ld+json">${scriptJson(ld)}</script>`,
+    head_more: `\n<script type="module" src="${v.root}download.js"></script>`,
+    body_class: 'learn download',
+    main,
+  }, `${lang} download`));
+}
+
 /** The page served for an address the site does not hold, at any depth: every link starts at the
  * root, and it says, in the sixteen languages, where the address check and the articles are. */
 export function renderNotFound(template) {
@@ -416,6 +583,10 @@ ${rows}
     root: '/',
     home: '/',
     hub: `/${learnPath('en')}`,
+    download: `/${downloadPath('en')}`,
+    nav: navOf('en', dict, '/'),
+    body_class: 'learn',
+    head_more: '',
     langs_menu: languageMenu('en', '/', pathOf),
     og_locale: OG_LOCALE.en,
     title: escapeHtml(`${dict.learn.notfound_title}${SEPARATOR}${BRAND}`),
@@ -438,6 +609,7 @@ export function sitemapPages(articles = ARTICLES) {
     { urlIn: urlOf, lastmod: null },
     ...(articles.length ? [{ urlIn: (l) => learnUrl(l), lastmod: latest }] : []),
     ...articles.map((x) => ({ urlIn: (l) => learnUrl(l, x.slug), lastmod: x.modified })),
+    { urlIn: downloadUrl, lastmod: RELEASE.date },
   ];
 }
 
@@ -449,8 +621,9 @@ export function sitemap(articles = ARTICLES) {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
-/** Builds the site into `out` (created) and returns its manifest. */
-export function build(out) {
+/** Builds the site into `out` (created) and returns its manifest. `census` is the counters' data
+ * (web/data/exposure-census.json by default); the build stops on one whose levels do not add up. */
+export function build(out, { census = loadCensus() } = {}) {
   mkdirSync(join(out, 'pkg'), { recursive: true });
   mkdirSync(join(out, 'fonts'), { recursive: true });
   const moduleManifest = JSON.parse(readFileSync(join(KIT_DIR, 'wasm', 'pkg', 'manifest.json'), 'utf8'));
@@ -463,6 +636,14 @@ export function build(out) {
     cpSync(join(KIT_DIR, 'wasm', 'pkg', name), join(out, 'pkg', name));
   }
   const wasmSha256 = sha256(readFileSync(join(out, 'pkg', 'bmk_wasm_bg.wasm')));
+  const shotFaults = checkShots();
+  if (shotFaults.length) throw new Error(shotFaults.join('; '));
+  const censusFaults = checkCensus(census);
+  if (censusFaults.length) throw new Error(censusFaults.join('; '));
+  mkdirSync(join(out, 'data'), { recursive: true });
+  writeFileSync(join(out, 'data', 'exposure-census.json'), `${JSON.stringify(census, null, 2)}\n`);
+  mkdirSync(join(out, 'shots'), { recursive: true });
+  for (const s of SHOTS) cpSync(join(WEB_DIR, 'shots', s.file), join(out, 'shots', s.file));
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   const bip362 = bip362Version();
   const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
@@ -471,9 +652,10 @@ export function build(out) {
     writeFileSync(join(out, path, 'index.html'), html);
   };
   for (const lang of LANGUAGES) {
-    write(pathOf(lang), renderPage(lang, template, wasmSha256, bip362));
+    write(pathOf(lang), renderPage(lang, template, wasmSha256, bip362, ARTICLES, census));
     write(learnPath(lang), renderHub(lang, learnTemplate));
     for (const article of ARTICLES) write(learnPath(lang, article.slug), renderArticle(lang, learnTemplate, article));
+    write(downloadPath(lang), renderDownload(lang, learnTemplate, census));
   }
   writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));

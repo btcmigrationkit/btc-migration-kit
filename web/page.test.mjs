@@ -28,6 +28,39 @@
 //            titles and descriptions stay within bounds in every script; in the text a page shows,
 //            BIP keeps its number on its line; the hashes the other-network names rest on match their
 //            references.
+//
+// The download page (web/download.mjs, web/download.js), in the same five families:
+//
+//   PASSING  it is built in the sixteen languages, in its language, with a button for each file of the
+//            release, the commands that check them and the pictures of the app; every page's menu,
+//            and the home page's section on the move, lead to it; its script tells macOS, Windows and
+//            Linux apart and marks that system's card;
+//   BREAKING  a file name off the convention, a picture missing, altered, too heavy, of another size or
+//            not WebP, a phone, a tablet or a Chromebook, a text missing or making a promise, are
+//            refused;
+//   NEUTRAL   it carries the site's CSP, unchanged, loads only the site's files, runs only its own
+//            script, which reads nothing and sends nothing;
+//   INVERSE  it names itself in every language, as its alternates, its language menu and the menu of
+//            every page; the same files in the same order in every language, right to left for Arabic
+//            and Hebrew only;
+//   DERIVED   the sitemap names it in every language with the release's date; the version it offers
+//            is not older than the kit's; its links out lead to the release, the documentation and
+//            the code only; its title and description stay within bounds; the manifest hashes its
+//            pictures.
+//
+// The exposure counters (web/census.mjs, web/data/exposure-census.json), on the home page and the
+// download page:
+//
+//   PASSING  the three counters of the file, in the sixteen languages, with the block, its date and
+//            the source;
+//   BREAKING  a census whose levels do not add up, of another network, under a closed licence, without
+//            a source or with a count that is not whole is refused and stops the build; a text of fear
+//            (vulnerable, at risk) is refused in any language;
+//   NEUTRAL   another census changes the counters' section only: the address check, its script, its
+//            data and the CSP stay as they are; no script reads the figures;
+//   INVERSE  from the file to the pages and from the pages back to the file: the same values;
+//   DERIVED   the totals and the shares hold, each language writes the numbers its own way, the source
+//            and the date are always shown, the file served is the file read.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,15 +68,18 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { KIT_DIR, ORGANIZATION, REPO, SITE, WEB_DIR, build, csp, learnPath, learnUrl, pathOf, renderArticle, renderPage, tree, urlOf } from './build.mjs';
+import { KIT_DIR, ORGANIZATION, REPO, SITE, WEB_DIR, build, csp, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderPage, tree, urlOf } from './build.mjs';
+import { CONVENTION, DOCS, DOCS_ON_GITHUB, LATEST, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
+import { markSystem, systemOf } from './download.js';
+import { CENSUS_FILE, LEVELS, checkCensus, figures, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
 import { CANDIDATES, EXCLUDED, ORIGIN, asBrowser, judge } from './servers.mjs';
-import { LANGUAGES, QUANTUM, RTL, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
+import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
 import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, offlineRows, isolate, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
-import { NAMES, TYPOGRAPHY } from '../scripts/repo-checks.mjs';
+import { CLAIMS, NAMES, TYPOGRAPHY, kitVersion } from '../scripts/repo-checks.mjs';
 
 const PKG = join(KIT_DIR, 'wasm', 'pkg');
 const glue = await import(join(PKG, 'bmk_wasm.js'));
@@ -303,8 +339,9 @@ test('INVERSE: offline and server words differ only where the chain decides; plu
 
 test('DERIVED: the sitemap, the resources, the names and words, and the sixteen languages', () => {
   const sitemap = FILES.get('sitemap.xml').toString('utf8');
-  // The home page, the list of articles and each article, in every language (see the DERIVED test of the learn pages).
-  const pages = (2 + ARTICLES.length) * LANGUAGES.length;
+  // The home page, the list of articles, each article and the download page, in every language (see
+  // the DERIVED tests of the learn pages and of the download page).
+  const pages = (3 + ARTICLES.length) * LANGUAGES.length;
   assert.equal([...sitemap.matchAll(/<loc>/g)].length, pages);
   assert.equal([...sitemap.matchAll(/<xhtml:link /g)].length, pages * (LANGUAGES.length + 1));
   assert.ok(FILES.get('robots.txt').toString('utf8').includes(`Sitemap: ${SITE}/sitemap.xml`));
@@ -331,7 +368,7 @@ test('DERIVED: the sitemap, the resources, the names and words, and the sixteen 
   }
   // The page holds the icons it shows, and only those.
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
-  const scripts = ['app.js', 'model.js'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
+  const scripts = ['app.js', 'model.js', 'build.mjs'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
   const named = [...template.matchAll(/\{\{icon:([a-z0-9-]+):/g), ...scripts.matchAll(/icon\('([a-z0-9-]+)'/g)].map((m) => m[1]);
   for (const name of named) assert.ok(name in LUCIDE, `the page shows ${name}, which icons.js does not hold`);
   for (const name of Object.keys(LUCIDE)) assert.ok(named.includes(name) || scripts.includes(`'${name}'`), `icons.js holds ${name}, which no page shows`);
@@ -637,7 +674,7 @@ test('NEUTRAL: the tool page is the same with or without the learn pages but for
     const full = renderPage(lang, template, '00', '0.8.1');
     const bare = renderPage(lang, template, '00', '0.8.1', []);
     assert.ok(!bare.includes('learn/') && !bare.includes('id="learn"'), lang);
-    const stripped = full.replace(/ {2}<section class="sec" id="learn"[\s\S]*?<\/section>\n/, '').replace(/ {4}<a class="foot-learn"[^\n]*\n/, '');
+    const stripped = full.replace(/ {2}<section class="sec" id="learn"[\s\S]*?<\/section>\n/, '').replace(/ {4}<a class="foot-learn"[^\n]*\n/, '').replace(/<a class="nav-learn" [^>]*>[^<]*<\/a>/, '');
     assert.equal(stripped, bare, lang);
     // The address check itself: its wizard, its page data and its structured data come first, as in W1.
     const ld = ldOf(page(lang));
@@ -706,8 +743,8 @@ test('INVERSE: every link of the site leads to a file it holds and to an anchor 
 test('DERIVED: the sitemap names every page in every language with its alternates and the learn pages\' date; titles and descriptions stay within bounds in every script', () => {
   const xml = FILES.get('sitemap.xml').toString('utf8');
   const urls = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
-  const slugs = [null, '', ...ARTICLES.map((x) => x.slug)];
-  const urlIn = (s, l) => (s === null ? urlOf(l) : learnUrl(l, s || undefined));
+  const slugs = [null, '', ...ARTICLES.map((x) => x.slug), 'download'];
+  const urlIn = (s, l) => (s === null ? urlOf(l) : s === 'download' ? downloadUrl(l) : learnUrl(l, s || undefined));
   assert.equal(urls.length, slugs.length * LANGUAGES.length);
   for (const s of slugs) {
     for (const lang of LANGUAGES) {
@@ -715,7 +752,7 @@ test('DERIVED: the sitemap names every page in every language with its alternate
       assert.ok(u, `${lang} ${s}`);
       const alternates = [...u.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]);
       assert.deepEqual(alternates, [...LANGUAGES.map((l) => [l, urlIn(s, l)]), ['x-default', urlIn(s, 'en')]], `${lang} ${s}`);
-      assert.equal(/<lastmod>2026-12-12<\/lastmod>/.test(u), s !== null, `${lang} ${s}`);
+      assert.equal(u.match(/<lastmod>(.*?)<\/lastmod>/)?.[1] ?? null, s === null ? null : s === 'download' ? RELEASE.date : '2026-12-12', `${lang} ${s}`);
       assert.ok(FILES.has(`${urlIn(s, lang).slice(SITE.length + 1)}index.html`), `${lang} ${s}`);
     }
   }
@@ -728,7 +765,7 @@ test('DERIVED: the sitemap names every page in every language with its alternate
     const max = lang === 'en' ? DESCRIPTION_MAX_EN : DESCRIPTION_MAX;
     assert.ok(widthOf(title) <= TITLE_MAX, `${name}: the title is ${widthOf(title)} wide`);
     assert.ok(widthOf(description) >= DESCRIPTION_MIN && widthOf(description) <= max, `${name}: the description is ${widthOf(description)} wide`);
-    assert.ok(name.includes('learn/') ? title.endsWith(`${SEPARATOR}${BRAND}`) : title.startsWith(BRAND), `${name}: ${title}`);
+    assert.ok(/(^|\/)(learn|download)\//.test(name) ? title.endsWith(`${SEPARATOR}${BRAND}`) : title.startsWith(BRAND), `${name}: ${title}`);
   }
   assert.ok(load('en').meta.description.length < 155);
   // The articles the home page shows keep quantum out of it, as every text of the home page does.
@@ -774,4 +811,403 @@ test('DERIVED: the hashes and checksums the names of other networks rest on matc
   assert.equal(base58check(base58Decode('1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA').subarray(0, 21)), '1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA');
   // EIP-55's own vectors are Ethereum addresses; their checksums say so.
   for (const a of EIP55) assert.equal(otherChainOf(a)?.chain, 'evm', a);
+});
+
+// ---- The download page: the app, the command line, how to check them and open them.
+
+const downloadPage = (lang) => FILES.get(`${downloadPath(lang)}index.html`).toString('utf8');
+/** Real user agents and platforms, as browsers report them (navigator.userAgent, userAgentData.platform
+ * or navigator.platform, maxTouchPoints). */
+const AGENTS = {
+  macChrome: { platform: 'macOS', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touchPoints: 0 },
+  macSafari: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', touchPoints: 0 },
+  macFirefox: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0', touchPoints: 0 },
+  winChrome: { platform: 'Windows', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touchPoints: 0 },
+  winFirefox: { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0', touchPoints: 0 },
+  linuxChrome: { platform: 'Linux', userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touchPoints: 0 },
+  linuxFirefox: { platform: 'Linux x86_64', userAgent: 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', touchPoints: 0 },
+  android: { platform: 'Android', userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', touchPoints: 5 },
+  androidOldPlatform: { platform: 'Linux armv81', userAgent: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36', touchPoints: 5 },
+  iphone: { platform: 'iPhone', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1', touchPoints: 5 },
+  ipadAsMac: { platform: 'MacIntel', userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15', touchPoints: 5 },
+  chromebook: { platform: 'Chrome OS', userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', touchPoints: 0 },
+};
+/** A page reduced to what web/download.js touches: the three cards, their labels and their buttons. */
+function fakeDocument(html) {
+  const cards = [...html.matchAll(/<li class="os" data-os="([a-z]+)">([\s\S]*?)<\/ul><\/li>/g)].map(([, os, inner]) => {
+    const classes = new Set(['os']);
+    const tag = { hidden: /<span class="yours-tag" hidden>/.test(inner), removeAttribute(n) { if (n === 'hidden') this.hidden = false; } };
+    const buttons = [...inner.matchAll(/<a class="btn btn-secondary os-get"/g)].map(() => {
+      const c = new Set(['btn', 'btn-secondary', 'os-get']);
+      return { classList: { replace: (a, b) => c.has(a) && (c.delete(a), c.add(b)), contains: (x) => c.has(x) } };
+    });
+    return { os, classes, tag, buttons, classList: { add: (x) => classes.add(x) }, querySelector: (s) => (s === '.yours-tag' ? tag : null), querySelectorAll: (s) => (s === '.os-get' ? buttons : []) };
+  });
+  return { cards, querySelector: (s) => cards.find((c) => s === `.os[data-os="${c.os}"]`) ?? null };
+}
+
+test('PASSING: the download page is built in the sixteen languages, in its language, with a button for each file of the release, the commands that check them and the pictures of the app', () => {
+  const app = appFiles();
+  for (const lang of LANGUAGES) {
+    const html = downloadPage(lang);
+    const d = load(lang).download;
+    const file = `${downloadPath(lang)}index.html`;
+    assert.ok(html.startsWith(`<!doctype html>\n<html lang="${lang}" dir="${RTL.has(lang) ? 'rtl' : 'ltr'}">`), lang);
+    assert.equal(unescaped(titleOf(html)), `${d.title}${SEPARATOR}${BRAND}`, lang);
+    assert.ok(html.includes(`<h1>${shown(d.h1)}</h1>`) && html.includes(shown(d.lead)), lang);
+    assert.ok(html.includes(`<meta name="description" content="${escaped(d.description)}">`), lang);
+    // A card per system, in the convention's order, each with its button(s), every button a file of the release.
+    assert.deepEqual(attr(html, /<li class="os" data-os="([a-z]+)">/g), ['macos', 'windows', 'linux'], lang);
+    assert.deepEqual(attr(html, /<a class="btn btn-secondary os-get" href="([^"]+)">/g), app.flatMap((s) => s.files.map((f) => releaseUrl(f.file))), lang);
+    for (const s of app) for (const f of s.files) assert.ok(html.includes(`<span>${escaped(d.get).replace('{kind}', `<bdi>${escaped(f.kind)}</bdi>`)}</span></a><code class="os-file">${f.file}</code>`), `${lang} ${f.file}`);
+    assert.equal((html.match(/<span class="yours-tag" hidden>/g) ?? []).length, 3, lang);
+    // The command line: the four programs, an archive per target.
+    for (const p of PROGRAMS) assert.ok(html.includes(`<li><code>${p}</code>`), `${lang} ${p}`);
+    assert.deepEqual(attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g), cliFiles().map((x) => releaseUrl(x.file)), lang);
+    // How to check a file and open it, in its own words, the commands as written.
+    const cmds = attr(html, /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...linuxCommands()], lang);
+    for (const k of ['verify_text', 'verify_limit', 'launch_macos', 'launch_windows', 'launch_linux', 'need_4', 'first_text', 'never_1', 'never_2']) assert.ok(html.includes(shown(d[k])), `${lang} ${k}`);
+    assert.ok(html.includes(escaped(d.status).replace('{version}', `<bdi>${RELEASE.version}</bdi>`)), `${lang}: the release is said not signed yet`);
+    // The pictures: files of the site, at the size the page declares, with their caption.
+    const imgs = [...html.matchAll(/<img src="([^"]+)" width="(\d+)" height="(\d+)" alt="([^"]*)"/g)];
+    assert.deepEqual(imgs.map((m) => [target(file, m[1]), Number(m[2]), Number(m[3]), unescaped(m[4])]), SHOTS.map((s) => [`shots/${s.file}`, s.width, s.height, d[s.caption]]), lang);
+    for (const m of imgs) assert.ok(FILES.has(target(file, m[1])), m[1]);
+    // Its structured data: the software, in its language, at its version; the way back home.
+    const ld = ldOf(html);
+    const sw = ld.find((x) => x['@type'] === 'SoftwareApplication');
+    assert.deepEqual([sw.name, sw.url, sw.inLanguage, sw.softwareVersion, sw.downloadUrl, sw.operatingSystem, sw.offers.price], [BRAND, downloadUrl(lang), lang, RELEASE.version, LATEST, 'macOS, Windows, Linux', '0'], lang);
+    assert.deepEqual(sw.screenshot, SHOTS.map((s) => `${SITE}/shots/${s.file}`));
+    assert.deepEqual(ld.find((x) => x['@type'] === 'BreadcrumbList').itemListElement.map((x) => x.item), [urlOf(lang), downloadUrl(lang)], lang);
+  }
+});
+
+test('PASSING: every page leads to the download page from its menu and its footer, and the home page from its section on the move', () => {
+  let pages = 0;
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html')) continue;
+    const html = bytes.toString('utf8');
+    const lang = html.match(/<html lang="([a-z]{2})"/)[1];
+    const want = `${downloadPath(lang)}index.html`;
+    const nav = html.match(/<nav class="top-nav" aria-label="([^"]+)">([\s\S]*?)<\/nav>/);
+    assert.ok(nav && unescaped(nav[1]) === load(lang).header.nav, `${name}: a menu named in its language`);
+    assert.equal(target(name, attr(nav[2], /<a class="nav-dl" href="([^"]+)"/g)[0]), want, name);
+    assert.ok(nav[2].includes(`<span>${shown(load(lang).download.nav)}</span>`), name);
+    assert.equal(target(name, html.match(/<a class="foot-dl" href="([^"]+)">/)[1]), want, name);
+    pages += 1;
+  }
+  assert.equal(pages, (3 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+  for (const lang of LANGUAGES) {
+    const d = load(lang).download;
+    const box = page(lang).match(/<aside class="to-check to-app">[\s\S]*?<\/aside>/)[0];
+    assert.ok(box.includes(shown(d.home_title)) && box.includes(shown(d.home_text)) && box.includes(shown(d.home_button)), lang);
+    assert.equal(target(`${pathOf(lang)}index.html`, box.match(/href="([^"]+)"/)[1]), `${downloadPath(lang)}index.html`, lang);
+    // It sits in the section on the move, after its note.
+    const move = page(lang).match(/<section class="sec" id="move"[\s\S]*?<\/section>/)[0];
+    assert.ok(move.indexOf('class="move-note"') < move.indexOf('class="to-check to-app"'), lang);
+  }
+});
+
+test('PASSING: the download page\'s script tells macOS, Windows and Linux apart, and marks that system\'s card, its label and its button', () => {
+  const want = { macChrome: 'macos', macSafari: 'macos', macFirefox: 'macos', winChrome: 'windows', winFirefox: 'windows', linuxChrome: 'linux', linuxFirefox: 'linux' };
+  for (const [name, os] of Object.entries(want)) assert.equal(systemOf(AGENTS[name]), os, name);
+  for (const os of ['macos', 'windows', 'linux']) {
+    const doc = fakeDocument(downloadPage('en'));
+    assert.equal(markSystem(doc, os), true, os);
+    const card = doc.cards.find((c) => c.os === os);
+    assert.ok(card.classes.has('yours') && card.tag.hidden === false && card.buttons.every((b) => b.classList.contains('btn-primary')), os);
+    // The others stay as they were.
+    for (const other of doc.cards.filter((c) => c !== card)) assert.ok(!other.classes.has('yours') && other.tag.hidden && other.buttons.every((b) => b.classList.contains('btn-secondary')), `${os}: ${other.os}`);
+  }
+});
+
+test('BREAKING: a file name off the convention, a picture missing, altered, too heavy, of another size or not WebP, a phone, a tablet or a Chromebook, a text missing or making a promise, are refused', () => {
+  // Each offered file matches one pattern of the convention, at the offered version; near misses match none.
+  for (const name of offeredFiles()) {
+    const hits = CONVENTION.filter((re) => re.test(name));
+    assert.equal(hits.length, 1, name);
+    const v = name.match(hits[0])[1];
+    if (v !== undefined) assert.equal(v, RELEASE.version, name);
+  }
+  for (const near of ['btc-migration-kit_0.1.1_macos.dmg', 'btc-migration-kit-0.1.1_macos_universal.dmg', 'btc-migration-kit_0.1.1_windows_x64.exe', 'btc-migration-kit_0.1.1_linux_x86_64.AppImage',
+    'btc-migration-kit_0.1.1_linux_amd64.rpm', 'bmk-0.1.1-x86_64-linux.tar.gz', 'bmk_0.1.1_aarch64-apple-darwin.tar.gz', 'bmk-0.1.1-x86_64-pc-windows-msvc.tar.gz', 'SHA256SUMS.txt', 'sha256sums']) {
+    assert.ok(CONVENTION.every((re) => !re.test(near)), near);
+  }
+  // Another version gives other names, which the page does not offer.
+  assert.notDeepEqual(offeredFiles('0.1.2'), offeredFiles());
+  // The pictures, held to their registry: each fault named.
+  assert.deepEqual(checkShots(), []);
+  const real = (f) => readFileSync(join(WEB_DIR, 'shots', f));
+  const has = (faults, re) => assert.ok(faults.some((f) => re.test(f)), `${re}: ${faults.join(' | ')}`);
+  has(checkShots(SHOTS, (f) => { if (f === SHOTS[0].file) throw new Error('ENOENT'); return real(f); }), new RegExp(`${SHOTS[0].file} is missing`));
+  has(checkShots(SHOTS, (f) => { const b = Buffer.from(real(f)); if (f === SHOTS[1].file) b[b.length - 1] ^= 1; return b; }), new RegExp(`${SHOTS[1].file} has the SHA-256`));
+  has(checkShots(SHOTS, (f) => (f === SHOTS[2].file ? Buffer.concat([real(f), Buffer.alloc(SHOT_MAX_BYTES)]) : real(f))), new RegExp(`${SHOTS[2].file} weighs`));
+  has(checkShots(SHOTS, (f) => (f === SHOTS[0].file ? readFileSync(join(WEB_DIR, 'og.png')) : real(f))), new RegExp(`${SHOTS[0].file} is not a WebP picture`));
+  has(checkShots(SHOTS.map((s, i) => (i === 1 ? { ...s, width: s.width + 1 } : s))), new RegExp(`${SHOTS[1].file} is ${SHOTS[1].width} by ${SHOTS[1].height}, the page says ${SHOTS[1].width + 1}`));
+  // A phone, a tablet that asks for the desktop pages, a Chromebook, an unknown browser: no system is guessed, no card marked.
+  for (const name of ['android', 'androidOldPlatform', 'iphone', 'ipadAsMac', 'chromebook']) assert.equal(systemOf(AGENTS[name]), null, name);
+  assert.equal(systemOf({}), null);
+  assert.equal(systemOf({ userAgent: 'curl/8.7.1' }), null);
+  const doc = fakeDocument(downloadPage('en'));
+  assert.equal(markSystem(doc, null), false);
+  assert.equal(markSystem(doc, 'freebsd'), false);
+  assert.ok(doc.cards.every((c) => !c.classes.has('yours') && c.tag.hidden));
+  // A language missing a text of the page, a text dropping its version, a promise or a press to hurry: refused.
+  const copy = structuredClone(load('fr'));
+  delete copy.download.get;
+  has(check('fr', copy), /fr: download\.get is missing/);
+  const v = structuredClone(load('de'));
+  v.download.status = v.download.status.replace('{version}', '0.1.1');
+  has(check('de', v), /de: download\.status changes the placeholders/);
+  for (const [lang, key, text, re] of [['en', 'lead', ' Your coins are safe.', /en: download\.lead holds/], ['es', 'need_1', ' Es urgente.', /es: download\.need_1 holds/], ['zh', 'never_3', '安全。', /zh: download\.never_3 holds/]]) {
+    const c = structuredClone(load(lang));
+    c.download[key] += text;
+    has(check(lang, c), re);
+  }
+});
+
+test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only the site\'s files and runs only its own script, which reads nothing and sends nothing', () => {
+  assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
+  for (const lang of LANGUAGES) {
+    const html = downloadPage(lang);
+    const file = `${downloadPath(lang)}index.html`;
+    assert.ok(html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`), lang);
+    for (const m of html.matchAll(/<(?:script|img|link)[^>]*?(?:src|href)="([^"]+)"[^>]*>/g)) {
+      if (/rel="(canonical|alternate)"/.test(m[0])) continue;
+      assert.ok(!/^[a-z]+:\/\//i.test(m[1]), `${lang} loads ${m[1]}`);
+      assert.ok(FILES.has(target(file, m[1])), `${lang} loads ${m[1]}, which the site does not hold`);
+    }
+    const scripts = [...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1].trim());
+    assert.deepEqual(scripts, ['type="application/ld+json"', `type="module" src="${'../'.repeat(downloadPath(lang).split('/').filter(Boolean).length)}download.js"`], lang);
+    assert.ok(!/ style=/.test(html) && !/ on[a-z]+=/.test(html), `${lang}: no inline style or handler`);
+  }
+  // The script asks for nothing and imports nothing: it reads what the browser says of itself.
+  const script = FILES.get('download.js').toString('utf8');
+  assert.equal(script, readFileSync(join(WEB_DIR, 'download.js'), 'utf8'));
+  assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\b|localStorage|document\.cookie|\.src\s*=/.test(script), 'download.js reaches nothing');
+  // The pages that had no script still run none; only the download page loads download.js.
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html')) continue;
+    assert.equal(bytes.toString('utf8').includes('download.js'), /(^|\/)download\//.test(name), name);
+  }
+});
+
+test('INVERSE: the download page names itself in every language, as its alternates, its language menu and the menu of every page; the same files in the same order in every language, right to left for Arabic and Hebrew only', () => {
+  const files = (html) => attr(html, /<code class="os-file">([^<]+)<\/code>/g);
+  const en = files(downloadPage('en'));
+  assert.deepEqual(en, [...appFiles().flatMap((s) => s.files.map((f) => f.file)), ...cliFiles().map((x) => x.file)]);
+  for (const lang of LANGUAGES) {
+    const file = `${downloadPath(lang)}index.html`;
+    const html = downloadPage(lang);
+    const alternates = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(alternates, [...LANGUAGES.map((l) => [l, downloadUrl(l)]), ['x-default', downloadUrl('en')]], lang);
+    assert.ok(html.includes(`<link rel="canonical" href="${downloadUrl(lang)}">`), lang);
+    const menu = [...html.matchAll(/<li><a href="([^"]+)" hreflang="([a-z]{2})" lang="[a-z]{2}"/g)].map((m) => [m[2], target(file, m[1])]);
+    assert.deepEqual(menu, LANGUAGES.map((l) => [l, `${downloadPath(l)}index.html`]), lang);
+    // The menu marks the page the reader is on: the download page here, the list of articles there, neither elsewhere.
+    assert.ok(/<a class="nav-dl" href="[^"]+" aria-current="page">/.test(html), lang);
+    assert.ok(/<a class="nav-learn" href="[^"]+">/.test(html), lang);
+    assert.ok(/<a class="nav-learn" href="[^"]+" aria-current="page">/.test(learnPage(lang)) && !/<a class="nav-dl" href="[^"]+" aria-current/.test(learnPage(lang)), lang);
+    assert.ok(!page(lang).match(/<nav class="top-nav"[\s\S]*?<\/nav>/)[0].includes('aria-current'), `${lang}: the home page's menu marks nothing`);
+    assert.deepEqual(files(html), en, lang);
+    assert.equal(html.includes('dir="rtl"'), RTL.has(lang), lang);
+    // The app's own names stay in English, isolated, inside a page of any direction.
+    assert.ok(html.includes('<b lang="en" dir="ltr">Migrate a wallet</b>') && html.includes('<b lang="en" dir="ltr">Custodian mode</b>'), lang);
+  }
+  // The same browser, seen through its older or its newer interface, is the same system.
+  assert.equal(systemOf({ ...AGENTS.winChrome, platform: 'Win32' }), systemOf(AGENTS.winChrome));
+  assert.equal(systemOf({ ...AGENTS.macChrome, platform: 'MacIntel' }), systemOf(AGENTS.macChrome));
+  assert.equal(systemOf({ ...AGENTS.linuxChrome, platform: 'Linux x86_64' }), systemOf(AGENTS.linuxChrome));
+});
+
+test('DERIVED: the version the page offers is not older than the kit\'s; its links out lead to the release, the documentation and the code only; the manifest hashes its pictures; no text of it says a word the kit keeps out', () => {
+  const kit = kitVersion(readFileSync(join(KIT_DIR, 'Cargo.toml'), 'utf8'));
+  assert.ok(compareVersions(RELEASE.version, kit) >= 0, `the page offers ${RELEASE.version}, the kit is ${kit}`);
+  assert.equal(compareVersions('0.1.10', '0.1.9') > 0, true);
+  assert.equal(compareVersions('0.1.1', '0.1.1'), 0);
+  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, loadCensus().source.url, ...offeredFiles().filter((f) => f !== SUMS).map((f) => releaseUrl(f))]);
+  for (const lang of LANGUAGES) {
+    const html = downloadPage(lang);
+    for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
+      const href = unescaped(raw);
+      if (!/^https:\/\//.test(href)) continue;
+      assert.ok(allowed.has(href) || href.startsWith(`${REPO}/blob/main/docs/`), `${lang} links to ${href}`);
+      if (href.includes('/releases/download/')) assert.ok(href.startsWith(`${REPO}/releases/download/v${RELEASE.version}/`), href);
+    }
+    // No name of the authors, no em dash, no emoji, no promise against an attacker of the future.
+    assert.ok(!NAMES.test(html) && !TYPOGRAPHY.test(html) && !CLAIMS.test(html) && !QUANTUM.test(html), lang);
+  }
+  // The pictures, as served: WebP, at their size, light, and in the manifest with their SHA-256.
+  const manifest = JSON.parse(FILES.get('manifest.json').toString('utf8'));
+  for (const s of SHOTS) {
+    const bytes = FILES.get(`shots/${s.file}`);
+    assert.deepEqual(webpSize(bytes), [s.width, s.height], s.file);
+    assert.ok(bytes.length <= SHOT_MAX_BYTES, s.file);
+    const listed = manifest.files.find((f) => f.path === `shots/${s.file}`);
+    assert.deepEqual([listed.bytes, listed.sha256], [bytes.length, createHash('sha256').update(bytes).digest('hex')], s.file);
+  }
+  for (const lang of LANGUAGES) assert.ok(manifest.files.some((f) => f.path === `${downloadPath(lang)}index.html`), lang);
+});
+
+// ---- The exposure counters: the census file, written into the home page and the download page.
+
+const CENSUS = loadCensus();
+/** The counters' section of a page: the home page's or the download page's. */
+const censusOf = (html) => html.match(/<section class="(?:sec|dl-sec)" id="census"[\s\S]*?<\/section>/)[0];
+/** What a page shows of the counters: per level, the satoshis it carries and the words it writes. */
+function shownCensus(html) {
+  const s = censusOf(html);
+  const tiles = [...s.matchAll(/<li class="tally lv-([a-z]+)">([\s\S]*?)<\/li>/g)].map(([, key, inner]) => ({
+    key,
+    sats: Number(inner.match(/<data value="(\d+)">/)[1]),
+    btc: unescaped(inner.match(/<data value="\d+">([^<]+)<\/data> BTC/)[1]),
+    label: unescaped(inner.match(/<\/span>([^<]+)<\/span><b class="tally-btc">/)[1]),
+    share: unescaped(inner.match(/<span class="tally-share">([\s\S]*?)<\/span>/)[1].replace(/<\/?bdi>/g, '')),
+    addresses: unescaped(inner.match(/<span class="tally-addr">([\s\S]*?)<\/span>/)[1].replace(/<\/?bdi>/g, '')),
+    text: unescaped(inner.match(/<span class="tally-text">([\s\S]*?)<\/span>/)[1]),
+  }));
+  return { section: s, tiles, height: Number(s.match(/data-height="(\d+)"/)[1]) };
+}
+/** The numbers as each language writes them, computed here apart from web/census.mjs. */
+function written(lang, c) {
+  const loc = lang === 'ar' ? 'ar-u-nu-latn' : lang;
+  return {
+    btc: (sats) => new Intl.NumberFormat(loc, { maximumFractionDigits: 0 }).format(Math.round(sats / 1e8)),
+    share: (sats) => new Intl.NumberFormat(loc, { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(sats / c.total.sats),
+    many: (n) => new Intl.NumberFormat(loc, { notation: 'compact', compactDisplay: 'long', minimumSignificantDigits: 3, maximumSignificantDigits: 3 }).format(n),
+    height: new Intl.NumberFormat(loc).format(c.height),
+    date: new Intl.DateTimeFormat(loc, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(c.block_time)),
+  };
+}
+
+test('PASSING: the home page and the download page show the three counters of the census file in the sixteen languages, with the block, its date and the source', () => {
+  assert.deepEqual(checkCensus(CENSUS), []);
+  for (const lang of LANGUAGES) {
+    const dict = load(lang);
+    const w = written(lang, CENSUS);
+    for (const html of [page(lang), downloadPage(lang)]) {
+      const { section, tiles, height } = shownCensus(html);
+      assert.equal(height, CENSUS.height, lang);
+      assert.deepEqual(tiles.map((x) => x.key), ['visible', 'spend', 'unknown'], lang);
+      for (const x of tiles) {
+        const level = CENSUS.levels[x.key];
+        const words = LEVELS.find((l) => l.key === x.key).words;
+        assert.deepEqual([x.sats, x.btc, x.label, x.text], [level.sats, w.btc(level.sats), dict.levels[`${words}_short`], dict.census[`${x.key}_text`]], `${lang} ${x.key}`);
+        assert.equal(x.share, dict.census.share.replace('{p}', w.share(level.sats)), `${lang} ${x.key}`);
+        assert.equal(x.addresses, dict.census.addresses.replace('{n}', w.many(level.scripts)), `${lang} ${x.key}`);
+      }
+      // The sentence that says the first figure is a minimum and the second a maximum, then the block, its date and the source.
+      assert.ok(section.includes(`<span>${shown(dict.census.note)}</span>`), lang);
+      const source = section.match(/<p class="census-source">([\s\S]*?)<\/p>/)[1];
+      assert.ok(source.includes(`<bdi>${w.height}</bdi>`) && source.includes(`<time datetime="${CENSUS.block_time}">${escaped(w.date)}</time>`), lang);
+      assert.ok(source.includes(`<a href="${CENSUS.source.url}">${shown(dict.census.source_name)}</a>`) && source.includes('CC0'), lang);
+    }
+  }
+  // The file is served as it is read.
+  assert.equal(FILES.get('data/exposure-census.json').toString('utf8'), readFileSync(CENSUS_FILE, 'utf8'));
+});
+
+test('BREAKING: a census whose levels do not add up, of another network, under a closed licence, without a source or with a count that is not whole is refused and stops the build; a text of fear is refused in any language', () => {
+  const has = (faults, re) => assert.ok(faults.some((f) => re.test(f)), `${re}: ${faults.join(' | ')}`);
+  const altered = (fn) => {
+    const c = structuredClone(CENSUS);
+    fn(c);
+    return c;
+  };
+  has(checkCensus(altered((c) => { c.levels.visible.sats += 1; })), /the levels add up to \d+ sats, the total says/);
+  has(checkCensus(altered((c) => { c.levels.spend.scripts -= 1; })), /the levels add up to \d+ scripts/);
+  has(checkCensus(altered((c) => { c.levels.unknown.outputs += 1; })), /the levels add up to \d+ outputs/);
+  has(checkCensus(altered((c) => { c.network = 'testnet4'; })), /the network is testnet4/);
+  has(checkCensus(altered((c) => { c.source.license = 'All rights reserved'; })), /the licence All rights reserved does not let the site show/);
+  has(checkCensus(altered((c) => { delete c.source.url; })), /no https address/);
+  has(checkCensus(altered((c) => { c.levels.visible.scripts = 16.7e6 + 0.5; })), /a count scripts is not a whole number/);
+  has(checkCensus(altered((c) => { c.height = -1; })), /is not a block/);
+  has(checkCensus(altered((c) => { c.block_time = '8 November 2026'; })), /is not a UTC time/);
+  has(checkCensus(altered((c) => { c.schema = 'exposure-stats/1'; })), /the schema is exposure-stats\/1/);
+  has(checkCensus(altered((c) => { c.levels.hidden = c.levels.unknown; delete c.levels.unknown; })), /a count|the levels are/);
+  // The build stops on such a file, and writes no page.
+  const out = join(mkdtempSync(join(tmpdir(), 'bmk-web-census-')), 'dist');
+  assert.throws(() => build(out, { census: altered((c) => { c.levels.visible.sats += 1; }) }), /census: the levels add up/);
+  rmSync(join(out, '..'), { recursive: true, force: true });
+  // Words of fear, in a counter's text or anywhere on the site's pages, in any language: refused.
+  for (const [lang, key, text] of [['en', 'note', ' These coins are vulnerable.'], ['fr', 'visible_text', ' Ces bitcoins sont à risque.'], ['de', 'spend_text', ' Sie sind gefährdet.'],
+    ['ru', 'note', ' Они уязвимы.'], ['ja', 'visible_text', 'リスクがあります。'], ['ko', 'note', ' 취약합니다.'], ['he', 'note', ' הם בסיכון.'], ['hi', 'note', ' ये असुरक्षित हैं।']]) {
+    const c = structuredClone(load(lang));
+    c.census[key] += text;
+    has(check(lang, c), new RegExp(`${lang}: census\\.${key} holds`));
+  }
+});
+
+test('NEUTRAL: another census changes the counters\' section only: the address check, its script, its data and the CSP stay as they are; no script reads the figures', () => {
+  const other = structuredClone(CENSUS);
+  other.height = CENSUS.height + 4321;
+  other.block_time = '2026-12-13T00:52:00Z';
+  other.levels.visible.sats += 5e12;
+  other.levels.spend.sats -= 5e12;
+  assert.deepEqual(checkCensus(other), []);
+  const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
+  const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
+  const strip = (html) => html.replace(/<section class="(?:sec|dl-sec)" id="census"[\s\S]*?<\/section>/, '');
+  for (const lang of LANGUAGES) {
+    const a = renderPage(lang, template, '00', '0.8.1', ARTICLES, CENSUS);
+    const b = renderPage(lang, template, '00', '0.8.1', ARTICLES, other);
+    assert.notEqual(a, b, lang);
+    assert.equal(strip(a), strip(b), lang);
+    assert.equal(strip(renderDownload(lang, learnTemplate, CENSUS)), strip(renderDownload(lang, learnTemplate, other)), lang);
+    // The figures are in the page, not in its data for the script.
+    assert.ok(!JSON.stringify(pageData(lang)).includes(String(CENSUS.levels.visible.sats)), lang);
+    assert.ok(page(lang).includes(`content="${csp()}"`), lang);
+  }
+  for (const f of ['app.js', 'model.js', 'download.js']) assert.ok(!FILES.get(f).toString('utf8').includes('census'), `${f} reads the figures`);
+});
+
+test('INVERSE: from the file to the pages and from the pages back to the file: the same values, their sum the total', () => {
+  for (const lang of LANGUAGES) {
+    for (const html of [page(lang), downloadPage(lang)]) {
+      const { tiles, height } = shownCensus(html);
+      const back = Object.fromEntries(tiles.map((x) => [x.key, x.sats]));
+      assert.deepEqual(back, Object.fromEntries(LEVELS.map((l) => [l.key, CENSUS.levels[l.key].sats])), lang);
+      assert.equal(tiles.reduce((n, x) => n + x.sats, 0), CENSUS.total.sats, lang);
+      assert.equal(height, CENSUS.height, lang);
+    }
+  }
+  // A census whose first two levels are swapped shows them swapped, under the same words.
+  const swapped = structuredClone(CENSUS);
+  [swapped.levels.visible, swapped.levels.spend] = [swapped.levels.spend, swapped.levels.visible];
+  const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
+  const s = shownCensus(renderPage('en', template, '00', '0.8.1', ARTICLES, swapped)).tiles;
+  assert.deepEqual([s[0].sats, s[1].sats, s[0].label], [CENSUS.levels.spend.sats, CENSUS.levels.visible.sats, load('en').levels.visible_short]);
+  // English, read back as numbers: the shares of the page are the file's, to two decimals.
+  const en = shownCensus(page('en')).tiles;
+  for (const x of en) assert.equal(Number(x.share.match(/[\d.]+/)[0]), Math.round((CENSUS.levels[x.key].sats / CENSUS.total.sats) * 10000) / 100, x.key);
+});
+
+test('DERIVED: the totals and the shares hold, each language writes the numbers its own way, the source and the date are always shown, and no counter says a word the kit keeps out', () => {
+  const sats = LEVELS.map((l) => CENSUS.levels[l.key].sats);
+  const shares = sats.map((x) => Math.round((x / CENSUS.total.sats) * 10000));
+  assert.ok(Math.abs(shares.reduce((a, b) => a + b, 0) - 10000) <= 1, `${shares}`);
+  assert.deepEqual(shares.map((x) => x / 100), [35.63, 64.36, 0.01]);
+  assert.deepEqual(sats.map((x) => Math.round(x / 1e8)), [7164754, 12941835, 2618]);
+  assert.ok(CENSUS.total.sats <= 21e6 * 1e8 && CENSUS.total.sats > 19.9e6 * 1e8);
+  // What the census is built from, and under which licence: the source names its file, the BIP 362 version the counters follow.
+  assert.deepEqual([CENSUS.source.license, CENSUS.bip362, CENSUS.height], ['CC0-1.0', '0.8.1', 975019]);
+  assert.match(CENSUS.source.url, /^https:\/\/github\.com\/duncan0k\/btc-exposure-index\/blob\/[0-9a-f]{40}\/results\/975019\/utxo-census-stats\.json$/);
+  // The file names no address and no transaction: its only 32-byte values are the block and the source file.
+  const raw = readFileSync(CENSUS_FILE, 'utf8');
+  assert.deepEqual([...raw.matchAll(/[0-9a-f]{64}/g)].map((m) => m[0]).sort(), [CENSUS.block_hash, CENSUS.source.sha256].sort());
+  assert.ok(!/\b(bc1|tb1|bcrt1)[a-z0-9]{8,}|\b[13][a-km-zA-HJ-NP-Z1-9]{25,34}\b/.test(raw));
+  for (const lang of LANGUAGES) {
+    const dict = load(lang);
+    const w = written(lang, CENSUS);
+    // Each language's own digits and separators: the numbers of the page are those of Intl in that language.
+    const { tiles, section } = shownCensus(page(lang));
+    assert.deepEqual(tiles.map((x) => x.btc), sats.map(w.btc), lang);
+    assert.ok(section.includes(w.height) && section.includes(escaped(w.date)), lang);
+    // The words of the counters: no fear, no promise, no quantum, no em dash.
+    for (const [k, v] of Object.entries(dict.census)) {
+      for (const re of [...FEAR, ...SAFETY, QUANTUM, ...URGENCY, TYPOGRAPHY]) assert.ok(!re.test(v), `${lang} census.${k}: ${re}`);
+    }
+    // Placeholders kept: every language says the share, the addresses, the block, the date and the source.
+    for (const [k, ph] of [['share', '{p}'], ['addresses', '{n}'], ['source', '{height}'], ['source', '{date}'], ['source', '{link}']]) assert.ok(dict.census[k].includes(ph), `${lang} ${k} ${ph}`);
+  }
 });

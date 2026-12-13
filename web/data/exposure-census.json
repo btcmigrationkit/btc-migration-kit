@@ -1,0 +1,38 @@
+{
+  "schema": "exposure-census/1",
+  "network": "bitcoin",
+  "height": 975019,
+  "block_hash": "0000000000000000000158c9898f947463d71d98c97f1dad1639e25114a1dae6",
+  "block_time": "2026-11-08T04:25:07Z",
+  "bip362": "0.8.1",
+  "source": {
+    "name": "btc-exposure-index",
+    "author": "the author of BIP 362",
+    "url": "https://github.com/duncan0k/btc-exposure-index/blob/5341665daec6f7be7b150af6f1c70b463f480c57/results/975019/utxo-census-stats.json",
+    "sha256": "2dc9b6b3f1d29614bb67efe8243cc859ef5f4fd9ae6922bcd605f6047d5ffe78",
+    "license": "CC0-1.0",
+    "method": "UTXO set at the block (dumptxoutset) joined to the tables of a full index of the chain; mapped to the BIP 362 levels: exposed keys and scripts give EXPOSED_AT_REST, keys the curve check refuses and unrecognised output types give UNDETERMINED, the rest gives EXPOSED_ON_SPEND"
+  },
+  "total": {
+    "sats": 2010920736373994,
+    "outputs": 163658747,
+    "scripts": 59880712
+  },
+  "levels": {
+    "visible": {
+      "sats": 716475395218652,
+      "outputs": 100347672,
+      "scripts": 16719157
+    },
+    "spend": {
+      "sats": 1294183509879775,
+      "outputs": 63173680,
+      "scripts": 43037499
+    },
+    "unknown": {
+      "sats": 261831275567,
+      "outputs": 137395,
+      "scripts": 124056
+    }
+  }
+}

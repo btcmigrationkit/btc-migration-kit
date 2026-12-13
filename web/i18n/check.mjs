@@ -7,7 +7,7 @@
 // master's placeholders; every other text keeps its placeholders too; the names that are never
 // translated stay as they are; and no text holds an em dash, an emoji, or a word the kit keeps out of
 // its pages (quantum and its translations, promises of safety, and words that press the reader to
-// hurry); French keeps its spaces that cannot break beside ? ! ; : « », Hebrew its hyphens that
+// hurry, and words of fear: vulnerable, at risk); French keeps its spaces that cannot break beside ? ! ; : « », Hebrew its hyphens that
 // cannot break after a prefix (ל‑Taproot). The articles of the learn pages
 // (web/i18n/learn/<lang>.json) are held to their own master by web/learn.mjs (checkLearn): there,
 // quantum computing may be a subject, and the states and promises built on it stay out; the rest
@@ -37,13 +37,19 @@ export const URGENCY = [
   /(?<!\p{L})(urgen(t|cy)|hurry|too late|urgente?s?|urgences?|ne presse|trop tard|urgencia|urgência|urgenza|demasiado tarde|tarde demais|troppo tardi|dringend|Eile|zu spät|acil|çok geç|mendesak|terlambat|gấp|khẩn cấp|quá muộn)(?!\p{L})/iu,
   /срочн|слишком поздно|急ぐ|急い|緊急|手遅れ|급한|급할|긴급|紧迫|紧急|不急|太晚|عاجل|فوات الأوان|דחוף|מאוחר מדי|अत्यावश्यक|जल्दबाज़ी/u,
 ];
+/** Words of fear (vulnerable, at risk, in danger), in the sixteen languages: never in the site's own
+ * texts. The counters and the check say what the chain shows, not what may befall the coins. */
+export const FEAR = [
+  /(?<!\p{L})(vulnerab\p{L}*|vulnérab\p{L}*|at risk|in danger|à risque|en danger|en riesgo|em risco|a rischio|in pericolo|verwundbar|gefährdet|savunmasız|risk altında|rentan|berisiko|dễ bị tấn công|có nguy cơ)(?!\p{L})/iu,
+  /уязвим|под угрозой|脆弱|危険|危险|リスク|有风险|취약|위험|פגיע|בסיכון|عرضة للخطر|معرّض للخطر|असुरक्षित|जोखिम/u,
+];
 /** French sets a space that cannot break before ? ! ; : and inside « » (U+202F or U+00A0). */
 export const FRENCH_SPACING = /[ ][?!;:»]|«[ ]/;
 /** Hebrew joins a one-letter prefix to a Latin word or a number with a hyphen (ל-Taproot, ב-2026):
  * Chrome breaks a line after a hyphen-minus there and leaves the prefix alone at the end of the line,
  * so the texts write the hyphen that cannot break (U+2011). */
 export const HEBREW_BREAKABLE_PREFIX = /\p{Script=Hebrew}-(?=[^\p{Script=Hebrew}\s])/u;
-const BANNED = [...TYPOGRAPHY_BANNED, QUANTUM, ...SAFETY, ...URGENCY];
+const BANNED = [...TYPOGRAPHY_BANNED, QUANTUM, ...SAFETY, ...URGENCY, ...FEAR];
 
 export function load(lang) {
   return JSON.parse(readFileSync(join(DIR, `${lang}.json`), 'utf8'));
