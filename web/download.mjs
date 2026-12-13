@@ -76,11 +76,13 @@ export const linuxCommands = (v = RELEASE.version) => [
 ];
 
 /** The pictures of the app the page shows, in web/shots/: the file, its size, its SHA-256, and the
- * text of its caption (download.shot_<n>). */
+ * text of its caption (download.shot_<n>). They come from the window's walk of a real migration on
+ * testnet4 ("Migrate a wallet": the report, the signature, the check after), cropped to the first
+ * screen of the window. */
 export const SHOTS = [
-  { file: 'custody-policy.webp', width: 1280, height: 800, sha256: 'c82ccc0f57e2cd9bfdc12f106e4cc917d1b87bcfedc51da2b234c22198ba62b6', caption: 'shot_1' },
-  { file: 'custody-signers.webp', width: 1280, height: 800, sha256: 'bdc1fb8107f0f2fbfdc720f504a6250c89d04c6442f0ced72bb4f1a3329e98b6', caption: 'shot_2' },
-  { file: 'custody-after.webp', width: 1280, height: 800, sha256: '261d3402fb890f10c846386df83434b4417c72ae6987fdafb44f333666d8593d', caption: 'shot_3' },
+  { file: 'migrate-report.webp', width: 1280, height: 800, sha256: '470383ef2b9c0ea8cb93360971959d9a172468f0d5182e75298522c3b128791d', caption: 'shot_1' },
+  { file: 'migrate-sign.webp', width: 1280, height: 800, sha256: 'b16dc1daea0048d6da66bfe2fb8a20eff2d31f06c0cea777fb5673da8b1db653', caption: 'shot_2' },
+  { file: 'migrate-after.webp', width: 1280, height: 800, sha256: '3cb7ced9fcd59160505ff12def06e97f0fd64c269e2ee507010353f106e9420e', caption: 'shot_3' },
 ];
 /** The most bytes a picture may weigh. */
 export const SHOT_MAX_BYTES = 200 * 1024;
