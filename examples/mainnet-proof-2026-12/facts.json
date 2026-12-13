@@ -1,0 +1,41 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 1,
+    "mode": "light",
+    "neighbour_scripts_asked": 17,
+    "remote": true,
+    "scripts_asked": 98,
+    "server": "https://mempool.space/api",
+    "server_kind": "esplora",
+    "software": null,
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 81 wallet scripts asked, and 17 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 110 requests, 4899 bytes received; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+  "tip": {
+    "hash": "00000000000000000001bb3c282d29aa7cce91db8200df76287514154516d24c",
+    "height": 980035
+  },
+  "transactions": [
+    {
+      "height": 980032,
+      "hex": "02000000000102880ea4497015a85c0f80ff660985c5ad6a83dfe4ca85772f54493e1cd0345beb0200000000fdffffff880ea4497015a85c0f80ff660985c5ad6a83dfe4ca85772f54493e1cd0345beb0400000000fdffffff01bd7e000000000000225120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d70247304402201facc253539985ff328213364327ff6369927856c7dc6fba214c5fa45b25e12e022019d7cb7574c14ef0f80c1ccb2415b52ee0cceb22da233ab0e8c333038d86bb020121037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e60247304402206d5cd7fb3b6bb99051e841ecbc66db7b5b62355d6bcf2302a626a7764c51ac9502203e616d2ab619e13dc13b098aaf5fec33fb272832fdd4024698d7724181d6d0080121037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e600000000",
+      "prevout_scripts": [
+        "0014d3b7e0ee145a1243d24d232f4c5ad033fe904916",
+        "0014d3b7e0ee145a1243d24d232f4c5ad033fe904916"
+      ],
+      "txid": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e"
+    }
+  ],
+  "utxos": [
+    {
+      "height": 980032,
+      "outpoint": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e:0",
+      "script_pubkey": "5120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7",
+      "value_sats": 32445
+    }
+  ]
+}

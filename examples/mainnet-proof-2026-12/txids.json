@@ -1,0 +1,34 @@
+{
+  "network": "bitcoin",
+  "funding": {
+    "txid": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e",
+    "vout": 0,
+    "value_sats": 32445,
+    "address": "bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820",
+    "block": 980032
+  },
+  "transactions": [
+    {
+      "dir": "1-first",
+      "txid": "9019c4cac4336dbc1a9e938baed3963ea0e0fc75acc79f6cebcbb996e7324153",
+      "fee_rate_sat_vb": 0.1,
+      "fee_sats": 10,
+      "outcome": "replaced",
+      "block": null
+    },
+    {
+      "dir": "2-raised",
+      "txid": "3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8",
+      "fee_rate_sat_vb": 1.1,
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980038
+    }
+  ],
+  "confirmed": "2-raised",
+  "destination": {
+    "address": "bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a",
+    "path": "m/84h/0h/0h/0/1",
+    "value_sats": 32335
+  }
+}

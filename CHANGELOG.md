@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+Both found by the proof on the main network of 2026-12-13, each with its test in the five classes:
+
+* **The app reads mempool.space's fee estimates.** mempool.space answers `GET /api/fee-estimates`,
+  which it calls deprecated, with the status 203 (Non-Authoritative Information) and the estimates in
+  the body. Version 0.1.2 took a 200 only: on mempool.space the Plan step said "No estimate from the
+  server" and proposed its fallback rate. A 203 is now read like a 200 for that path, and for no other
+  (`crates/bmk-sources/tests/fee_estimates.rs`).
+* **No false alarm while the migration's transaction waits.** The check after (`bmk after`, the app's
+  After step) listed the plan's own inputs, still there while the transaction waited for a block, as
+  deposits: "Paid to a migrated address ... move it too", which could send a person to move the same
+  coins again. They are no longer deposits; the check "a spent output is gone" says that they are
+  still there, and a real payment to a migrated address is still alerted
+  (`crates/bmk-plan/tests/plan.rs`). The migration vectors are unchanged.
+
+### Documentation
+
+* **The proof on the main network**
+  ([docs/guide/mainnet-proof.md](docs/guide/mainnet-proof.md)): a real output of 32,445 sats on a
+  Taproot address moved with the app 0.1.2 to a fresh SegWit address of the same wallet, read through
+  mempool.space, signed by an offline Bitcoin Core wallet, the fee raised once; every screen, every
+  transaction, and every file in [examples/mainnet-proof-2026-12](examples/mainnet-proof-2026-12),
+  made again byte for byte by the command line of the release and by
+  `crates/bmk-cli/tests/mainnet_proof.rs`. Its pictures replace the testnet4 ones in "Migrate a
+  wallet".
+
 ## 0.1.2 (2026-12-13)
 
 The answers to the three audits of 0.1.1 made on 2026-12-13: a person without a node gets a plan

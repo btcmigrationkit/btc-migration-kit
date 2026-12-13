@@ -282,7 +282,7 @@ test('INVERSE: the guide names each level as the site does, its code beside it, 
     assert.match(levels, new RegExp(`\\| \\*\\*${name}\\*\\* \\| \`${code}\` \\|[^|]+\\| \`${action}\` \\|`), name);
   }
   // Every code the guide's pages give for a person stands beside the site's name.
-  for (const page of ['guide/levels.md', 'guide/questions.md', 'guide/migrate-a-wallet.md']) {
+  for (const page of ['guide/levels.md', 'guide/questions.md', 'guide/migrate-a-wallet.md', 'guide/mainnet-proof.md']) {
     const text = flat(page).replace(/\| `[A-Z_]+` \|/g, '');
     for (const [name, code] of [[en.levels.visible_short, 'EXPOSED_AT_REST'], [en.levels.spend_short, 'EXPOSED_ON_SPEND'], [en.levels.unknown_short, 'UNDETERMINED']]) {
       for (const m of text.matchAll(new RegExp(`\`${code}\``, 'g'))) {
@@ -330,7 +330,7 @@ test('DERIVED: the new and changed texts are translated in each language and pas
 });
 
 test('DERIVED: the guide\'s pages carry no em dash and never say "post-quantum"', () => {
-  for (const page of ['README.md', 'guide/install.md', 'guide/find-your-public-data.md', 'guide/migrate-a-wallet.md', 'guide/custodian-mode.md', 'guide/levels.md', 'guide/questions.md']) {
+  for (const page of ['README.md', 'guide/install.md', 'guide/find-your-public-data.md', 'guide/migrate-a-wallet.md', 'guide/mainnet-proof.md', 'guide/custodian-mode.md', 'guide/levels.md', 'guide/questions.md']) {
     const text = doc(page);
     assert.ok(!text.includes(String.fromCodePoint(0x2014)), `${page}: an em dash`);
     assert.doesNotMatch(text, /post[- ]?quantum/i, page);

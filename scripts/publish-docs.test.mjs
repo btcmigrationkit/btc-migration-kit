@@ -217,7 +217,7 @@ test('DERIVED: no link of the tree is broken, every picture is shown with its te
     writeFileSync(join(hurt, 'guide', 'images', 'unused.png'), 'png');
     writeFileSync(join(hurt, 'stray.md'), '# Stray\n');
     const questions = join(hurt, 'guide', 'questions.md');
-    writeFileSync(questions, `${readFileSync(questions, 'utf8')}\n![The first screen](images/migrate/testnet4-00-start.png)\n\nNo caption in italics.\n`);
+    writeFileSync(questions, `${readFileSync(questions, 'utf8')}\n![The first screen](images/mainnet-proof/mainnet-00-start.png)\n\nNo caption in italics.\n`);
     const found = treeProblems(hurt);
     assert.ok(found.some((f) => /^guide\/questions\.md: the picture on line \d+ has no caption in italics under it$/.test(f)), JSON.stringify(found));
     for (const f of ['guide/orphan.md: not in the table of contents, so GitBook leaves it out', 'guide/orphan.md: gone.md leads to nothing', 'guide/images/unused.png: a picture no page shows', 'stray.md: in no space']) {
