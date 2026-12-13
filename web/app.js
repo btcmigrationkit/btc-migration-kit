@@ -7,7 +7,7 @@
 import init, { classify_address, kit_info, parse_addresses, scan_address_list } from './pkg/bmk_wasm.js';
 import { esploraFacts } from './esplora-facts.js';
 import { iconSvg } from './icons.js';
-import { GROUPS, btc, chainRows, counts, emptyFacts, fill, offlineRows, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
+import { GROUPS, btc, chainRows, counts, emptyFacts, fill, offlineRows, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
 
 const data = JSON.parse(document.getElementById('page-data').textContent);
 const { lang, wizard: t, levels: lv, dyn: d } = data;
@@ -59,13 +59,21 @@ function read(text) {
 
 /**
  * Adds the addresses of `lines`; every line not added is counted under its reason, so that a list
- * pasted with several faults says each of them. Returns how many were added.
+ * pasted with several faults says each of them, and a paste that is a secret as a whole is refused
+ * as one. Returns how many were added.
  */
 function add(lines) {
   state.refusals = {};
   const refuse = (key) => { state.refusals[key] = (state.refusals[key] ?? 0) + 1; };
   let added = 0;
-  for (const line of lines.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))) {
+  // The whole paste first: a recovery phrase written one word per line is a secret, not a list of
+  // lines that are not addresses. Nothing of it is added, kept or repeated.
+  if (!state.ready) return added;
+  if (pasteIsSecret(lines, parse_addresses)) {
+    refuse('secret');
+    return added;
+  }
+  for (const line of pasteLines(lines)) {
     const r = read(line);
     if (!r) return added;
     if (r.refusal) {

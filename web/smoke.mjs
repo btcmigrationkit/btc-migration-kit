@@ -8,7 +8,8 @@
 //            every language the list of articles and three articles open, in their language; an
 //            address the site does not hold answers the 404 page, styled, at any depth;
 //   BREAKING  a request to an origin the CSP does not list is refused by the browser; an Ethereum
-//            address is refused with its network named, a near miss with the plain refusal;
+//            address is refused with its network named, a near miss with the plain refusal; a recovery
+//            phrase pasted one word per line is named a secret and adds nothing;
 //   NEUTRAL   the check on this computer sends no request beyond the site's own files; a Bitcoin
 //            address typed after them is still read as Bitcoin;
 //   INVERSE  a private key typed as an address is refused, and the page does not repeat it; in
@@ -292,6 +293,15 @@ await evaluate(`(() => { const i = document.querySelector('.field input'); i.val
 await sleep(200);
 const pasted = await evaluate(`[document.querySelectorAll('#wizard-body .card').length, [...document.querySelectorAll('.refusal')].map((r) => r.textContent).sort()]`);
 check('DERIVED: a pasted list with three faults says each of them and adds the two good addresses', pasted[0] === 2 && pasted[1].join('|') === [t.dyn.not_address, t.dyn.other_network, t.dyn.duplicate].sort().join('|'), JSON.stringify(pasted));
+// A recovery phrase pasted one word per line, numbered, as it is most often written: named a secret,
+// once, none of its lines added, nothing of it left on the page.
+const PHRASE_LINES = ['abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'about'].map((w, i) => `${i + 1}. ${w}`).join('\n');
+await evaluate(`(() => { const i = document.querySelector('.field input'); i.value = ''; const d = new DataTransfer();
+  d.setData('text', ${JSON.stringify(PHRASE_LINES)});
+  i.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); return true; })()`);
+await sleep(200);
+const phrase = await evaluate(`[document.querySelectorAll('#wizard-body .card').length, [...document.querySelectorAll('.refusal')].map((r) => r.textContent), document.querySelector('.field input').value, document.body.innerText.includes('abandon')]`);
+check('BREAKING: a recovery phrase pasted one word per line is named a secret, once, adds no line and leaves nothing of itself on the page', phrase[0] === 2 && phrase[1].join('|') === t.dyn.secret && phrase[2] === '' && phrase[3] === false, JSON.stringify(phrase));
 
 // Every language: its module loads, it runs in its direction, and with the example addresses in
 // step one it is no wider than a desktop window or a phone.

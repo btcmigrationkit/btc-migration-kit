@@ -61,6 +61,18 @@
 //   INVERSE  from the file to the pages and from the pages back to the file: the same values;
 //   DERIVED   the totals and the shares hold, each language writes the numbers its own way, the source
 //            and the date are always shown, the file served is the file read.
+//
+// A paste read as a whole (web/model.js, pasteIsSecret; web/app.js reads it before its lines):
+//
+//   PASSING  a recovery phrase written one word per line (numbered or not, CRLF, capitals) is named a
+//            secret;
+//   BREAKING  the page refuses it as one secret and adds none of its lines (web/app.js, and the walk in
+//            web/smoke.mjs);
+//   NEUTRAL   a list of addresses, a list with faults, a single line and words that are no phrase are
+//            read line by line as before;
+//   INVERSE  the phrase across lines and on one line get the same refusal;
+//   DERIVED   nothing of the paste is repeated: the refusal holds no word of it, and neither does what
+//            the module said.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -78,7 +90,7 @@ import { LUCIDE } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
 import { CANDIDATES, EXCLUDED, ORIGIN, asBrowser, judge } from './servers.mjs';
 import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
-import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, offlineRows, isolate, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
+import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, offlineRows, isolate, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
 import { CLAIMS, NAMES, TYPOGRAPHY, kitVersion } from '../scripts/repo-checks.mjs';
 
 const PKG = join(KIT_DIR, 'wasm', 'pkg');
@@ -1210,4 +1222,73 @@ test('DERIVED: the totals and the shares hold, each language writes the numbers 
     // Placeholders kept: every language says the share, the addresses, the block, the date and the source.
     for (const [k, ph] of [['share', '{p}'], ['addresses', '{n}'], ['source', '{height}'], ['source', '{date}'], ['source', '{link}']]) assert.ok(dict.census[k].includes(ph), `${lang} ${k} ${ph}`);
   }
+});
+
+// ---- A paste read as a whole: a recovery phrase written one word per line.
+
+const WORDS = ['abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'abandon', 'about'];
+const PHRASE_PASTES = {
+  numbered: WORDS.map((w, i) => `${i + 1}. ${w}`).join('\n'),
+  plain: WORDS.join('\n'),
+  crlf: WORDS.join('\r\n'),
+  capitals: WORDS.join('\n').toUpperCase(),
+  spaced: `\n  ${WORDS.join('  \n  ')}  \n\n`,
+};
+const LISTS = {
+  examples: [BITCOIN[3], BITCOIN[2], BITCOIN[0]].join('\n'),
+  faults: [BITCOIN[3], 'not-an-address', BITCOIN[5], BITCOIN[2]].join('\n'),
+  words: 'hello\nworld\nthis\nis\nnot\na\nphrase\nat\nall\nfor\nsure\nok',
+  eleven: WORDS.slice(0, 11).join('\n'),
+};
+
+test('PASSING: a recovery phrase written one word per line, numbered or not, is named a secret by the page', () => {
+  for (const [name, text] of Object.entries(PHRASE_PASTES)) assert.equal(pasteIsSecret(text, parse_addresses), true, name);
+});
+
+test('BREAKING: the page refuses a phrase written one word per line as one secret and adds none of its lines', () => {
+  const app = readFileSync(join(WEB_DIR, 'app.js'), 'utf8');
+  const add = app.slice(app.indexOf('function add(lines)'), app.indexOf('function stepsBar()'));
+  // The whole paste is read before its lines, and a secret ends the reading before any line is added.
+  const whole = add.indexOf('if (pasteIsSecret(lines, parse_addresses))');
+  const refuse = add.indexOf("refuse('secret');", whole);
+  const out = add.indexOf('return added;', refuse);
+  const loop = add.indexOf('for (const line of pasteLines(lines))');
+  assert.ok(whole > 0 && refuse > whole && out > refuse && loop > out, 'the paste is read whole, then line by line');
+  assert.ok(!/state\.items\.push/.test(add.slice(0, loop)), 'nothing is added before the lines');
+  // Each line alone says only "not a Bitcoin address": that is what the page said before.
+  for (const line of pasteLines(PHRASE_PASTES.numbered)) assert.equal(readAddress(line, parse_addresses).refusal, 'not_address', line);
+});
+
+test('NEUTRAL: a list of addresses, a list with faults, a single line and words that are no phrase are read line by line as before', () => {
+  for (const [name, text] of Object.entries(LISTS)) assert.equal(pasteIsSecret(text, parse_addresses), false, name);
+  assert.equal(pasteIsSecret(BITCOIN[2], parse_addresses), false, 'one line is read as one line');
+  assert.equal(pasteIsSecret(WORDS.join(' '), parse_addresses), false, 'a phrase on one line is the line reading\'s to refuse');
+  assert.deepEqual(pasteLines(LISTS.faults), [BITCOIN[3], 'not-an-address', BITCOIN[5], BITCOIN[2]]);
+  assert.deepEqual(pasteLines('# my cold wallet\n\n  bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu  \n'), ['bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu']);
+});
+
+test('INVERSE: a phrase across lines and the same phrase on one line get the same refusal', () => {
+  for (const [name, text] of Object.entries(PHRASE_PASTES)) {
+    assert.deepEqual(readAddress(pasteLines(text).join(' '), parse_addresses), { refusal: 'secret' }, name);
+    assert.equal(pasteIsSecret(text, parse_addresses), readAddress(pasteLines(text).join(' '), parse_addresses).refusal === 'secret', name);
+  }
+});
+
+test('DERIVED: nothing of a pasted phrase is repeated: the refusal holds no word of it, nor does what the module said', () => {
+  const said = [];
+  const listening = (text, network) => {
+    try {
+      return parse_addresses(text, network);
+    } catch (e) {
+      said.push(String(e?.message ?? e));
+      throw e;
+    }
+  };
+  for (const text of Object.values(PHRASE_PASTES)) {
+    assert.equal(pasteIsSecret(text, listening), true);
+    const refusal = readAddress(pasteLines(text).join(' '), listening);
+    assert.ok(!/abandon|about/i.test(JSON.stringify(refusal)), JSON.stringify(refusal));
+  }
+  assert.ok(said.length > 0 && said.every((m) => !/abandon|about/i.test(m) && /recovery phrase|secret|private key/i.test(m)), said.join(' | '));
+  for (const lang of LANGUAGES) assert.ok(!/abandon/i.test(load(lang).dyn.secret), lang);
 });
