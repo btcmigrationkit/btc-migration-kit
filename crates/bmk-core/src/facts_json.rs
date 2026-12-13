@@ -66,6 +66,15 @@ struct FactsDoc {
     indexed_commitments: Vec<IndexedDoc>,
     #[serde(default)]
     provenance: Option<ProvenanceDoc>,
+    #[serde(default)]
+    mempool_spends: Vec<MempoolSpendDoc>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MempoolSpendDoc {
+    outpoint: String,
+    txid: String,
 }
 
 #[derive(Deserialize)]
@@ -303,6 +312,8 @@ const PROVENANCE: Shape = Shape::Object(&[
     ("merkle_proofs_checked", true, COUNT),
     ("unconfirmed_ignored", true, COUNT),
 ]);
+const MEMPOOL_SPEND: Shape = Shape::Object(&[("outpoint", true, TEXT), ("txid", true, TEXT)]);
+const MEMPOOL_SPENDS: Shape = Shape::List(&MEMPOOL_SPEND);
 const INDEXED_LIST: Shape = Shape::List(&INDEXED);
 const OPT_PROVENANCE: Shape = Shape::OrNull(&PROVENANCE);
 const UTXOS: Shape = Shape::List(&UTXO);
@@ -326,6 +337,7 @@ const DOCUMENT: Shape = Shape::Object(&[
     ("transactions", false, TXS),
     ("indexed_commitments", false, INDEXED_LIST),
     ("provenance", false, OPT_PROVENANCE),
+    ("mempool_spends", false, MEMPOOL_SPENDS),
 ]);
 
 fn member_path(at: &str, name: &str) -> String {
@@ -435,6 +447,9 @@ pub struct FactsCounts {
     pub transactions: usize,
     /// Records of a chain-wide index listed.
     pub indexed_commitments: usize,
+    /// Unspent outputs a transaction waiting in the mempool spends, as the server said: never
+    /// evidence (no proof of a mempool exists), read by the plan to name them.
+    pub mempool_spends: usize,
 }
 
 /// What a facts document says about itself.
@@ -608,6 +623,23 @@ pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
         let script_pubkey = ScriptBuf::from_bytes(hex_bytes(&format!("{at}.script_pubkey"), &u.script_pubkey)?);
         utxos.push(Utxo { outpoint, value, script_pubkey, height: u.height });
         counts.utxos += 1;
+    }
+
+    // What a server said waits in the mempool: never evidence of anything, only read by the plan to
+    // name the outputs a waiting transaction already spends. Each names an output of utxos[], once.
+    let mut pending = BTreeSet::new();
+    for (i, m) in doc.mempool_spends.iter().enumerate() {
+        let at = format!("mempool_spends[{i}]");
+        let outpoint = OutPoint::from_str(&m.outpoint)
+            .map_err(|_| err(format!("{at}.outpoint"), "expected <txid>:<output index>"))?;
+        if !utxo_entry.contains_key(&outpoint) {
+            return Err(err(format!("{at}.outpoint"), "names no output of utxos[]"));
+        }
+        if !pending.insert(outpoint) {
+            return Err(err(format!("{at}.outpoint"), "listed twice"));
+        }
+        txid(&format!("{at}.txid"), &m.txid)?;
+        counts.mempool_spends += 1;
     }
 
     let mut declared = Vec::with_capacity(doc.scripts.len());

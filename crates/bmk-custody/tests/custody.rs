@@ -456,3 +456,84 @@ fn passing_the_command_approves_checks_logs_and_verifies_and_refuses_what_it_mus
     let (code, _, err) = custody(&["log-verify", "--log", &log, "--policy", &pol]);
     assert_eq!(code, 7, "{err}");
 }
+
+// ---- A decimal fee rate (lot fix-core-release, audit A5) ---------------------------------------------
+//
+// `bmk plan` takes a rate below 1 sat/vB (Bitcoin Core relays from 0.1 since 29.1) and writes it in
+// the plan's context as a decimal (`"fee_rate_sat_vb": 0.5`); a whole rate is written as before. The
+// gate read the rate as a whole number only: a decimal was taken for the largest one and every plan
+// below 1 sat/vB was refused. The other four classes of this fix are in
+// crates/bmk-sources/tests/audit_gaps_journey.rs and crates/bmk-cli/tests/fix_core_release.rs.
+//
+//   DERIVED   the gate holds a decimal rate to the policy's limit as it holds a whole one, says it in
+//             the same words, and refuses a plan whose context gives no rate.
+
+/// [`good_plan`]'s outputs at `kwu` satoshis per 1,000 weight units, the context's rate as given.
+fn plan_at(kwu: u64, context_rate: Option<Value>) -> Value {
+    let wallet = Descriptor::<DescriptorPublicKey>::from_str(&format!("wpkh({}/0/*)", tpub(1))).expect("wallet");
+    let candidates: Vec<Candidate> = [40_000u64, 30_000]
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let d = wallet.at_derivation_index(i as u32).expect("index");
+            Candidate {
+                outpoint: OutPoint { txid: Txid::from_byte_array([i as u8 + 1; 32]), vout: 0 },
+                value: Amount::from_sat(*v),
+                script_pubkey: d.script_pubkey(),
+                level: Level::ExposedAtRest,
+                descriptor: Some(d),
+                cluster: Some(format!("c{i}")),
+            }
+        })
+        .collect();
+    let dest = Descriptor::<DescriptorPublicKey>::from_str(&destination()).expect("destination");
+    let options = Options {
+        fee_rate: FeeRate::from_sat_per_kwu(kwu),
+        max_fee: Amount::from_sat(1_000_000),
+        grouping: Grouping::OneTransaction,
+        include_small: false,
+        tip_height: None,
+    };
+    let p = bmk_plan::plan(&candidates, &Destination { descriptor: dest.clone(), first_fresh_index: 0 }, &options)
+        .expect("plan");
+    let mut context = json!({
+        "network": "regtest",
+        "report_digest": "sha256:00",
+        "destination": dest.to_string(),
+        "first_fresh_index": 0,
+        "max_fee_sats": 1_000_000,
+    });
+    if let Some(rate) = context_rate {
+        context["fee_rate_sat_vb"] = rate;
+    }
+    p.to_value_with(context)
+}
+
+fn rate_check(policy_bytes: &[u8], plan: &Value) -> (bool, String) {
+    let p = parse(policy_bytes).expect("policy");
+    let e = evaluate(&p, &approvals(policy_bytes, plan), plan, MONDAY_0930).expect("evaluation");
+    let c = e.checks.iter().find(|c| c.name == "the fee rate is under the policy's").expect("the rate's check");
+    (c.ok, c.detail.clone())
+}
+
+#[test]
+fn derived_a_decimal_fee_rate_is_held_to_the_policy_s_limit_as_a_whole_one_and_a_plan_without_a_rate_is_refused() {
+    let b = bytes(&policy_json());
+    // Below 1 sat/vB: within the limit of 50, the whole plan holds.
+    let half = plan_at(125, Some(json!(0.5)));
+    assert_eq!(rate_check(&b, &half), (true, "0.5 sat/vB, at most 50".to_string()));
+    assert!(failed(&b, &half, MONDAY_0930).is_empty(), "{:?}", failed(&b, &half, MONDAY_0930));
+    // A whole rate, in the words of before.
+    assert_eq!(rate_check(&b, &plan_at(500, Some(json!(2)))), (true, "2 sat/vB, at most 50".to_string()));
+    assert_eq!(rate_check(&b, &plan_at(12_500, Some(json!(50)))), (true, "50 sat/vB, at most 50".to_string()));
+    // Above the limit by half a sat: refused, as a whole rate above it is.
+    assert_eq!(rate_check(&b, &plan_at(12_625, Some(json!(50.5)))), (false, "50.5 sat/vB, at most 50".to_string()));
+    assert_eq!(rate_check(&b, &plan_at(12_750, Some(json!(51)))), (false, "51 sat/vB, at most 50".to_string()));
+    // No rate, or one that is not a number: refused.
+    assert_eq!(
+        rate_check(&b, &plan_at(500, None)),
+        (false, "no fee rate in the plan's context, at most 50".to_string())
+    );
+    assert!(!rate_check(&b, &plan_at(500, Some(json!("2")))).0);
+    assert!(!rate_check(&b, &plan_at(500, Some(json!(-1)))).0);
+}

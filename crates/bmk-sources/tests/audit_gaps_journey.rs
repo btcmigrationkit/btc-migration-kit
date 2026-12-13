@@ -15,16 +15,17 @@
 //!             further than its receive chain, gets its plan from a server's facts (fixed: the facts
 //!             and the scan read every chain as far as a plan needs); an account key without its
 //!             origin is refused by `bmk psbt` before anything is written (fixed); a destination of
-//!             another script type than its account's path is refused, its path named (fixed); RED:
-//!             `bmk plan` says nothing of the link one transaction makes between every address it
-//!             spends; RED: an output a payment waiting in the mempool spends is planned again
-//!             without a word; RED (improvements): `bmk psbt` cannot take the previous transactions
-//!             from the facts, and a fee rate below 1 sat/vB is refused;
+//!             another script type than its account's path is refused, its path named (fixed);
+//!             `bmk plan` says that one transaction links every address it spends (fixed, I3); an
+//!             output a payment waiting in the mempool spends is named before the plan spends it
+//!             again (fixed, A7); `bmk psbt` takes the previous transactions from the facts (fixed,
+//!             A2), and a fee rate below 1 sat/vB is accepted (fixed, A5);
 //!   NEUTRAL   a destination of its account's own script type is planned as before, with no warning;
 //!   INVERSE   the wallet refused at the gap limit of 20 gets its plan with a gap limit of 60;
 //!   DERIVED   coins past twenty unused addresses are in the facts only with a larger gap limit.
 //!
-//! Then the fixes of B1 to B3 (lot fix-journey), five classes each, at the end of the file.
+//! Then the fixes of B1 to B3 (lot fix-journey), and those of I3, A2, A5 and A7 (lot
+//! fix-core-release), five classes each, at the end of the file.
 //!
 //! The `bmk` binary is the workspace's, next to `bmk-facts` (`cargo build -p bmk-cli` first).
 
@@ -765,11 +766,11 @@ fn passing_a_plan_made_again_at_a_higher_rate_while_the_first_waits_replaces_it(
     assert!(fee(&plan2) >= fee(&plan1) + tx2.vsize() as u64, "{} then {} sats", fee(&plan1), fee(&plan2));
 }
 
-/// RED. Correction proposed (bmk-plan's warnings, `bmk plan`, the window's Plan step): when one
-/// transaction spends several addresses, say it, as the site's page does: "moving several addresses
-/// in one transaction tells the chain they belong together; to keep them apart, one transaction per
-/// label". Vectors: the stderr of `bmk plan` is not in them (a `warnings` member in the plan would
-/// change the plans of the cases with several scripts).
+/// Fixed (I3): when one transaction spends several addresses, `bmk plan` says it, in the words of the
+/// site's page ("moving several addresses in one transaction tells the chain they belong together"),
+/// on its error output and in the API's JSON answer (bmk-ops `PlanResult::warnings`), never in the
+/// plan's file. Vectors: unchanged (a `warnings` member in the plan would have changed the plans of
+/// the cases with several scripts).
 #[test]
 fn breaking_bmk_plan_says_that_one_transaction_links_every_address_it_spends() {
     let (receive, change) = bip84(true);
@@ -782,16 +783,17 @@ fn breaking_bmk_plan_says_that_one_transaction_links_every_address_it_spends() {
     assert_eq!(read(&plan)["transactions"][0]["inputs"].as_array().expect("inputs").len(), 2);
     assert!(
         stderr(&o).to_lowercase().contains("link") || stderr(&o).to_lowercase().contains("together"),
-        "RED: two addresses spent in one transaction, which tells the chain they belong together, and nothing \
-         said: {}",
+        "two addresses spent in one transaction, which tells the chain they belong together, and nothing said: {}",
         stderr(&o).trim()
     );
+    assert!(stderr(&o).contains("whole wallet goes together"), "read through a server: {}", stderr(&o).trim());
 }
 
-/// RED (an improvement). Correction proposed: the facts of a server (bmk-sources, `/txs/mempool` of
-/// Esplora, `blockchain.scripthash.get_mempool` of Electrum) name the wallet's outputs that a
-/// transaction waiting in the mempool spends, and the plan leaves them out, or says that it replaces
-/// that transaction, unless the spend is a plan's own (the fee bump above). Vectors: unchanged.
+/// Fixed (A7): the facts of an Esplora server (bmk-sources, `/scripthash/<hash>/txs/mempool`) name the
+/// wallet's unspent outputs that a transaction waiting in the mempool spends (`mempool_spends`), and
+/// `bmk plan` names each one it spends again, with that transaction, before anything is signed: a
+/// payment would be replaced, the migration's own transaction is (the fee bump above). Vectors:
+/// unchanged.
 #[test]
 fn breaking_an_output_a_payment_waiting_in_the_mempool_spends_is_named_before_the_plan_spends_it_again() {
     let (receive, change) = bip84(true);
@@ -809,13 +811,17 @@ fn breaking_an_output_a_payment_waiting_in_the_mempool_spends_is_named_before_th
     });
     assert!(
         !listed || stderr(&o).to_lowercase().contains("mempool"),
-        "RED: {pending}, spent by a payment waiting in the mempool, is planned again without a word: at a higher \
-         fee the migration would replace that payment"
+        "{pending}, spent by a payment waiting in the mempool, is planned again without a word: at a higher fee the \
+         migration would replace that payment"
     );
+    let payment = shared.lock().expect("chain").mempool[0].compute_txid().to_string();
+    assert_eq!(read(&facts)["mempool_spends"], json!([{ "outpoint": pending, "txid": payment }]));
+    assert!(stderr(&o).contains(&pending) && stderr(&o).contains(&payment), "{}", stderr(&o).trim());
 }
 
-/// RED (an improvement). Correction proposed: `bmk psbt --facts PATH` takes the previous
-/// transactions from the facts the plan was made from, as the window does. Vectors: unchanged.
+/// Fixed (A2): `bmk psbt --facts PATH` takes the previous transactions from the facts the plan was
+/// made from, as the window does, each held to the txid the facts name it by; `--prev-txs` stays.
+/// Vectors: unchanged.
 #[test]
 fn breaking_bmk_psbt_takes_the_previous_transactions_from_the_facts() {
     let (receive, change) = bip84(true);
@@ -833,15 +839,16 @@ fn breaking_bmk_psbt_takes_the_previous_transactions_from_the_facts() {
     assert_eq!(
         code(&o),
         0,
-        "RED: the facts hold every previous transaction, yet the command line asks a file of them: {}",
+        "the facts hold every previous transaction, yet the command line asks a file of them: {}",
         stderr(&o).trim()
     );
+    assert!(out.join("tx-0.psbt").exists());
 }
 
-/// RED (an improvement). Bitcoin Core relays from 0.1 sat/vB since its version 29.1 (its
-/// `minrelaytxfee` default); the kit's rate is a whole number of sat/vB, at least 1. Correction
-/// proposed: a decimal rate (bmk-ops `precheck_plan` and the API take sat/kvB or a decimal), at
-/// least 0.1. Vectors: unchanged.
+/// Fixed (A5): Bitcoin Core relays from 0.1 sat/vB since its version 29.1 (`minrelaytxfee`,
+/// `DEFAULT_MIN_RELAY_TX_FEE` of 100 sat/kvB in src/policy/policy.h, still 100 in 32.1): the rate is
+/// a decimal of sat/vB (bmk-ops `fee_rate`, in `bmk plan` and the API), at least 0.1. Vectors:
+/// unchanged (whole rates are written as before).
 #[test]
 fn breaking_a_fee_rate_below_1_sat_per_vbyte_is_accepted() {
     let (receive, change) = bip84(true);
@@ -849,8 +856,9 @@ fn breaking_a_fee_rate_below_1_sat_per_vbyte_is_accepted() {
     let (url, _chain) = serve(chain);
     let person = Person::new("low-rate", &url, vec![receive.clone(), change]);
     let (f, r) = person.read_chain("before");
-    let (o, _) = person.plan(&f, &r, &receive, "0.5", "a");
-    assert_eq!(code(&o), 0, "RED: {}", stderr(&o).trim());
+    let (o, plan) = person.plan(&f, &r, &receive, "0.5", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o).trim());
+    assert_eq!(read(&plan)["context"]["fee_rate_sat_vb"], json!(0.5));
 }
 
 // ---- B1 to B3, the fixes (lot fix-journey) --------------------------------------------------------
@@ -1173,4 +1181,396 @@ fn inverse_a_bip84_account_given_as_pkh_is_refused_naming_wpkh() {
         "{}",
         stderr(&o)
     );
+}
+
+// ---- I3, A2, A5 and A7, the fixes (lot fix-core-release) -------------------------------------------
+//
+// The four RED cases above, green now, are the BREAKING case of each fix. The API's side of each fix
+// (its JSON answers), the facts parser and the custodian's gate are held in bmk-cli
+// (tests/fix_core_release.rs) and bmk-custody (tests/custody.rs).
+//
+//   PASSING   I3: each transaction that spends several addresses is named, with the server's
+//             whole-wallet sentence and the way to keep addresses apart; A2: a legacy wallet's PSBT
+//             takes its previous transactions from the facts and the seed signs it; A5: a plan at
+//             0.5 sat/vB pays half the fee of 1 sat/vB, and the seed signs it; A7: a plan made again
+//             while the migration's transaction waits names it as the one it replaces, and spends the
+//             same outputs;
+//   BREAKING  A2: facts whose transaction is not its txid, or that miss a legacy input's, are refused
+//             and nothing is written; A5: a rate below 0.1 sat/vB, or not a decimal of sat/vB, is
+//             refused and no plan written;
+//   NEUTRAL   I3: a transaction that spends one address (two of its outputs) says nothing of a link;
+//             A2: --prev-txs alone writes the PSBT as before, and both options together the same;
+//             A5: a whole rate writes the plan as before, "2", "2.0" and "2.000" alike; A7: a mempool
+//             that spends nothing of the wallet leaves the facts without the member, and the plan
+//             silent;
+//   INVERSE   (bmk-cli tests/fix_core_release.rs) the API's JSON says and takes the same;
+//   DERIVED   I3: the addresses are counted by script, not by output, and the sentence is never in the
+//             plan's file; A2: the PSBT from the facts is byte for byte the one from the same
+//             transactions in a file; A5: a decimal rate is paid at least in full (0.15 kept as
+//             0.152); A7: what waits in the mempool changes no level and leaves the output in the
+//             facts.
+
+/// `bmk psbt` for a file signer with `extra` (the previous transactions' options): the output and the
+/// directory written.
+fn psbt_with(person: &Person, plan: &Path, extra: &[String], tag: &str) -> (Output, PathBuf) {
+    let out = person.path(&format!("psbt-{tag}"));
+    let mut a = args(&["psbt", "--plan", &s(plan), "--signer", "bitcoin-core", "--out-dir", &s(&out)]);
+    a.extend(extra.iter().cloned());
+    (run(&bmk_bin(), &a), out)
+}
+
+fn write_json(p: &Path, v: &Value) {
+    std::fs::write(p, serde_json::to_string_pretty(v).expect("json")).expect("write");
+}
+
+#[test]
+fn passing_each_transaction_spending_several_addresses_is_named_with_the_whole_wallet_and_the_way_to_keep_them_apart() {
+    let (receive, change) = bip84(true);
+    let (chain, _) =
+        Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000), (spk(&change, 0), 40_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-links", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, _) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let said = stderr(&o);
+    let line = said.lines().find(|l| l.contains("belong together")).expect("the link is said");
+    assert!(line.starts_with("warning: transaction 0 spends 3 addresses: moving several addresses in one transaction tells the chain they belong together"), "{line}");
+    assert!(line.contains("the whole wallet goes together"), "{line}");
+    assert!(line.contains("--per-cluster") && line.contains("BIP 329"), "{line}");
+}
+
+#[test]
+fn neutral_a_transaction_that_spends_one_address_says_nothing_of_a_link_and_its_plan_holds_no_warning() {
+    let (receive, change) = bip84(true);
+    // Two outputs of one address: spending them together links nothing new.
+    let cb = coinbase(1);
+    let f1 = pay(&cb, 0, &[(spk(&receive, 0), 60_000), (spk(&receive, 0), 50_000)]);
+    let mut chain = Chain { blocks: vec![vec![], vec![cb, f1]], headers: vec![], hashes: vec![], mempool: vec![] };
+    chain.rebuild();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-one-address", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(read(&plan)["transactions"][0]["inputs"].as_array().expect("inputs").len(), 2);
+    assert!(!stderr(&o).contains("belong together") && !stderr(&o).contains("mempool"), "{}", stderr(&o));
+    assert_eq!(read(&plan)["warnings"], json!([]));
+}
+
+#[test]
+fn derived_the_addresses_are_counted_by_script_and_the_sentence_is_never_in_the_plan_s_file() {
+    let (receive, change) = bip84(true);
+    // Three addresses, four outputs: two on the first one.
+    let cb = coinbase(1);
+    let f1 = pay(
+        &cb,
+        0,
+        &[
+            (spk(&receive, 0), 60_000),
+            (spk(&receive, 0), 20_000),
+            (spk(&receive, 1), 50_000),
+            (spk(&receive, 2), 40_000),
+        ],
+    );
+    let mut chain = Chain { blocks: vec![vec![], vec![cb, f1]], headers: vec![], hashes: vec![], mempool: vec![] };
+    chain.rebuild();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-count", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(read(&plan)["transactions"][0]["inputs"].as_array().expect("inputs").len(), 4);
+    assert!(stderr(&o).contains("transaction 0 spends 3 addresses"), "{}", stderr(&o));
+    let text = std::fs::read_to_string(&plan).expect("plan");
+    assert!(!text.contains("belong together") && !text.contains("whole wallet"), "the plan's file holds no sentence");
+    assert_eq!(read(&plan)["warnings"], json!([]));
+}
+
+#[test]
+fn passing_a_legacy_wallet_s_psbt_takes_its_previous_transactions_from_the_facts_and_the_seed_signs_it() {
+    let (legacy, legacy_change) = (desc("pkh", SEED, 44, true, 0), desc("pkh", SEED, 44, true, 1));
+    let (chain, funding) = Chain::funded(&[(spk(&legacy, 0), 60_000), (spk(&legacy, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-legacy-facts", &url, vec![legacy.clone(), legacy_change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &legacy, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, out) = psbt_with(&person, &plan, &args(&["--facts", &s(&f)]), "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let psbt = out.join("tx-0.psbt");
+    let p = Psbt::deserialize(&std::fs::read(&psbt).expect("psbt")).expect("psbt");
+    for input in &p.inputs {
+        assert_eq!(input.non_witness_utxo.as_ref().map(Transaction::compute_txid), Some(funding.compute_txid()));
+    }
+    let (o, signatures, tx) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
+    assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
+    assert_eq!(tx.expect("tx").input.len(), 2);
+}
+
+#[test]
+fn breaking_facts_whose_transaction_is_not_its_txid_or_that_miss_a_legacy_input_s_are_refused_and_nothing_written() {
+    let (legacy, legacy_change) = (desc("pkh", SEED, 44, true, 0), desc("pkh", SEED, 44, true, 1));
+    let (chain, funding) = Chain::funded(&[(spk(&legacy, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-legacy-refused", &url, vec![legacy.clone(), legacy_change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &legacy, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let facts = read(&f);
+    let at = facts["transactions"]
+        .as_array()
+        .expect("transactions")
+        .iter()
+        .position(|t| t["txid"] == funding.compute_txid().to_string())
+        .expect("the funding transaction is listed");
+
+    // A transaction under another one's txid: the hex of the coinbase where the funding one is named.
+    let mut lying = facts.clone();
+    lying["transactions"][at]["hex"] = json!(serialize_hex(&coinbase(1)));
+    let lying_path = person.path("facts-lying.json");
+    write_json(&lying_path, &lying);
+    let (o, out) = psbt_with(&person, &plan, &args(&["--facts", &s(&lying_path)]), "lying");
+    assert_eq!(code(&o), 4, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("transactions[{at}] is not the transaction of the txid it names")),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!out.exists(), "nothing written");
+
+    // Facts that do not list it: a legacy input still needs its previous transaction, which proves its
+    // amount (the second security audit's requirement).
+    let mut missing = facts.clone();
+    missing["transactions"] = json!([]);
+    let missing_path = person.path("facts-missing.json");
+    write_json(&missing_path, &missing);
+    let (o, out) = psbt_with(&person, &plan, &args(&["--facts", &s(&missing_path)]), "missing");
+    assert_eq!(code(&o), 3, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains(&format!("its full previous transaction {} is needed", funding.compute_txid())),
+        "{}",
+        stderr(&o)
+    );
+    assert!(stderr(&o).contains("--facts") && stderr(&o).contains("--prev-txs"), "{}", stderr(&o));
+    assert!(!out.exists(), "nothing written");
+    // Nor without either option.
+    let (o, out) = psbt_with(&person, &plan, &[], "none");
+    assert_eq!(code(&o), 3, "{}", stderr(&o));
+    assert!(!out.exists());
+}
+
+#[test]
+fn neutral_prev_txs_alone_writes_the_psbt_as_before_and_both_options_together_write_the_same() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-prev-txs", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, before) = person.psbt(&plan, &f, "as-before");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let prev = person.prev_from_facts(&f, "both");
+    let (o, both) = psbt_with(&person, &plan, &args(&["--prev-txs", &s(&prev), "--facts", &s(&f)]), "both");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(std::fs::read(&before).expect("before"), std::fs::read(both.join("tx-0.psbt")).expect("both"));
+}
+
+#[test]
+fn derived_the_psbt_from_the_facts_is_byte_for_byte_the_one_from_the_same_transactions_in_a_file() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-same-psbt", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (_, from_file) = person.psbt(&plan, &f, "file");
+    let (o, from_facts) = psbt_with(&person, &plan, &args(&["--facts", &s(&f)]), "facts");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    for name in ["tx-0.psbt", "tx-0.psbt.txt"] {
+        assert_eq!(
+            std::fs::read(from_file.parent().expect("dir").join(name)).expect("file"),
+            std::fs::read(from_facts.join(name)).expect("facts"),
+            "{name}"
+        );
+    }
+    let p = Psbt::deserialize(&std::fs::read(from_facts.join("tx-0.psbt")).expect("psbt")).expect("psbt");
+    for (input, txin) in p.inputs.iter().zip(&p.unsigned_tx.input) {
+        let prev = input.non_witness_utxo.as_ref().expect("the full previous transaction");
+        assert_eq!(prev.compute_txid(), txin.previous_output.txid, "held to its outpoint's txid");
+    }
+}
+
+#[test]
+fn passing_a_plan_at_half_a_sat_per_vbyte_pays_half_the_fee_of_one_and_the_seed_signs_it() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-half", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, half) = person.plan(&f, &r, &receive, "0.5", "half");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, one) = person.plan(&f, &r, &receive, "1", "one");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let fee = |p: &Path| read(p)["transactions"][0]["fee_sats"].as_u64().expect("fee");
+    let weight = read(&half)["transactions"][0]["weight_max"].as_u64().expect("weight");
+    assert_eq!(fee(&half), (weight * 125).div_ceil(1000), "125 sat per 1,000 weight units");
+    assert_eq!(fee(&one), (weight * 250).div_ceil(1000));
+    assert!(fee(&half) * 2 >= fee(&one) && fee(&half) * 2 <= fee(&one) + 1, "{} and {}", fee(&half), fee(&one));
+    let (o, psbt) = person.psbt(&half, &f, "half");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, signatures, tx) = person.sign_and_finalize(SEED, &half, &psbt, "half");
+    assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
+    let tx = tx.expect("tx");
+    assert!(fee(&half) as f64 / tx.vsize() as f64 >= 0.5, "at least 0.5 sat/vB once signed");
+}
+
+#[test]
+fn breaking_a_rate_below_0_1_or_not_a_decimal_of_sat_per_vbyte_is_refused_and_no_plan_written() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-rate-refused", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    for (n, rate) in ["0.09", "0.099", "0", "0.0"].iter().enumerate() {
+        let (o, plan) = person.plan(&f, &r, &receive, rate, &format!("low-{n}"));
+        assert_eq!(code(&o), 2, "{rate}: {}", stderr(&o));
+        assert!(stderr(&o).contains("at least 0.1 sat/vB") && stderr(&o).contains("minrelaytxfee"), "{}", stderr(&o));
+        assert!(!plan.exists(), "{rate}: no plan written");
+    }
+    for (n, rate) in ["0.1234", "1e-1", "4.", ".5", "", "four", "0,5", "+1", "99999999999999999999"].iter().enumerate()
+    {
+        let (o, plan) = person.plan(&f, &r, &receive, rate, &format!("form-{n}"));
+        assert_eq!(code(&o), 2, "{rate:?}: {}", stderr(&o));
+        assert!(
+            stderr(&o).contains("--fee-rate must be a number of sat/vB") || stderr(&o).contains("too large"),
+            "{rate:?}: {}",
+            stderr(&o)
+        );
+        assert!(!plan.exists(), "{rate:?}: no plan written");
+    }
+    // The lowest accepted: 0.1.
+    let (o, _) = person.plan(&f, &r, &receive, "0.1", "lowest");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+}
+
+#[test]
+fn neutral_a_whole_rate_writes_the_plan_as_before_whatever_its_written_decimals() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-whole", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let mut texts = Vec::new();
+    for (rate, tag) in [("2", "a"), ("2.0", "b"), ("2.000", "c"), (" 2", "d")] {
+        let (o, plan) = person.plan(&f, &r, &receive, rate, tag);
+        assert_eq!(code(&o), 0, "{rate}: {}", stderr(&o));
+        texts.push(std::fs::read_to_string(&plan).expect("plan"));
+    }
+    assert!(texts.iter().all(|t| *t == texts[0]), "one plan");
+    let v: Value = serde_json::from_str(&texts[0]).expect("plan");
+    assert_eq!(v["context"]["fee_rate_sat_vb"].as_u64(), Some(2), "a whole number, as before");
+    assert!(texts[0].contains("\"fee_rate_sat_vb\": 2,"), "written as before");
+}
+
+#[test]
+fn derived_a_decimal_rate_is_paid_at_least_in_full() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-round-up", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "0.15", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let v = read(&plan);
+    // 0.15 sat/vB is 37.5 sat per 1,000 weight units: kept as 38, which is 0.152 sat/vB.
+    assert_eq!(v["context"]["fee_rate_sat_vb"], json!(0.152));
+    let t = &v["transactions"][0];
+    let (fee, weight, vsize) = (
+        t["fee_sats"].as_u64().expect("fee"),
+        t["weight_max"].as_u64().expect("weight"),
+        t["vsize_max"].as_u64().expect("vsize"),
+    );
+    assert_eq!(fee, (weight * 38).div_ceil(1000));
+    assert!(fee * 100 >= vsize * 15, "at least 0.15 sat/vB: {fee} sats for {vsize} vB");
+}
+
+#[test]
+fn passing_a_plan_made_again_while_the_migration_waits_names_its_transaction_as_the_one_it_replaces() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, shared) = serve(chain);
+    let person = Person::new("fix-bump-named", &url, vec![receive.clone(), change]);
+    let (f1, r1) = person.read_chain("before");
+    let (o, plan1) = person.plan(&f1, &r1, &receive, "1", "low");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert!(!stderr(&o).contains("mempool"), "nothing waits yet: {}", stderr(&o));
+    let (_, psbt1) = person.psbt(&plan1, &f1, "low");
+    let (o, _, tx1) = person.sign_and_finalize(SEED, &plan1, &psbt1, "low");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let tx1 = tx1.expect("tx1");
+    shared.lock().expect("chain").mempool.push(tx1.clone());
+    let (f2, r2) = person.read_chain("waiting");
+    let spends = read(&f2)["mempool_spends"].as_array().expect("named").clone();
+    assert_eq!(spends.len(), 2);
+    assert!(spends.iter().all(|e| e["txid"] == tx1.compute_txid().to_string()));
+    let (o, plan2) = person.plan(&f2, &r2, &receive, "3", "high");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let line =
+        stderr(&o).lines().find(|l| l.contains("mempool")).expect("the waiting transaction is named").to_string();
+    assert!(line.contains(&tx1.compute_txid().to_string()) && line.contains("fee bump"), "{line}");
+    let spent = |p: &Path| -> BTreeSet<String> {
+        read(p)["transactions"][0]["inputs"]
+            .as_array()
+            .expect("inputs")
+            .iter()
+            .map(|i| i["outpoint"].as_str().expect("outpoint").to_string())
+            .collect()
+    };
+    assert_eq!(spent(&plan1), spent(&plan2), "the same outputs: the replacement");
+}
+
+#[test]
+fn neutral_a_mempool_that_spends_nothing_of_the_wallet_leaves_the_facts_without_the_member_and_the_plan_silent() {
+    let (receive, change) = bip84(true);
+    let (chain, f1) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000), (outside(), 70_000)]);
+    let (url, shared) = serve(chain);
+    let person = Person::new("fix-mempool-quiet", &url, vec![receive.clone(), change]);
+    let (quiet, _) = person.read_chain("empty");
+    {
+        // A payment to the wallet's next address, and one of someone else's coins: none spends the wallet's.
+        let mut c = shared.lock().expect("chain");
+        c.mempool.push(pay(&f1, 2, &[(spk(&receive, 5), 30_000), (outside(), 39_000)]));
+    }
+    let (f, r) = person.read_chain("busy");
+    assert!(read(&f).get("mempool_spends").is_none(), "no member: the facts say nothing of the mempool");
+    assert_eq!(read(&f)["utxos"], read(&quiet)["utxos"]);
+    let (o, _) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert!(!stderr(&o).contains("mempool"), "{}", stderr(&o));
+}
+
+#[test]
+fn derived_what_waits_in_the_mempool_changes_no_level_and_leaves_the_output_in_the_facts() {
+    let (receive, change) = bip84(true);
+    let (chain, f1) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, shared) = serve(chain);
+    let person = Person::new("fix-mempool-levels", &url, vec![receive.clone(), change]);
+    let (f_empty, r_empty) = person.read_chain("empty");
+    shared.lock().expect("chain").mempool.push(pay(&f1, 0, &[(outside(), 59_000)]));
+    let (f_busy, r_busy) = person.read_chain("busy");
+    assert_eq!(read(&f_busy)["mempool_spends"].as_array().expect("named").len(), 1);
+    assert_eq!(read(&f_busy)["utxos"], read(&f_empty)["utxos"], "the output stays unspent in the facts");
+    let levels = |r: &Path| -> Vec<(String, String)> {
+        read(r)["outputs"]
+            .as_array()
+            .expect("outputs")
+            .iter()
+            .map(|o| (o["outpoint"].as_str().expect("op").to_string(), o["level"].as_str().expect("level").to_string()))
+            .collect()
+    };
+    assert_eq!(levels(&r_busy), levels(&r_empty), "no level moves");
+    assert!(read(&f_busy)["source"].as_str().expect("source").contains("waiting in the mempool"));
 }

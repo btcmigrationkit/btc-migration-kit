@@ -5,7 +5,9 @@
 //! and every transaction in it is fetched, checked against its txid, and checked against the header
 //! of the block the server names for it by a Merkle proof; a 64-byte transaction, which a proof
 //! cannot tell from an inner node, is refused. Unspent outputs are computed from the confirmed
-//! history alone, so a spend waiting in the mempool never hides an output and never counts. For the
+//! history alone, so a spend waiting in the mempool never hides an output and never counts; a source
+//! that lists its mempool ([`ScriptIndex::mempool_txids`], Esplora) names the outputs a waiting
+//! transaction spends (`mempool_spends`), for the plan to say so. For the
 //! scripts that hold unspent outputs, the "neighbour" scripts are asked too: the other encodings and
 //! wrappers of the same keys (P2PK, P2PKH, P2WPKH, P2SH-P2WPKH, an untweaked P2TR) and of the same
 //! script (P2SH, P2WSH, P2SH-P2WSH). The parents of every listed transaction are fetched for the
@@ -43,6 +45,12 @@ pub trait ScriptIndex {
     fn header(&mut self, height: u32) -> Result<Header, String>;
     /// Whether the server's proof puts `txid` in the block at `height`, whose header is `header`.
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &Header) -> Result<bool, String>;
+    /// The transactions the server lists as waiting in its mempool for `script` (their txids), when
+    /// it says; none by default. Asked only for the scripts that hold unspent outputs; [`scan`]
+    /// fetches each with [`ScriptIndex::raw_transactions`] and checks it against its txid.
+    fn mempool_txids(&mut self, _script: &ScriptBuf) -> Result<Vec<Txid>, String> {
+        Ok(Vec::new())
+    }
     /// The scripts of the outputs `tx` spends (`None` for a coinbase input), when the server gives
     /// them without the parent transactions (a node, from the block's undo data). `Ok(None)`, the
     /// default: [`scan`] fetches the parents with [`ScriptIndex::raw_transactions`].
@@ -71,6 +79,9 @@ pub struct Scanned {
     pub merkle_checked: u64,
     /// History entries left out because they were not confirmed at the tip.
     pub unconfirmed: u64,
+    /// The `mempool_spends` member: each unspent output that a transaction the server lists as
+    /// waiting in its mempool spends, with that transaction's txid. Never evidence: the plan names them.
+    pub mempool_spends: Vec<Value>,
 }
 
 /// Lists the wallet's scripts, their transactions and their unspent outputs at `tip_height`.
@@ -202,6 +213,29 @@ pub fn scan<I: ScriptIndex>(
             }));
         }
     }
+    // What waits in the mempool, as the server says: the transactions it lists for a script holding
+    // unspent outputs that spend one of them. Not evidence (nothing proves what a mempool holds, and
+    // it changes): the outputs stay unspent in the facts, and the plan names them.
+    let held: BTreeSet<OutPoint> =
+        wallet_scripts.iter().flat_map(|s| unspent_of(&hist, &txs, &spent, s)).map(|(op, _)| op).collect();
+    let mut waiting: BTreeMap<Txid, Transaction> = BTreeMap::new();
+    let mut pending: BTreeMap<OutPoint, Txid> = BTreeMap::new();
+    for s in &wallet_scripts {
+        if unspent_of(&hist, &txs, &spent, s).is_empty() {
+            continue;
+        }
+        let listed: BTreeSet<Txid> = ix.mempool_txids(s)?.into_iter().filter(|t| !txs.contains_key(t)).collect();
+        fetch_txs(ix, &listed, &mut waiting)?;
+        for t in &listed {
+            for i in &waiting[t].input {
+                if held.contains(&i.previous_output) {
+                    pending.entry(i.previous_output).or_insert(*t);
+                }
+            }
+        }
+    }
+    let mempool_spends =
+        pending.iter().map(|(op, t)| json!({ "outpoint": op.to_string(), "txid": t.to_string() })).collect();
     let merkle_checked = check_inclusion(ix, &heights)?;
     Ok(Scanned {
         transactions,
@@ -211,6 +245,7 @@ pub fn scan<I: ScriptIndex>(
         neighbours_with_history,
         merkle_checked,
         unconfirmed: hist.values().map(|h| h.unconfirmed as u64).sum(),
+        mempool_spends,
     })
 }
 

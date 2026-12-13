@@ -8,6 +8,12 @@
 //               WINDOWS_SIGNING), on the system it signs for, and no condition lets it run otherwise;
 //   neutral     with no signing setting the release receives the files of the convention, under their
 //               names, and no step that signs runs;
+//   isolated    no step that compiles sees a signing secret: the build scripts and procedural macros
+//               of every crate it compiles run there, so a secret is given only to steps after the
+//               last one that compiles in its job (a step that receives a secret can leave it in
+//               $GITHUB_ENV, in a file or in a keychain for every later step); the window is built
+//               with no secret (cargo tauri build --no-bundle) and packaged, signed and notarized
+//               by Tauri in a step that compiles nothing (cargo tauri bundle);
 //   pinned      every action is pinned to a commit, the version it is named in a comment;
 //   permissions each job may do only what it needs: write the release, read the run's artifacts for
 //               SignPath, and, in the job that attests and in no other, the OIDC token and the
@@ -323,7 +329,7 @@ const attests = (step) => typeof step.uses === 'string' && /^actions\/attest(-bu
 /** The route a signing step belongs to, from what it does: apple, windows, or null. */
 export function familyOf(step) {
     const text = `${stepText(step)}\n${step.uses ?? ''}`;
-    if (/APPLE_|\bcodesign\b|notarytool|stapler|spctl|\bsecurity (create-keychain|import)\b/.test(text)) return 'apple';
+    if (/APPLE_|MACOS_SIGNING_CONFIG=|\bcodesign\b|notarytool|stapler|spctl|\bsecurity (create-keychain|import)\b/.test(text)) return 'apple';
     if (SIGNING_ACTION.test(step.uses ?? '') || /SIGNPATH|AZURE_|Authenticode|signtool/.test(text)) return 'windows';
     return null;
 }
@@ -356,6 +362,32 @@ export function conjuncts(condition) {
     const src = condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').trim();
     if (/\|\||(^|[^=])!(?!=)/.test(src) || /[()]/.test(src)) return null;
     return src.split('&&').map((t) => t.trim().replace(/\s+/g, ' ').replace(/"/g, "'"));
+}
+
+// ---- The steps that compile.
+
+/** What a step's script does when it compiles code, and so runs build scripts and procedural macros:
+ * cargo's builds (`cargo tauri build` among them, `cargo tauri bundle` not: it packages what was
+ * built), the installation of a crate, and npm's installs and scripts. */
+export const COMPILES = /\bcargo\s+(build|b|check|c|test|t|run|r|install|clippy|doc|package|publish|bench|rustc|tauri\s+(build|dev))\b|\bnpm\s+(ci|install|i|run|test|exec)\b|\bnpx\b|\bwasm-pack\b/;
+
+/** Where a job's steps compile with a signing secret in reach: in the step itself, or after a step that
+ * received one (and could have written it to $GITHUB_ENV, to a file or to a keychain). */
+export function isolationFindings(doc) {
+    const out = [];
+    for (const [id, job] of Object.entries(doc.jobs ?? {})) {
+        const held = [];
+        (job.steps ?? []).forEach((step, k) => {
+            const name = `${id}: "${stepName(step, k)}"`;
+            const secrets = secretValues(step);
+            if (COMPILES.test(step.run ?? '')) {
+                if (secrets.length > 0) out.push(`isolated: ${name} compiles with the secret ${secrets.join(', ')} in its environment`);
+                for (const h of held) out.push(`isolated: ${name} compiles after "${h.name}" received ${h.secrets.join(', ')}, which a step can leave in $GITHUB_ENV, a file or a keychain`);
+            }
+            if (secrets.length > 0) held.push({ name: stepName(step, k), secrets });
+        });
+    }
+    return out;
 }
 
 // ---- A run, simulated.
@@ -568,6 +600,7 @@ export function releaseFindings(text) {
         if (publish >= 0 && at > publish) out.push(`attested: ${id} publishes the release before it attests`);
     }
 
+    out.push(...isolationFindings(doc));
     out.push(...permissionFindings(doc));
     return out;
 }
@@ -608,6 +641,6 @@ export const readWorkflow = (root = ROOT) => readFileSync(join(root, RELEASE_WOR
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = releaseFindings(readWorkflow());
     for (const f of found) console.error(`release-signing: ${f}`);
-    if (found.length === 0) console.log(`release-signing: ${RELEASE_WORKFLOW}: every file attested, every signing step under its settings, the release unchanged without them, the actions pinned, the permissions as needed`);
+    if (found.length === 0) console.log(`release-signing: ${RELEASE_WORKFLOW}: every file attested, every signing step under its settings, no secret where code compiles, the release unchanged without them, the actions pinned, the permissions as needed`);
     process.exit(found.length === 0 ? 0 : 1);
 }

@@ -12,7 +12,7 @@
 //! cargo run -p bmk-ops --example prepare_migration
 //! ```
 
-use bmk_ops::migrate::{after, answer, finalize, plan, psbts, read_plan, signer, PlanRequest};
+use bmk_ops::migrate::{after, answer, fee_rate, finalize, plan, psbts, read_plan, signer, PlanRequest};
 use bmk_ops::scan::ScanRequest;
 use serde_json::Value;
 
@@ -58,8 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         facts: facts_document,
         descriptors: &wallet,
         destination: &destination,
-        fee_rate: 2,     // sat/vB
-        max_fee: 10_000, // sats, per transaction
+        fee_rate: fee_rate("2")?, // sat/vB, as a person writes it (0.5 too)
+        max_fee: 10_000,          // sats, per transaction
         per_cluster: false,
         include_small: false,
         labels: None,

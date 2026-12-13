@@ -27,6 +27,7 @@ other tools may write them too. The scanner cannot check offline that the facts 
 | `transactions` | array | no | Raw confirmed transactions; the scanner extracts their evidence itself. |
 | `indexed_commitments` | array | no | Records of a chain-wide index of published keys, see below. |
 | `provenance` | object | no | Where the facts come from, see below. Copied into the report. |
+| `mempool_spends` | array | no | Unspent outputs that a transaction waiting in the server's mempool spends, see below. Never evidence. |
 
 Unknown members are refused, at every level, so that a misspelt member never passes unnoticed; so
 is a member given twice in one object. Every refusal names its location, such as
@@ -192,10 +193,27 @@ checking every table against its `SHA256SUMS`, and only for facts read at the ta
 
 A provenance changes no level.
 
+### `mempool_spends[]`
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `outpoint` | string | `<txid>:<output index>` of an entry of `utxos[]`. |
+| `txid` | string | The transaction waiting in the mempool that spends it. |
+
+What the server said waits in its mempool when the facts were read: `bmk-facts esplora` asks it
+for every script that holds an unspent output (`/scripthash/<hash>/txs/mempool`), fetches each
+transaction it lists, checks it against its txid, and names here every output of `utxos[]` that
+one of them spends. Nothing proves what a mempool holds, and it changes: these entries change no
+level and leave the outputs in `utxos[]`. `bmk plan` names the outputs it would spend again (a
+payment the person made, which the plan would replace at a higher fee, or the migration's own
+transaction, which a plan at a higher rate replaces). Each entry names an output of `utxos[]`,
+once; any other is refused. A file without the member says nothing of the mempool.
+
 ## Rules for producers
 
 * Only transactions confirmed in the best chain up to the tip. Never the mempool, never a stale
-  block. BIP 362 forbids using them for a level.
+  block. BIP 362 forbids using them for a level; `mempool_spends[]` names what waits in the mempool
+  apart, and is never evidence.
 * Write `history: "complete"` only when every confirmed transaction up to the tip was examined for
   the scripts the scan will look up, and every confirmed spend of their P2PKH, P2WPKH, P2SH and
   P2WSH scripts is counted (`scripts[].spend_count`) or listed (`transactions[]`). When in doubt,

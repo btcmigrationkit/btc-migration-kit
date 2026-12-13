@@ -50,9 +50,12 @@ Two more things come with a release made by the current workflow (0.1.1 has neit
    * builds the command line for the four targets (`cargo build --locked --release`), on macOS,
      Linux and Windows runners; signs and notarizes the macOS programs and signs the Windows ones
      where their route is set; and attaches each archive;
-   * builds the window with Tauri's command line (`cargo tauri build`, version pinned in the
-     workflow): the universal macOS `.dmg` (with the Apple settings, Tauri signs and notarizes the
-     app and signs the disk image, which the workflow then notarizes too), the Windows NSIS
+   * builds the window with Tauri's command line (version pinned in the workflow) in two steps: the
+     build (`cargo tauri build --no-bundle`), which compiles every crate of the window and runs their
+     build scripts and procedural macros with no secret in its environment or on the disk, then the
+     packaging (`cargo tauri bundle`), which compiles nothing and is the first step to receive the
+     Apple secrets: the universal macOS `.dmg` (with the Apple settings, Tauri signs and notarizes
+     the app and signs the disk image, which the workflow then notarizes too), the Windows NSIS
      installer (signed where a Windows route is set), the Linux `.AppImage` and `.deb`, renamed to
      the names above and attached;
    * downloads every file of the release, refuses a missing one or one of another name, writes
@@ -69,8 +72,11 @@ Two more things come with a release made by the current workflow (0.1.1 has neit
 Without any signing setting, the release is the unsigned one: the same nine files under the same
 names, every signing step skipped. `scripts/release-signing.test.mjs` (step `repo` of
 `scripts/ci.sh`) holds the workflow to it: every file attested, every signing step under the
-condition of its route and on its system, the release unchanged without them, the actions pinned to
-a commit, each job's permissions no wider than it needs.
+condition of its route and on its system, no signing secret given to a step that compiles or to one
+before it in its job (the build scripts and procedural macros of every crate run where code
+compiles, and a step can leave a secret in `$GITHUB_ENV` or in a file for the next ones), the
+release unchanged without them, the actions pinned to a commit, each job's permissions no wider than
+it needs.
 
 What the workflow fetches, and how each is checked: the Rust toolchain by `rustup`; every crate by
 the checksums of `Cargo.lock` (`--locked`), Tauri's command line included; the three AppImage tools
@@ -165,9 +171,11 @@ at its first step and says what is missing. When a release is signed for the fir
        cargo tauri build --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
    ```
 
-In the workflow, Tauri signs the app with the hardened runtime, notarizes it and staples its
-ticket, then signs the disk image; the workflow notarizes the disk image and staples its ticket,
-and checks it with `spctl`. The four programs of each macOS archive are signed in a keychain made
+In the workflow, the window is first built with no secret (`cargo tauri build --no-bundle`); then
+Tauri's packaging (`cargo tauri bundle`), which compiles nothing, receives the certificate and the
+key, signs the app with the hardened runtime, notarizes it and staples its ticket, then signs the
+disk image; the workflow notarizes the disk image and staples its ticket, and checks it with
+`spctl`. The four programs of each macOS archive are signed in a keychain made
 for the job and deleted after it, with the hardened runtime and a secure timestamp, then
 notarized; a program outside an app cannot carry its ticket, so macOS asks Apple for it at the
 first launch. A signed program differs from the one a rebuild of the tag gives by its signature.

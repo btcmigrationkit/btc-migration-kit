@@ -199,8 +199,9 @@ pub struct PlanRequest<'a> {
     pub descriptors: &'a [String],
     /// The destination: one ranged descriptor the report's scan derived, never `tr()`.
     pub destination: &'a str,
-    /// The fee rate, in satoshis per virtual byte.
-    pub fee_rate: u64,
+    /// The fee rate, at least [`MIN_FEE_RATE_SAT_KVB`]; [`fee_rate`] reads it as a person writes it
+    /// in sat/vB (`4`, `0.5`).
+    pub fee_rate: FeeRate,
     /// The highest fee of a transaction, in satoshis.
     pub max_fee: u64,
     /// One transaction per cluster of labels, so that no transaction links two of them.
@@ -231,12 +232,69 @@ pub struct PlanResult {
     pub freshness: &'static str,
 }
 
+/// The lowest fee rate a plan takes, in sat/kvB: 100, which is 0.1 sat/vB, the default minimum relay
+/// fee of Bitcoin Core since its version 29.1 (`-minrelaytxfee`, `DEFAULT_MIN_RELAY_TX_FEE` in
+/// `src/policy/policy.h`, still 100 in 32.1). A node that keeps the older default, 1,000 sat/kvB,
+/// does not relay a transaction below 1 sat/vB, and a miner may not take it.
+pub const MIN_FEE_RATE_SAT_KVB: u64 = 100;
+
+/// Why a fee rate is refused: what to give.
+const FEE_RATE_FORM: &str = "--fee-rate must be a number of sat/vB, a whole number or a decimal of at most three \
+     places (4, 0.5, 1.25)";
+
+/// A fee rate in sat/vB as a person writes it: a whole number or a decimal of at most three places
+/// (`4`, `0.5`, `1.25`), at least 0.1 ([`MIN_FEE_RATE_SAT_KVB`]). The plan pays at least that rate:
+/// the rate is kept in satoshis per 1,000 weight units, so a decimal that is not a multiple of
+/// 0.004 sat/vB is rounded up to the next one (0.15 to 0.152); a whole number is kept as it is.
+pub fn fee_rate(text: &str) -> Result<FeeRate, Failure> {
+    let t = text.trim();
+    let (whole, fraction) = match t.split_once('.') {
+        Some((w, f)) if !f.is_empty() => (w, f),
+        Some(_) => return Err(fail(EXIT_USAGE, FEE_RATE_FORM)),
+        None => (t, ""),
+    };
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 3 {
+        return Err(fail(EXIT_USAGE, FEE_RATE_FORM));
+    }
+    let too_large = || fail(EXIT_USAGE, "--fee-rate is too large");
+    let thousandths: u64 = format!("{fraction:0<3}").parse().expect("three digits");
+    let kvb = whole
+        .parse::<u64>()
+        .ok()
+        .and_then(|w| w.checked_mul(1_000))
+        .and_then(|w| w.checked_add(thousandths))
+        .ok_or_else(too_large)?;
+    if kvb < MIN_FEE_RATE_SAT_KVB {
+        return Err(below_min_relay());
+    }
+    Ok(FeeRate::from_sat_per_kwu(kvb.div_ceil(4)))
+}
+
+fn below_min_relay() -> Failure {
+    fail(
+        EXIT_USAGE,
+        "--fee-rate must be at least 0.1 sat/vB, the lowest rate a node relays by default (Bitcoin Core's \
+         minrelaytxfee since 29.1)",
+    )
+}
+
+/// The rate the plan's context records, in sat/vB: a whole number as before, or a decimal.
+fn rate_in_context(rate: FeeRate) -> Value {
+    let kwu = rate.to_sat_per_kwu();
+    if kwu.is_multiple_of(250) {
+        json!(kwu / 250)
+    } else {
+        json!(kwu as f64 / 250.0)
+    }
+}
+
 /// Checks what needs no input file: the network and the fee rate.
-pub fn precheck_plan(network: &str, fee_rate: u64) -> Result<Network, Failure> {
+pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failure> {
     let network = parse_network(network)
         .ok_or_else(|| fail(EXIT_USAGE, "--network must be bitcoin, testnet, testnet4, signet or regtest"))?;
-    if fee_rate == 0 {
-        return Err(fail(EXIT_USAGE, "--fee-rate must be at least 1 sat/vB"));
+    if fee_rate.to_sat_per_kwu() < MIN_FEE_RATE_SAT_KVB.div_ceil(4) {
+        return Err(below_min_relay());
     }
     Ok(network)
 }
@@ -345,7 +403,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         .and_then(|h| u32::try_from(h).ok())
         .and_then(|h| bitcoin::absolute::Height::from_consensus(h).ok());
     let options = Options {
-        fee_rate: FeeRate::from_sat_per_vb(r.fee_rate).ok_or_else(|| fail(EXIT_USAGE, "--fee-rate is too large"))?,
+        fee_rate: r.fee_rate,
         max_fee: Amount::from_sat(r.max_fee),
         grouping: if r.per_cluster { Grouping::OnePerCluster } else { Grouping::OneTransaction },
         include_small: r.include_small,
@@ -375,7 +433,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         "report_digest": report["digest"],
         "destination": destination.to_string(),
         "first_fresh_index": first_fresh_index,
-        "fee_rate_sat_vb": r.fee_rate,
+        "fee_rate_sat_vb": rate_in_context(r.fee_rate),
         "max_fee_sats": r.max_fee,
         "lock_time": tip_height.map_or(0, |h| h.to_consensus_u32()),
     });
@@ -385,7 +443,26 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     }
     let value = planned.to_value_with(context);
     let moving: usize = planned.transactions.iter().map(|t| t.inputs.len()).sum();
-    let warnings = planned.warnings.iter().map(ToString::to_string).collect();
+    let mut warnings: Vec<String> = planned.warnings.iter().map(ToString::to_string).collect();
+    // Said to the person, and kept out of the plan's file: what a transaction tells the chain, and
+    // what the server said waits in the mempool.
+    let pending = mempool_spends(facts)?;
+    for (t, tx) in planned.transactions.iter().enumerate() {
+        let addresses: BTreeSet<&ScriptBuf> = tx.inputs.iter().map(|i| &i.candidate.script_pubkey).collect();
+        if addresses.len() > 1 {
+            warnings.push(links_addresses(t, addresses.len(), partial.is_some(), r.per_cluster));
+        }
+        let mut by_spender: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for i in &tx.inputs {
+            let outpoint = i.candidate.outpoint.to_string();
+            if let Some(spender) = pending.get(&outpoint) {
+                by_spender.entry(spender.as_str()).or_default().push(outpoint);
+            }
+        }
+        for (spender, outpoints) in by_spender {
+            warnings.push(spent_in_mempool(t, &outpoints, spender));
+        }
+    }
     Ok(PlanResult {
         value,
         transactions: planned.transactions.len(),
@@ -394,6 +471,53 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         warnings,
         freshness: if partial.is_some() { FRESH_PARTIAL } else { FRESH_COMPLETE },
     })
+}
+
+/// What a transaction that spends several addresses tells the chain, in the words of the site's page.
+/// Read through a server, no output can be shown safe to leave: every address holding coins moves.
+fn links_addresses(transaction: usize, addresses: usize, partial: bool, per_cluster: bool) -> String {
+    let mut s = format!(
+        "transaction {transaction} spends {addresses} addresses: moving several addresses in one transaction tells \
+         the chain they belong together, for anyone to see from then on"
+    );
+    if partial && !per_cluster {
+        s.push_str(
+            "; read through a server, a public one included, no output can be shown safe to leave, so every \
+             address holding coins moves: the whole wallet goes together",
+        );
+    }
+    if !per_cluster {
+        s.push_str(
+            "; to keep addresses apart, label them (BIP 329) and plan one transaction per label (--labels and \
+             --per-cluster; labels and per_cluster in the API)",
+        );
+    }
+    s
+}
+
+/// The outputs a transaction waiting in the mempool already spends, by outpoint, with that
+/// transaction's txid: what the server said when the facts were read (`mempool_spends`, written by
+/// `bmk-facts esplora`). Not evidence: nothing proves what a mempool holds, and it changes.
+fn mempool_spends(facts: &Value) -> Result<BTreeMap<String, String>, Failure> {
+    let bad = || fail(EXIT_FACTS, "facts refused: an entry of mempool_spends cannot be read");
+    let mut out = BTreeMap::new();
+    for e in facts["mempool_spends"].as_array().into_iter().flatten() {
+        let outpoint = OutPoint::from_str(e["outpoint"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
+        let txid = bitcoin::Txid::from_str(e["txid"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
+        out.insert(outpoint.to_string(), txid.to_string());
+    }
+    Ok(out)
+}
+
+/// The outputs of a transaction of the plan that a transaction waiting in the mempool already spends.
+fn spent_in_mempool(transaction: usize, outpoints: &[String], spender: &str) -> String {
+    format!(
+        "transaction {transaction} spends {}, which {spender}, a transaction waiting in the mempool, already spends \
+         (as the server said when the facts were read): if that is a payment you made, this plan would replace \
+         it at a higher fee and the payment would not happen: wait until it confirms, then read the facts again; \
+         if it is this migration's own transaction, still waiting, this plan replaces it (the fee bump)",
+        outpoints.join(", ")
+    )
 }
 
 /// The last index of the ranged descriptor `d` whose script has history in the facts, searched up
@@ -710,8 +834,52 @@ pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
     })
 }
 
+/// The previous transactions a facts file lists (`transactions[]`, as `bmk-facts` writes them), as
+/// [`psbts`] reads them: one hex transaction per line. Each is held to the txid the facts name it by;
+/// [`psbts`] then holds each input's to the plan's outpoint, amount and script, and still needs the
+/// one of every input but a Taproot one (a legacy input's proves its amount, which its signature does
+/// not commit to).
+pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
+    let v = crate::json_text(facts, "facts file", EXIT_FACTS)?;
+    if v["format"] != bmk_core::facts_json::FACTS_FORMAT {
+        return Err(fail(EXIT_FACTS, "facts refused: not a chain-facts/1 file"));
+    }
+    let mut out = String::new();
+    for (n, t) in v["transactions"].as_array().into_iter().flatten().enumerate() {
+        let bad = |what: &str| fail(EXIT_FACTS, format!("facts refused: transactions[{n}] {what}"));
+        let hex = t["hex"].as_str().ok_or_else(|| bad("has no hex"))?;
+        let tx: Transaction =
+            bitcoin::consensus::encode::deserialize_hex(hex).map_err(|_| bad("is not a transaction"))?;
+        let named =
+            t["txid"].as_str().and_then(|s| bitcoin::Txid::from_str(s).ok()).ok_or_else(|| bad("has no txid"))?;
+        if tx.compute_txid() != named {
+            return Err(bad("is not the transaction of the txid it names"));
+        }
+        out.push_str(hex);
+        out.push('\n');
+    }
+    Ok(out)
+}
+
+/// The previous transactions [`psbts`] reads: the text of a file of them (one hex transaction per
+/// line), those a facts file lists ([`previous_transactions_of_facts`]), or both; none without either.
+pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<Option<String>, Failure> {
+    if file.is_none() && facts.is_none() {
+        return Ok(None);
+    }
+    let mut text = file.unwrap_or_default().to_string();
+    if let Some(facts) = facts {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&previous_transactions_of_facts(facts)?);
+    }
+    Ok(Some(text))
+}
+
 /// The PSBT of each transaction of a plan for a signer (`bmk psbt`); `prev_txs` is the text of the
-/// previous transactions file (one hex transaction per line).
+/// previous transactions file (one hex transaction per line), or those of the facts
+/// ([`previous_transactions_of_facts`]), or both.
 pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) -> Result<Vec<WrittenPsbt>, Failure> {
     use miniscript::psbt::{PsbtInputExt as _, PsbtOutputExt as _};
     let mut prevs: BTreeMap<bitcoin::Txid, bitcoin::Transaction> = BTreeMap::new();
@@ -751,7 +919,7 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
                 }
                 None if descriptor.desc_type() == DescriptorType::Tr => {}
                 None => {
-                    return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: its full previous transaction {} is needed (--prev-txs)", outpoint.txid)))
+                    return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: its full previous transaction {} is needed: give it with --prev-txs, or give the facts that list it with --facts (prev_txs or facts in the API)", outpoint.txid)))
                 }
             }
             input
