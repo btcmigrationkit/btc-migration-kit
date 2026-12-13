@@ -316,7 +316,12 @@ version = "0.1.0"
 dependencies = [
  "bitcoin",
  "bmk-api",
+ "bmk-core",
  "bmk-custody",
+ "bmk-inputs",
+ "bmk-scan",
+ "bmk-sources",
+ "miniscript",
  "serde_json",
  "tauri",
  "tauri-build",
@@ -384,6 +389,17 @@ dependencies = [
  "bmk-core",
  "bmk-inputs",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bmk-sources"
+version = "0.1.0"
+dependencies = [
+ "bitcoin",
+ "bmk-core",
+ "bmk-inputs",
+ "miniscript",
  "serde_json",
 ]
 

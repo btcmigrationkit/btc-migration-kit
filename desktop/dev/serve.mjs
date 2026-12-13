@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// The custodian's window in a browser, for development and for its proofs: serves desktop/ui on a
-// loopback address and passes POST /rpc to a bmk-api it starts, with its cookie and an audit log.
-// The calls reach the real kit; nothing here computes an answer.
+// The kit's window in a browser, for development and for its proofs: serves desktop/ui on a
+// loopback address, passes POST /rpc to a bmk-api it starts (with its cookie and an audit log), and
+// POST /native to the window's own commands (the bmk-window-native program of src-tauri, built with
+// --features dev-native: the functions the desktop window calls). The calls reach the real kit;
+// nothing here computes an answer.
 //
-//   node desktop/dev/serve.mjs --api target/debug/bmk-api --log audit.log [--port 0]
+//   node desktop/dev/serve.mjs --api target/debug/bmk-api --log audit.log
+//                              [--native desktop/src-tauri/target/debug/bmk-window-native] [--port 0]
 //
 // Prints `window http://127.0.0.1:PORT/` once both servers listen. Stops the API when stopped.
 
 import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -30,11 +34,37 @@ export function args(argv) {
   const out = { port: '0' };
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]?.replace(/^--/, '');
-    if (!['api', 'log', 'port'].includes(k) || argv[i + 1] == null) throw new Error(`usage: serve.mjs --api PATH --log PATH [--port N] (at ${argv[i]})`);
+    if (!['api', 'log', 'port', 'native'].includes(k) || argv[i + 1] == null) throw new Error(`usage: serve.mjs --api PATH --log PATH [--native PATH] [--port N] (at ${argv[i]})`);
     out[k] = argv[i + 1];
   }
-  if (!out.api || !out.log) throw new Error('usage: serve.mjs --api PATH --log PATH [--port N]');
+  if (!out.api || !out.log) throw new Error('usage: serve.mjs --api PATH --log PATH [--native PATH] [--port N]');
   return out;
+}
+
+/** The window's own commands: one bmk-window-native process, one JSON request per line, answers in order. */
+export function startNative(bin) {
+  const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const waiting = new Map();
+  let id = 0;
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    let v;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const w = waiting.get(v.id);
+    if (w) {
+      waiting.delete(v.id);
+      w(v);
+    }
+  });
+  const call = (command, params) => new Promise((ok) => {
+    id += 1;
+    waiting.set(id, ok);
+    child.stdin.write(`${JSON.stringify({ id, command, params })}\n`);
+  });
+  return { child, call };
 }
 
 /** The file of ui/ a path names, or null when it names none (no way out of ui/). */
@@ -85,10 +115,11 @@ async function main() {
   const a = args(process.argv.slice(2));
   const dir = mkdtempSync(join(tmpdir(), 'bmk-window-'));
   const api = await startApi(resolve(a.api), resolve(a.log), dir);
+  const native = a.native ? startNative(resolve(a.native)) : null;
   const csp = readFileSync(join(UI, 'index.html'), 'utf8').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? "default-src 'self'";
   const server = createServer((req, res) => {
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
-    if (req.method === 'POST' && req.url === '/rpc') {
+    if (req.method === 'POST' && (req.url === '/rpc' || req.url === '/native')) {
       const parts = [];
       let size = 0;
       req.on('data', (c) => {
@@ -98,6 +129,12 @@ async function main() {
       });
       req.on('end', async () => {
         try {
+          if (req.url === '/native') {
+            if (!native) return void res.writeHead(501, { ...headers, 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { kind: 'usage', message: 'this development server was started without --native' } }));
+            const body = JSON.parse(Buffer.concat(parts).toString('utf8'));
+            const v = await native.call(String(body.command ?? ''), body.params ?? {});
+            return void res.writeHead(200, { ...headers, 'Content-Type': 'application/json' }).end(JSON.stringify(v.error ? { error: v.error } : { result: v.result }));
+          }
           const r = await forward(api, Buffer.concat(parts));
           res.writeHead(r.status, { ...headers, 'Content-Type': 'application/json' }).end(r.body);
         } catch (e) {
@@ -121,6 +158,7 @@ async function main() {
   });
   const stop = () => {
     api.child.kill();
+    native?.child.kill();
     rmSync(dir, { recursive: true, force: true });
     process.exit(0);
   };

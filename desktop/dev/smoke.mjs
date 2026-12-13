@@ -1,7 +1,23 @@
-// The custodian's window in a real browser (lot M4d), on this machine only: the demo's files
-// (dev/demo.mjs), the development server (dev/serve.mjs) in front of the real bmk-api, a headless
-// Chrome driven over the DevTools protocol, and a person's walk through the seven steps:
+// The kit's window in a real browser, on this machine only: the demo's files (dev/demo.mjs), the
+// development server (dev/serve.mjs) in front of the real bmk-api and the window's own commands, a
+// headless Chrome driven over the DevTools protocol, and two walks: a person's migration of a wallet
+// ("Migrate a wallet", seven steps) and a custodian's (seven steps).
 //
+// Migrate a wallet:
+//   PASSING  the wallet read from its descriptors; the facts opened give the vectors' report; the plan
+//            to the destination chosen is the vectors' plan; the signer's answer is finalized into the
+//            vectors' transaction, to the byte; the migration complete after (from a complete history,
+//            without the note a partial one needs);
+//   BREAKING  a recovery phrase pasted is refused before it is read, the field emptied, never shown
+//            again; a server on another machine is refused until the person agrees; another plan's
+//            answer is refused and no transaction is shown;
+//   NEUTRAL   showing the public server asks it nothing: only the agreement does; moving between the
+//            steps asks nothing;
+//   INVERSE  a new plan clears the PSBT and the transaction after it, and the first plan made again is
+//            the same;
+//   DERIVED   the report's PDF and the transaction saved are the kit's; at 1100 by 700 no step is wider
+//            than the window.
+// Custodian mode:
 //   PASSING  the policy approved by two of three; the plan held to it; the PSBT drawn as a QR code for
 //            a Coldcard Q; the signer's answer finalized into the vectors' transaction, to the byte;
 //            the migration complete after; the batch exported; the log verified and read;
@@ -18,7 +34,10 @@
 //
 //   CHROME_BIN=/path/to/chrome node desktop/dev/smoke.mjs
 //     BMK_BIN_DIR=dir   where bmk-api and bmk-custody are (target/debug by default)
-//     SMOKE_SHOTS=dir   also saves a picture of each state
+//     BMK_NATIVE=path   the window's own commands (desktop/src-tauri/target/debug/bmk-window-native,
+//                       cargo build --features dev-native --bin bmk-window-native)
+//     SMOKE_SHOTS=dir   also saves a picture of each state (migrate-*.png for a person's walk,
+//                       01-*.png to 16-*.png for the custodian's)
 //
 // Not part of scripts/ci.sh: it needs a browser. Exit 0 when every check passes.
 
@@ -37,6 +56,11 @@ if (!CHROME || !existsSync(CHROME)) {
   process.exit(2);
 }
 const BIN = resolve(process.env.BMK_BIN_DIR ?? join(KIT, 'target', 'debug'));
+const NATIVE = resolve(process.env.BMK_NATIVE ?? join(KIT, 'desktop', 'src-tauri', 'target', 'debug', 'bmk-window-native'));
+if (!existsSync(NATIVE)) {
+  console.error(`window smoke: ${NATIVE} is missing (cargo build --features dev-native --bin bmk-window-native in desktop/src-tauri)`);
+  process.exit(2);
+}
 const shots = process.env.SMOKE_SHOTS ? resolve(process.env.SMOKE_SHOTS) : null;
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -53,7 +77,7 @@ mkdirSync(downloads);
 
 // The development server, in front of the real bmk-api.
 const log = join(work, 'audit.log');
-const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', log], { stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', log, '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
 const origin = await new Promise((ok) => {
   let out = '';
   srv.stdout.on('data', (b) => {
@@ -160,6 +184,10 @@ const idle = () => waitFor('!kitWindow.state.busy');
 const state = (path) => evaluate(`JSON.parse(JSON.stringify(kitWindow.state.${path} ?? null))`);
 const text = () => evaluate('document.querySelector("main").innerText');
 const rpcCalls = () => events.filter((e) => e.method === 'Network.requestWillBeSent' && e.params.request.url.endsWith('/rpc')).length;
+const nativeCalls = (command) => events.filter((e) => e.method === 'Network.requestWillBeSent' && e.params.request.url.endsWith('/native')
+  && (!command || JSON.parse(e.params.request.postData ?? '{}').command === command)).length;
+const setInput = (key, value) => evaluate(`(() => { const el = document.querySelector('[data-input="${key}"]'); if (!el) return false; el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input')); return true; })()`);
+const personal = (path) => evaluate(`JSON.parse(JSON.stringify(kitWindow.personal.${path} ?? null))`);
 /** Opens `file` through the button `selector`, as a person picks it in the file dialog. */
 async function open(selector, file, key) {
   const chooser = next('Page.fileChooserOpened');
@@ -185,6 +213,7 @@ async function shoot(name) {
 }
 /** Waits for a file the window saved, and returns its text. */
 async function saved(name) {
+  await sleep(50);
   for (let t = 0; t < 10_000; t += 100) {
     if (readdirSync(downloads).includes(name)) return readFileSync(join(downloads, name), 'utf8');
     await sleep(100);
@@ -206,7 +235,150 @@ await send('DOM.enable');
 await send('Page.setInterceptFileChooserDialog', { enabled: true });
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: `${origin}/` });
-await waitFor(`globalThis.kitWindow !== undefined && document.querySelector('[data-page="policy"]') !== null`);
+await waitFor(`globalThis.kitWindow !== undefined && document.querySelector('[data-page="start"]') !== null`);
+await shoot('migrate-00-start');
+
+// ---- Migrate a wallet ---------------------------------------------------------------------------
+
+await click('[data-mode="personal"]');
+await waitFor(`document.querySelector('[data-page="wallet"]') !== null`);
+await shoot('migrate-01-wallet-empty');
+
+// BREAKING: a recovery phrase pasted.
+const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+await setInput('wallet-text', phrase);
+await click('[data-action="read-wallet"]');
+await idle();
+const secret = [await state('error?.kind'), await evaluate('document.querySelector(\'[data-input="wallet-text"]\').value'), (await text()).includes('abandon'), await personal('wallet'), await personal('text')];
+check('BREAKING: a recovery phrase pasted is refused before it is read, the field emptied, and never shown again',
+  secret[0] === 'secret' && secret[1] === '' && !secret[2] && secret[3] === null && secret[4] === '', JSON.stringify(secret));
+await shoot('migrate-02-wallet-secret-refused');
+
+// NEUTRAL: the public server shown asks it nothing; only the agreement would (a mainnet xpub, BIP 32's first test vector).
+await click('[data-network="bitcoin"]');
+await setInput('wallet-text', 'xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8');
+await click('[data-action="read-wallet"]');
+await idle();
+await step('chain');
+const consent = [(await text()).includes('mempool.space will see the addresses of this wallet'), await evaluate('document.querySelector(\'[data-action="read-public"]\') !== null'), nativeCalls('facts')];
+check('NEUTRAL: showing the public server asks it nothing: one agreement button, and no reading before it', consent[0] && consent[1] && consent[2] === 0, JSON.stringify(consent));
+await shoot('migrate-04-chain-consent');
+
+// BREAKING: a server on another machine, not agreed to.
+await click('[data-source-tab="own"]');
+await setInput('own-address', 'http://192.0.2.1:3002/api');
+await click('[data-action="read-own"]');
+await idle();
+const own = [String(await state('error?.message')), await evaluate('document.querySelector(\'[data-action="read-own-remote"]\') !== null'), await personal('facts')];
+check('BREAKING: a server on another machine is refused until the person agrees that it sees the addresses', own[0].includes('not on this machine') && own[1] && own[2] === null, JSON.stringify(own));
+await shoot('migrate-05-chain-own-refused');
+
+// The demo's wallet: the vectors' descriptor and destination, on regtest.
+await step('wallet');
+await click('[data-network="regtest"]');
+await setInput('wallet-text', `${vector.descriptors[0]}\n${vector.destination}\n`);
+await click('[data-action="read-wallet"]');
+await idle();
+const read = await personal('wallet.descriptors');
+await shoot('migrate-03-wallet-read');
+await step('chain');
+await click('[data-source-tab="file"]');
+await open('[data-open="p-facts"]', 'facts.json', 'p-facts');
+await shoot('migrate-06-chain-file-read');
+await step('report');
+const report = await personal('report.text');
+check('PASSING: the wallet read gives two descriptors that can receive, and the facts opened the vectors\' report, to the byte',
+  read?.length === 2 && read.every((d) => d.destination) && report === vector.report, JSON.stringify(read?.map((d) => d.type)));
+await shoot('migrate-07-report');
+await click('[data-action="save-report-pdf"]');
+await idle();
+const pdf = await saved('report.pdf');
+
+await step('migrate-plan');
+const dest = read[1].checksum;
+await click(`[data-destination="${dest}"]`);
+await setInput('fee-rate', String(vector.plan_args.fee_rate_sat_vb));
+await setInput('max-fee', String(vector.plan_args.max_fee_sats));
+await click('[data-action="make-personal-plan"]');
+await idle();
+const planText = await personal('plan.text');
+check('PASSING: the plan to the destination chosen is the vectors\' plan, to the byte', planText === vector.plan.text, String(await state('error?.message')));
+await shoot('migrate-08-plan');
+
+await step('migrate-sign');
+await open('[data-open="p-prev"]', 'prev.txt', 'p-prev');
+await click('[data-action="p-write-psbts"]');
+await idle();
+const pq = [await personal('psbts.psbts[0].qr.kind'), await evaluate('document.querySelector("[data-p-qr=\\"0\\"] svg path")?.getAttribute("d").length ?? 0')];
+await shoot('migrate-09-sign');
+await open('[data-open="p-answer-0"]', 'answer-other-plan.psbt.txt', 'p-answer-0');
+await step('migrate-finalize');
+await click('[data-action="p-finalize-0"]');
+await idle();
+const pwrong = [await state('error?.code'), await personal('finalized[0]'), await evaluate('document.querySelector(\'[data-action="p-save-tx-0"]\') === null')];
+check('BREAKING: another plan\'s answer is refused (a check fails, -32007), and no transaction is shown', pwrong[0] === -32007 && pwrong[1] === null && pwrong[2], JSON.stringify(pwrong));
+await shoot('migrate-11-finalize-refused');
+await step('migrate-sign');
+await click('[data-p-remove="0-0"]');
+await open('[data-open="p-answer-0"]', 'answer-0-1.psbt.txt', 'p-answer-0');
+await shoot('migrate-10-sign-answer');
+await step('migrate-finalize');
+await click('[data-action="p-finalize-0"]');
+await idle();
+const pdone = await personal('finalized[0]');
+const commands = (await text()).includes('bitcoin-cli sendrawtransaction');
+check('PASSING: the signer\'s answer is finalized into the vectors\' transaction, to the byte, with the command to send it from a node',
+  pdone?.hex === vector.finalized[0].hex && pdone.txid === vector.finalized[0].txid && commands && pq[0] === 'bbqr' && pq[1] > 1000, JSON.stringify([pdone?.txid, commands, pq]));
+await shoot('migrate-12-finalized');
+await click('[data-action="p-save-tx-0"]');
+const ptx = await saved('tx-0.hex');
+check('DERIVED: the report\'s PDF and the transaction saved are the kit\'s', pdf?.startsWith('%PDF') && ptx === `${vector.finalized[0].hex}\n`, JSON.stringify([pdf?.slice(0, 8), ptx?.length]));
+
+// INVERSE: a new plan clears what follows it; the first plan made again is the same.
+await step('migrate-plan');
+await setInput('fee-rate', '3');
+await click('[data-action="make-personal-plan"]');
+await idle();
+const cleared = [await personal('psbts'), JSON.stringify(await personal('finalized')), (await personal('plan.text')) !== vector.plan.text];
+await setInput('fee-rate', String(vector.plan_args.fee_rate_sat_vb));
+await click('[data-action="make-personal-plan"]');
+await idle();
+check('INVERSE: a new plan clears the PSBT and the transaction after it, and the first plan made again is the same',
+  cleared[0] === null && cleared[1] === '{}' && cleared[2] && (await personal('plan.text')) === vector.plan.text, JSON.stringify(cleared));
+
+await step('migrate-after');
+await open('[data-open="p-facts-after"]', 'facts-after.json', 'p-facts-after');
+await setInput('min-conf', String(vector.after.min_confirmations));
+await click('[data-action="p-check-after"]');
+await idle();
+const pafter = await personal('after.result');
+check('PASSING: after the migration every check holds, the coins arrived and nothing was paid to a migrated address',
+  pafter?.ok === true && pafter.checks.every((c) => c.ok) && pafter.deposits_on_migrated_scripts.length === 0 && (await evaluate('document.querySelectorAll("[data-arrival] tbody tr").length')) >= 1
+  && !(await text()).includes('Why the new address shows Undetermined'), JSON.stringify(pafter?.checks?.filter((c) => !c.ok)));
+await shoot('migrate-13-after');
+
+const pbefore = rpcCalls() + nativeCalls();
+for (const id of ['wallet', 'chain', 'report', 'migrate-plan', 'migrate-sign', 'migrate-finalize', 'migrate-after']) await step(id);
+check('NEUTRAL: moving between the seven steps of a person\'s migration asks nothing', rpcCalls() + nativeCalls() === pbefore, `${rpcCalls() + nativeCalls() - pbefore} calls`);
+await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false });
+const pwide = [];
+for (const id of ['wallet', 'chain', 'report', 'migrate-plan', 'migrate-sign', 'migrate-finalize', 'migrate-after']) {
+  await step(id);
+  await sleep(100);
+  const r = await evaluate(`(() => { const d = document.documentElement; const m = document.querySelector('main').getBoundingClientRect();
+    const out = [...document.querySelectorAll('main *')].filter((e) => e.getBoundingClientRect().right > m.right + 1).map((e) => e.tagName + '.' + e.className).slice(0, 3);
+    return [d.scrollWidth <= innerWidth, d.scrollHeight <= innerHeight, out]; })()`);
+  if (!r[0] || !r[1] || r[2].length) pwide.push(`${id}: ${JSON.stringify(r)}`);
+}
+check('DERIVED: at 1100 by 700 no step of a person\'s migration is wider than the window, and only the page scrolls', pwide.length === 0, pwide.join(' '));
+await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+
+// ---- Custodian mode -----------------------------------------------------------------------------
+
+await click('[data-action="change-mode"]');
+await waitFor(`document.querySelector('[data-page="start"]') !== null`);
+await click('[data-mode="custody"]');
+await waitFor(`document.querySelector('[data-page="policy"]') !== null`);
 await shoot('01-policy-empty');
 
 // BREAKING: a plan opened as a policy.

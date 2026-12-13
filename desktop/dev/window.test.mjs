@@ -1,18 +1,25 @@
-// The custodian's window outside a browser (lot M4d), against the real bmk-api:
+// The kit's window outside a browser, against the real bmk-api and the window's own commands:
 //
-//   node --test desktop/dev/window.test.mjs      (after cargo build -p bmk-api -p bmk-custody;
-//                                                 BMK_BIN_DIR names another folder of binaries)
+//   node --test desktop/dev/window.test.mjs      (after cargo build -p bmk-api -p bmk-custody, and in
+//                                                 desktop/src-tauri cargo build --features dev-native
+//                                                 --bin bmk-window-native; BMK_BIN_DIR and BMK_NATIVE
+//                                                 name others)
 //
 //   PASSING  the development server serves the window and passes its calls to the kit: the demo's
-//            policy is read, approved by two of three, and the demo's plan holds to it;
+//            policy is read, approved by two of three, and the demo's plan holds to it; a person's
+//            wallet is read by the window's own commands and gives the vectors' report and plan;
 //   BREAKING  a path out of ui/, a file of a type the window has not, an encoded NUL, a POST elsewhere
-//            than /rpc and a DELETE are refused; the server refuses to start without its arguments;
+//            than /rpc and /native and a DELETE are refused; the server refuses to start without its
+//            arguments; a recovery phrase or a private key is refused and never repeated; a server on
+//            another machine not agreed to, and one that does not answer, are refused;
 //   NEUTRAL   the files are served as they are on disk, under the window's own CSP; nothing serves the
-//            cookie, and no answer carries it;
-//   INVERSE  a call the kit refuses comes back as the API's JSON-RPC error, its code and message;
+//            cookie, and no answer carries it; reading a wallet twice gives the same descriptors;
+//   INVERSE  a call the kit refuses comes back as the API's JSON-RPC error, its code and message; a
+//            refusal of the window's own commands as their kind and message;
 //   DERIVED   the window's helpers: counts in the singular and the plural, times in UTC, every event the
 //            kit writes to the log read as a sentence; every icon the window names is drawn; no
-//            style attribute in its code (its CSP allows none); its texts carry no em dash.
+//            style attribute in its code (its CSP allows none); its texts carry no em dash; the levels
+//            it explains are BIP 362's, in its words.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,6 +33,7 @@ import { args, fileOf } from './serve.mjs';
 import { writeDemo } from './demo.mjs';
 import { ICONS } from '../ui/icons.js';
 import { count, eventText, utc } from '../ui/app.js';
+import { LEVELS, PUBLIC_SERVERS } from '../ui/personal.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT = resolve(HERE, '..', '..');
@@ -34,6 +42,8 @@ const BIN = resolve(process.env.BMK_BIN_DIR ?? join(KIT, 'target', 'debug'));
 for (const b of ['bmk-api', 'bmk-custody']) {
   if (!existsSync(join(BIN, b))) throw new Error(`${join(BIN, b)} is missing: cargo build -p bmk-api -p bmk-custody first`);
 }
+const NATIVE = resolve(process.env.BMK_NATIVE ?? join(KIT, 'desktop', 'src-tauri', 'target', 'debug', 'bmk-window-native'));
+if (!existsSync(NATIVE)) throw new Error(`${NATIVE} is missing: in desktop/src-tauri, cargo build --features dev-native --bin bmk-window-native first`);
 
 const work = mkdtempSync(join(tmpdir(), 'bmk-window-test-'));
 const demo = writeDemo(join(BIN, 'bmk-custody'), join(work, 'demo'));
@@ -41,7 +51,7 @@ const file = (name) => readFileSync(join(demo.out, name), 'utf8');
 
 /** Starts the development server; resolves with its origin and the process. */
 function serve() {
-  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log')], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((ok, ko) => {
     let out = '';
     child.on('exit', (code) => ko(new Error(`serve.mjs stopped (${code})`)));
@@ -68,6 +78,8 @@ function http(origin, method, path, body) {
 }
 
 const call = async (origin, method, params) => JSON.parse((await http(origin, 'POST', '/rpc', JSON.stringify({ jsonrpc: '2.0', id: 9, method, params }))).body);
+const native = async (origin, command, params) => JSON.parse((await http(origin, 'POST', '/native', JSON.stringify({ command, params }))).body);
+const vector = JSON.parse(readFileSync(join(KIT, 'vectors/migration/migration-vectors-1.json'), 'utf8')).cases.find((c) => c.id === 'wpkh-at-rest');
 
 const server = await serve();
 test.after(() => {
@@ -111,7 +123,7 @@ test('BREAKING: a path out of ui/, an unknown type, an encoded NUL, a POST elsew
 
 test('NEUTRAL: the files are served as they are on disk under the window\'s CSP; nothing serves the cookie or carries it', async () => {
   const csp = readFileSync(join(UI, 'index.html'), 'utf8').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
-  for (const name of ['index.html', 'app.js', 'app.css', 'icons.js', 'logo.svg', 'vendor/qrcode-generator-2.0.4.mjs']) {
+  for (const name of ['index.html', 'app.js', 'personal.js', 'app.css', 'icons.js', 'logo.svg', 'vendor/qrcode-generator-2.0.4.mjs']) {
     const r = await http(server.origin, 'GET', `/${name}`);
     assert.equal(r.status, 200, name);
     assert.equal(r.body, readFileSync(join(UI, name), 'utf8'), name);
@@ -156,7 +168,7 @@ test('DERIVED: the helpers count, date and read every log event; every icon is d
   }
   assert.deepEqual(eventText({ kind: 'plan-checked', ok: false, step: 'psbt', failed: [] }).slice(0, 2), ['plan refused', 'bad']);
   assert.equal(eventText({ kind: 'something-new' })[1], 'warn', 'an event the window does not know is shown as such');
-  const code = readFileSync(join(UI, 'app.js'), 'utf8');
+  const code = readFileSync(join(UI, 'app.js'), 'utf8') + readFileSync(join(UI, 'personal.js'), 'utf8');
   const named = new Set();
   for (const m of code.matchAll(/(?:icon|head|metric)\('([a-z0-9-]+)'/g)) named.add(m[1]);
   for (const m of code.matchAll(/\['[a-z]+', '[^']+', '([a-z0-9-]+)'\]/g)) named.add(m[1]);
@@ -165,5 +177,63 @@ test('DERIVED: the helpers count, date and read every log event; every icon is d
   for (const n of named) assert.ok(ICONS[n], `icon ${n} is drawn`);
   assert.doesNotMatch(code, /style:|\.style\b|setAttribute\('style'/, 'the CSP allows no style attribute');
   assert.doesNotMatch(code, /innerHTML|outerHTML|insertAdjacentHTML/, 'no text is read as HTML');
-  for (const f of ['app.js', 'app.css', 'index.html']) assert.doesNotMatch(readFileSync(join(UI, f), 'utf8'), new RegExp(String.fromCodePoint(0x2014)), f);
+  for (const f of ['app.js', 'personal.js', 'app.css', 'index.html']) assert.doesNotMatch(readFileSync(join(UI, f), 'utf8'), new RegExp(String.fromCodePoint(0x2014)), f);
+});
+
+// ---- Migrate a wallet: the window's own commands -------------------------------------------------
+
+test('PASSING: a person\'s wallet read by the window\'s own commands gives the vectors\' report and plan, to the byte', async () => {
+  const w = await native(server.origin, 'wallet', { network: 'regtest', text: `${vector.descriptors[0]}\n${vector.destination}\n`, files: [] });
+  const descriptors = w.result.descriptors.map((d) => d.descriptor);
+  assert.equal(descriptors.length, 2);
+  assert.deepEqual(w.result.descriptors.map((d) => d.destination), [true, true], 'two ranged wpkh descriptors can receive');
+  const scan = await call(server.origin, 'scan', { network: 'regtest', descriptors, facts: vector.facts });
+  assert.equal(scan.result.report, vector.report, 'the report of the vectors, to the byte');
+  const plan = await call(server.origin, 'plan', { network: 'regtest', report: scan.result.report, facts: vector.facts, descriptors, destination: descriptors[1], fee_rate: vector.plan_args.fee_rate_sat_vb, max_fee: vector.plan_args.max_fee_sats, accept_partial_history: false });
+  assert.equal(plan.result.plan, vector.plan.text);
+  assert.equal(plan.result.freshness, 'complete history');
+});
+
+test('BREAKING: a recovery phrase or a private key is refused and never repeated; a server elsewhere not agreed to, or silent, is refused', async () => {
+  const phrase = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+  const a = await native(server.origin, 'wallet', { network: 'regtest', text: phrase, files: [] });
+  assert.equal(a.error.kind, 'secret');
+  assert.doesNotMatch(JSON.stringify(a), /abandon|absurd/);
+  const tprv = 'tprv8ZgxMBicQKsPeDgjzdC36fs6bMjGApWDNLR9erAXMs5skhMv36j9MV5ecvfavji5khqjWaWSFhN3YcCUUdiKH6isR4Pwy3U5y5egddBr16m';
+  const b = await native(server.origin, 'wallet', { network: 'regtest', text: '', files: [{ name: 'export.json', text: `{"xprv": "${tprv}"}` }] });
+  assert.equal(b.error.kind, 'secret');
+  assert.ok(!JSON.stringify(b).includes(tprv.slice(4, 24)), 'not repeated');
+  const descriptors = [vector.descriptors[0]];
+  const elsewhere = await native(server.origin, 'facts', { network: 'regtest', descriptors, source: { kind: 'esplora', address: 'http://192.0.2.1:3002/api' }, allow_remote: false });
+  assert.match(elsewhere.error.message, /not on this machine/);
+  const silent = await native(server.origin, 'facts', { network: 'regtest', descriptors, source: { kind: 'esplora', address: 'http://127.0.0.1:1/api' }, allow_remote: false });
+  assert.equal(silent.error.kind, 'source');
+  const unconfirmed = await native(server.origin, 'broadcast', { hex: vector.finalized[0].hex });
+  assert.equal(unconfirmed.error.kind, 'usage', 'never sent without the person\'s confirmation');
+});
+
+test('NEUTRAL: reading a wallet twice gives the same descriptors, and asks no server', async () => {
+  const text = `${vector.descriptors[0]}\n`;
+  const a = await native(server.origin, 'wallet', { network: 'regtest', text, files: [] });
+  const b = await native(server.origin, 'wallet', { network: 'regtest', text, files: [{ name: 'same.txt', text }] });
+  assert.deepEqual(a.result.descriptors, b.result.descriptors, 'the same descriptor pasted and opened is read once');
+});
+
+test('INVERSE: a refusal of the window\'s own commands comes back as its kind and message; an unknown one is named', async () => {
+  const a = await native(server.origin, 'wallet', { network: 'mainnet', text: 'x', files: [] });
+  assert.equal(a.error.kind, 'usage');
+  const b = await native(server.origin, 'no_such_command', {});
+  assert.match(b.error.message, /no command no_such_command/);
+  const r = await native(server.origin, 'addresses', { network: 'regtest', scripts: [JSON.parse(vector.plan.text).transactions[0].outputs[0].script_pubkey] });
+  assert.match(r.result[0], /^bcrt1q/, 'the plan\'s new address, from its script');
+});
+
+test('DERIVED: the levels the window explains are BIP 362\'s, in its words, and its public servers are https Esplora ones', () => {
+  assert.deepEqual(LEVELS.map(([k]) => k).sort(), ['EXPOSED_AT_REST', 'EXPOSED_ON_SPEND', 'NOT_EXPOSED', 'UNDETERMINED']);
+  for (const [, name, , meaning] of LEVELS) assert.doesNotMatch(`${name} ${meaning}`, /\bsafe\b|secure|protected|quantum/i);
+  assert.match(LEVELS.find(([k]) => k === 'EXPOSED_ON_SPEND')[3], /No exposure found on chain/);
+  for (const [net, list] of Object.entries(PUBLIC_SERVERS)) {
+    for (const [, url] of list) assert.match(url, /^https:\/\/(mempool\.space|blockstream\.info)\//, net);
+  }
+  assert.equal(PUBLIC_SERVERS.bitcoin[0][0], 'mempool.space', 'mempool.space first');
 });

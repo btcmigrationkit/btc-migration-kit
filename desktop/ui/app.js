@@ -1,14 +1,17 @@
-// The custodian's window (lot M4d): the custodian mode of the kit step by step, over the methods of
-// its local API (docs/API.md). In the desktop application the calls go to the kit in the same
-// process (the `rpc` command of src-tauri); in a browser, to the development server of dev/, which
-// passes them to a bmk-api. The window holds no key: it reads files, shows what the kit says, and
-// saves what the kit writes.
+// The kit's window: two ways through it, over the methods of the kit's local API (docs/API.md).
+// "Migrate a wallet" (personal.js) is a person's own migration: the wallet and the chain facts read by
+// the window's own commands, then the report, the plan, the signer, the finalization, the broadcast
+// and the check after. "Custodian mode" (this file) is a custodian's: policy, plan, signers,
+// finalization, after, export and audit log. In the desktop application the calls go to the kit in
+// the same process (the commands of src-tauri); in a browser, to the development server of dev/,
+// which passes them to a bmk-api and to the window's own commands. The window holds no key.
 
 import { ICONS } from './icons.js';
+import { PERSONAL_PAGES, PERSONAL_STEPS, p as personal, personalDone, personalFrame, personalPills } from './personal.js';
 import qrcode from './vendor/qrcode-generator-2.0.4.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
-const SIGNERS = [
+export const SIGNERS = [
   ['coldcard-q', 'Coldcard Q'],
   ['coldcard-mk4', 'Coldcard Mk4'],
   ['keystone-3-pro', 'Keystone 3 Pro'],
@@ -32,6 +35,7 @@ const STEPS = [
 // ---- The state of the window -------------------------------------------------------------------
 
 export const state = {
+  mode: null, // 'personal' (Migrate a wallet) or 'custody' (Custodian mode); null: the choice
   step: 'policy',
   files: {}, // name -> { name, text }
   policy: null, // the custody_policy answer
@@ -69,7 +73,7 @@ export async function rpc(method, params = {}) {
 }
 
 /** Saves what the kit wrote: through the save dialog in the desktop window, as a download in a browser. */
-function saveText(name, text) {
+export function saveText(name, text) {
   const tauri = globalThis.__TAURI__?.core?.invoke;
   if (tauri) {
     return run(async () => {
@@ -84,6 +88,22 @@ function saveText(name, text) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return name;
+}
+
+/** Saves bytes given in base64 (a report's PDF), as saveText does text. */
+export function saveBytes(name, base64) {
+  const tauri = globalThis.__TAURI__?.core?.invoke;
+  if (tauri) {
+    return tauri('save_bytes', { name, base64 }).then((path) => { if (path) state.notice = `Saved to ${path}`; });
+  }
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = h('a', { href: url, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return Promise.resolve(name);
 }
 
 // ---- Drawing ------------------------------------------------------------------------------------
@@ -115,20 +135,20 @@ export function icon(name, size = 18) {
 
 /** `n` and its noun, singular or plural. */
 export const count = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${Number(n) === 1 ? one : many}`;
-const sats = (n) => (n == null ? '' : `${Number(n).toLocaleString('en-US')} sats`);
-const short = (s, n = 10) => (s && s.length > 2 * n + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s ?? '');
+export const sats = (n) => (n == null ? '' : `${Number(n).toLocaleString('en-US')} sats`);
+export const short = (s, n = 10) => (s && s.length > 2 * n + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s ?? '');
 
-function banner(kind, title, text, ico) {
+export function banner(kind, title, text, ico) {
   const icons = { good: 'circle-check', bad: 'circle-alert', warn: 'triangle-alert', info: 'info' };
   return h('div', { class: `banner ${kind}`, role: kind === 'bad' ? 'alert' : 'status' }, h('span', { class: 'ico' }, icon(ico ?? icons[kind], 20)), h('div', {}, h('b', {}, title), text ? h('p', {}, text) : null));
 }
 
-function checkList(checks) {
+export function checkList(checks) {
   return h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, h('span', { class: c.ok ? 'ok' : 'ko' }, icon(c.ok ? 'circle-check' : 'circle-alert', 17)), h('div', {}, h('div', {}, c.name), c.detail ? h('div', { class: 'detail' }, c.detail) : null))));
 }
 
 /** Opens a file chosen by the user and keeps its text under `key`. */
-function openFile(key, accept, then) {
+export function openFile(key, accept, then) {
   const input = h('input', { type: 'file', accept, hidden: true, 'data-file': key });
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
@@ -144,7 +164,7 @@ function openFile(key, accept, then) {
   input.click();
 }
 
-function fileCard(key, title, hint, accept, then) {
+export function fileCard(key, title, hint, accept, then) {
   const f = state.files[key];
   const bad = f && state.badFile === key;
   return h('div', { class: `card file${bad ? ' bad' : f ? ' loaded' : ''}`, 'data-card': key },
@@ -154,7 +174,7 @@ function fileCard(key, title, hint, accept, then) {
 }
 
 // Runs a call of the kit; a refusal is shown, and the file just opened, if it caused it, marked.
-async function run(fn) {
+export async function run(fn) {
   const opened = state.justOpened;
   state.justOpened = null;
   state.busy = true;
@@ -185,12 +205,15 @@ function bar() {
     : state.log
     ? h('span', { class: `pill ${state.log.ok ? 'good' : 'bad'}` }, icon('list', 14), `Log ${count(state.log.entries, 'entry', 'entries')}, head ${short(state.log.head, 4)}`)
     : null;
+  const mode = state.mode === 'personal' ? 'Migrate a wallet' : state.mode === 'custody' ? 'Custodian mode' : 'Choose how to use the kit';
   return h('header', { class: 'bar' },
-    h('div', { class: 'brand' }, h('img', { src: 'logo.svg', alt: '' }), h('div', {}, 'BTC Migration Kit', h('small', {}, 'Custodian mode'))),
+    h('div', { class: 'brand' }, h('img', { src: 'logo.svg', alt: '' }), h('div', {}, 'BTC Migration Kit', h('small', { 'data-mode-name': '' }, mode))),
     h('div', { class: 'spacer' }),
-    p ? h('span', { class: 'pill' }, icon('link', 14), p.network) : null,
-    policyPill,
-    logPill);
+    state.mode === 'personal' ? personalPills() : null,
+    state.mode === 'custody' && p ? h('span', { class: 'pill' }, icon('link', 14), p.network) : null,
+    state.mode === 'custody' ? policyPill : null,
+    state.mode === 'custody' ? logPill : null,
+    state.mode ? h('button', { class: 'btn', 'data-action': 'change-mode', onclick: () => { state.mode = null; state.error = null; render(); } }, icon('refresh-cw', 15), 'Change mode') : null);
 }
 
 function done(step) {
@@ -207,13 +230,40 @@ function done(step) {
 }
 
 function steps() {
+  if (state.mode === 'personal') {
+    return h('nav', { class: 'steps', 'aria-label': 'Steps' },
+      PERSONAL_STEPS.map(([id, label, ico], i) => h('button', { class: `step${personal.step === id ? ' on' : ''}${personalDone(id) ? ' done' : ''}`, 'data-step': id, onclick: () => { personal.step = id; state.error = null; render(); } },
+        h('span', { class: 'n' }, personalDone(id) ? icon('check', 13) : String(i + 1)), h('span', { class: 'label' }, label), icon(ico, 16))),
+      h('div', { class: 'nav-foot' }, 'The window holds no key and never asks for one. Your signer signs; the window checks what it signed.'));
+  }
   return h('nav', { class: 'steps', 'aria-label': 'Steps' },
     STEPS.map(([id, label, ico], i) => h('button', { class: `step${state.step === id ? ' on' : ''}${done(id) ? ' done' : ''}`, 'data-step': id, onclick: () => { state.step = id; state.error = null; render(); } },
       h('span', { class: 'n' }, done(id) ? icon('check', 13) : String(i + 1)), h('span', { class: 'label' }, label), icon(ico, 16))),
     h('div', { class: 'nav-foot' }, 'The window holds no key. Approvals are signed with bmk-custody; transactions on your signers.'));
 }
 
-function head(ico, title, lede) {
+// ---- The choice ---------------------------------------------------------------------------------
+
+function startPage() {
+  const choice = (mode, ico, title, text, points, action) => h('div', { class: 'card choice', 'data-choice': mode },
+    h('span', { class: 'medal' }, icon(ico, 22)),
+    h('h1', { class: 'mt-14' }, title),
+    h('p', { class: 'muted' }, text),
+    h('ul', { class: 'checks' }, points.map((t) => h('li', {}, h('span', { class: 'ok' }, icon('check', 16)), h('div', {}, t)))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-mode': mode, onclick: () => { state.mode = mode; state.error = null; render(); } }, action, icon('arrow-right', 16))));
+  return [
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Move your bitcoin away from addresses whose key is visible'), h('p', { class: 'lede' }, 'The window holds no key: your signer signs, and the window checks what it signed against the plan.'))),
+    h('div', { class: 'grid two' },
+      choice('personal', 'key-round', 'Migrate a wallet', 'For a person: your wallet\'s public descriptors, a public server to read the chain, your own signer.',
+        ['Reads the chain through mempool.space, with nothing to install', 'Says which coins have their key visible, by BIP 362', 'Plans the move to a new address of your wallet, signs on your signer, sends'],
+        'Migrate a wallet'),
+      choice('custody', 'shield-check', 'Custodian mode', 'For a custodian: a signed policy, approvals by a quorum, and an audit log of every step.',
+        ['Holds every plan to the policy\'s limits', 'Writes nothing without the approvals', 'Exports the batch, tied to the log\'s head'],
+        'Custodian mode')),
+  ];
+}
+
+export function head(ico, title, lede) {
   return h('div', { class: 'page-head' }, h('span', { class: 'medal' }, icon(ico, 22)), h('div', {}, h('h1', {}, title), h('p', { class: 'lede' }, lede)));
 }
 
@@ -240,7 +290,7 @@ function logBanner() {
   return h('div', {}, banner('bad', 'No audit log open', 'Every check, PSBT, transaction and export is written to the audit log: open it, or start a new one, before anything else.'), logChoice(), h('div', { class: 'mt-14' }));
 }
 
-function errorBanner() {
+export function errorBanner() {
   if (state.notice && !state.error) {
     const n = state.notice;
     state.notice = null;
@@ -297,7 +347,7 @@ function policyPage() {
   return body;
 }
 
-function metric(ico, k, v, s) {
+export function metric(ico, k, v, s) {
   return h('div', { class: 'card metric' }, h('div', { class: 'k' }, icon(ico, 14), k), h('div', { class: 'v' }, v), s ? h('div', { class: 's' }, s) : null);
 }
 
@@ -449,7 +499,7 @@ function signPage() {
   return body;
 }
 
-function qrSvg(text) {
+export function qrSvg(text) {
   const q = qrcode(0, 'L');
   // UR and BBQr parts are written in the QR alphanumeric set (UR in capitals): the denser mode.
   const data = text.toUpperCase().startsWith('UR:') ? text.toUpperCase() : text;
@@ -618,7 +668,14 @@ const PAGES = { policy: policyPage, plan: planPage, sign: signPage, finalize: fi
 export function render() {
   const app = document.getElementById('app');
   const scroll = app.querySelector('main')?.scrollTop ?? 0;
-  app.replaceChildren(bar(), steps(), h('main', {}, h('div', { class: 'page', 'data-page': state.step }, PAGES[state.step]())));
+  if (!state.mode) {
+    app.classList.add('start');
+    app.replaceChildren(bar(), h('main', {}, h('div', { class: 'page', 'data-page': 'start' }, startPage())));
+    return;
+  }
+  app.classList.remove('start');
+  const [step, page] = state.mode === 'personal' ? [personal.step, PERSONAL_PAGES[personal.step]] : [state.step, PAGES[state.step]];
+  app.replaceChildren(bar(), steps(), h('main', {}, h('div', { class: 'page', 'data-page': step }, page())));
   const main = app.querySelector('main');
   if (main) main.scrollTop = scroll;
 }
@@ -626,7 +683,12 @@ export function render() {
 // An animated QR code shows its parts in turn: only the codes and their counters change, so a
 // click or a selection elsewhere on the page is not lost.
 export function nextFrame() {
-  if (state.step !== 'sign' || !state.psbts) return;
+  if (state.mode === 'personal') {
+    state.frame += 1;
+    personalFrame();
+    return;
+  }
+  if (state.mode !== 'custody' || state.step !== 'sign' || !state.psbts) return;
   state.frame += 1;
   state.psbts.psbts.forEach((p, n) => {
     const parts = p.qr?.parts ?? [];
@@ -642,7 +704,7 @@ export function nextFrame() {
 // is drawn.
 if (globalThis.document) {
   setInterval(nextFrame, 400);
-  globalThis.kitWindow = { state, render, rpc, nextFrame };
+  globalThis.kitWindow = { state, personal, render, rpc, nextFrame };
   render();
   rpc('getinfo').then((info) => {
     state.info = info;

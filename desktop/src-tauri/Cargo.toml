@@ -1,12 +1,13 @@
 [package]
 name = "bmk-desktop"
-description = "The custodian's window of the migration kit: the window of desktop/ui, the kit's local API in the same process, the audit log the custodian chooses. Holds no key and connects nowhere."
+description = "The window of the migration kit: a person's migration of a wallet and the custodian mode, the window of desktop/ui, the kit's local API in the same process. Holds no key; connects only to the server a person chooses for the facts of their wallet."
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 authors = ["The btc-migration-kit contributors"]
 publish = false
+default-run = "bmk-desktop"
 
 # A workspace of its own: Tauri brings an async runtime and a web view the kit's workspace refuses
 # (crates/bmk-cli/tests/no_network.rs, deny.toml). The kit's crates come in by path, unchanged.
@@ -22,6 +23,16 @@ path = "src/lib.rs"
 name = "bmk-desktop"
 path = "src/main.rs"
 
+# The window's own commands for its page in a browser (desktop/dev/serve.mjs): development and proofs
+# only, never bundled (cargo build --features dev-native --bin bmk-window-native).
+[[bin]]
+name = "bmk-window-native"
+path = "src/bin/bmk-window-native.rs"
+required-features = ["dev-native"]
+
+[features]
+dev-native = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -30,8 +41,13 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde_json = "1"
 bmk-api = { path = "../../crates/bmk-api" }
+bmk-core = { path = "../../crates/bmk-core" }
+bmk-inputs = { path = "../../crates/bmk-inputs" }
+bmk-scan = { path = "../../crates/bmk-scan" }
+bmk-sources = { path = "../../crates/bmk-sources" }
+bitcoin = { version = "0.32.11", default-features = false, features = ["std", "base64"] }
+miniscript = { version = "13.2.0", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 bmk-custody = { path = "../../crates/bmk-custody" }
-bitcoin = { version = "0.32.11", default-features = false, features = ["std"] }

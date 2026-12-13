@@ -33,6 +33,12 @@ pub(crate) struct PlanArgs {
     /// The chain facts that report was computed from; a complete history proves a destination fresh.
     #[arg(long, value_name = "PATH")]
     facts: PathBuf,
+    /// Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour
+    /// scripts) as proof that the destination is fresh: the server's index says its address and the
+    /// other forms of its key have no transaction, and its index is past every one the wallet used.
+    /// A server can leave a transaction out: the destination is then fresh only as far as it knows.
+    #[arg(long)]
+    accept_partial_history: bool,
     /// Network: bitcoin, testnet, testnet4, signet or regtest.
     #[arg(long, value_name = "NETWORK")]
     network: String,
@@ -82,6 +88,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         per_cluster: args.per_cluster,
         include_small: args.include_small,
         labels: labels.as_deref(),
+        accept_partial_history: args.accept_partial_history,
     })
     .map_err(ops)?;
     let mut text = serde_json::to_string_pretty(&result.value).expect("a plan always serializes");
@@ -97,6 +104,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         result.kept,
         result.value["digest"].as_str().unwrap_or_default()
     );
+    let _ = writeln!(err, "plan: the destination is fresh by the facts' {}", result.freshness);
     for w in &result.warnings {
         let _ = writeln!(err, "warning: {w}");
     }

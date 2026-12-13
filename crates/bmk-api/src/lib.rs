@@ -233,6 +233,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                     "per_cluster",
                     "include_small",
                     "labels",
+                    "accept_partial_history",
                 ],
             )?;
             let network = p.text("network")?;
@@ -252,6 +253,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                 per_cluster: p.flag("per_cluster")?,
                 include_small: p.flag("include_small")?,
                 labels: p.opt_text("labels")?,
+                accept_partial_history: p.flag("accept_partial_history")?,
             })?;
             let mut text = serde_json::to_string_pretty(&r.value).expect("a plan always serializes");
             text.push('\n');
@@ -262,6 +264,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                 "moving": r.moving,
                 "kept": r.kept,
                 "warnings": r.warnings,
+                "freshness": r.freshness,
             })))
         }
         "psbt" => {

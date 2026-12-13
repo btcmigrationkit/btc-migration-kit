@@ -1,7 +1,7 @@
-//! The custodian's window (lot M4d), its native side, five test classes, on Tauri's mock runtime:
-//! the page's calls go through the `rpc` command as the window sends them, answered by the kit in
-//! the same process, with and without an audit log; and the window's configuration held to the
-//! page (its CSP, its commands, its rights).
+//! The kit's window, its native side in the custodian mode, five test classes, on Tauri's mock
+//! runtime: the page's calls go through the `rpc` command as the window sends them, answered by the
+//! kit in the same process, with and without an audit log; and the window's configuration held to
+//! its page (its CSP, its commands, its rights). "Migrate a wallet" is tests/personal.rs.
 
 use std::path::{Path, PathBuf};
 
@@ -182,13 +182,15 @@ fn derived_the_window_s_configuration_is_held_to_its_page_its_commands_and_its_r
         (json!(1100), json!(700))
     );
     // The commands the page invokes are exactly the window's.
-    let app_js = std::fs::read_to_string(root().join("desktop/ui/app.js")).expect("app.js");
     let mut invoked: Vec<String> = Vec::new();
-    for marker in ["tauri('", "invoke('"] {
-        for part in app_js.split(marker).skip(1) {
-            let name = part.split('\'').next().expect("name").to_string();
-            if !invoked.contains(&name) {
-                invoked.push(name);
+    for page in ["desktop/ui/app.js", "desktop/ui/personal.js"] {
+        let code = std::fs::read_to_string(root().join(page)).expect("page");
+        for marker in ["tauri('", "invoke('", "native('"] {
+            for part in code.split(marker).skip(1) {
+                let name = part.split('\'').next().expect("name").to_string();
+                if !invoked.contains(&name) {
+                    invoked.push(name);
+                }
             }
         }
     }

@@ -150,7 +150,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "The facts' text; a complete history."
+          "description": "The facts' text; a complete history, or a partial one with accept_partial_history."
         },
         {
           "name": "descriptors",
@@ -210,6 +210,14 @@
             "type": "string"
           },
           "description": "A BIP 329 labels file's text."
+        },
+        {
+          "name": "accept_partial_history",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Accept facts with a partial history (a server's index, read with the neighbour scripts) as proof that the destination is fresh, as bmk plan --accept-partial-history does; a server can leave a transaction out."
         }
       ],
       "result": {
@@ -241,6 +249,14 @@
               "items": {
                 "type": "string"
               }
+            },
+            "freshness": {
+              "type": "string",
+              "enum": [
+                "complete history",
+                "server index, partial history, accepted by the user"
+              ],
+              "description": "How the destination was proven fresh; the plan's context says it too when the history is partial."
             }
           }
         }

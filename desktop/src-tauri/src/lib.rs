@@ -1,15 +1,22 @@
-//! The custodian's window of the migration kit (lot M4d): the page of `desktop/ui` in a desktop
-//! window, and three commands behind it.
+//! The window of the migration kit: the page of `desktop/ui` in a desktop window, and the commands
+//! behind it. Two ways through it: "Migrate a wallet", a person's own migration, and "Custodian
+//! mode", a custodian's policy, approvals and audit log.
 //!
 //! - `rpc`: a call of the kit's local API ([`bmk_api::local::call`]) in this process, with the
 //!   audit log the custodian chose; its events are appended to it, and a call whose events cannot
 //!   be appended returns nothing, as with `bmk` and `bmk-api`.
 //! - `choose_log`: the custodian opens an existing audit log or names a new one.
-//! - `save_text`: what the kit wrote (a plan, a PSBT, a transaction, an export) saved where the
-//!   custodian says.
+//! - `save_text`, `save_bytes`: what the kit wrote (a plan, a PSBT, a transaction, an export, a
+//!   report's PDF) saved where the person says.
+//! - `wallet`, `facts`, `addresses`, `report_pdf`, `broadcast`: a person's migration
+//!   ([`personal`]): the wallet read, its chain facts read from the server the person chose, and
+//!   the finalized transaction sent through that server once the person confirms it.
 //!
 //! The window holds no key: approvals are signed with `bmk-custody`, transactions on the signers.
-//! It connects nowhere; the page's CSP lets it reach its own files and these commands only.
+//! It connects to one server only, the one the person chose for the facts of their wallet (a public
+//! one only after the person agreed that it sees the wallet's addresses), through the kit's sources
+//! and, to broadcast, the system's `curl` ([`broadcast`]); the custodian mode connects nowhere. The
+//! page's CSP lets it reach its own files and these commands only.
 
 #![forbid(unsafe_code)]
 
@@ -20,8 +27,14 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_dialog::DialogExt;
 
+pub mod broadcast;
+pub mod personal;
+
+pub use personal::Personal;
+
 /// The commands the page may call: `desktop/ui/app.js` calls these and no other.
-pub const COMMANDS: [&str; 3] = ["rpc", "choose_log", "save_text"];
+pub const COMMANDS: [&str; 9] =
+    ["rpc", "choose_log", "save_text", "save_bytes", "wallet", "facts", "addresses", "report_pdf", "broadcast"];
 
 /// What the window keeps between calls: the audit log chosen, if any.
 #[derive(Default)]
@@ -78,26 +91,64 @@ fn choose_log<R: Runtime>(
     Ok(Some(path.display().to_string()))
 }
 
-/// Saves `text` under the name the custodian chooses (`name` proposed); returns the path, or
-/// nothing when the dialog is closed.
-#[tauri::command(async)]
-fn save_text<R: Runtime>(app: AppHandle<R>, name: String, text: String) -> Result<Option<String>, String> {
-    let Some(picked) = app.dialog().file().set_file_name(&name).blocking_save_file() else { return Ok(None) };
+/// Saves `bytes` under the name the person chooses (`name` proposed); returns the path, or nothing
+/// when the dialog is closed.
+fn save<R: Runtime>(app: &AppHandle<R>, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
+    let Some(picked) = app.dialog().file().set_file_name(name).blocking_save_file() else { return Ok(None) };
     let path = picked.into_path().map_err(|e| format!("not a file on this computer: {e}"))?;
-    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 
-/// The application on `builder`: its state, its dialog and its three commands (the tests give
-/// Tauri's mock builder).
+#[tauri::command(async)]
+fn save_text<R: Runtime>(app: AppHandle<R>, name: String, text: String) -> Result<Option<String>, String> {
+    save(&app, &name, text.as_bytes())
+}
+
+/// Saves bytes given in base64 (a report's PDF).
+#[tauri::command(async)]
+fn save_bytes<R: Runtime>(app: AppHandle<R>, name: String, base64: String) -> Result<Option<String>, String> {
+    let bytes = bitcoin::base64::Engine::decode(&bitcoin::base64::engine::general_purpose::STANDARD, base64.trim())
+        .map_err(|_| "not base64".to_string())?;
+    save(&app, &name, &bytes)
+}
+
+#[tauri::command(async)]
+fn wallet(params: Value) -> Result<Value, Value> {
+    personal::wallet(&params)
+}
+
+#[tauri::command(async)]
+fn facts(params: Value, kept: State<'_, Personal>) -> Result<Value, Value> {
+    personal::facts(&kept, &params)
+}
+
+#[tauri::command(async)]
+fn addresses(params: Value) -> Result<Value, Value> {
+    personal::addresses(&params)
+}
+
+#[tauri::command(async)]
+fn report_pdf(params: Value) -> Result<Value, Value> {
+    personal::report_pdf(&params)
+}
+
+#[tauri::command(async)]
+fn broadcast(params: Value, kept: State<'_, Personal>) -> Result<Value, Value> {
+    personal::broadcast(&kept, &params)
+}
+
+/// The application on `builder`: its state, its dialog and its commands (the tests give Tauri's
+/// mock builder).
 pub fn setup<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder
-        .plugin(tauri_plugin_dialog::init())
-        .manage(Custody::default())
-        .invoke_handler(tauri::generate_handler![rpc, choose_log, save_text])
+    builder.plugin(tauri_plugin_dialog::init()).manage(Custody::default()).manage(Personal::default()).invoke_handler(
+        tauri::generate_handler![
+            rpc, choose_log, save_text, save_bytes, wallet, facts, addresses, report_pdf, broadcast
+        ],
+    )
 }
 
 /// Opens the window.
 pub fn run() {
-    setup(tauri::Builder::default()).run(tauri::generate_context!()).expect("the custodian's window could not start");
+    setup(tauri::Builder::default()).run(tauri::generate_context!()).expect("the kit's window could not start");
 }

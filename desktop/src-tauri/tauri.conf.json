@@ -1,8 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "BTC Migration Kit",
-  "version": "0.1.0",
-  "identifier": "com.btcmigrationkit.custody",
+  "identifier": "com.btcmigrationkit.kit",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,7 +9,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "BTC Migration Kit: custody",
+        "title": "BTC Migration Kit",
         "width": 1280,
         "height": 820,
         "minWidth": 1100,
@@ -22,9 +21,36 @@
     }
   },
   "bundle": {
-    "active": false,
+    "active": true,
+    "targets": [
+      "dmg",
+      "nsis",
+      "appimage",
+      "deb"
+    ],
     "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "category": "Finance",
+    "shortDescription": "Move bitcoin away from addresses whose key is visible on chain",
+    "longDescription": "BTC Migration Kit: reads a wallet's public descriptors, reports each output's exposure under BIP 362, plans the move to a new address of the same wallet, writes the unsigned transaction for the person's signer, checks what the signer returns, sends it and checks the arrival. Holds no key.",
+    "copyright": "The btc-migration-kit contributors, MIT or Apache-2.0",
+    "publisher": "The btc-migration-kit contributors",
+    "homepage": "https://btcmigrationkit.com",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
   }
 }

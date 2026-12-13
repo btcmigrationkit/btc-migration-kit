@@ -3,7 +3,10 @@
 This guide takes you from a report of `bmk scan` (see [GUIDE.md](GUIDE.md)) to outputs moved to
 fresh addresses and checked on chain. The kit plans the transactions, writes them unsigned for your
 own signer, checks what the signer returns, and checks the result once confirmed. It never holds a
-key, never signs, and never broadcasts: you sign on your signer and broadcast from your own node.
+key and never signs: you sign on your signer. The command line never broadcasts: you send the
+transaction from your own node, or from the kit's window, which sends it through the server it read
+the chain from once you confirm. The window ([desktop/](../desktop/README.md), "Migrate a wallet")
+takes you through these same steps with nothing to install.
 
 Moving an output to a fresh address puts it behind a key the chain has never shown: until it is
 spent, the chain shows only a hash of that key. What this does not do: the old key stays shown, and
@@ -11,8 +14,11 @@ the fresh address shows its own key the day it is spent.
 
 ## 1. What you need
 
-* The report of your wallet, and the facts file it was read from, with a **complete** history
-  (`bmk-facts full`): a destination can be proven fresh only from the whole chain.
+* The report of your wallet, and the facts file it was read from. A **complete** history
+  (`bmk-facts full`, from your own node) proves a destination fresh on the whole chain. Facts read
+  from a server, such as the public Esplora of mempool.space, hold a partial history: the plan
+  takes them with `--accept-partial-history`, and proves the destination fresh by that server's
+  index (see below).
 * A destination: a ranged descriptor of your wallet that hides its key behind a hash (`wpkh`,
   `sh(wpkh)`, `wsh`, `sh(wsh)` or `pkh`), scanned in the same report so that the facts cover its
   window. `tr()` is refused: a Taproot output shows its key as soon as it is paid.
@@ -40,6 +46,40 @@ of the signed weight, and no transaction pays more than `--max-fee`.
 
 With BIP 329 labels (`--labels labels.jsonl`), a transaction that spends outputs of several labels
 links them: the plan warns, and `--per-cluster` makes one transaction per label instead.
+
+### Without a node: a server's index (`--accept-partial-history`)
+
+Read the facts from a server, give each descriptor on its own (the destination too), and accept
+its index:
+
+```
+bmk-facts esplora --esplora https://mempool.space/api --network bitcoin --allow-remote \
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --out facts.json
+bmk scan --network bitcoin --facts facts.json \
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --out report.json
+bmk plan --report report.json --facts facts.json --network bitcoin \
+  --descriptor 'tr([fp/86h/0h/0h]xpub.../0/*)' \
+  --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 4 --max-fee 20000 \
+  --accept-partial-history --out plan.json
+```
+
+The server sees the addresses of the wallet and can link them (`--allow-remote` says you accept
+that). The plan takes its index as proof only when the facts come from a server asked about each
+script and its neighbour scripts (`bmk-facts light`, `esplora` or `wallet`, the neighbours not
+turned off), about exactly the scripts the scan derived (the same descriptors and gap limit, the
+destination a descriptor of its own), and when no extended public key of the destination was
+declared disclosed (`bmk scan --disclosed-xpub`). The destination index is then past every index
+the wallet used and within the addresses the server was asked about, and neither its address, nor
+another form of its key, nor the key itself, appears in a transaction the server listed. The plan
+records it in its context (`"freshness": "server index, partial history, accepted by the user"`,
+under its digest), and `bmk plan` prints it.
+
+The risk you accept: a server can leave a transaction out, and a Merkle proof shows that a
+transaction it lists is in a block, never that none is missing. The destination is new as far as
+that server knows. Without the option, the plan refuses a partial history, and names the option
+when the facts come from such a server.
 
 The plan is a JSON file with its own digest: a changed plan is refused by every later step. Read it
 before going on: the outputs moved, the outputs kept and why, each fee.
@@ -81,6 +121,9 @@ when every input is segwit, its txid is the one the plan fixed before signing. A
 refuses it, and nothing is written.
 
 ## 5. Broadcast from your own node
+
+The kit's window sends the transaction through the server it read the chain from, once you confirm
+it there. From your own node:
 
 ```
 bitcoin-cli testmempoolaccept "[\"$(cat tx.hex)\"]"
