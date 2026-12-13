@@ -2,8 +2,16 @@
 //! an animated UR QR code (`ur:psbt`, and the deprecated `ur:crypto-psbt` many signers still use)
 //! or an animated BBQr QR code. A single short PSBT can also travel as one QR code of base64 text.
 //!
-//! The transport only carries bytes: it checks the PSBT magic and the size, never the content.
-//! Reading and checking a PSBT is the job of the PSBT crate.
+//! The signer's answer comes back the same ways, as a PSBT or, from a signer that completed the
+//! signatures, as the transaction it finalized: Coldcard shows it as one QR code of hex or as a BBQr
+//! code of type `T` and writes it to `-final.txn` in hex, Passport writes the same file, Sparrow
+//! shows it as `ur:bytes` or a BBQr code of type `T` and saves it in hex ([`read_answer`],
+//! [`UrDecoder::for_answers`], [`BbqrDecoder::for_answers`]).
+//!
+//! The transport only carries bytes: it checks the PSBT magic and the size, never the content; a
+//! transaction, which has no magic, is held to [`MAX_TX_BYTES`] and must decode as one whole
+//! transaction. Reading and checking a PSBT is the job of the PSBT crate, and holding an answer to
+//! the plan the job of the finalization.
 //!
 //! Every decoder is bounded before it allocates. A UR frame announces how many fragments the
 //! message has, and the fountain decoder sizes its tables by that number: a single frame that
@@ -19,7 +27,7 @@ mod ur_qr;
 
 pub use bbqr_qr::{bbqr_encode, BbqrDecoder, BbqrEncoding};
 pub use error::TransportError;
-pub use text::{read_psbt, single_qr_text, to_base64, PSBT_MAGIC, SINGLE_QR_MAX_CHARS};
+pub use text::{read_answer, read_psbt, single_qr_text, to_base64, PSBT_MAGIC, SINGLE_QR_MAX_CHARS};
 pub use ur_qr::{ur_encode, UrDecoder, UrType, UR_MAX_PARTS};
 
 /// The largest PSBT the kit accepts from any transport: 4 MB. A PSBT of a migration carries, for
@@ -27,6 +35,22 @@ pub use ur_qr::{ur_encode, UrDecoder, UrType, UR_MAX_PARTS};
 /// segwit v0 input); a standard transaction weighs at most 400,000 weight units, so this leaves
 /// room for about ten of the largest ones, and far more of the usual ones.
 pub const MAX_PSBT_BYTES: usize = 4_000_000;
+
+/// The largest transaction the kit accepts as a signer's answer: 4,000,000 bytes, more than any
+/// transaction can be. A block weighs at most 4,000,000 weight units, and each byte of a
+/// transaction weighs at least one.
+pub const MAX_TX_BYTES: usize = 4_000_000;
+
+/// A signer's answer, as a transport carries it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// A PSBT, signed, finalized or not: its bytes, the magic and the size checked.
+    Psbt(Vec<u8>),
+    /// The transaction a signer finalized once its signatures were complete: its bytes, one whole
+    /// transaction in the consensus encoding, the size checked. Nothing of it is trusted yet:
+    /// holding it to the plan is the finalization's job.
+    Transaction(Vec<u8>),
+}
 
 /// Where a decoder stands after a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

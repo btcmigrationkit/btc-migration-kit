@@ -3,9 +3,13 @@
 //! The Blockchain Commons registry names the type `psbt` (tag 40310) and deprecates
 //! `crypto-psbt` (tag 310), which it recommends reading but no longer writing. Many signers in
 //! service still write and read only `crypto-psbt`: both are read here, and the writer chooses.
+//!
+//! A signer's answer may also come as `ur:bytes` (BCR-2020-006, one CBOR byte string): Sparrow
+//! shows a finalized transaction that way by default. [`UrDecoder::for_answers`] reads it, a PSBT
+//! by its magic, else a transaction.
 
-use crate::text::checked;
-use crate::{Progress, TransportError};
+use crate::text::{checked, checked_answer};
+use crate::{Answer, Progress, TransportError};
 
 /// The most fragments a UR frame may announce. At the default 120-byte fragments that is a
 /// message of 1.2 MB, far more than a camera reads in practice.
@@ -114,11 +118,23 @@ pub fn ur_encode(
         .collect()
 }
 
-/// `(type, announced fragment count)` of a frame, or `(type, None)` for a single-part UR.
-fn frame_header(frame: &str) -> Result<(UrType, Option<usize>), TransportError> {
+/// The type of a frame: a PSBT's, or `bytes` for a signer's answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Psbt(UrType),
+    Bytes,
+}
+
+/// `(type, announced fragment count)` of a frame, or `(type, None)` for a single-part UR; `bytes`
+/// is a type only for a signer's answer.
+fn frame_header(frame: &str, answers: bool) -> Result<(Kind, Option<usize>), TransportError> {
     let rest = frame.strip_prefix("ur:").ok_or_else(|| TransportError::Ur("not a UR".to_string()))?;
     let mut fields = rest.splitn(3, '/');
-    let ur_type = UrType::parse(fields.next().unwrap_or_default())?;
+    let ur_type = match (fields.next().unwrap_or_default(), answers) {
+        ("bytes", true) => Kind::Bytes,
+        (name, true) => Kind::Psbt(UrType::parse(name).map_err(|_| TransportError::UrAnswerType(name.to_string()))?),
+        (name, false) => Kind::Psbt(UrType::parse(name)?),
+    };
     let second = fields.next().ok_or_else(|| TransportError::Ur("no payload".to_string()))?;
     if fields.next().is_none() {
         return Ok((ur_type, None));
@@ -139,21 +155,28 @@ fn frame_header(frame: &str) -> Result<(UrType, Option<usize>), TransportError> 
 #[derive(Default)]
 pub struct UrDecoder {
     decoder: ur::Decoder,
-    first: Option<(UrType, Option<usize>)>,
+    answers: bool,
+    first: Option<(Kind, Option<usize>)>,
     received: usize,
     single: Option<Vec<u8>>,
 }
 
 impl UrDecoder {
-    /// A decoder that has read nothing.
+    /// A decoder that has read nothing, and reads a PSBT only (`ur:psbt`, `ur:crypto-psbt`).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A decoder of a signer's answer, that has read nothing: a PSBT, or `ur:bytes` holding a PSBT
+    /// or the transaction the signer finalized, read by [`Self::answer`].
+    pub fn for_answers() -> Self {
+        Self { answers: true, ..Self::default() }
     }
 
     /// Reads one frame, as a QR reader gives it (either case, surrounding white space ignored).
     pub fn receive(&mut self, frame: &str) -> Result<Progress, TransportError> {
         let frame = frame.trim().to_ascii_lowercase();
-        let header = frame_header(&frame)?;
+        let header = frame_header(&frame, self.answers)?;
         match self.first {
             None => self.first = Some(header),
             Some(first) if first != header => return Err(TransportError::UrMixedFrames),
@@ -177,13 +200,16 @@ impl UrDecoder {
         }
     }
 
-    /// The UR type of the frames read, once one is read.
+    /// The UR type of the frames read, once one is read; `None` for `ur:bytes`.
     pub fn ur_type(&self) -> Option<UrType> {
-        self.first.map(|(t, _)| t)
+        match self.first {
+            Some((Kind::Psbt(t), _)) => Some(t),
+            _ => None,
+        }
     }
 
-    /// The PSBT, once every fragment is known; `None` before.
-    pub fn message(&self) -> Result<Option<Vec<u8>>, TransportError> {
+    /// The bytes the frames carry, once every fragment is known; `None` before.
+    fn payload(&self) -> Result<Option<Vec<u8>>, TransportError> {
         let cbor = match &self.single {
             Some(payload) => payload.clone(),
             None => match self.decoder.message().map_err(|e| TransportError::Ur(e.to_string()))? {
@@ -191,7 +217,22 @@ impl UrDecoder {
                 None => return Ok(None),
             },
         };
-        checked(cbor_unwrap_bytes(&cbor)?).map(Some)
+        cbor_unwrap_bytes(&cbor).map(Some)
+    }
+
+    /// The PSBT, once every fragment is known; `None` before.
+    pub fn message(&self) -> Result<Option<Vec<u8>>, TransportError> {
+        self.payload()?.map(checked).transpose()
+    }
+
+    /// The signer's answer, once every fragment is known; `None` before. The bytes of `ur:bytes`
+    /// are a PSBT by its magic, else a transaction.
+    pub fn answer(&self) -> Result<Option<Answer>, TransportError> {
+        let Some(bytes) = self.payload()? else { return Ok(None) };
+        match self.first {
+            Some((Kind::Bytes, _)) => checked_answer(bytes).map(Some),
+            _ => checked(bytes).map(|psbt| Some(Answer::Psbt(psbt))),
+        }
     }
 }
 

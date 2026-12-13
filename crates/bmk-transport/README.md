@@ -8,6 +8,12 @@ transport checks a PSBT's magic and size only; reading it is the job of
 [`bmk-psbt`](https://crates.io/crates/bmk-psbt). No I/O. Part of
 [btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit).
 
+A signer's answer comes back the same ways, as a PSBT or as the transaction the signer finalized once
+its signatures were complete, as a Coldcard gives it: hex or binary (`read_answer`), a BBQr code of
+type `T` (`BbqrDecoder::for_answers`), `ur:bytes` (`UrDecoder::for_answers`). A transaction is held
+to 4,000,000 bytes and must decode as one whole transaction; holding it to the plan is the job of
+[`bmk-finalize`](https://crates.io/crates/bmk-finalize).
+
 ## Example
 
 <!-- snippet: crates/bmk-transport/examples/qr_parts.rs -->
