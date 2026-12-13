@@ -30,7 +30,7 @@ import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
 import { SERVERS, serverOrigins } from './model.js';
 import { checkCensus, loadCensus, renderCensus } from './census.mjs';
-import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
+import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
 export const KIT_DIR = join(WEB_DIR, '..');
@@ -458,7 +458,9 @@ export function renderDownload(lang, template, census = loadCensus()) {
     .join('');
   // Each picture opens at its full size, a file of the site.
   const shots = SHOTS.map((s) => `<figure><a class="shot" href="${v.root}shots/${s.file}"><img src="${v.root}shots/${s.file}" width="${s.width}" height="${s.height}" alt="${escapeHtml(d[s.caption])}" loading="lazy" decoding="async"></a><figcaption>${escapeHtml(d[s.caption])}</figcaption></figure>`).join('');
-  const list = (tag, keys, icon) => `<${tag}>${keys.map((k) => `<li>${icon ? iconSvg(icon, 16) : ''}<span>${escapeHtml(d[k])}</span></li>`).join('')}</${tag}>`;
+  // {guide} in a text is the link to the guide's page on where a wallet shows its public data.
+  const guide = out(GUIDE_PUBLIC_DATA, escapeHtml(d.person_1_guide));
+  const list = (tag, keys, icon) => `<${tag}>${keys.map((k) => `<li>${icon ? iconSvg(icon, 16) : ''}<span>${escapeHtml(d[k]).replace('{guide}', guide)}</span></li>`).join('')}</${tag}>`;
   const cmds = verifyCommands();
   const programs = PROGRAMS.map((p) => `<li><code>${p}</code><span>${escapeHtml(d[`cli_${p === 'bmk' ? 'bmk' : p.slice(4)}`])}</span></li>`).join('');
   const archives = cliFiles()

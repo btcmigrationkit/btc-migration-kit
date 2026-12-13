@@ -51,9 +51,11 @@ addresses can be checked, not moved.
 ## Why are some outputs kept?
 
 It depends on where the chain was read. Read through a public server, the normal path, outputs whose
-key the chain has not shown read **Not known** (`UNDETERMINED`), and the plan moves them too: a
-server sees only part of the history, so it cannot vouch that their key was never shown, and BIP 362
-then says to move them. Read from your own node in its `full` mode, which checks the complete
+key the chain has not shown read **Not known** (`UNDETERMINED`): a server sees only part of the
+history, so it cannot vouch that their key was never shown, and the coins a migration just moved read
+so too. The app keeps them where they are unless you tick **Also move the Not known outputs**, and
+moves the outputs whose key the chain shows; on the command line, `bmk plan` moves them too, as the
+action of BIP 362 says. Read from your own node in its `full` mode, which checks the complete
 history, the same outputs read **Visible when spent** (`EXPOSED_ON_SPEND`) and stay where they are:
 nothing to do until you spend them. Outputs of 10,000 sats or less stay too, unless you ask for them:
 they may carry an inscription or a rune, which a move could spoil (10,000 sats is the postage ord gave

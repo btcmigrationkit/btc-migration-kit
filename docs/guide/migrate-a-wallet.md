@@ -12,7 +12,9 @@ address of the same wallet for a fee of 199 sats, in transaction
 [f80b3322...5bb66e](https://mempool.space/testnet4/tx/f80b3322f89f07cc71aaa668ebe5e1249a75e98535933451b69cd2dde45bb66e),
 confirmed in block 166,254. The chain was read through mempool.space; the signer was an offline
 Bitcoin Core wallet, which connects to nothing. Where a picture shows a refusal, it comes from the app's own
-test walk, on test data.
+test walk, on test data; so do the pictures of the report and of the check after, drawn again
+once the app took the site's names for the levels (a regtest wallet of the kit's test vectors).
+The other testnet4 pictures show the words of version 0.1.1 on some buttons and banners.
 
 ## Before you start
 
@@ -41,8 +43,9 @@ checks what it signed against the plan.*
 ## 1. Wallet
 
 Choose the network, then paste the wallet's public data, or open a file your wallet wrote (where your
-wallet shows it: [Where do I find my descriptor or xpub?](find-your-public-data.md)). **Read the
-wallet** reads it on this computer: nothing is sent anywhere. The app lists each descriptor it read,
+wallet shows it: [Where do I find my descriptor or xpub?](find-your-public-data.md), whose ways the
+app repeats under the field, in **Where do I find it?**). **Read the wallet** reads it on this
+computer: nothing is sent anywhere. The app lists each descriptor it read,
 and which of them can receive the migrated coins: an address that commits to its key by a hash
 (`wpkh`, `sh(wpkh)`, `wsh`, `pkh`), never a Taproot one, which shows its key as soon as it is paid.
 
@@ -50,6 +53,13 @@ and which of them can receive the migrated coins: an address that commits to its
 
 *The testnet4 wallet: a Taproot descriptor, which held the coins, and a SegWit (`wpkh`) one of the
 same wallet, which can receive them.*
+
+A list of addresses, or a wallet whose descriptors cannot receive (Taproot only), is read and can be
+checked, but the app says at once that it cannot be migrated, and what to add: your `xpub` or `zpub`
+with its origin, or your descriptors.
+
+A key or an address of another network than the one chosen is refused with the network to choose (a
+`tpub` with Bitcoin chosen, a `bcrt1q...` address with Testnet4).
 
 An extended public key pasted alone, without its origin (a `zpub` copied from a wallet's screen), is
 refused too, with what to paste instead: your signer finds its keys by the master fingerprint and the
@@ -120,18 +130,37 @@ The levels are those of the site: **Key already visible** (`EXPOSED_AT_REST`), *
 the command line write. Read through a server, the history is partial, and the report says so. It can
 be saved as JSON and as PDF.
 
-![The Report step: 82,000 sats exposed at rest](images/migrate/testnet4-05-report.png)
+Read through a public server, an output whose key was never seen reads **Not known**, even right
+after a migration: that is expected, and the report says so. The app moves the outputs whose key is
+visible; the **Not known** ones read **Optional** and stay where they are, unless you tick **Also move
+the Not known outputs**, on this step or the next. Each move costs a fee, and a server will answer
+**Not known** for them again.
 
-*The output held on a Taproot address: its key is on the chain, so it is Key already visible
-(`EXPOSED_AT_REST`), to migrate.*
+![The Report step: 50,800 sats whose key is visible, 50,000 visible when spent](images/migrate/migrate-07-report.png)
+
+*The test walk's wallet, read from a complete history: three outputs whose key the chain shows are
+Key already visible (`EXPOSED_AT_REST`), to move, the one of 800 sats kept for its size; one output
+is Visible when spent (`EXPOSED_ON_SPEND`), nothing to do now. On testnet4, the output held on a
+Taproot address was Key already visible, to migrate, for the same reason: its key is on the chain.*
 
 ## 4. Plan
 
-Where the coins go: a fresh address of your own wallet, at the fee rate you set, and never more than
-the most you allow for one transaction. The app proposes a receive address of the script type that
+Where the coins go: a fresh address of your own wallet, at the fee rate you choose, and never more
+than the most you allow for one transaction. The app proposes a receive address of the script type that
 holds most of your coins, so that your wallet sees them where it looks; choose another descriptor
 that can receive if you prefer. The plan moves what the report says to move, every output of
-one address together, and lists what it keeps, and why.
+one address together, and lists what it keeps, and why, with what would move it.
+
+The fee rate: with the chain, the app reads the server's fee estimates (Esplora's `/fee-estimates`,
+or Electrum's `blockchain.estimatefee`), and offers three speeds, **Slow** (about a day), **Normal**
+(about an hour) and **Fast** (the next blocks), each with its rate in sat/vB. **Normal** is chosen
+first; you can type another rate, and the app says when it is below the slow estimate or more than
+twice the fast one. An estimate is the server's guess, not a promise. Without one (a facts file, a
+regtest server), type the rate your wallet proposes for a transaction that can wait a few hours.
+
+One transaction links every address it spends: anyone can see that they belong together. When a
+transaction of the plan spends several addresses, the plan says so; **One transaction per BIP 329
+label**, with your wallet's labels, keeps groups apart.
 
 The app checks that the new address is fresh by the server's index: the server was asked about every
 address of the wallet and the other forms of their keys, and the plan takes an address past every one
@@ -146,8 +175,11 @@ file of the complete history, it is checked against the whole chain.
 
 ## 5. Sign
 
-The unsigned transaction (a PSBT), for the signer you choose: a file to save and carry to it, and for
-a signer that reads QR codes, an animated code to show it. Then the signer's answer: paste its text
+The unsigned transaction (a PSBT), for the signer you choose: **Prepare the transaction for your
+signer** writes a file to save and carry to it, and for a signer that reads QR codes, an animated
+code to show it. Beside the code, the app shows what your signer must show: each amount and new
+address in full, and the fee. Compare them on the signer's screen before it signs; if it shows another
+address, stop. Then the signer's answer: paste its text
 or the parts of its code, or open the file it wrote. A Coldcard, once it has signed, gives back the
 signed transaction rather than a PSBT: open its `-final.txn`, or paste the hex of its QR code.
 
@@ -182,16 +214,29 @@ called back. You can also save it, and send it some other way.
 
 *Sent: the transaction id, and the next step.*
 
+If the transaction waits too long for a block, **Raise the fee**, on this step or the next, makes the
+plan again from the same chain data at a higher rate: the same coins, to the same new address. Sign
+and send it as before: the new transaction replaces the one waiting, as every transaction of a plan
+allows (replace-by-fee, BIP 125). If the first one confirms before its replacement, the check after
+says that the migration is complete with it.
+
 ## 7. After
 
 Once the transaction is confirmed, read the chain again from the same server: the coins arrived at
 the new address, the old outputs are spent, nothing else moved, and the levels before and after.
 
-![The After step: the migration is complete](images/migrate/testnet4-13-after.png)
+The app calls the migration complete once the coins have 6 confirmations, as the command line does
+(`bmk after`): for a while a block can be replaced by another, rarely beyond a few, so a migration
+called complete after one confirmation could still be undone. Until then the arrival shows how many it
+has, such as 2 of 6. You can ask for fewer: faster, not as sure.
 
-*Complete: 81,801 sats arrived with one confirmation, the old output is spent. The new output reads
-Not known (`UNDETERMINED`), as every output does from a server's partial history; its key is not on
-the chain.*
+![The After step: the migration is complete](images/migrate/migrate-13-after.png)
+
+*The test walk's check after: 49,645 sats arrived with 6 confirmations, the old outputs are spent,
+the kept ones did not move. Read from a complete history, the new output is Visible when spent
+(`EXPOSED_ON_SPEND`). The testnet4 migration was read through mempool.space: there its new output
+read Not known (`UNDETERMINED`), as every output does from a server's partial history, and the
+app says why; its key is not on the chain.*
 
 The output that showed its key is gone; its coins wait at a fresh address, behind a key the chain has
 never shown. The old key stays shown, and the new one will show the day that output is spent.

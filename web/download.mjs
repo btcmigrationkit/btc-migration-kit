@@ -17,6 +17,8 @@ export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
 export const DOCS = 'https://docs.btcmigrationkit.com';
 export const DOCS_ON_GITHUB = `${REPO}/tree/main/docs`;
 export const GUIDE_INSTALL = `${REPO}/blob/main/docs/GUIDE.md#1-install`;
+/** The guide's page on where each wallet shows its descriptor or its xpub with its origin. */
+export const GUIDE_PUBLIC_DATA = `${REPO}/blob/main/docs/guide/find-your-public-data.md`;
 /** The release the page offers: the first with files to download, not signed yet. */
 export const RELEASE = { version: '0.1.1', date: '2026-12-13' };
 export const LATEST = `${REPO}/releases/latest`;

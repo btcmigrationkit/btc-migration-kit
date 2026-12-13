@@ -44,7 +44,7 @@ import { LANGUAGES, RTL, check, load, loadLearn } from './i18n/check.mjs';
 import { LEVELS, labelOf, loadCensus, renderCensus } from './census.mjs';
 import { ARTICLES, checkLearn, knownTarget, parseBody } from './learn.mjs';
 import { WEB_DIR, downloadPath, renderArticle, renderDownload, resolveTarget } from './build.mjs';
-import { macosCommands } from './download.mjs';
+import { GUIDE_PUBLIC_DATA, macosCommands } from './download.mjs';
 import { SPACES } from '../scripts/publish-docs.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -176,7 +176,8 @@ test('PASSING: the download page shows the English tag, the macOS command and th
     assert.ok(mac && mac[1] === d.launch_macos, `${lang}: the macOS card`);
     assert.deepEqual([...mac[2].matchAll(/<span class="cmd">(.*?)<\/span>/g)].map((m) => m[1]), macosCommands(), lang);
     assert.ok(page.includes(d.custody_1) && d.custody_1.includes('bmk-custody'), `${lang}: custody_1`);
-    assert.ok(page.includes(d.person_1), `${lang}: person_1`);
+    // What to give: the descriptor, or the xpub/zpub with its origin, and the guide's page linked.
+    assert.ok(page.includes(d.person_1.replace('{guide}', `<a class="how-link" href="${GUIDE_PUBLIC_DATA}">${d.person_1_guide}</a>`)), `${lang}: person_1`);
   }
 });
 
@@ -290,10 +291,11 @@ test('INVERSE: the guide names each level as the site does, its code beside it, 
       }
     }
   }
-  // Read through a server, the questions move what the levels page says the plan moves.
+  // Read through a server, the questions keep what the levels page says the app keeps: the Not known
+  // outputs, unless the person ticks the box (lot fix-window; the plan moved them before).
   const kept = doc('guide/questions.md').split('## Why are some outputs kept?')[1].split('\n## ')[0].replace(/\s+/g, ' ');
-  assert.match(kept, /public server[\s\S]*\*\*Not known\*\* \(`UNDETERMINED`\), and the plan moves them too/);
-  assert.match(levels, /stays \*\*Not known\*\* \(`UNDETERMINED`\), and the plan moves it too/);
+  assert.match(kept, /public server[\s\S]*\*\*Not known\*\* \(`UNDETERMINED`\)[\s\S]*keeps them where they are unless you tick \*\*Also move the Not known outputs\*\*/);
+  assert.match(levels, /stays \*\*Not known\*\* \(`UNDETERMINED`\), and the app keeps it where it is unless you tick \*\*Also move the Not known outputs\*\*/);
 });
 
 test('INVERSE: the download page and the install guide give the same command for the "damaged" message', () => {

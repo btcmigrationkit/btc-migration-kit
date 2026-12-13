@@ -12,7 +12,7 @@ BIP 362, given beside each name.
 | --- | --- | --- | --- | --- |
 | **Key already visible** | `EXPOSED_AT_REST` | the chain shows a public key this output depends on, or its script, or a spend of the same script | `MIGRATE` | move it |
 | **Visible when spent** | `EXPOSED_ON_SPEND` | a complete history was checked up to the tip: no exposure found on chain; the key will show when the output is spent | `SWEEP_WHEN_SPENDING` | nothing now; when you spend it, spend every output of its address together, the change to a fresh address |
-| **Not known** | `UNDETERMINED` | the facts establish no other level: a partial history, an unknown type, an invalid key | `MIGRATE` | move it |
+| **Not known** | `UNDETERMINED` | the facts establish no other level: a partial history, an unknown type, an invalid key | `MIGRATE` | move it; read through a public server, the app keeps it unless you ask (below) |
 | reserved, never given | `NOT_EXPOSED` | reserved by BIP 362 for output types no current type qualifies for | `NONE` | never given |
 
 ## Why most outputs read Not known with a public server
@@ -21,11 +21,14 @@ BIP 362, given beside each name.
 of the output. A public server lists the transactions of the addresses it is asked about, and the kit
 checks each one against its block header, but a server can leave a transaction out, and an address
 index does not see a key published in another kind of script. So, read through a server, an output
-with no evidence against it stays **Not known** (`UNDETERMINED`), and the plan moves it too: moving it
-costs a fee, and puts it behind a key the chain has never shown.
+with no evidence against it stays **Not known** (`UNDETERMINED`), and the app keeps it where it is
+unless you tick **Also move the Not known outputs**: the app moves the outputs whose key the chain
+shows, **Key already visible** (`EXPOSED_AT_REST`), and the rest is your choice. Moving a Not known
+output costs a fee and links its address to the others on the chain, for nothing a server can show.
+On the command line, `bmk plan` follows the action of BIP 362 and moves the Not known outputs too.
 
 The same holds after the move: read through a server, the new address answers **Not known**. That is
-the expected answer, not a failed move.
+the expected answer, not a failed move, and the app does not offer to move those coins again.
 
 Only the `full` mode of `bmk-facts`, which reads every block from a Bitcoin Core node of your own,
 gives a complete history, and so **Visible when spent** (`EXPOSED_ON_SPEND`).
