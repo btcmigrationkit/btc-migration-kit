@@ -1,7 +1,17 @@
 //! A plan held to a policy (E1), before its PSBTs are written and before its transactions are
 //! broadcast. Every check is reported, held or not; the plan passes only when all hold.
+//!
+//! The limits are read from what the plan states (its context's destination, each transaction's
+//! inputs, outputs and fee), and one check holds those statements to the transactions themselves:
+//! a plan whose unsigned transaction pays another script than its destination, or spends or pays
+//! other amounts than it lists, is refused, digest or not.
 
+use std::str::FromStr as _;
+
+use bitcoin::consensus::encode::deserialize_hex;
 use bitcoin::hex::{DisplayHex, FromHex};
+use bitcoin::Transaction;
+use miniscript::{Descriptor, DescriptorPublicKey};
 use serde_json::{json, Value};
 
 use crate::approval::{quorum, Approval, Quorum, Subject};
@@ -100,6 +110,16 @@ pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) 
         format!("{batch} sats, at most {}", policy.limits.max_sats_per_batch),
     );
 
+    let stated = transactions_as_stated(plan, destination);
+    add(
+        TRANSACTIONS_AS_STATED,
+        stated.is_ok(),
+        match &stated {
+            Ok(n) => format!("{n} transactions, each paying the destination at the indexes the plan lists"),
+            Err(e) => e.clone(),
+        },
+    );
+
     let windows = &policy.limits.windows;
     add(
         "the time is within the policy's hours",
@@ -110,6 +130,63 @@ pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) 
     let policy_quorum = quorum(&Subject::Policy(policy.digest), approvals, &policy.approvers, policy.policy_quorum);
     let plan_quorum = quorum(&Subject::Plan(digest), approvals, &policy.approvers, policy.plan_quorum);
     Ok(Evaluation { checks, policy_quorum, plan_quorum, plan_digest: digest.to_lower_hex_string() })
+}
+
+/// The name of the check that holds a plan's statements to its transactions.
+pub const TRANSACTIONS_AS_STATED: &str = "the transactions are the ones the plan states, paying its destination";
+
+/// Holds each transaction of `plan` to what the plan states of it: its inputs are the outpoints the
+/// plan lists, in order; each output pays `destination` at the index the plan lists, with the script
+/// and amount the plan lists; its fee is the sum of the inputs' stated values less its outputs. The
+/// number of transactions, or the first difference found.
+fn transactions_as_stated(plan: &Value, destination: &str) -> Result<usize, String> {
+    let d = Descriptor::<DescriptorPublicKey>::from_str(destination)
+        .map_err(|_| "the plan's destination is not a descriptor".to_string())?;
+    let txs = plan["transactions"].as_array().ok_or("the plan lists no transactions")?;
+    for (n, t) in txs.iter().enumerate() {
+        let at = |what: &str| format!("transaction {n}: {what}");
+        let tx: Transaction = deserialize_hex(t["unsigned_tx"].as_str().unwrap_or_default())
+            .map_err(|_| at("its unsigned transaction does not decode"))?;
+        let inputs = t["inputs"].as_array().ok_or_else(|| at("it lists no inputs"))?;
+        if inputs.len() != tx.input.len() {
+            return Err(at("it spends other outputs than it lists"));
+        }
+        let mut sum_in: u64 = 0;
+        for (listed, txin) in inputs.iter().zip(&tx.input) {
+            if listed["outpoint"].as_str() != Some(txin.previous_output.to_string().as_str()) {
+                return Err(at("it spends other outputs than it lists"));
+            }
+            let value = listed["value_sats"].as_u64().ok_or_else(|| at("an input without its value"))?;
+            sum_in = sum_in.checked_add(value).ok_or_else(|| at("its inputs' values overflow"))?;
+        }
+        let outputs = t["outputs"].as_array().ok_or_else(|| at("it lists no outputs"))?;
+        if outputs.len() != tx.output.len() {
+            return Err(at("it pays other outputs than it lists"));
+        }
+        for (o, (listed, out)) in outputs.iter().zip(&tx.output).enumerate() {
+            let index = listed["index"]
+                .as_u64()
+                .and_then(|i| u32::try_from(i).ok())
+                .ok_or_else(|| at("an output without its destination index"))?;
+            let script = d
+                .at_derivation_index(index)
+                .map_err(|_| at("a destination index that cannot be derived"))?
+                .script_pubkey();
+            if out.script_pubkey != script {
+                return Err(format!("transaction {n}, output {o}: it does not pay the destination at index {index}"));
+            }
+            if listed["script_pubkey"].as_str() != Some(script.to_hex_string().as_str())
+                || listed["value_sats"].as_u64() != Some(out.value.to_sat())
+            {
+                return Err(format!("transaction {n}, output {o}: it is not the output the plan lists"));
+            }
+        }
+        let sum_out = tx.output.iter().try_fold(0u64, |a, o| a.checked_add(o.value.to_sat()));
+        if sum_out.and_then(|s| sum_in.checked_sub(s)) != t["fee_sats"].as_u64() {
+            return Err(at("its fee is not the one the plan states"));
+        }
+    }
+    Ok(txs.len())
 }
 
 /// The audit log's event for an evaluation made at `step` (`check`, `psbt` or `finalize`): the same
