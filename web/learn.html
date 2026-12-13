@@ -25,14 +25,15 @@
 <link rel="apple-touch-icon" href="{{root}}touch-icon.png">
 <link rel="preload" href="{{root}}fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{root}}style.css">
-{{jsonld}}
+{{jsonld}}{{head_more}}
 </head>
-<body class="learn">
+<body class="{{body_class}}">
 <a class="skip" href="#content">{{t:learn.skip}}</a>
 <a class="gh-ribbon" href="{{repo}}" aria-label="{{t:header.github}}"><span>{{icon:github:14}}GitHub</span></a>
 <header class="top">
   <div class="wrap">
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="40" height="40"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
+    {{nav}}
     <details class="langs">
       <summary aria-label="{{t:header.language}}">{{icon:languages:16}} <span class="lang-name">{{t:lang_name}}</span><span class="lang-code">{{lang_code}}</span></summary>
       <ul>{{langs_menu}}</ul>
@@ -49,6 +50,7 @@
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="26" height="26"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
     <span>{{t:footer.line}}</span>
     <a class="foot-learn" href="{{hub}}">{{t:learn.nav}}</a>
+    <a class="foot-dl" href="{{download}}">{{t:download.nav}}</a>
     <a class="foot-repo" href="{{repo}}">{{icon:github:14}} {{t:header.github}}</a>
   </div>
 </footer>

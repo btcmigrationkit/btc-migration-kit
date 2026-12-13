@@ -103,6 +103,23 @@ h1, h2, h3 { text-wrap: balance; }
 .wordmark { font-size: 19px; font-weight: 850; letter-spacing: -0.04em; color: #fff; white-space: nowrap; }
 .wordmark span { color: var(--orange); }
 .langs { position: relative; }
+/* The menu of every page: the articles and the download page, beside the language button; on a narrow
+   screen, a row of its own under the logo (beside it, the header would not hold on one line). */
+.top-nav { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+.top-nav a { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; font-size: 14.5px; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.top-nav a:hover { color: var(--ink); background: var(--raised); }
+.top-nav a[aria-current='page'] { color: var(--orange-soft); }
+.top-nav .nav-dl { color: var(--orange-soft); border: 1px solid rgba(247, 147, 26, 0.4); }
+.top-nav .nav-dl:hover { border-color: var(--orange); }
+.top-nav .nav-dl[aria-current='page'] { background: rgba(247, 147, 26, 0.14); }
+/* A grid, not a wrapping row: the logo and the language button keep the first row at every width (on
+   a 320 px phone a wrapping row put the button on a line of its own, its menu off the screen). */
+@media (max-width: 900px) {
+  .top .wrap { display: grid; grid-template-columns: auto auto; justify-content: space-between; height: auto; min-height: 62px; padding-top: 10px; padding-bottom: 10px; row-gap: 6px; }
+  .top-nav { grid-column: 1 / -1; grid-row: 2; margin-inline-start: -12px; }
+  .top-nav a { padding: 5px 12px; font-size: 14px; }
+  .top-nav .nav-dl { margin-inline-start: 4px; }
+}
 .langs summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 650; color: var(--muted); }
 .langs summary::-webkit-details-marker { display: none; }
 .langs summary span { white-space: nowrap; }
@@ -358,7 +375,9 @@ h1, h2, h3 { text-wrap: balance; }
 .prose pre .cmd::before { content: '$ '; color: var(--dim); user-select: none; }
 .to-check { display: flex; align-items: center; justify-content: space-between; gap: 22px; margin: 52px 0 0; padding: 24px 26px; border-radius: 20px;
   border: 1px solid rgba(247, 147, 26, 0.32); background: linear-gradient(160deg, rgba(247, 147, 26, 0.12), rgba(247, 147, 26, 0.03)); }
-.to-check h2 { margin: 0 0 4px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.to-check :is(h2, h3) { margin: 0 0 4px; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+/* On the home page, under the steps of the move: the way to the app, for a whole wallet. */
+.to-check.to-app { margin-top: 16px; }
 .to-check p { margin: 0; color: var(--muted); font-size: 15px; }
 .to-check .btn { flex: none; text-decoration: none; }
 .related { margin-top: 56px; }
@@ -375,12 +394,100 @@ h1, h2, h3 { text-wrap: balance; }
 .hub-head { margin: 0 0 34px; }
 .hub-head h1 { margin: 12px 0 14px; }
 .hub-head p { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
-.foot-learn { color: var(--muted); text-decoration: none; }
-.foot-learn:hover { color: var(--ink); }
+.foot-learn, .foot-dl { color: var(--muted); text-decoration: none; }
+.foot-learn:hover, .foot-dl:hover { color: var(--ink); }
 .nf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .nf-list li { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 4px 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 14.5px; }
 .nf-list b { flex-basis: 100%; font-size: 15px; }
 .nf-list span { flex-basis: 100%; color: var(--muted); }
+
+/* The exposure counters (web/census.mjs), on the home page and on the download page: the three levels
+   of the address check, in their colours, the third smaller; under them, the sentence that says the
+   first is a minimum and the second a maximum, then the block, its date and the source. */
+.census { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.72fr); gap: 16px; }
+.tally { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c); min-width: 0; }
+.tally-label { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 750; color: var(--c); }
+.tally .badge { width: 30px; height: 30px; border-radius: 9px; }
+.tally-btc { margin-top: 8px; font-size: 34px; line-height: 1.1; font-weight: 850; letter-spacing: -0.03em; color: var(--ink); overflow-wrap: anywhere; }
+.tally-btc data { font-variant-numeric: tabular-nums; }
+.tally-share { font-size: 15px; font-weight: 700; color: var(--ink); }
+.tally-addr { font-size: 14px; color: var(--muted); }
+.tally-text { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+.tally.lv-unknown .tally-btc, .census.compact .tally-btc { font-size: 26px; }
+:is(.sec, .dl-sec) .census-note { display: flex; gap: 10px; align-items: flex-start; max-width: none; margin: 16px 0 0; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+.census-note .ic { margin-top: 3px; flex: none; color: var(--chain); }
+:is(.sec, .dl-sec) .census-source { max-width: none; margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--dim); }
+.census-source a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.census-source a:hover { color: var(--ink); }
+
+/* The download page: wider than an article, for the three systems side by side and the pictures of
+   the app; its commands read as the learn pages' do. */
+.dl-wrap { max-width: 1080px; }
+.dl-hero { margin: 0 0 8px; max-width: 820px; }
+.dl-hero h1 { font-size: 48px; line-height: 1.06; letter-spacing: -0.04em; font-weight: 850; margin: 12px 0 16px; }
+.dl-lead { font-size: 19px; line-height: 1.6; color: var(--muted); margin: 0 0 20px; }
+.dl-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.dl-tags li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 13.5px; font-weight: 650; color: var(--muted); }
+.dl-tags .ic { color: var(--orange-soft); }
+.dl-sec { margin-top: 56px; }
+.dl-sec > h2 { font-size: 30px; line-height: 1.15; letter-spacing: -0.03em; font-weight: 850; margin: 0 0 18px; }
+.dl-sec > p, .dl-sec .cmd-card p, .dl-sec .first p { font-size: 16.5px; line-height: 1.65; color: #d6dbe7; margin: 0 0 16px; max-width: 820px; }
+.dl-h3 { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; margin: 36px 0 10px; }
+.os-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.os { display: flex; flex-direction: column; gap: 10px; padding: 22px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
+.os.yours { order: -1; border-color: rgba(247, 147, 26, 0.6); background: linear-gradient(180deg, rgba(247, 147, 26, 0.1), rgba(247, 147, 26, 0.02)); }
+.os-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.os-head h3 { margin: 0; font-size: 21px; font-weight: 800; letter-spacing: -0.02em; }
+.yours-tag { font-size: 12px; font-weight: 750; color: var(--orange-ink); background: var(--orange); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.os > p { margin: 0; flex: 1; font-size: 15px; color: var(--muted); }
+.os-files, .archives { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.os-files li, .archives li { display: grid; gap: 5px; min-width: 0; }
+.os-get { text-decoration: none; }
+.os-file { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; color: var(--dim); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; }
+.dl-all { margin: 16px 0 0; }
+/* A link of a whole sentence wraps like one (the home page's links keep to one line). */
+.dl-wrap .how-link { white-space: normal; }
+.dl-wrap .move-note { max-width: none; }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.shots figure { margin: 0; display: grid; gap: 10px; align-content: start; }
+.shots img { display: block; width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line-2); background: var(--panel); }
+.shot { display: block; border-radius: 14px; }
+.shot:hover img { border-color: rgba(247, 147, 26, 0.6); }
+.shots figcaption { font-size: 14px; color: var(--muted); }
+.uses { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.use, .never, .first, .cmd-card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 24px; min-width: 0; }
+.use h3, .never h3, .first h3, .cmd-card h3 { margin: 0 0 6px; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+.use p { margin: 0 0 12px; font-size: 15px; color: var(--muted); }
+.use .in-app { font-size: 13px; color: var(--dim); }
+.use .in-app b { color: var(--orange-soft); font-weight: 750; }
+.use ol, .use ul, .never ul, .need { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.use ol { counter-reset: step; }
+.use li, .never li, .need li { display: flex; gap: 10px; font-size: 15px; line-height: 1.55; color: #d6dbe7; }
+.use ol li::before { counter-increment: step; content: counter(step); flex: none; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center; margin-top: 1px;
+  font-size: 12.5px; font-weight: 800; color: var(--orange-ink); background: var(--orange); }
+.use li .ic, .need li .ic { margin-top: 4px; color: var(--spend); }
+.never { margin-top: 16px; }
+.never li .ic { margin-top: 4px; color: var(--visible); }
+.need { max-width: 820px; }
+.first { margin-top: 18px; border-color: var(--chain-line); background: var(--chain-bg); }
+.first p { color: #fde68a; }
+.cmd-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 18px; }
+.cmd-card { padding: 20px; }
+.cmd-card h3 { margin-bottom: 10px; }
+.cmd-card p:last-child { margin-bottom: 0; }
+.dl-wrap pre { margin: 0 0 14px; padding: 12px 14px; background: var(--night); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; direction: ltr; text-align: left; }
+.dl-wrap pre code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: #e7ebf3; }
+.dl-wrap pre .cmd { display: block; padding-inline-start: 2ch; text-indent: -2ch; }
+.dl-wrap pre .cmd::before { content: '$ '; color: var(--dim); user-select: none; }
+.dl-limit { color: var(--muted) !important; font-size: 15px !important; }
+.programs { list-style: none; margin: 0 0 20px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 16px; }
+.programs li { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 14.5px; color: var(--muted); }
+.programs code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; font-weight: 700; color: var(--orange-soft); direction: ltr; unicode-bidi: isolate; }
+.archives { grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 20px; }
+.archives .btn { text-decoration: none; }
+.doc-links { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.doc-links .btn { text-decoration: none; }
 
 /* Right to left: the address stays left to right, the arrows turn. */
 [dir='rtl'] .flip { transform: scaleX(-1); }
@@ -391,15 +498,14 @@ h1, h2, h3 { text-wrap: balance; }
    letters and crowds Devanagari), their titles get room for marks above and below the line, and no
    line breaks inside a word (Japanese between phrases, Korean between words). */
 html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(h1, h2, h3, b, small, summary, .eyebrow, .summary-n span) { letter-spacing: normal; }
-html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.hero h1, .sec-head h2, .prose h1, .hub-head h1, .prose h2) { line-height: 1.22; }
-html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.prose h1, .hub-head h1, .prose h2, .to-check h2, .related h2) { letter-spacing: normal; }
+html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.hero h1, .sec-head h2, .prose h1, .hub-head h1, .prose h2, .dl-hero h1, .dl-sec > h2) { line-height: 1.22; }
+html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.prose h1, .hub-head h1, .prose h2, .to-check h2, .related h2, .dl-hero h1, .dl-sec > h2) { letter-spacing: normal; }
 html:is(:lang(ja), :lang(zh)) :is(.prose p, .prose li) { line-height: 1.85; }
 html:lang(ja) :is(h1, h2, h3, summary, .learn-card b) { word-break: auto-phrase; }
 html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .wrap { padding: 0 18px; }
-  .top .wrap { height: 62px; }
   .logo img { width: 34px; height: 34px; }
   .wordmark { font-size: 16px; }
   .hero { padding: 22px 0 18px; }
@@ -436,6 +542,14 @@ html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
   .prose p, .prose li { font-size: 16px; }
   .prose pre code { font-size: 12.5px; }
   .learn-cards, #learn .learn-cards, .nf-list { grid-template-columns: 1fr; }
+  .dl-hero h1 { font-size: 32px; }
+  .dl-lead { font-size: 17px; }
+  .dl-sec { margin-top: 44px; }
+  .dl-sec > h2 { font-size: 25px; }
+  .os-list, .shots, .uses, .cmd-cards, .programs, .archives, .census { grid-template-columns: 1fr; }
+  .tally-btc { font-size: 28px; }
+  .os-get, .doc-links .btn, .archives .btn { justify-content: center; }
+  .doc-links { flex-direction: column; }
   .to-check { flex-direction: column; align-items: stretch; padding: 20px; }
   .to-check .btn { justify-content: center; }
 }

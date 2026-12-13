@@ -36,6 +36,7 @@
 <header class="top">
   <div class="wrap">
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="40" height="40"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
+    {{nav}}
     <details class="langs">
       <summary aria-label="{{t:header.language}}">{{icon:languages:16}} <span class="lang-name">{{t:lang_name}}</span><span class="lang-code">{{lang_code}}</span></summary>
       <ul>{{langs_menu}}</ul>
@@ -77,6 +78,12 @@
     </div>
   </section>
 
+  <section class="sec" id="census" aria-labelledby="census-title">
+    <div class="wrap">
+{{census}}
+    </div>
+  </section>
+
   <section class="sec" id="move" aria-labelledby="move-title">
     <div class="wrap">
       <div class="sec-head">
@@ -90,6 +97,7 @@
         <li><span class="how-n">3</span><h3>{{t:move.s3_title}}</h3><p>{{t:move.s3_text}}</p></li>
       </ol>
       <p class="move-note">{{icon:triangle-alert:16}} <span>{{t:move.note}}</span></p>
+      <aside class="to-check to-app"><div><h3>{{t:download.home_title}}</h3><p>{{t:download.home_text}}</p></div><a class="btn btn-primary" href="{{download}}">{{icon:download:17}} {{t:download.home_button}}</a></aside>
     </div>
   </section>
 
@@ -171,7 +179,8 @@
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="26" height="26"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
     <span>{{t:footer.line}}</span>
     <span id="module-version">{{t:footer.follows}} {{bip362}}</span>
-{{learn_foot}}    <a class="foot-repo" href="{{repo}}">{{icon:github:14}} {{t:header.github}}</a>
+{{learn_foot}}    <a class="foot-dl" href="{{download}}">{{t:download.nav}}</a>
+    <a class="foot-repo" href="{{repo}}">{{icon:github:14}} {{t:header.github}}</a>
   </div>
 </footer>
 </body>
