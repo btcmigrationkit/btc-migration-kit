@@ -183,14 +183,15 @@ function repoWith(changes = {}) {
 }
 const PUBLISHED = FILES.filter((f) => /^crates\/[^/]+\/Cargo\.toml$/.test(f)).map((f) => manifestOf(readRepo(f))).filter((m) => m.published).map((m) => m.name);
 
-test('PASSING: nine crates are published, as docs/PUBLISHING.md says, in an order where each comes after the crates it uses; the changelog opens on its Unreleased section', () => {
+test('PASSING: nine crates are published, as docs/PUBLISHING.md says, in an order where each comes after the crates it uses; the changelog opens on its Unreleased section or on the release', () => {
     assert.deepEqual(publishFindings(FILES, readRepo), []);
     assert.equal(PUBLISHED.length, 9);
     const plan = publishingPlan(readRepo('docs/PUBLISHING.md'));
     assert.deepEqual(plan.commands, plan.order);
     assert.equal(plan.order[0], 'bmk-core');
     assert.equal(plan.order.at(-1), 'bmk-ops');
-    assert.match(readRepo('CHANGELOG.md'), /^# Changelog\n\n## Unreleased\n/);
+    // Between releases the changelog opens on Unreleased; on the day of a release, on the release itself.
+    assert.match(readRepo('CHANGELOG.md'), new RegExp(`^# Changelog\n\n## (Unreleased|${VERSION.replaceAll('.', '\\.')} \\(\\d{4}-\\d{2}-\\d{2}\\))\n`));
     assert.deepEqual(brokenRepositoryLinks(readRepo('crates/bmk-ops/README.md')), []);
 });
 

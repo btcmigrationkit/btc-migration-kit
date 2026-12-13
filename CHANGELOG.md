@@ -119,10 +119,6 @@ Release notes: [docs/release-notes-0.1.1.md](docs/release-notes-0.1.1.md).
   confirms it. In the 16 languages, the facts now come from a public server or a node of one's own,
   the transaction goes out through a public server's broadcast page or from a node of one's own, and
   only once the person confirms it.
-* **The branch of 0.1.1 builds its examples and its documentation again.** The example
-  `prepare_migration` of `bmk-ops` (and its two snippets, in docs/INTEGRATING.md and the crate's
-  README) lacked `accept_partial_history`, and a public comment of `bmk-ops` linked to a private
-  item, which `cargo doc` refuses; the reference of `bmk plan` now shows `--accept-partial-history`.
 
 ## 0.1.0 (2026-12-12)
 
