@@ -55,6 +55,10 @@ and Krux (BBQr); Keystone 3 Pro, Passport, Jade, SeedSigner and Sparrow (UR); Co
 Bitcoin Core (a file). For Keystone, Passport, Jade and SeedSigner the QR format is the one their
 makers document; it has not yet been tried on the devices themselves.
 
+Once the signatures are complete, a Coldcard gives back the signed transaction itself rather than a
+PSBT (its QR code, or `-final.txn` on its card), and so can Passport and Sparrow: the app takes it,
+and holds it to the plan like any answer ([what each signer gives back](../MIGRATING.md)).
+
 ## Is the app signed?
 
 Not yet: check the SHA-256 sum of what you download against the release's `SHA256SUMS`

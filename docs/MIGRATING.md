@@ -102,11 +102,33 @@ not yet tried on the devices themselves.
 Sign `tx-N.psbt` on your signer, and bring its answer back: a file, base64, hex, or the UR or BBQr
 parts it shows, one per line, as the signer wrote it: finalized or not. Bitcoin Core, for one,
 finalizes unless asked not to (`walletprocesspsbt` with `finalize=false`); the kit then takes the
-signatures out of the final witness and verifies each one like the others. Then:
+signatures out of the final witness and verifies each one like the others. A signer that completes
+the signatures may give back the transaction itself rather than a PSBT: a Coldcard does, by QR code
+and as `-final.txn` on its card. That is an answer too, in hex or binary, as one QR code of hex, or
+as BBQr parts of type `T` or UR parts of type `bytes`. Then:
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
 ```
+
+What each signer gives back, as its own code shows it (read on 2026-12-13; not yet tried on the
+devices themselves):
+
+| `--signer` | What it gives back | Source |
+| --- | --- | --- |
+| `coldcard-q` | Once the signatures are complete, the transaction: by QR, one code of hex up to 920 bytes, else BBQr parts of type `T`; on microSD, `-final.txn` in hex beside `-signed.psbt`, or `<txid>.txn` alone when it deletes the PSBTs. Short of complete (a first cosigner), the PSBT: one code of hex, or BBQr parts of type `P` | [Coldcard firmware](https://github.com/Coldcard/firmware/blob/182bcbcf5425afc5b2a2e4ca2af40fa75e0b2573/shared/auth.py), `shared/auth.py` (`done_signing`, `_save_to_disk`) and `shared/utils.py` (`HexWriter`) |
+| `coldcard-mk4` | The same files on microSD, and no QR code; by NFC, the transaction in binary | the same, and `shared/nfc.py` (`share_signed_txn`) |
+| `keystone-3-pro` | The signed PSBT, UR `crypto-psbt`, never finalized | [keystone3-firmware](https://github.com/KeystoneHQ/keystone3-firmware/blob/4237f81bccaf325daf3cb682d938aa76869ac14f/rust/rust_c/src/bitcoin/psbt.rs), `rust/rust_c/src/bitcoin/psbt.rs` (`btc_sign_psbt_dynamic`) |
+| `passport` | By QR, the signed PSBT, UR `crypto-psbt`; on microSD, `-signed.psbt` and, once the signatures are complete, `-final.txn` in hex | [passport2 v2.4.0](https://github.com/Foundation-Devices/passport2/tree/v2.4.0/ports/stm32/boards/Passport/modules/flows), `sign_psbt_qr_flow.py` and `sign_psbt_microsd_flow.py` |
+| `jade` | The signed PSBT, UR `crypto-psbt`, never finalized | [Jade 1.0.42](https://github.com/Blockstream/Jade/blob/1.0.42/main/qrmode.c), `main/qrmode.c` (`parse_sign_display_bcur_psbt_qr`) |
+| `seedsigner` | The signed PSBT cut down to its signatures, UR `crypto-psbt`; a Taproot input comes back with its final witness | [SeedSigner 0.8.8](https://github.com/SeedSigner/seedsigner/blob/0.8.8/src/seedsigner/models/psbt_parser.py), `models/psbt_parser.py` (`trim`) and `models/encode_qr.py` |
+| `krux` | The signed PSBT in the form it read (BBQr `P`, UR `crypto-psbt`, base64); on SD, `-signed.psbt` | [Krux v26.11.0](https://github.com/selfcustody/krux/blob/v26.11.0/src/krux/psbt.py), `src/krux/psbt.py` (`sign`, `psbt_qr`) |
+| `sparrow` | Once the signatures are complete, the transaction: by QR, UR `bytes` (its default), BBQr `T` or hex; as a file, `.txn` in hex. Before, the PSBT, UR `crypto-psbt` | [Sparrow 2.5.7](https://github.com/sparrowwallet/sparrow/blob/2.5.7/src/main/java/com/sparrowwallet/sparrow/transaction/HeadersController.java), `HeadersController.java` (`showTransaction`, `saveFinalTransaction`) |
+| `bitcoin-core` | `walletprocesspsbt`: the PSBT, finalized unless `finalize=false`, and from version 26 the transaction's `hex` once complete | [Bitcoin Core 26.0 release notes](https://github.com/bitcoin/bitcoin/blob/master/doc/release-notes/release-notes-26.0.md), `src/wallet/rpc/spend.cpp` |
+
+The kit reads every one of these forms. A transaction is decoded only as one whole transaction of at
+most 4,000,000 bytes; it must be the plan's once its scriptSigs and witnesses are set aside, and only
+its signatures are kept, each verified as below.
 
 Nothing of the answer is kept but its signatures, and each one is verified against a sighash the kit
 computes from the plan; with several cosigners, give one `--answer` each. The transaction is then

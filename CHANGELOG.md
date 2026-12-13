@@ -42,6 +42,29 @@
 
 ### Fixed
 
+* **The answer of the default signer is read.** Once its signatures are complete, a Coldcard gives
+  back the finalized transaction rather than a PSBT: by QR, one code of hex up to 920 bytes, else
+  BBQr parts of type `T`; on microSD, `-final.txn` in hex (its firmware, `shared/auth.py`). The kit
+  refused it ("neither a binary PSBT, nor base64, nor hex"), the transaction it writes itself
+  included, and Coldcard Q is the app's default signer. A signer's answer may now be that
+  transaction, in hex or binary, as BBQr parts of type `T` or as `ur:bytes` (Sparrow's way), in `bmk
+  finalize --answer`, the API's `finalize` and the app, whose answer buttons take a `.txn` and read a
+  binary file as its hex. Nothing of it is trusted: it is decoded only as one whole transaction of at
+  most 4,000,000 bytes, must be the plan's once its scriptSigs and witnesses are set aside (inputs,
+  sequences, outputs, version, lock time), its signatures are taken out and each one verified (a key
+  of the input's descriptor, the sighash recomputed from the plan, type `ALL`, or `DEFAULT` for
+  Taproot), the kit rebuilds the scriptSigs and witnesses from its own PSBT, and the fee is held to
+  the plan and its cap ([THREAT-MODEL.md](THREAT-MODEL.md)). New in the library:
+  `bmk_transport::read_answer`, `Answer`, `MAX_TX_BYTES`, `UrDecoder::for_answers`,
+  `BbqrDecoder::for_answers`, `bmk_finalize::answer_from_transaction`; `UrDecoder::new` and
+  `BbqrDecoder::new` still read a PSBT only. [docs/MIGRATING.md](docs/MIGRATING.md) gives what each
+  of the nine signers gives back, with the source of each fact: Coldcard, Passport on microSD and
+  Sparrow give back a transaction, Keystone, Jade, SeedSigner and Krux a PSBT. Held by
+  `crates/bmk-transport/tests/answers.rs`, the last part of `crates/bmk-finalize/tests/finalize.rs`,
+  `crates/bmk-ops/tests/finalized_answers.rs`, `crates/bmk-cli/tests/finalized_answers.rs` and
+  `desktop/dev/window.test.mjs`, in five classes; the three red cases of the audit
+  (`crates/bmk-ops/tests/audit_gaps_answers.rs`) pass; a fuzz target `answer` reads arbitrary
+  answers and holds them to the plans of the vectors. The migration vectors are unchanged.
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and
   their relative links (`../CHANGELOG.md`, `RELEASING.md`, `PUBLISHING.md`, `INTEGRATING.md`,
   `../THREAT-MODEL.md`) answered 404 on the page of the release 0.1.1. The workflow now writes the

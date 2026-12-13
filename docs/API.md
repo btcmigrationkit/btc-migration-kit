@@ -115,7 +115,7 @@ bmk finalize: the signers' answers verified and the finalized transaction held t
 | `plan` | yes | text |  |
 | `transaction` | no | integer | Default 0. |
 | `psbt` | yes | text | The PSBT bmk psbt wrote for it, base64. |
-| `answers` | yes | list of texts | The signers' answers: base64, hex, or UR or BBQr parts one per line. |
+| `answers` | yes | list of texts | The signers' answers: a PSBT in base64 or hex, the transaction a signer finalized in hex, or UR or BBQr parts one per line. |
 | `policy` | no | text | A custodian's policy (custody-policy/1), its file's exact text: the call returns nothing unless the plan holds to it and both quorums are met. |
 | `approvals` | no | text | The approvals file's text (lines of bmk-custody approve); required with policy. |
 

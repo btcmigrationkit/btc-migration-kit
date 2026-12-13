@@ -378,7 +378,7 @@
               "type": "string"
             }
           },
-          "description": "The signers' answers: base64, hex, or UR or BBQr parts one per line."
+          "description": "The signers' answers: a PSBT in base64 or hex, the transaction a signer finalized in hex, or UR or BBQr parts one per line."
         },
         {
           "name": "policy",
