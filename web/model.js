@@ -92,6 +92,20 @@ export function readAddress(text, parse) {
   return { refusal: other ? `other_chain:${other.name}` : 'not_address' };
 }
 
+/** The lines of a paste the page reads: trimmed, empty lines and comments (#) left out. */
+export const pasteLines = (text) => text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+
+/**
+ * Whether a paste of several lines is, read as a whole, a secret. A recovery phrase is most often
+ * written one word per line, numbered, and each line alone reads as "not a Bitcoin address": the
+ * page reads the lines together, as one line, before it reads them one by one, so that the person is
+ * told what they pasted. Nothing of the paste is kept or repeated.
+ */
+export function pasteIsSecret(text, parse) {
+  const lines = pasteLines(text);
+  return lines.length > 1 && readAddress(lines.join(' '), parse).refusal === 'secret';
+}
+
 /** A network's name set apart from the sentence around it (Unicode isolates), so that its Latin
  * letters and parentheses keep their order in a sentence that runs right to left. */
 export const isolate = (name) => `\u2068${name}\u2069`;
