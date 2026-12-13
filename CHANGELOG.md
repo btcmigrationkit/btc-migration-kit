@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### A person's whole migration, in the app
+
+* **"Migrate a wallet", in the window** (`desktop/`, the app BTC Migration Kit), beside "Custodian
+  mode": a person's whole migration with nothing else to install and no node of their own. The
+  wallet's public data (descriptors, extended public keys, a Coldcard export, Bitcoin Core's
+  `listdescriptors` or addresses; a recovery phrase or a private key refused before reading, the
+  field emptied, the text never repeated); the chain read through a public Esplora server after one
+  agreement (mempool.space first, blockstream.info second), one's own server or a facts file as
+  options; the report as JSON and PDF; the plan; the PSBT as a file or animated QR codes; the
+  answer pasted or opened, finalized and held to the plan; the transaction sent through the same
+  server only once the person confirms it; the check after. Played end to end on testnet4 on
+  2026-12-13 (transaction f80b3322...5bb66e, block 166,254). The custodian mode still connects
+  nowhere; "Migrate a wallet" connects only to the server chosen.
+* **`bmk plan --accept-partial-history`** (`accept_partial_history` in the API): a server's index
+  proves a destination fresh only when the facts come from a server asked about each script and its
+  neighbours, about exactly the scripts the scan derived, no extended public key of the destination
+  declared disclosed, and the index taken past every index used and within the addresses asked
+  about; the plan records that proof (`freshness`) under its digest.
+* **Downloadable builds** (`.github/workflows/release.yml`, [docs/RELEASING.md](docs/RELEASING.md)):
+  the app for macOS (universal .dmg), Windows (NSIS installer) and Linux (AppImage and .deb), the
+  command line for four targets, and `SHA256SUMS`, attached to the release of each tag; not signed
+  yet.
+* **The documentation site**, https://docs.btcmigrationkit.com: `docs/` published as three GitBook
+  spaces by `scripts/publish-docs.mjs`, the app step by step with pictures, every command and option
+  held to its help; the guides read the chain through a public server, a node being an option.
+* **The download page** of the site (`/download/`, in 16 languages), and the exposure counters of the
+  whole chain on the home page and the download page, from the public census of btc-exposure-index
+  (CC0-1.0) at block 975,019.
+
 ### The library, ready for wallet makers
 
 * **Nine crates ready for crates.io** (`bmk-core`, `bmk-inputs`, `bmk-scan`, `bmk-plan`,
@@ -25,6 +54,13 @@
 
 ### Fixed
 
+* **A plan from other facts than the report's is refused**: the report records the SHA-256 of its
+  facts, and `bmk plan` now compares it. A plan whose outputs do not pay its destination is refused
+  when read, so `bmk psbt` never marks such an output as the destination; a PSBT too large for the
+  signer's QR codes is still written as a file, with a warning.
+* **The local API reads each connection in its own thread** (at most 32, 60 seconds each), the calls
+  still one at a time: a client without the cookie no longer holds up the owner's calls. `bmk-api
+  --help` answers, and cargo-deny reads the window's lock file.
 * **The custodian's gate is checked against the plan's transactions.** It read the destination,
   the amounts and the fees in what the plan declares, never in the unsigned transactions: a plan
   rewritten with its digest recomputed, paying another script, passed the gate with a quorum of
