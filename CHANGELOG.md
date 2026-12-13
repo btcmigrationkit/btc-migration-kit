@@ -214,6 +214,57 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
     public server, where they read Not known and are moved.
   `web/audit-ux.test.mjs` holds the findings and the corrections in five classes, in step `web` of
   `scripts/ci.sh`.
+* **The app's "Migrate a wallet" for a holder without a node** (the comprehension audit of
+  2026-12-13, its three blocking points and its findings on the app; the completeness audit of the
+  same day, I1, I2, I3 and A4, the window's side):
+  * **a migration read through a public server ends.** Read from a server's partial history, every
+    output whose spend no server showed is Not known (`UNDETERMINED`), the coins a migration just
+    moved included: the report offered to move them again, without end. Now they read Optional,
+    a banner says that Not known is expected, even right after a migration, and the plan keeps them
+    unless the person ticks **Also move the Not known outputs**; the outputs whose key the chain
+    shows move either way. The local API's `plan` takes `keep_undetermined` (`bmk_ops::migrate::plan_keeping`),
+    and the plan lists each output kept so with the reason `undetermined`; without it, the plan
+    moves them as before, and `bmk plan` does;
+  * **a list of addresses is said, at step 1, to be checked and not migrated**, with what to add
+    instead (the xpub or zpub with its origin, or the descriptors); a fold **Where do I find it?**
+    under the first field gives the ways of the guide's page;
+  * **the fee rate comes from the server's estimates** (Esplora's `GET /fee-estimates`, Electrum's
+    `blockchain.estimatefee`, read from the server the facts came from and no other, by the window's
+    new command `fees`): Slow, Normal and Fast, each in sat/vB, Normal chosen; a rate below the slow
+    estimate or above twice the fast one is warned of. A rate may be a decimal, at least 0.1 sat/vB,
+    once the API takes one;
+  * **Raise the fee**, for a sent transaction that waits: the plan made again from the same chain
+    data at a higher rate spends the same coins to the same new address and replaces it (BIP 125);
+    the check after is complete with the first transaction if it confirms first;
+  * the plan says when a transaction spends several addresses that they are linked on the chain,
+    with the site's words and the way to keep groups apart; it lists every output it keeps, with why
+    and what would move it; it never says that the person accepted a partial history;
+  * the sign step shows what the signer must show (each amount and new address, in full, and the
+    fee) and to stop otherwise; its buttons say what they do ("Prepare the transaction for your
+    signer", "Save the file for the signer", "Transaction id");
+  * the levels are the site's (Key already visible, Visible when spent in green, Not known), the code
+    small beside them on the report; the checks after the move are sentences, the levels named;
+  * the migration is complete after 6 confirmations, as `bmk after` counts them, not after 1: a
+    reorganisation could undo what one confirmation said done. The arrival says "2 of 6" until then;
+  * every refusal says what to do in the window, the kit's words and code folded under **Details**
+    (`desktop/ui/plain.js`): a fee above the cap, a rate the kit refuses (checked by the window
+    first), an answer without signature or for another transaction, a plan opened as the policy;
+    no refusal names an option of the command line; a server that answers 429, 502, 503 or 504 is
+    busy, with **Try again** and **Choose another server**; a key or an address of another network
+    names the network to choose; an Ethereum address is named as such; a server of this computer
+    that does not answer asks whether it runs;
+  * transactions and answers are numbered from 1, in both ways through the window, and so are the
+    files saved; the custodian's checks show dates and grouped amounts.
+  `desktop/dev/audit-ux.test.mjs` (the audit's findings, now held) and `desktop/dev/fix-window.test.mjs`
+  join step `desktop` of `scripts/ci.sh`; the native side's cases are in
+  `desktop/src-tauri/tests/personal.rs`, the kept reason's in `crates/bmk-plan/tests/kept_undetermined.rs`,
+  the estimates' in `crates/bmk-sources/tests/fee_estimates.rs`. The vectors are unchanged.
+* **The site says what to give the app**: "your descriptor, or your xpub/zpub with its origin",
+  with a link to the guide's page on where each wallet shows it, on the download page and in two
+  learn articles, in the sixteen languages (the app refuses an extended public key without its
+  origin). The guide says that the app keeps the Not known outputs unless asked, how to raise a
+  fee, why 6 confirmations, and what the signer must show; its pictures of the report and of the
+  check after, and those of the app's test walk, are redrawn with the levels' new names.
 
 ## 0.1.1 (2026-12-13)
 
