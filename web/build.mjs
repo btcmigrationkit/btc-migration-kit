@@ -41,7 +41,7 @@ import { SERVERS, serverOrigins } from './model.js';
 import { checkCensus, figures, loadCensus, renderBand, renderCensus } from './census.mjs';
 import { AUTHORS, footerLine } from './authors.mjs';
 import { ATTESTATION_COMMAND, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
-import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
+import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
 export const KIT_DIR = join(WEB_DIR, '..');
@@ -543,6 +543,7 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <section class="dl-sec" id="app" aria-labelledby="app-title">
 <h2 id="app-title">${escapeHtml(d.shots_title)}</h2>
 <div class="shots">${shots}</div>
+${MAINNET_PROOF.live ? `<p class="dl-proof">${iconSvg('bitcoin', 17)}<span>${proofSaid(d.mainnet_text, lang)} ${out(MAINNET_PROOF.url, `${escapeHtml(dict.custody.mainnet_link)} ${arrow(14)}`)}</span></p>` : ''}
 </section>
 <section class="dl-sec" id="uses" aria-labelledby="uses-title">
 <h2 id="uses-title">${escapeHtml(d.uses_title)}</h2>
@@ -566,6 +567,7 @@ ${list('ul', ['need_1', 'need_2', 'need_3', 'need_4'], 'check').replace('<ul>', 
 <div class="cmd-card"><h3>Windows</h3>${commands(cmds.windows)}<p>${escapeHtml(d.verify_windows)}</p></div>
 </div>
 <div class="dl-attest">${iconSvg('badge-check', 18)}<div><p>${escapeHtml(d.provenance_text)}</p>${commands([ATTESTATION_COMMAND])}</div></div>
+<div class="dl-attest dl-minisign">${iconSvg('key-round', 18)}<div><p>${escapeHtml(d.minisign_text)}</p>${commands([MINISIGN_COMMAND])}<ul class="doc-links">${SIGNATURES.map((f) => `<li><a class="btn btn-secondary btn-sm sig-get" href="${releaseUrl(f)}">${iconSvg('download', 15)} <span>${said(d.get, { kind: f })}</span></a></li>`).join('')}<li><a class="btn btn-secondary btn-sm keys-get" href="${KEYS}">${iconSvg('key-round', 15)} <span>${escapeHtml(d.minisign_keys)}</span></a></li></ul></div></div>
 <details class="first-launch"><summary>${iconSvg('monitor', 17)}<span>${escapeHtml(d.launch_title)}</span>${iconSvg('chevron-down', 18)}</summary>
 <div class="first-launch-body">
 <p>${escapeHtml(d.launch_text)}</p>
@@ -626,6 +628,12 @@ ${toCheck(dict, `${v.home}#check`)}
     body_class: 'learn download',
     main,
   }, `${lang} download`));
+}
+
+/** A sentence on the proof on the main chain, in one language: {version} the app's, {txid} the
+ * transaction that confirmed (a code that may break anywhere), {height} its block. */
+function proofSaid(text, lang) {
+  return said(text, { version: MAINNET_PROOF.version, height: numberIn(lang, MAINNET_PROOF.height) }).replace('{txid}', `<code class="txid">${MAINNET_PROOF.txid}</code>`);
 }
 
 /** A whole number as a language writes it (Arabic with the digits its other texts use). */
@@ -716,7 +724,7 @@ ${sectionHead('build', 'cu-build-title')}
     return `<li class="cu-audit" data-audit="${a.key}"><p class="cu-audit-name">${iconSvg(a.icon, 16)}<span>${e(t[`audit_${a.key}_title`])}</span></p><p class="cu-audit-figure"><b>${n(a.figure)}</b><span>${e(t[`audit_${a.key}_figure`])}</span></p><p class="cu-audit-text">${text}</p></li>`;
   }).join('');
   const proof = MAINNET_PROOF.live
-    ? `<p>${e(t.mainnet_live)}</p>${go(MAINNET_PROOF.url, t.mainnet_link)}`
+    ? `<p>${proofSaid(t.mainnet_live, lang)}</p>${go(MAINNET_PROOF.url, t.mainnet_link)}`
     : `<p>${said(t.mainnet_soon, { date: dateIn(lang, TESTNET4.date) })}</p>`;
   const evidence = `<section class="cu-sec" id="evidence" aria-labelledby="cu-proof-title"><div class="wrap">
 ${sectionHead('proof', 'cu-proof-title')}
@@ -725,7 +733,7 @@ ${sectionHead('proof', 'cu-proof-title')}
 <p class="cu-more">${go(LINKS.notes, t.audits_notes)}</p></div>
 <ul class="cu-proofs">
 <li class="cu-proof">${ic('workflow')}<h3>${e(t.ci_title)}</h3><p>${e(t.ci_text)}</p>${go(LINKS.ci, t.ci_link)}</li>
-<li class="cu-proof">${ic('badge-check')}<h3>${e(t.provenance_title)}</h3><p>${e(t.provenance_text)}</p><pre><code><span class="cmd">${tokens(ATTESTATION_COMMAND)}</span></code></pre></li>
+<li class="cu-proof">${ic('badge-check')}<h3>${e(t.provenance_title)}</h3><p>${e(t.provenance_text)}</p><pre><code><span class="cmd">${tokens(ATTESTATION_COMMAND)}</span></code></pre><p class="cu-minisign">${e(t.minisign_text)}</p><pre><code><span class="cmd">${tokens(MINISIGN_COMMAND)}</span></code></pre></li>
 <li class="cu-proof">${ic('file-check')}<h3>${e(t.signing_title)}</h3><p>${e(t.signing_text)}</p>${go(SIGNING_POLICY, t.signing_link)}</li>
 <li class="cu-proof cu-bip">${ic('book-open')}<h3>${e(t.bip_title)}</h3><p>${e(t.bip_text)}</p><blockquote class="cu-review" lang="en" dir="ltr"><p>${e(BIP362_REVIEW)}.</p></blockquote>${go(LINKS.bip362, t.bip_link)}</li>
 <li class="cu-proof cu-mainnet" data-live="${MAINNET_PROOF.live}">${ic('bitcoin')}<h3>${e(t.mainnet_title)}</h3>${proof}</li>
@@ -741,13 +749,13 @@ ${sectionHead('offer', 'cu-offer-title')}
 <aside class="cu-contact"><div><h3>${e(t.contact_title)}</h3><p>${e(t.contact_text)}</p><p class="cu-address">${iconSvg('mail', 15)}<a href="mailto:${CONTACT}">${CONTACT}</a></p></div>${mail(t.contact_button, 'btn btn-primary cu-mail cu-contact-btn')}</aside>
 </div></section>`;
 
-  const project = `<a class="cu-project" href="${AUTHORS.url}"><bdi>${e(AUTHORS.wallet)}</bdi></a>`;
+  const project = `<a class="cu-project" href="${AUTHORS.url}"><bdi>${e(AUTHORS.project)}</bdi></a>`;
   const team = TEAM.map((p) => {
-    const text = e(t[p.text]).replace('{wallet}', project).replace('{vault}', `<bdi>${e(AUTHORS.vault)}</bdi>`);
+    const text = e(t[p.text]).replace('{wallet}', `<bdi>${e(AUTHORS.wallet)}</bdi>`).replace('{vault}', `<bdi>${e(AUTHORS.vault)}</bdi>`);
     return `<li class="cu-person"><span class="cu-avatar">${iconSvg(p.icon, 22)}</span><div><h3>${e(p.name)}</h3><p class="cu-role">${e(t[p.role])}</p><p>${text}</p></div></li>`;
   }).join('');
   const who = `<section class="cu-sec cu-who" id="who" aria-labelledby="cu-who-title"><div class="wrap">
-<div class="cu-head"><h2 id="cu-who-title">${e(t.who_title)}</h2></div>
+<div class="cu-head"><h2 id="cu-who-title">${e(t.who_title)}</h2><p>${e(t.who_lead).replace('{project}', project)}</p></div>
 <ul class="cu-team">${team}</ul>
 </div></section>`;
 

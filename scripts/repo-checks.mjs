@@ -3,7 +3,7 @@
 //   links     every relative link of every Markdown file leads to a file of the repository (and, with a
 //             #fragment into a Markdown file, to one of its headings);
 //   neutral   the kit names no product or company of its authors: it is a neutral tool (the site alone
-//             says who makes it, from one file, web/authors.mjs, in two spellings);
+//             says who makes it, from one file, web/authors.mjs, in three spellings);
 //   texts     no em dash and no emoji in any text file; the documents written for people who check
 //             their addresses (the guide, SECURITY, CONTRIBUTING, the templates) and every Markdown
 //             file a reader meets (all but the proofs of concept's notes in pocs/) say what the chain
@@ -70,8 +70,9 @@ export const headings = (text) => [...text.replace(/```[\s\S]*?```/g, '').matchA
 export const NAMES = /\blocker\b/i;
 /** The one file that may name the authors' project, for the site alone (the owner's decision of
  * 2026-12-13): web/authors.mjs, from which the site writes one line under every page's footer and the
- * section "Who we are" of its page for custodians. It may name the project only in these spellings,
- * each whole; the app, the crates, the command line and the documentation name none of it. */
+ * section "Who we are" of its page for custodians. It may name the project only in its spellings
+ * (the project, its wallet, its offline signer), each whole, never the first word alone; the app,
+ * the crates, the command line and the documentation name none of it. */
 export const AUTHORS_FILE = 'web/authors.mjs';
 export { ALLOWED_NAMES as AUTHORS_NAMES } from '../web/authors.mjs';
 /** Whether a file names a product of the kit's authors where it must not. */

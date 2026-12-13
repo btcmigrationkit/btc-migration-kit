@@ -47,6 +47,12 @@ export const cliFiles = (v = RELEASE.version) => [
 ];
 export const PROGRAMS = ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api'];
 export const SUMS = 'SHA256SUMS';
+/** The maintainer's two signatures of SHA256SUMS (from 0.1.2), the keys that check them, published in
+ * the repository's keys/, and the command that checks the classic one (docs/RELEASING.md). The sums
+ * are signed: the app itself carries no certificate of Apple or Microsoft yet. */
+export const SIGNATURES = ['SHA256SUMS.minisig', 'SHA256SUMS.minisig2'];
+export const KEYS = `${REPO}/tree/main/keys`;
+export const MINISIGN_COMMAND = 'minisign -Vm SHA256SUMS -p minisign.pub';
 
 /** Every file name the page offers, the sums included. */
 export const offeredFiles = (v = RELEASE.version) => [...appFiles(v).flatMap((s) => s.files.map((f) => f.file)), ...cliFiles(v).map((x) => x.file), SUMS];

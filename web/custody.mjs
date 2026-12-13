@@ -30,7 +30,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { REPO, RELEASE } from './download.mjs';
+import { MINISIGN_COMMAND, REPO, RELEASE } from './download.mjs';
 
 const DIR = dirname(fileURLToPath(import.meta.url));
 export const KIT = join(DIR, '..');
@@ -53,14 +53,25 @@ export const LINKS = Object.freeze({
 });
 
 /** The files of the repository the links above lead into, which must exist. */
-export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md'];
+export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md', 'docs/guide/mainnet-proof.md', 'keys/minisign.pub', 'keys/minisign2.pub'];
+export { MINISIGN_COMMAND };
 
 /** The review of BIP 362, in the owner's exact words: shown as it is, in English, on every language's
  * page, and the only words the page may use of the BIP's author. */
 export const BIP362_REVIEW = 'the author of BIP 362 acknowledged our review and plans to merge our test vectors with his next revision unless review changes the conventions';
 
-/** The proof on the main chain: linked once its page exists (`live`), checked by the deploy. */
-export const MAINNET_PROOF = Object.freeze({ url: 'https://docs.btcmigrationkit.com/mainnet-proof', live: false });
+/** The proof on the main chain: linked once its page exists (`live`, since 2026-12-14), checked by the
+ * deploy; the app's version, the transaction that confirmed and its block, as its page in the guide
+ * (docs/guide/mainnet-proof.md) gives them. */
+export const MAINNET_PROOF = Object.freeze({
+  url: 'https://docs.btcmigrationkit.com/mainnet-proof',
+  live: true,
+  version: '0.1.2',
+  txid: '3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8',
+  height: 980038,
+  source: 'docs/guide/mainnet-proof.md',
+  sentences: ['On 2026-12-13, version 0.1.2 of the app moved real bitcoin on Bitcoin\'s main network', 'The signer was a Bitcoin Core wallet in a container with no network at all', 'confirmed in block 980,038'],
+});
 /** The day the whole migration was played on testnet4, as the release notes of 0.1.1 say it. */
 export const TESTNET4 = { date: '2026-12-13', source: 'docs/release-notes-0.1.1.md', sentence: 'It was played end to end on testnet4 on 2026-12-13' };
 

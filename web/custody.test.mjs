@@ -55,7 +55,7 @@ import { join, posix } from 'node:path';
 import { HEADER_BUTTONS, KIT_DIR, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, custodyUrl, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
 import { ATTESTATION_COMMAND, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, visibleText } from './custody.mjs';
 import { ALLOWED_NAMES, AUTHORS, authorsFaults, footerLine, withoutAllowed } from './authors.mjs';
-import { LATEST, RELEASE, SHOTS, SUMS, checkShots, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands } from './download.mjs';
+import { KEYS, LATEST, MINISIGN_COMMAND, RELEASE, SHOTS, SIGNATURES, SUMS, checkShots, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands } from './download.mjs';
 import { figures, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, SEPARATOR, TITLE_MAX, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, widthOf } from './learn.mjs';
 import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load } from './i18n/check.mjs';
@@ -215,7 +215,7 @@ test('NEUTRAL: without the way to the page for custodians, every other page is t
   for (const lang of LANGUAGES) {
     const page = downloadPage(lang);
     const releases = [...page.matchAll(/<a [^>]*?href="([^"]+\/releases\/download\/[^"]+)"/g)].map((m) => m[1]).sort();
-    assert.deepEqual(releases, offeredFiles().map((f) => releaseUrl(f)).sort(), lang);
+    assert.deepEqual(releases, [...offeredFiles(), ...SIGNATURES].map((f) => releaseUrl(f)).sort(), lang);
   }
   assert.deepEqual(checkShots(), []);
   for (const s of SHOTS) assert.ok(FILES.get(`shots/${s.file}`).equals(readFileSync(join(WEB_DIR, 'shots', s.file))), s.file);
@@ -285,6 +285,15 @@ test('INVERSE: each figure of the page is its source: the census, the tests coun
   // The same figures in every language.
   const all = LANGUAGES.map((l) => dataOf(custodyPage(l)).map((x) => x.value).join());
   assert.equal(new Set(all).size, 1);
+  // The proof on the main chain: the app's version, the transaction and its block, as its page says.
+  const proof = readFileSync(join(KIT_DIR, MAINNET_PROOF.source), 'utf8');
+  for (const s of MAINNET_PROOF.sentences) assert.ok(proof.replace(/\s+/g, ' ').includes(s), s);
+  assert.ok(proof.includes(`mempool.space/tx/${MAINNET_PROOF.txid}`) && MAINNET_PROOF.sentences.join(' ').includes(`version ${MAINNET_PROOF.version}`));
+  assert.ok(MAINNET_PROOF.sentences.join(' ').includes(`block ${new Intl.NumberFormat('en').format(MAINNET_PROOF.height)}`));
+  for (const lang of LANGUAGES) {
+    const card = custodyPage(lang).match(/<li class="cu-proof cu-mainnet"[\s\S]*?<\/li>/)[0];
+    assert.ok(card.includes(`<bdi>${escaped(new Intl.NumberFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang).format(MAINNET_PROOF.height))}</bdi>`) && card.includes(`<bdi>${MAINNET_PROOF.version}</bdi>`), lang);
+  }
   // Each file of the repository the page leads into exists, at the path its link names.
   for (const f of LINKED_FILES) assert.ok(existsSync(join(KIT_DIR, f)), f);
   assert.ok(LINKS.notes.endsWith(`docs/release-notes-${RELEASE.version}.md`) && SIGNING_POLICY.endsWith('/CODE-SIGNING-POLICY.md'));
@@ -344,14 +353,17 @@ test('DERIVED: the layout\'s rules for the page, the footer\'s line and the down
   }
   assert.ok(rules > 60, `${rules} rules`);
   assert.match(css, /\.cu-hero::before \{[^}]*left: 50%;[^}]*transform: translateX\(-50%\)/, 'the glow, centred, is the one physical side, and it is symmetric');
-  // Until its page exists, the proof is not linked: the page says, in neutral words, that it comes next.
-  assert.equal(MAINNET_PROOF.live, false);
+  // The proof's page exists (2026-12-14): the card links it, with the transaction and its block; the
+  // download page says it under the pictures of the app. Unlinked, the card would say it comes next.
+  assert.equal(MAINNET_PROOF.live, true);
   for (const lang of LANGUAGES) {
     const card = custodyPage(lang).match(/<li class="cu-proof cu-mainnet"[\s\S]*?<\/li>/)[0];
-    assert.ok(!card.includes(MAINNET_PROOF.url) && !card.includes('<a '), lang);
+    assert.ok(card.includes(`href="${MAINNET_PROOF.url}"`) && card.includes(`<code class="txid">${MAINNET_PROOF.txid}</code>`), lang);
+    const line = downloadPage(lang).match(/<p class="dl-proof">[\s\S]*?<\/p>/)?.[0] ?? '';
+    assert.ok(line.includes(`href="${MAINNET_PROOF.url}"`) && line.includes(`<code class="txid">${MAINNET_PROOF.txid}</code>`), `${lang}: the download page`);
   }
-  assert.deepEqual(linksToCheck(), []);
-  assert.deepEqual(linksToCheck({ ...MAINNET_PROOF, live: true }), [MAINNET_PROOF.url]);
+  assert.deepEqual(linksToCheck(), [MAINNET_PROOF.url]);
+  assert.deepEqual(linksToCheck({ ...MAINNET_PROOF, live: false }), []);
   // The deploy's check, with a stub of the network: a page that answers passes, a 404 or no answer stops it.
   const answers = { ok: async () => ({ status: 200 }), missing: async () => ({ status: 404 }), down: async () => { throw new Error('ENOTFOUND'); } };
   assert.deepEqual(await checkLinks([MAINNET_PROOF.url], answers.ok), []);
@@ -372,7 +384,7 @@ test('PASSING: every page, in the sixteen languages, ends with the line that nam
     assert.deepEqual(authorsFaults(page, { who: name.includes('custodians/') }), [], name);
     const line = page.match(/<div class="foot-by"><p>([\s\S]*?)<\/p><\/div>/)[1];
     const text = load(lang).footer.project;
-    assert.equal(line, escaped(text).replace('{name}', `<a class="foot-project" href="${AUTHORS.url}"><bdi>${AUTHORS.wallet}</bdi></a>`), name);
+    assert.equal(line, escaped(text).replace('{name}', `<a class="foot-project" href="${AUTHORS.url}"><bdi>${AUTHORS.project}</bdi></a>`), name);
     // After the footer's row, inside the footer.
     const foot = page.match(/<footer class="site-foot">[\s\S]*?<\/footer>/)[0];
     assert.ok(foot.indexOf('<div class="wrap">') < foot.indexOf('<div class="foot-by">'), name);
@@ -380,12 +392,15 @@ test('PASSING: every page, in the sixteen languages, ends with the line that nam
   }
   assert.equal(n, (4 + ARTICLES.length) * LANGUAGES.length + 1);
   assert.equal(load('en').footer.project, 'An open-source project by the team behind {name}');
-  assert.deepEqual([AUTHORS.wallet, AUTHORS.vault, AUTHORS.url], [`${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`, 'https://lockerprotocol.com']);
+  // The footer credits the project; the section names it too, and its wallet once (2026-12-14).
+  assert.deepEqual([AUTHORS.project, AUTHORS.wallet, AUTHORS.vault, AUTHORS.url], [`${FIRST_WORD} Protocol`, `${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`, 'https://lockerprotocol.com']);
   for (const lang of LANGUAGES) {
     const who = custodyPage(lang).match(/<section class="cu-sec cu-who"[\s\S]*?<\/section>/)[0];
     for (const p of TEAM) assert.ok(who.includes(`<h3>${escaped(p.name)}</h3>`), `${lang}: ${p.name}`);
     assert.deepEqual(TEAM.map((p) => p.name), ["Mounir R'Quiba", "Dounia R'Quiba"]);
     assert.ok(who.includes(`<bdi>${AUTHORS.vault}</bdi>`) && who.includes('Inescoin') && who.includes('2019'), lang);
+    assert.equal(who.split(`<bdi>${AUTHORS.wallet}</bdi>`).length - 1, 1, `${lang}: the wallet named once`);
+    assert.ok(who.includes(`<a class="cu-project" href="${AUTHORS.url}"><bdi>${AUTHORS.project}</bdi></a>`), `${lang}: the team of the project`);
   }
 });
 
@@ -399,7 +414,8 @@ test('BREAKING: a page without the line, with it twice, leading elsewhere, namin
   has(authorsFaults(page.replace(`href="${AUTHORS.url}"`, 'href="http://lockerprotocol.com"')), 'the footer line leads to http://lockerprotocol.com, not https://lockerprotocol.com');
   has(authorsFaults(page.replace(`href="${AUTHORS.url}"`, 'href="https://example.com"')), /^the footer line leads to https:\/\/example\.com/);
   // The first word alone, in the line or anywhere else of the page.
-  has(authorsFaults(page.replace(`<bdi>${AUTHORS.wallet}</bdi>`, `<bdi>${FIRST_WORD}</bdi>`)), `the footer line names "${FIRST_WORD}", not "${AUTHORS.wallet}"`);
+  has(authorsFaults(page.replace(`<bdi>${AUTHORS.project}</bdi>`, `<bdi>${FIRST_WORD}</bdi>`)), `the footer line names "${FIRST_WORD}", not "${AUTHORS.project}"`);
+  has(authorsFaults(page.replace(`<bdi>${AUTHORS.project}</bdi>`, `<bdi>${AUTHORS.wallet}</bdi>`)), `the footer line names "${AUTHORS.wallet}", not "${AUTHORS.project}"`);
   has(authorsFaults(page.replace('</main>', `<p>${FIRST_WORD} app</p></main>`)), /^the page names the team otherwise than/);
   has(authorsFaults(page.replace('</main>', `<p>${FIRST_WORD} Wallet</p></main>`)), /^the page names the team otherwise than/);
   // A badge.
@@ -407,7 +423,8 @@ test('BREAKING: a page without the line, with it twice, leading elsewhere, namin
   has(authorsFaults(page.replace('</footer>', '<p>Propulsé par l\'équipe</p></footer>')), 'the page carries a "powered by" badge');
   // The section "Who we are": missing, or naming another entity than the footer's.
   has(authorsFaults(custody.replace(/<section class="cu-sec cu-who"[\s\S]*?<\/section>/, ''), { who: true }), 'the page has no section "Who we are"');
-  has(authorsFaults(custody.replace(`<a class="cu-project" href="${AUTHORS.url}">`, '<a class="cu-project" href="https://example.org">'), { who: true }), `the section "Who we are" names ${AUTHORS.wallet} at https://example.org, not the footer's ${AUTHORS.wallet} at ${AUTHORS.url}`);
+  has(authorsFaults(custody.replace(`<a class="cu-project" href="${AUTHORS.url}">`, '<a class="cu-project" href="https://example.org">'), { who: true }), `the section "Who we are" names ${AUTHORS.project} at https://example.org, not the footer's ${AUTHORS.project} at ${AUTHORS.url}`);
+  has(authorsFaults(custody.replace('<h3>Dounia', `<h3>${AUTHORS.wallet} Dounia`), { who: true }), 'the section "Who we are" names the wallet 2 times, not once');
   // A text with the placeholder twice or without it cannot be written as the line.
   assert.throws(() => footerLine('A project by {name} and {name}'), /footer\.project must hold \{name\} once/);
   assert.throws(() => footerLine('A project'), /footer\.project must hold \{name\} once/);
@@ -424,8 +441,8 @@ test('NEUTRAL: the app, the crates and the documentation name none of the author
   }
   assert.deepEqual(findings().filter((f) => f.startsWith('neutral:')), []);
   // The same check, given the name elsewhere, or in another spelling in web/authors.mjs, finds it.
-  assert.deepEqual(ALLOWED_NAMES, [`${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`]);
-  assert.equal(withoutAllowed(`A ${AUTHORS.wallet} line, a ${AUTHORS.vault} word.`).match(NAMES), null);
+  assert.deepEqual(ALLOWED_NAMES, [`${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`, `${FIRST_WORD} Protocol`]);
+  assert.equal(withoutAllowed(`A ${AUTHORS.wallet} line, a ${AUTHORS.vault} word, the ${AUTHORS.project} team.`).match(NAMES), null);
   assert.ok(NAMES.test(withoutAllowed(`${FIRST_WORD} Wallet`)));
 });
 
@@ -435,7 +452,7 @@ test('INVERSE: the footer\'s line and the section "Who we are" name the same ent
     const foot = page.match(/<a class="foot-project" href="([^"]+)"><bdi>([^<]+)<\/bdi><\/a>/);
     const who = page.match(/<a class="cu-project" href="([^"]+)"><bdi>([^<]+)<\/bdi><\/a>/);
     assert.deepEqual([who[1], who[2]], [foot[1], foot[2]], lang);
-    assert.deepEqual([foot[1], foot[2]], [AUTHORS.url, AUTHORS.wallet], lang);
+    assert.deepEqual([foot[1], foot[2]], [AUTHORS.url, AUTHORS.project], lang);
   }
 });
 
@@ -448,16 +465,17 @@ test('DERIVED: the footer\'s line is translated in each language, its name isola
     assert.ok(!TYPOGRAPHY.test(text) && !NAMES.test(text), lang);
     const page = html(`${pathOf(lang)}index.html`);
     assert.equal(/<html lang="[a-z]{2}" dir="rtl">/.test(page), RTL.has(lang), lang);
-    assert.ok(page.includes(`<bdi>${AUTHORS.wallet}</bdi>`), lang);
+    assert.ok(page.includes(`<bdi>${AUTHORS.project}</bdi>`), lang);
   }
 });
 
 // ---- The download page's check of a file -------------------------------------------------------------
 
 /** Words the download page never says of the release, in its sixteen languages: not signed, unsigned,
- * not audited, audited, and the release said to be signed. */
+ * not audited, audited, and the app or its files said to be signed or code-signed. What it may say:
+ * SHA256SUMS is signed by the maintainer's keys (from 0.1.2). */
 const NOT_SIGNED = [
-  /\bnot (yet )?signed\b|\bunsigned\b|\bnot (yet )?(been )?audited\b|\baudit(ed|s)?\b|\b(is|are|been|files?|release|version|app|builds?) (now )?signed\b|\bsigned (release|version|files?|app|builds?|binar)/i,
+  /\bnot (yet )?(code-)?signed\b|\bunsigned\b|\b(not (yet )?(been )?)?audited\b|\baudits?\b|\bcode-?sign(ed|ing)\b|\b(app|application|binar(y|ies)|files?|release|version|builds?|installers?|it|they)\s+(is|are|was|were|has been|have been)\s+(now\s+)?signed\b|\bsigned (releases?|versions?|apps?|applications?|builds?|binar(y|ies)|installers?)\b/i,
   /pas (encore )?signée?s?|non signée?s?|audit/i, /no (está )?firmad|sin firma|auditor[ií]a|auditad/i, /não (está )?assinad|sem assinatura|auditori|auditad/i, /nicht signiert|unsigniert|Audit|auditiert/i,
   /non (ancora )?firmat|audit/i, /не подписан|аудит/i, /imzalanmamış|imzasız|denetim|denetlen/i, /belum ditandatangani|tidak ditandatangani|audit/i, /chưa (được )?ký|chưa có chữ ký|không có chữ ký|kiểm toán/i,
   /署名されていない|未署名|監査/, /서명되지 않|감사/, /未签名|未簽名|没有签名|审计|審計/, /غير موقّع|غير موقع|لم يُوقَّع|لم يوقع|تدقيق/, /לא חתום|אינו חתום|ביקורת/, /हस्ताक्षरित नहीं|बिना हस्ताक्षर|ऑडिट/,
@@ -478,6 +496,7 @@ function downloadFaults(page) {
   const verify = main.match(/<section class="dl-sec" id="verify"[\s\S]*?<\/section>/)?.[0] ?? '';
   if (!verify) faults.push('the download page has no section to verify a download');
   if (!verify.includes(`<span class="cmd">${escaped(ATTESTATION_COMMAND)}</span>`)) faults.push('the download page has no attestation command');
+  if (!verify.includes(`<span class="cmd">${escaped(MINISIGN_COMMAND)}</span>`)) faults.push('the download page has no command to check the signed sums');
   const launch = verify.match(/<details class="first-launch"( open)?><summary>/);
   if (!launch) faults.push('the download page has no folded first launch');
   else if (launch[1]) faults.push('the first launch is open by default');
@@ -491,8 +510,12 @@ test('PASSING: the download page holds a section to verify a download (the sums,
     assert.deepEqual(downloadFaults(page), [], lang);
     const verify = page.match(/<section class="dl-sec" id="verify"[\s\S]*?<\/section>/)[0];
     assert.ok(verify.includes(`<h2 id="verify-title">${escaped(d.verify_title)}</h2>`) && verify.includes(`<p>${escaped(d.verify_text)}</p>`), lang);
-    const order = [`href="${releaseUrl(SUMS)}"`, '<div class="cmd-cards">', '<div class="dl-attest">', '<details class="first-launch">'].map((x) => verify.indexOf(x));
-    assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `${lang}: the sums, the commands, the provenance, the first launch: ${order}`);
+    const order = [`href="${releaseUrl(SUMS)}"`, '<div class="cmd-cards">', '<div class="dl-attest">', '<div class="dl-attest dl-minisign">', '<details class="first-launch">'].map((x) => verify.indexOf(x));
+    assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `${lang}: the sums, the commands, the provenance, the signed sums, the first launch: ${order}`);
+    // The sums signed by the maintainer's two keys: the command, each signature of the version, the keys.
+    const minisign = verify.match(/<div class="dl-attest dl-minisign">[\s\S]*?<\/ul><\/div><\/div>/)[0];
+    assert.ok(minisign.includes(`<p>${escaped(d.minisign_text)}</p>`) && minisign.includes(`<span class="cmd">${escaped(MINISIGN_COMMAND)}</span>`), lang);
+    assert.deepEqual([...minisign.matchAll(/<a class="btn btn-secondary btn-sm (?:sig|keys)-get" href="([^"]+)">/g)].map((m) => m[1]), [...SIGNATURES.map((f) => releaseUrl(f)), KEYS], lang);
     assert.ok(verify.includes(`<p>${escaped(d.provenance_text)}</p>`), lang);
     const launch = verify.match(/<details class="first-launch"><summary>[\s\S]*?<span>([^<]*)<\/span>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/);
     assert.equal(unescaped(launch[1]), d.launch_title, lang);
@@ -506,7 +529,11 @@ test('PASSING: the download page holds a section to verify a download (the sums,
 test('BREAKING: a download page that says the release is not signed, unsigned or not audited, or that it is signed or audited, in any language, is refused; so is a warning box or the first launch open', () => {
   const page = downloadPage('en');
   const add = (text) => page.replace('<h2 id="verify-title">', `<p>${text}</p><h2 id="verify-title">`);
-  for (const text of ['This version is not signed yet.', 'An unsigned app.', 'It has not been audited yet.', 'The kit is audited.', 'This release is signed.', 'Signed builds for every system.', 'The files are signed by Apple.']) has(downloadFaults(add(text)), /^the download page says /);
+  for (const text of ['This version is not signed yet.', 'An unsigned app.', 'It has not been audited yet.', 'The kit is audited.', 'This release is signed.', 'Signed builds for every system.', 'The files are signed by Apple.', 'The app is signed.', 'The app is code-signed.', 'An audit was made.']) has(downloadFaults(add(text)), /^the download page says /);
+  // What the page may say: the sums are signed by the maintainer's keys.
+  assert.deepEqual(downloadFaults(add("SHA256SUMS is signed by the maintainer's keys.")), []);
+  assert.deepEqual(downloadFaults(add("SHA256SUMS is itself signed by the maintainer's two keys, published in the repository.")), []);
+  has(downloadFaults(page.replace(/<div class="dl-attest dl-minisign">[\s\S]*?<\/ul><\/div><\/div>/, '')), 'the download page has no command to check the signed sums');
   for (const [lang, text] of [['fr', "Elle n'est pas encore signée."], ['de', 'Nicht signiert.'], ['ru', 'Файл не подписан.'], ['ja', '未署名です。'], ['zh', '尚未审计。'], ['ar', 'لم يُوقَّع بعد.'], ['he', 'הקובץ לא חתום.'], ['hi', 'अभी ऑडिट नहीं हुआ।']]) {
     const p = downloadPage(lang);
     has(downloadFaults(p.replace('<h2 id="verify-title">', `<p>${text}</p><h2 id="verify-title">`)), /^the download page says /);
@@ -524,15 +551,20 @@ test('NEUTRAL: the download page keeps the files\' buttons, the sums\' link and 
   for (const lang of LANGUAGES) {
     const page = downloadPage(lang);
     const cmds = [...page.matchAll(/<span class="cmd">(.*?)<\/span>/g)].map((m) => unescaped(m[1]));
-    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, MINISIGN_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
     assert.equal([...page.matchAll(new RegExp(`href="${releaseUrl(SUMS).replace(/[.]/g, '\\.')}"`, 'g'))].length, 1, lang);
     assert.equal([...page.matchAll(new RegExp(`href="${LATEST}"`, 'g'))].length, 2, lang);
   }
 });
 
-test('INVERSE: the attestation command is the release notes\', and the "damaged" command the install guide\'s', () => {
+test('INVERSE: the attestation command is the release notes\', the signatures and their command the release guide\'s and the keys\', and the "damaged" command the install guide\'s', () => {
   const notes = readFileSync(join(KIT_DIR, `docs/release-notes-${RELEASE.version}.md`), 'utf8');
   assert.ok(notes.includes(`\`${ATTESTATION_COMMAND}\``), 'the release notes give the same command');
+  const releasing = readFileSync(join(KIT_DIR, 'docs/RELEASING.md'), 'utf8');
+  assert.ok(releasing.includes(MINISIGN_COMMAND), 'docs/RELEASING.md checks the sums the same way');
+  const keys = readFileSync(join(KIT_DIR, 'keys/README.md'), 'utf8');
+  for (const f of SIGNATURES) assert.ok(keys.includes(`\`${f}\``), f);
+  assert.ok(keys.includes('0.1.2 is the first release signed') && KEYS.endsWith('/tree/main/keys'));
   const install = readFileSync(join(KIT_DIR, 'docs/guide/install.md'), 'utf8');
   for (const c of macosCommands()) assert.ok(install.includes(c), c);
   assert.match(load('en').download.launch_macos, /damaged and can't be opened/);

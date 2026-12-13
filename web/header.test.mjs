@@ -40,7 +40,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
 import { withoutAllowed } from './authors.mjs';
-import { DOCS, LATEST, RELEASE, SUMS, offeredFiles, releaseUrl } from './download.mjs';
+import { DOCS, LATEST, RELEASE, SIGNATURES, SUMS, offeredFiles, releaseUrl } from './download.mjs';
 import { LEVELS, loadCensus } from './census.mjs';
 import { ARTICLES } from './learn.mjs';
 import { LUCIDE, iconSvg } from './icons.js';
@@ -381,7 +381,8 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
   for (const lang of LANGUAGES) {
     const html = pageOf(`${downloadPath(lang)}index.html`).html;
     const downloads = [...html.matchAll(/<a [^>]*?href="([^"]+)"/g)].map((m) => unescaped(m[1])).filter((h) => h.includes('/releases/'));
-    assert.deepEqual(downloads.filter((h) => h.includes('/releases/download/')).sort(), nine.map((f) => releaseUrl(f)).sort(), lang);
+    // The nine, and the maintainer's two signatures of the sums (from 0.1.2).
+    assert.deepEqual(downloads.filter((h) => h.includes('/releases/download/')).sort(), [...nine, ...SIGNATURES].map((f) => releaseUrl(f)).sort(), lang);
     assert.equal(downloads.filter((h) => h === LATEST).length, 2, lang);
     // The figures lead home, never to a release.
     assert.ok(!figuresOf(html).section.includes('/releases/'), lang);

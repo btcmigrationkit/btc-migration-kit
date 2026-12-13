@@ -111,12 +111,12 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, build, csp, custodyUrl, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
-import { CONVENTION, DOCS, DOCS_ON_GITHUB, LATEST, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
+import { CONVENTION, DOCS, DOCS_ON_GITHUB, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
 import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, labelOf, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { AUTHORS, withoutAllowed } from './authors.mjs';
-import { ATTESTATION_COMMAND, CUSTODY_DATE } from './custody.mjs';
+import { ATTESTATION_COMMAND, CUSTODY_DATE, MAINNET_PROOF } from './custody.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE, iconSvg } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
@@ -924,7 +924,7 @@ test('PASSING: the download page is built in the sixteen languages, in its langu
     assert.deepEqual(attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g), cliFiles().map((x) => releaseUrl(x.file)), lang);
     // How to check a file and open it, in its own words, the commands as written.
     const cmds = attr(html, /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
-    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, MINISIGN_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
     for (const k of ['verify_text', 'provenance_text', 'launch_text', 'launch_macos', 'launch_windows', 'launch_linux', 'need_4', 'never_1', 'never_2']) assert.ok(html.includes(shown(d[k])), `${lang} ${k}`);
     // No warning box beside the buttons (the owner's word of 2026-12-13): the check of a file is a
     // section of its own, the first launch folded (web/custody.test.mjs holds both).
@@ -1086,7 +1086,7 @@ test('DERIVED: the version the page offers is not older than the kit\'s; its lin
   assert.ok(compareVersions(RELEASE.version, kit) >= 0, `the page offers ${RELEASE.version}, the kit is ${kit}`);
   assert.equal(compareVersions('0.1.10', '0.1.9') > 0, true);
   assert.equal(compareVersions('0.1.1', '0.1.1'), 0);
-  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, SIGNING_POLICY, AUTHORS.url, loadCensus().source.url, ...offeredFiles().map((f) => releaseUrl(f))]);
+  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, SIGNING_POLICY, AUTHORS.url, KEYS, MAINNET_PROOF.url, loadCensus().source.url, ...[...offeredFiles(), ...SIGNATURES].map((f) => releaseUrl(f))]);
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
@@ -1171,7 +1171,7 @@ test('NEUTRAL: with the link to the sums, the eight files\' buttons and names, t
     // Every file of the version, and the notes, still at the release's page.
     assert.equal(attr(html, /<a [^>]*?href="([^"]+)"/g).filter((h) => h === LATEST).length, 2, lang);
     const cmds = attr(verifyOf(html), /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
-    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ATTESTATION_COMMAND, MINISIGN_COMMAND, ...macosCommands(), ...linuxCommands()], lang);
   }
   // The script that puts the visitor's system first marks the systems' buttons only, never the sums'.
   const html = downloadPage('en');
@@ -1203,7 +1203,8 @@ test('DERIVED: every file the page offers, the sums included, has its own link a
     const links = new Set(attr(downloadPage(lang), /<a [^>]*?href="([^"]+)"/g).map(unescaped));
     for (const f of offeredFiles()) assert.ok(links.has(releaseUrl(f)), `${lang}: ${f}`);
     const downloads = [...links].filter((h) => h.includes('/releases/download/'));
-    assert.deepEqual(downloads.sort(), offeredFiles().map((f) => releaseUrl(f)).sort(), lang);
+    // And the maintainer's two signatures of the sums, from 0.1.2 (web/custody.test.mjs).
+    assert.deepEqual(downloads.sort(), [...offeredFiles(), ...SIGNATURES].map((f) => releaseUrl(f)).sort(), lang);
     // The files' own word for a download names the sums too: no language lacks it, none has to translate a new text.
     assert.match(load(lang).download.get, /\{kind\}/, lang);
     assert.ok(downloadPage(lang).includes(sumsButton(lang)), lang);
@@ -1597,7 +1598,7 @@ test('NEUTRAL: the link changes the footer only: without it each page is the pag
     assert.deepEqual([...attr(html, /<a class="btn btn-secondary os-get" href="([^"]+)">/g), ...attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g)], eight.map(rel), lang);
     assert.deepEqual(sumsLinks(html), [rel('SHA256SUMS')], lang);
     const downloads = attr(html, /<a [^>]*?href="([^"]+)"/g).map(unescaped).filter((h) => h.includes('/releases/download/'));
-    assert.deepEqual(downloads.sort(), [...eight, 'SHA256SUMS'].map(rel).sort(), lang);
+    assert.deepEqual(downloads.sort(), [...eight, 'SHA256SUMS', ...SIGNATURES].map(rel).sort(), lang);
     // The counters of the census file, on the home page, and the band of the first on the download page.
     assert.deepEqual(shownCensus(page(lang)).tiles.map((x) => [x.key, x.sats]), tally, lang);
     assert.equal(shownBand(html).sats, tally[0][1], lang);
