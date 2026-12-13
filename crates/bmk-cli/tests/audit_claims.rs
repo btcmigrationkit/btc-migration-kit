@@ -86,11 +86,16 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
     }
     says(
         tm,
-        "One request per connection, headers of 16 KiB and bodies of 300 MiB at most, a read timeout of 60 seconds.",
+        "One request per connection, headers of 16 KiB and bodies of 300 MiB at most, 60 seconds to send the whole request however slowly it comes.",
     );
+    says(tm, "up to 64 KiB is read and dropped, so that the client reads its 401, and a larger one is not read at all.");
     let api = include_str!("../../bmk-api/src/bin/bmk-api.rs");
-    for line in ["const MAX_BODY: usize = 300 << 20;", "const MAX_HEADER: usize = 16 << 10;", "Duration::from_secs(60)"]
-    {
+    for line in [
+        "const MAX_BODY: usize = 300 << 20;",
+        "const MAX_HEADER: usize = 16 << 10;",
+        "const READ_TIMEOUT: Duration = Duration::from_secs(60);",
+        "const MAX_REFUSED_BODY: usize = 64 << 10;",
+    ] {
         assert!(api.contains(line), "bmk-api: {line}");
     }
     says(tm, "is asked again four times, waiting 1, 2, 4 and 8 seconds; then the reading fails and nothing is written");

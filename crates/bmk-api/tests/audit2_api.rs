@@ -396,11 +396,11 @@ fn derived_no_answer_of_any_method_repeats_a_secret_given_in_any_text_parameter(
         }
         // Deeper: a plan rewritten with the secret as its destination or its network (its digest
         // made again), and a policy that allows it, held by the custodian's check.
-        let (spoiled_policy, spoiled_approvals) = custody_texts(&c, &forms[1]);
+        let (spoiled_policy, spoiled_approvals) = custody_texts(c, &forms[1]);
         for (spoiled_plan, (policy, approvals)) in [
-            plan_with(&plan, "destination", &forms[1]),
-            plan_with(&plan, "destination", &secret),
-            plan_with(&plan, "network", &secret),
+            plan_with(plan, "destination", &forms[1]),
+            plan_with(plan, "destination", &secret),
+            plan_with(plan, "network", &secret),
         ]
         .into_iter()
         .flat_map(|p| [(p.clone(), (policy, approvals)), (p, (&spoiled_policy, &spoiled_approvals))])

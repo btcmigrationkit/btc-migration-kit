@@ -242,8 +242,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   cannot be appended to it returns nothing. One request per connection, headers of 16 KiB and bodies of 300 MiB at most, 60 seconds to send the whole
   request however slowly it comes. A larger body is refused from its headers, before it is read;
   the cookie is checked from the headers too, compared in time that does not depend on where it
-  differs, and the body of a client without it is never read (up to 64 KiB is read and dropped, so
-  that the client reads its 401). Each connection is read in a thread
+  differs, and the body of a client without it is never kept: up to 64 KiB is read and dropped, so
+  that the client reads its 401, and a larger one is not read at all. Each connection is read in a thread
   of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other; the
   calls are answered one at a time.
 * **What it does not.** It does not tell apart the processes of the same user: any of them can read
