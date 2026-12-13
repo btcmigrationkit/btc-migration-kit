@@ -1,5 +1,14 @@
 //! Audit of 2026-12-13: the migration (`bmk plan`, `bmk psbt`, `bmk finalize`) on cases the
-//! end-to-end vectors do not hold. Five test classes.
+//! end-to-end vectors do not hold. Five test classes:
+//!
+//! * passing: a plan from the report's own facts is made, and its PSBT marks the destination's output;
+//! * breaking: facts other than the report's, a path that needs a relative lock time, an output that
+//!   does not pay the destination, a PSBT too large for the signer's QR codes;
+//! * neutral: the fixes leave an honest plan and its PSBTs as they were;
+//! * inverse: each report plans from its own facts only, both ways; the derivation the PSBT gives the
+//!   destination's output derives back to the script that output pays;
+//! * derived: a path that needs `older(144)` signs and finalizes with the plan's sequence; the signed
+//!   transaction weighs no more than the plan's bound.
 //!
 //! Test keys only, from fixed seeds: anyone can recompute them. The facts are synthetic, not chain
 //! data. Four cases were RED on the code of 0.1.0, and all four are fixed: three in bmk-ops (the
@@ -11,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::str::FromStr as _;
 
-use bitcoin::bip32::{Xpriv, Xpub};
+use bitcoin::bip32::{DerivationPath, Xpriv, Xpub};
 use bitcoin::consensus::encode::{deserialize_hex, serialize_hex};
 use bitcoin::hashes::{sha256, Hash as _};
 use bitcoin::psbt::Psbt;
@@ -151,6 +160,52 @@ fn rewritten(plan: &Value, change: impl FnOnce(&mut Value)) -> Value {
     p["digest"] = json!(sha256::Hash::hash(serde_json::to_string(&p).expect("json").as_bytes()).to_string());
     assert!(bmk_plan::digest_holds(&p));
     p
+}
+
+/// `bmk psbt` on the plan `p` for `signer`, given the transaction that funds `wallet`: its output and
+/// the folder it wrote.
+fn psbts(d: &Path, wallet: &[String], value: u64, p: &Path, signer: &str) -> (Output, PathBuf) {
+    let prev = d.join("prev.txt");
+    std::fs::write(&prev, format!("{}\n", serialize_hex(&funding(wallet, value)))).expect("write");
+    let out = d.join(format!("psbt-{signer}"));
+    let o = bmk(&["psbt", "--plan", &s(p), "--prev-txs", &s(&prev), "--signer", signer, "--out-dir", &s(&out)]);
+    (o, out)
+}
+
+/// The PSBT `bmk psbt` wrote first in `out`.
+fn first_psbt(out: &Path) -> Psbt {
+    Psbt::deserialize(&std::fs::read(out.join("tx-0.psbt")).expect("psbt")).expect("psbt")
+}
+
+/// The path the fixes keep open: a plan made from the very facts the report names is made, pays the
+/// destination at its first fresh index with the whole of what it moves but the fee, and its PSBT
+/// tells the signer that this output is the destination's own (the derivation a forged plan below
+/// never gets).
+#[test]
+fn passing_a_plan_from_the_report_s_own_facts_is_made_and_its_psbt_marks_the_destination_s_output() {
+    let wallet = vec![format!("wpkh({}/0/*)", tpub(1))];
+    let (d, f, r) = scanned("own-facts", &wallet, &facts(&wallet, 50_000, 1));
+    let p = d.join("plan.json");
+    let o = plan(&wallet, &f, &r, &s(&p), "2");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let planned = read(&s(&p));
+    assert!(bmk_plan::digest_holds(&planned));
+    assert_eq!(planned["context"]["report_digest"], read(&r)["digest"], "the plan names the report it was made from");
+    assert_eq!(planned["context"]["first_fresh_index"], 1, "index 0 is used in the report's facts");
+    let t = &planned["transactions"][0];
+    let funded = format!("{}:0", funding(&wallet, 50_000).compute_txid());
+    assert_eq!(t["inputs"][0]["outpoint"].as_str(), Some(funded.as_str()));
+    assert_eq!(t["outputs"][0]["index"], 1);
+    assert_eq!(t["outputs"][0]["script_pubkey"].as_str(), Some(script(&destination(), 1).to_hex_string().as_str()));
+    let fee = t["fee_sats"].as_u64().expect("fee");
+    assert!(fee > 0 && fee <= 100_000, "a fee of {fee} sats");
+    assert_eq!(t["outputs"][0]["value_sats"].as_u64(), Some(50_000 - fee));
+
+    let (o, out) = psbts(&d, &wallet, 50_000, &p, "bitcoin-core");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let psbt = first_psbt(&out);
+    assert_eq!(psbt.outputs.len(), 1);
+    assert_eq!(psbt.outputs[0].bip32_derivation.len(), 1, "the destination's output carries its derivation");
 }
 
 /// Was RED on 0.1.0 (bmk-ops), fixed: `bmk plan` read the facts it was given without checking that
@@ -380,4 +435,96 @@ fn breaking_a_psbt_too_large_for_the_signer_s_qr_codes_is_still_written_as_a_fil
             stderr(&o).lines().last().unwrap_or_default()
         );
     }
+}
+
+/// What the fixes leave alone. For a wallet with no lock time on its path, the plan keeps the
+/// sequence that allows replacement and no lock time (a relative lock time is set only where a path
+/// needs one); `bmk psbt`, which now holds each output to its destination, rewrites nothing of the
+/// plan and carries its transaction byte for byte; and a PSBT small enough for QR codes still gets
+/// them, with no warning (only a PSBT too large for them is written as a file alone).
+#[test]
+fn neutral_the_audit_s_fixes_leave_an_honest_plan_and_its_psbts_as_they_were() {
+    let wallet = vec![format!("wpkh({}/0/*)", tpub(1))];
+    let (d, f, r) = scanned("honest", &wallet, &facts(&wallet, 50_000, 0));
+    let p = d.join("plan.json");
+    let o = plan(&wallet, &f, &r, &s(&p), "2");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let bytes = std::fs::read(&p).expect("plan");
+    let planned = read(&s(&p));
+    let unsigned = planned["transactions"][0]["unsigned_tx"].as_str().expect("tx").to_string();
+    let tx: Transaction = deserialize_hex(&unsigned).expect("tx");
+    assert!(tx.input.iter().all(|i| i.sequence == bitcoin::Sequence::ENABLE_RBF_NO_LOCKTIME), "{:?}", tx.input);
+    assert_eq!(tx.lock_time, bitcoin::absolute::LockTime::ZERO);
+
+    let (o, out) = psbts(&d, &wallet, 50_000, &p, "bitcoin-core");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(std::fs::read(&p).expect("plan"), bytes, "reading the plan changed its file");
+    let psbt = first_psbt(&out);
+    assert_eq!(serialize_hex(&psbt.unsigned_tx), unsigned, "the PSBT carries the plan's transaction as it is");
+    assert_eq!(planned["transactions"][0]["txid"].as_str(), Some(psbt.unsigned_tx.compute_txid().to_string().as_str()));
+    for (signer, kind) in [("keystone-3-pro", "ur"), ("coldcard-q", "bbqr")] {
+        let (o, out) = psbts(&d, &wallet, 50_000, &p, signer);
+        assert_eq!(code(&o), 0, "{signer}: {}", stderr(&o));
+        assert!(!stderr(&o).contains("warning"), "{signer}: {}", stderr(&o));
+        let parts = std::fs::read_to_string(out.join(format!("tx-0.{kind}.txt"))).expect("the QR parts");
+        assert!(parts.lines().count() >= 1 && parts.lines().all(|l| !l.is_empty()), "{signer}: {parts}");
+        assert_eq!(first_psbt(&out).unsigned_tx, psbt.unsigned_tx, "{signer}");
+    }
+}
+
+/// The refusal of facts other than the report's, the other way round: the facts refused beside one
+/// report make a plan beside their own, and the facts of the first report are then refused beside
+/// this one. The pairing decides, not the facts: each report plans from its own facts only, each
+/// plan pays the index its own facts show fresh, and a refused plan leaves no file.
+#[test]
+fn inverse_each_report_plans_from_its_own_facts_only_both_ways() {
+    let wallet = vec![format!("wpkh({}/0/*)", tpub(1))];
+    let (used_dir, used_facts, used_report) = scanned("pair-used", &wallet, &facts(&wallet, 50_000, 1));
+    let (fresh_dir, fresh_facts, fresh_report) = scanned("pair-fresh", &wallet, &facts(&wallet, 50_000, 0));
+    for (d, f, r, index) in [(&used_dir, &used_facts, &used_report, 1), (&fresh_dir, &fresh_facts, &fresh_report, 0)] {
+        let p = d.join("plan.json");
+        let o = plan(&wallet, f, r, &s(&p), "2");
+        assert_eq!(code(&o), 0, "{}", stderr(&o));
+        assert_eq!(read(&s(&p))["transactions"][0]["outputs"][0]["index"], index, "{r}");
+    }
+    for (d, f, r) in [(&used_dir, &fresh_facts, &used_report), (&fresh_dir, &used_facts, &fresh_report)] {
+        let crossed = d.join("crossed.json");
+        let o = plan(&wallet, f, r, &s(&crossed), "2");
+        assert_ne!(code(&o), 0, "{f} was planned from beside {r}");
+        assert!(stderr(&o).contains("facts refused"), "{}", stderr(&o));
+        assert!(!crossed.exists(), "a refused plan was written");
+    }
+}
+
+/// The PSBT's word read back: the derivation it gives the destination's output (a fingerprint and a
+/// path) derives, from the destination's extended key, the very key the output's script pays, and the
+/// input's derivation derives the key of the script it spends. What `bmk psbt` tells the signer, the
+/// signer can recompute.
+#[test]
+fn inverse_the_derivation_the_psbt_gives_the_destination_derives_back_to_the_script_its_output_pays() {
+    let wallet = vec![format!("wpkh({}/0/*)", tpub(1))];
+    let (d, f, r) = scanned("derivation-back", &wallet, &facts(&wallet, 50_000, 2));
+    let p = d.join("plan.json");
+    let o = plan(&wallet, &f, &r, &s(&p), "2");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, out) = psbts(&d, &wallet, 50_000, &p, "bitcoin-core");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let psbt = first_psbt(&out);
+    let secp = Secp256k1::new();
+    let p2wpkh = |key: bitcoin::secp256k1::PublicKey| {
+        bitcoin::ScriptBuf::new_p2wpkh(&bitcoin::CompressedPublicKey(key).wpubkey_hash())
+    };
+    for (derivations, xpub, path, paid) in [
+        (&psbt.outputs[0].bip32_derivation, tpub(2), "m/0/2", psbt.unsigned_tx.output[0].script_pubkey.clone()),
+        (&psbt.inputs[0].bip32_derivation, tpub(1), "m/0/0", script(&wallet[0], 0)),
+    ] {
+        assert_eq!(derivations.len(), 1, "{path}");
+        let (key, (fingerprint, at)) = derivations.iter().next().expect("a derivation");
+        assert_eq!(*fingerprint, xpub.fingerprint(), "{path}");
+        assert_eq!(*at, DerivationPath::from_str(path).expect("path"));
+        let derived = xpub.derive_pub(&secp, at).expect("derive");
+        assert_eq!(derived.public_key, *key, "{path}");
+        assert_eq!(p2wpkh(derived.public_key), paid, "{path}");
+    }
+    assert_eq!(psbt.unsigned_tx.output[0].script_pubkey, script(&destination(), 2), "index 2, the first fresh one");
 }
