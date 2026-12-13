@@ -89,6 +89,7 @@ bmk plan: the migration plan from a report and the facts it was computed from.
 | `include_small` | no | true or false |  |
 | `labels` | no | text | A BIP 329 labels file's text. |
 | `accept_partial_history` | no | true or false | Accept facts with a partial history (a server's index, read with the neighbour scripts) as proof that the destination is fresh, as bmk plan --accept-partial-history does; a server can leave a transaction out. |
+| `keep_undetermined` | no | true or false | Keep where they are the outputs at UNDETERMINED (every output of a script all of whose outputs are at that level), each listed in the plan's kept with the reason undetermined: read from a server's partial history, a coin just migrated reads so. The app sets it by default on a partial history; bmk plan moves them. |
 
 Result: an object with `plan`, `digest`, `transactions`, `moving`, `kept`, `warnings`, `freshness`.
 

@@ -218,6 +218,14 @@
             "type": "boolean"
           },
           "description": "Accept facts with a partial history (a server's index, read with the neighbour scripts) as proof that the destination is fresh, as bmk plan --accept-partial-history does; a server can leave a transaction out."
+        },
+        {
+          "name": "keep_undetermined",
+          "required": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "description": "Keep where they are the outputs at UNDETERMINED (every output of a script all of whose outputs are at that level), each listed in the plan's kept with the reason undetermined: read from a server's partial history, a coin just migrated reads so. The app sets it by default on a partial history; bmk plan moves them."
         }
       ],
       "result": {

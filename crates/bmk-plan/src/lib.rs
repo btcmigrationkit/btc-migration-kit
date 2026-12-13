@@ -147,6 +147,11 @@ pub enum KeptReason {
     Small,
     /// No descriptor derives it: nothing could sign it.
     NoDescriptor,
+    /// `UNDETERMINED`, kept because the caller asked: read from a server's partial history, a
+    /// script whose spend no server showed and whose key appears nowhere reads so, a coin just
+    /// migrated included, and moving it again would only cost a fee (`bmk_ops::migrate::plan_keeping`).
+    /// The planner never keeps an output for this reason by itself.
+    Undetermined,
 }
 
 /// An output that stays where it is.
@@ -785,6 +790,7 @@ impl Plan {
                     KeptReason::NotExposed => "not_exposed",
                     KeptReason::Small => "small",
                     KeptReason::NoDescriptor => "no_descriptor",
+                    KeptReason::Undetermined => "undetermined",
                 };
                 json!({ "outpoint": k.outpoint.to_string(), "reason": reason })
             })
