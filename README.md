@@ -166,14 +166,17 @@ bmk after --plan plan.json --before report.json --after report-after.json
 ```
 
 * `bmk plan` (crate `bmk-plan`): outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, scripts by
-  value, every output of a script together; outputs at `EXPOSED_ON_SPEND`, small ones (1,000 sats or
+  value, every output of a script together; outputs at `EXPOSED_ON_SPEND`, small ones (10,000 sats or
   less, which may carry an inscription) and those no descriptor derives stay. One fresh destination
   per migrated script, from a ranged hash-committed descriptor the same scan derived; `tr()` is
   refused, since a Taproot output shows its key once paid. Freshness comes from the facts: a
   complete history, no history and no published key at each index taken. The fee is computed on
-  an upper bound of the signed weight, under a cap. BIP 329 labels give clusters: a transaction
-  that links several is reported, and `--per-cluster` makes one transaction per cluster. The plan
-  is JSON with its SHA-256.
+  an upper bound of the signed weight, under a cap; the largest output pays it, the next ones what
+  it cannot, and the outputs that pay come last, so that the first sat of each input (where an
+  inscription sits) stays in a new output. A wallet too large for one transaction a node relays
+  (400,000 weight units) gets several. Each transaction's lock time is the facts' tip height, as
+  wallets set it. BIP 329 labels give clusters: a transaction that links several is reported, and
+  `--per-cluster` makes one transaction per cluster. The plan is JSON with its SHA-256.
 * `bmk psbt` (crates `bmk-psbt`, `bmk-transport`): PSBT version 0 by default (Bitcoin Core 32
   writes version 2, which part of the signers do not read), the full previous transaction of every
   input but a Taproot one so that the signer can prove each amount, the derivations of the inputs

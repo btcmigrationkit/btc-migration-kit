@@ -7,27 +7,43 @@
 //!   moves in the same transaction, and change never returns to an exposed script (BIP 362,
 //!   Appendix A). Outputs at `EXPOSED_ON_SPEND` stay: moving them to another hash-committed output
 //!   gains nothing against an attacker who recovers keys from public keys, and costs a fee. Small
-//!   outputs (at most [`SMALL_OUTPUT_SATS`]) stay unless asked, since one may carry an inscription
-//!   or a rune that a consolidation would burn into the fee;
+//!   outputs (at most [`SMALL_OUTPUT_SATS`], the postage ord gave an inscription by default) stay
+//!   unless asked, since one may carry an inscription or a rune that a consolidation would mix
+//!   with the rest or burn into the fee;
+//! * **in how many transactions**: one, or one per cluster; each cut into several, in the same
+//!   order, when it would weigh more once signed than a node relays ([`MAX_STANDARD_WEIGHT`]).
+//!   Every output of a script stays in the same transaction;
 //! * **where to**: fresh, hash-committed destinations derived from a descriptor, one per
 //!   migrated script. A `tr()` destination is refused, since a Taproot output shows its key as soon
 //!   as it is paid. No descriptor of this version expresses a witness version 2 output, which
 //!   anyone could spend on the main network until BIP 360 activates;
 //! * **at what fee**: an upper bound of the weight once signed, from the descriptors (miniscript
-//!   `max_weight_to_satisfy`), at the chosen rate, under a cap;
+//!   `max_weight_to_satisfy`), at the chosen rate, under a cap. The largest output pays it; what
+//!   that output cannot pay and stay at its dust threshold, the next largest pays, and so on;
+//! * **in what order inside a transaction**: the scripts that pay the fee come last, the largest
+//!   last, and the outputs of each script smallest first. The sats of the inputs flow to the
+//!   outputs in order and the fee is the last of them (ordinal theory, which inscriptions follow):
+//!   so the fee is taken from the end of the largest output, and the first sat of each input
+//!   (where an inscription sits) stays in a new output of the person's. When the fee is more than
+//!   that output, the plan names the inputs whose first sat goes to the fee
+//!   ([`Warning::FirstSatToFee`]). The destination indexes follow the plan's order, not who pays;
 //! * **what it links**: an alert when one transaction spends outputs of several clusters (BIP
 //!   329 labels; an output without a label belongs to no known cluster), and a mode with one
 //!   transaction per cluster;
 //! * **what is fixed before signing**: each unsigned transaction, its txid when every input
 //!   is segwit (a P2SH-wrapped input counted with its scriptSig), its weight, fee and rate, and a
 //!   digest of the whole plan;
+//! * **its lock time**: the height of the chain's tip the facts were read at
+//!   ([`Options::tip_height`]), as Bitcoin Core, Sparrow and Electrum set it: a miner who mines
+//!   the tip again cannot take the transaction with it (fee sniping), and the transaction looks
+//!   like a wallet's. It is valid from the next block. Without a tip height, 0;
 //! * **what each input's script asks of the transaction**: every input is replaceable (BIP 125).
 //!   An input whose descriptor has a spending path without a lock time disables relative lock
 //!   times ([`SEQUENCE`]). One whose every path needs a relative lock time (`older()`) gets, in its
 //!   sequence, the earliest that opens a path (BIP 68: the version 2 transaction is valid once that
 //!   input has that many confirmations, or that much time). One whose every path needs an absolute
-//!   lock time (`after()`) is refused: the lock time is the whole transaction's, and the plan leaves
-//!   it at 0.
+//!   lock time (`after()`) is refused: the lock time is the whole transaction's, and the plan sets
+//!   it to the tip's height or to 0, never to what one input asks.
 //!
 //! The planner sees public data only and signs nothing. Checking that a destination is fresh needs
 //! the chain facts: the caller gives the first fresh index.
@@ -50,9 +66,14 @@ use miniscript::{Descriptor, DescriptorPublicKey};
 use serde_json::{json, Value};
 
 /// Outputs of at most this many sats stay out of a plan unless asked: an inscription or a rune
-/// usually sits on an output of 330 or 546 sats, and wallets that track them hold back anything of
-/// 1,000 sats or less when their indexer does not answer.
-pub const SMALL_OUTPUT_SATS: u64 = 1_000;
+/// usually sits on an output of 330, 546 or 10,000 sats, the last the postage ord gave an
+/// inscription by default for years (`TARGET_POSTAGE`).
+pub const SMALL_OUTPUT_SATS: u64 = 10_000;
+
+/// Bitcoin Core's `MAX_STANDARD_TX_WEIGHT` (policy/policy.h): a heavier transaction is neither
+/// relayed nor mined by default. The upper bound of each planned transaction's signed weight stays
+/// at or under it.
+pub const MAX_STANDARD_WEIGHT: Weight = Weight::from_wu(400_000);
 
 /// Every input replaceable (BIP 125), no relative lock time: the sequence of an input whose
 /// descriptor has a spending path without a lock time. An input whose every path needs a relative
@@ -107,6 +128,11 @@ pub struct Options {
     pub grouping: Grouping,
     /// Whether outputs of at most [`SMALL_OUTPUT_SATS`] move too.
     pub include_small: bool,
+    /// The height of the chain's tip the facts were read at: the lock time (nLockTime) of every
+    /// transaction, as Bitcoin Core, Sparrow and Electrum set it, so that a miner who mines the tip
+    /// again cannot take the transaction with it (fee sniping) and the transaction looks like a
+    /// wallet's. It is valid from the next block. `None` leaves the lock time at 0.
+    pub tip_height: Option<absolute::Height>,
 }
 
 /// Why an output stays.
@@ -174,8 +200,9 @@ pub struct PlannedTransaction {
     pub clusters: BTreeSet<String>,
 }
 
-/// Something the person should know before signing.
+/// Something the person should know before signing; its text ([`fmt::Display`]) says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Warning {
     /// A transaction spends outputs of several clusters together, which links them on the chain.
     LinksClusters {
@@ -184,6 +211,47 @@ pub enum Warning {
         /// The clusters.
         clusters: Vec<String>,
     },
+    /// One transaction for these outputs would weigh more once signed than a node relays
+    /// ([`MAX_STANDARD_WEIGHT`]): the plan makes several, each signed and broadcast on its own.
+    CutByWeight {
+        /// The positions of those transactions in the plan.
+        transactions: Vec<usize>,
+    },
+    /// The fee of a transaction, the last of its sats, is at least the last input it is taken
+    /// from (a fee that several outputs pay, or more than the largest output of the script that
+    /// pays it): the first sat of these inputs goes to the fee, and an inscription or a rune on it
+    /// would be lost.
+    FirstSatToFee {
+        /// The transaction's position in the plan.
+        transaction: usize,
+        /// The inputs whose first sat goes to the fee.
+        outpoints: Vec<OutPoint>,
+    },
+}
+
+impl fmt::Display for Warning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LinksClusters { transaction, clusters } => {
+                write!(f, "transaction {transaction} links the clusters {}", clusters.join(", "))
+            }
+            Self::CutByWeight { transactions } => write!(
+                f,
+                "transactions {} to {}: one transaction for these outputs would weigh more than the {} weight units \
+                 a node relays, so the plan makes {} transactions, each signed and broadcast on its own",
+                transactions.first().copied().unwrap_or_default(),
+                transactions.last().copied().unwrap_or_default(),
+                grouped(MAX_STANDARD_WEIGHT.to_wu()),
+                transactions.len()
+            ),
+            Self::FirstSatToFee { transaction, outpoints } => write!(
+                f,
+                "transaction {transaction}: the fee is large enough that the first sat of {} goes to it; an \
+                 inscription or a rune on that sat would be lost",
+                outpoints.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+            ),
+        }
+    }
 }
 
 /// The plan.
@@ -232,6 +300,26 @@ pub enum PlanError {
         /// The output's value after the fee.
         value: Amount,
     },
+    /// The fee of a transaction is more than its outputs can pay, each kept at its dust threshold.
+    FeeAboveOutputs {
+        /// The transaction's position in the plan.
+        transaction: usize,
+        /// Its fee.
+        fee: Amount,
+        /// What its outputs can pay above their dust thresholds.
+        payable: Amount,
+    },
+    /// The outputs of one script weigh more once signed than a node relays in one transaction
+    /// ([`MAX_STANDARD_WEIGHT`]); every output of a script moves in the same transaction, so they
+    /// cannot move.
+    TooHeavy {
+        /// The script.
+        script: ScriptBuf,
+        /// How many of its outputs move.
+        outputs: usize,
+        /// The upper bound of the signed weight of a transaction moving them alone.
+        weight: Weight,
+    },
 }
 
 impl fmt::Display for PlanError {
@@ -265,11 +353,39 @@ impl fmt::Display for PlanError {
                 "transaction {transaction}: an output of {} sats after the fee is below the dust threshold",
                 value.to_sat()
             ),
+            Self::FeeAboveOutputs { transaction, fee, payable } => write!(
+                f,
+                "transaction {transaction}: a fee of {} sats is more than its outputs can pay and each stay at or \
+                 above the dust threshold ({} sats)",
+                fee.to_sat(),
+                payable.to_sat()
+            ),
+            Self::TooHeavy { script, outputs, weight } => write!(
+                f,
+                "the {outputs} outputs of the script {} weigh up to {} weight units once signed, more than the {} a \
+                 node relays in one transaction; every output of a script moves in the same transaction",
+                script.to_hex_string(),
+                grouped(weight.to_wu()),
+                grouped(MAX_STANDARD_WEIGHT.to_wu())
+            ),
         }
     }
 }
 
 impl std::error::Error for PlanError {}
+
+/// A number with its thousands grouped by commas, as the kit's texts write them (400,000).
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
 
 /// A migrated script and every one of its moving outputs.
 type ScriptGroup<'a> = (ScriptBuf, Vec<&'a Candidate>);
@@ -355,7 +471,9 @@ pub fn plan(candidates: &[Candidate], dest: &Destination, options: &Options) -> 
     }
     let mut ordered: Vec<ScriptGroup<'_>> = scripts.into_iter().collect();
     for (_, outs) in &mut ordered {
-        outs.sort_by_key(|c| (core::cmp::Reverse(c.value), c.outpoint));
+        // Smallest first: in a script that pays the fee, its largest output is spent last, and the
+        // fee is taken from its end.
+        outs.sort_by_key(|c| (c.value, c.outpoint));
     }
     ordered.sort_by_key(|(script, outs)| {
         let level = outs.iter().filter_map(|c| rank(c.level)).min().unwrap_or(u8::MAX);
@@ -380,51 +498,204 @@ pub fn plan(candidates: &[Candidate], dest: &Destination, options: &Options) -> 
         }
     }
 
+    // Every index of the destination gives a script of the same length (its type fixes it): the
+    // weight of a transaction is known before its indexes are.
+    let sample = derive(dest, dest.first_fresh_index)?;
     let mut next_index = dest.first_fresh_index;
     let mut transactions = Vec::new();
     let mut warnings = Vec::new();
-    for (t, group) in groups.into_iter().enumerate() {
-        let planned = plan_transaction(t, group, dest, &mut next_index, options)?;
-        if planned.clusters.len() > 1 {
-            warnings
-                .push(Warning::LinksClusters { transaction: t, clusters: planned.clusters.iter().cloned().collect() });
+    for group in groups {
+        let moving = group.into_iter().map(prepare).collect::<Result<Vec<_>, _>>()?;
+        let cut = cut_by_weight(moving, &sample)?;
+        if cut.len() > 1 {
+            warnings.push(Warning::CutByWeight {
+                transactions: (transactions.len()..transactions.len() + cut.len()).collect(),
+            });
         }
-        transactions.push(planned);
+        for scripts in cut {
+            let t = transactions.len();
+            let (planned, first_sats_to_fee) = plan_transaction(t, scripts, dest, &sample, &mut next_index, options)?;
+            if planned.clusters.len() > 1 {
+                warnings.push(Warning::LinksClusters {
+                    transaction: t,
+                    clusters: planned.clusters.iter().cloned().collect(),
+                });
+            }
+            if !first_sats_to_fee.is_empty() {
+                warnings.push(Warning::FirstSatToFee { transaction: t, outpoints: first_sats_to_fee });
+            }
+            transactions.push(planned);
+        }
     }
     Ok(Plan { transactions, kept, warnings })
 }
 
+/// A migrated script ready to move: its outputs in the order they are spent (smallest first), the
+/// bound of each one's satisfaction weight, each one's sequence, and their total.
+struct Moving {
+    script: ScriptBuf,
+    inputs: Vec<PlannedInput>,
+    sequences: Vec<Sequence>,
+    total: Amount,
+}
+
+fn prepare((script, outs): ScriptGroup<'_>) -> Result<Moving, PlanError> {
+    let mut m = Moving { script, inputs: Vec::new(), sequences: Vec::new(), total: Amount::ZERO };
+    for c in outs {
+        let descriptor = c.descriptor.as_ref().expect("candidates without a descriptor are kept");
+        let satisfaction_weight =
+            descriptor.max_weight_to_satisfy().map_err(|_| PlanError::Unsatisfiable(c.outpoint))?;
+        m.sequences.push(sequence_for(descriptor, c.outpoint)?);
+        m.total += c.value;
+        m.inputs.push(PlannedInput { candidate: c.clone(), satisfaction_weight });
+    }
+    Ok(m)
+}
+
+/// The shape of a transaction before its destination indexes and amounts are known: its inputs, one
+/// output of the destination's length per script, and the bounds of the inputs' satisfactions. Its
+/// signed weight bound is the transaction's.
+struct Shape {
+    tx: Transaction,
+    satisfactions: Vec<Weight>,
+    segwit: bool,
+}
+
+impl Shape {
+    fn new() -> Self {
+        Shape {
+            tx: Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: Vec::new(), output: Vec::new() },
+            satisfactions: Vec::new(),
+            segwit: false,
+        }
+    }
+
+    fn push(&mut self, m: &Moving, sample: &ScriptBuf) {
+        for (i, &sequence) in m.inputs.iter().zip(&m.sequences) {
+            self.tx.input.push(TxIn {
+                previous_output: i.candidate.outpoint,
+                script_sig: ScriptBuf::new(),
+                sequence,
+                witness: Witness::new(),
+            });
+            self.satisfactions.push(i.satisfaction_weight);
+            self.segwit |= weight::is_segwit(i.candidate.descriptor.as_ref().expect("planned"));
+        }
+        self.tx.output.push(TxOut { value: m.total, script_pubkey: sample.clone() });
+    }
+
+    fn weight(&self) -> Weight {
+        weight::signed_weight(&self.tx, self.satisfactions.iter().copied(), self.segwit)
+    }
+}
+
+/// Cuts the scripts of one transaction into as many as needed, in their order, so that each one's
+/// signed weight bound stays at or under [`MAX_STANDARD_WEIGHT`]; a script whose outputs alone pass
+/// it is refused.
+fn cut_by_weight(moving: Vec<Moving>, sample: &ScriptBuf) -> Result<Vec<Vec<Moving>>, PlanError> {
+    let mut cut: Vec<Vec<Moving>> = Vec::new();
+    let mut current: Vec<Moving> = Vec::new();
+    let mut shape = Shape::new();
+    for m in moving {
+        shape.push(&m, sample);
+        if shape.weight() > MAX_STANDARD_WEIGHT {
+            if !current.is_empty() {
+                cut.push(core::mem::take(&mut current));
+                shape = Shape::new();
+                shape.push(&m, sample);
+            }
+            if shape.weight() > MAX_STANDARD_WEIGHT {
+                return Err(PlanError::TooHeavy { script: m.script, outputs: m.inputs.len(), weight: shape.weight() });
+            }
+        }
+        current.push(m);
+    }
+    if !current.is_empty() {
+        cut.push(current);
+    }
+    Ok(cut)
+}
+
+/// Plans one transaction; also returns the inputs whose first sat goes to the fee.
 fn plan_transaction(
     t: usize,
-    group: Vec<ScriptGroup<'_>>,
+    scripts: Vec<Moving>,
     dest: &Destination,
+    sample: &ScriptBuf,
     next_index: &mut u32,
     options: &Options,
-) -> Result<PlannedTransaction, PlanError> {
+) -> Result<(PlannedTransaction, Vec<OutPoint>), PlanError> {
+    let mut shape = Shape::new();
+    for m in &scripts {
+        shape.push(m, sample);
+    }
+    let weight = shape.weight();
+    let fee = options.fee_rate.fee_wu(weight).ok_or(PlanError::FeeOverCap {
+        transaction: t,
+        fee: Amount::MAX,
+        cap: options.max_fee,
+    })?;
+    if fee > options.max_fee {
+        return Err(PlanError::FeeOverCap { transaction: t, fee, cap: options.max_fee });
+    }
+    // Who pays the fee: the largest output; what it cannot pay and stay at its dust threshold, the
+    // next largest; and so on.
+    let floor = sample.minimal_non_dust();
+    let mut by_value: Vec<usize> = (0..scripts.len()).collect();
+    by_value.sort_by_key(|&i| (core::cmp::Reverse(scripts[i].total), i));
+    let mut shares = vec![Amount::ZERO; scripts.len()];
+    let mut payers = Vec::new();
+    let mut left = fee;
+    for i in by_value {
+        if left == Amount::ZERO {
+            break;
+        }
+        let share = scripts[i].total.checked_sub(floor).unwrap_or(Amount::ZERO).min(left);
+        if share > Amount::ZERO {
+            shares[i] = share;
+            payers.push(i);
+            left -= share;
+        }
+    }
+    if left > Amount::ZERO {
+        return Err(PlanError::FeeAboveOutputs { transaction: t, fee, payable: fee - left });
+    }
+    // The scripts that pay come last, the largest last: the fee, the last sats of the transaction,
+    // is taken from the end of the largest output, and every other input's first sat stays in a
+    // new output.
+    let mut order: Vec<usize> = (0..scripts.len()).filter(|&i| shares[i] == Amount::ZERO).collect();
+    order.extend(payers.iter().rev());
+    // The destination indexes follow the plan's order, not who pays: the fee rate never changes
+    // which new address receives a script's coins.
+    let first_index = *next_index;
+    *next_index += scripts.len() as u32;
+
+    let mut slots: Vec<Option<Moving>> = scripts.into_iter().map(Some).collect();
     let mut inputs = Vec::new();
     let mut sequences = Vec::new();
     let mut outputs = Vec::new();
     let mut clusters = BTreeSet::new();
-    for (script, outs) in group {
-        let mut total = Amount::ZERO;
-        for c in outs {
-            let descriptor = c.descriptor.as_ref().expect("candidates without a descriptor are kept");
-            let satisfaction_weight =
-                descriptor.max_weight_to_satisfy().map_err(|_| PlanError::Unsatisfiable(c.outpoint))?;
-            sequences.push(sequence_for(descriptor, c.outpoint)?);
-            total += c.value;
-            if let Some(k) = &c.cluster {
-                clusters.insert(k.clone());
-            }
-            inputs.push(PlannedInput { candidate: c.clone(), satisfaction_weight });
-        }
-        let index = *next_index;
-        *next_index += 1;
-        outputs.push(PlannedOutput { index, script_pubkey: derive(dest, index)?, value: total, from_script: script });
+    for i in order {
+        let m = slots[i].take().expect("each script once");
+        clusters.extend(m.inputs.iter().filter_map(|p| p.candidate.cluster.clone()));
+        let index = first_index + i as u32;
+        outputs.push(PlannedOutput {
+            index,
+            script_pubkey: derive(dest, index)?,
+            value: m.total - shares[i],
+            from_script: m.script,
+        });
+        inputs.extend(m.inputs);
+        sequences.extend(m.sequences);
     }
-    let unsigned = |outputs: &[PlannedOutput]| Transaction {
+    for o in &outputs {
+        if o.value < o.script_pubkey.minimal_non_dust() {
+            return Err(PlanError::Dust { transaction: t, value: o.value });
+        }
+    }
+    let unsigned_tx = Transaction {
         version: Version::TWO,
-        lock_time: LockTime::ZERO,
+        lock_time: options.tip_height.map_or(LockTime::ZERO, LockTime::Blocks),
         input: inputs
             .iter()
             .zip(&sequences)
@@ -438,40 +709,33 @@ fn plan_transaction(
         output: outputs.iter().map(|o| TxOut { value: o.value, script_pubkey: o.script_pubkey.clone() }).collect(),
     };
     let segwit = |i: &PlannedInput| weight::is_segwit(i.candidate.descriptor.as_ref().expect("planned"));
-    let all_segwit = inputs.iter().all(segwit);
-    let any_segwit = inputs.iter().any(segwit);
-    let weight = weight::signed_weight(&unsigned(&outputs), inputs.iter().map(|i| i.satisfaction_weight), any_segwit);
-    let fee = options.fee_rate.fee_wu(weight).ok_or(PlanError::FeeOverCap {
-        transaction: t,
-        fee: Amount::MAX,
-        cap: options.max_fee,
-    })?;
-    if fee > options.max_fee {
-        return Err(PlanError::FeeOverCap { transaction: t, fee, cap: options.max_fee });
-    }
-    // The fee comes from the largest output.
-    let largest =
-        (0..outputs.len()).max_by_key(|&i| (outputs[i].value, core::cmp::Reverse(i))).expect("one output at least");
-    let after =
-        outputs[largest].value.checked_sub(fee).ok_or(PlanError::Dust { transaction: t, value: Amount::ZERO })?;
-    outputs[largest].value = after;
-    for o in &outputs {
-        if o.value < o.script_pubkey.minimal_non_dust() {
-            return Err(PlanError::Dust { transaction: t, value: o.value });
-        }
-    }
-    let unsigned_tx = unsigned(&outputs);
+    debug_assert_eq!(
+        weight,
+        weight::signed_weight(&unsigned_tx, inputs.iter().map(|i| i.satisfaction_weight), inputs.iter().any(segwit)),
+        "the shape weighs what the transaction does"
+    );
     // Signing fills a segwit input's witness only, but a P2SH-wrapped one's scriptSig is the push of
     // its redeem script, known before signing: the txid counts it. A legacy input's scriptSig holds
     // its signature, so its transaction's txid is known only once signed.
-    let txid = all_segwit.then(|| {
+    let txid = inputs.iter().all(segwit).then(|| {
         let mut shape = unsigned_tx.clone();
         for (txin, i) in shape.input.iter_mut().zip(&inputs) {
             txin.script_sig = i.candidate.descriptor.as_ref().expect("planned").unsigned_script_sig();
         }
         shape.compute_txid()
     });
-    Ok(PlannedTransaction { inputs, outputs, unsigned_tx, weight, fee, txid, clusters })
+    // The sats of the inputs flow to the outputs in order; what is left after the last output is
+    // the fee.
+    let paid: u64 = outputs.iter().map(|o| o.value.to_sat()).sum();
+    let mut at = 0u64;
+    let mut first_sats_to_fee = Vec::new();
+    for i in &inputs {
+        if at >= paid {
+            first_sats_to_fee.push(i.candidate.outpoint);
+        }
+        at += i.candidate.value.to_sat();
+    }
+    Ok((PlannedTransaction { inputs, outputs, unsigned_tx, weight, fee, txid, clusters }, first_sats_to_fee))
 }
 
 impl Plan {
@@ -532,6 +796,14 @@ impl Plan {
                 Warning::LinksClusters { transaction, clusters } => {
                     json!({ "links_clusters": { "transaction": transaction, "clusters": clusters } })
                 }
+                Warning::CutByWeight { transactions } => json!({ "cut_by_weight": {
+                    "transactions": transactions,
+                    "max_weight": MAX_STANDARD_WEIGHT.to_wu(),
+                } }),
+                Warning::FirstSatToFee { transaction, outpoints } => json!({ "first_sat_to_fee": {
+                    "transaction": transaction,
+                    "outpoints": outpoints.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                } }),
             })
             .collect();
         let mut value = json!({

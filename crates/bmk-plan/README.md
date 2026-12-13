@@ -5,7 +5,10 @@ from the classified unspent outputs of a wallet, which outputs move and in what 
 (`EXPOSED_AT_REST` first, then `UNDETERMINED`; every output of a script in the same transaction), to
 which fresh hash-committed destinations (a `tr()` destination is refused, since a Taproot output
 shows its key as soon as it is paid), at what fee (an upper bound of the signed weight, under a
-cap), and what each transaction links (BIP 329 labels, with one transaction per cluster on request).
+cap, paid by the largest outputs, which come last so that the first sat of each input stays in a
+new output), in how many transactions (each within the 400,000 weight units a node relays), with
+what lock time (the height of the chain's tip, as wallets set it), and what each transaction links
+(BIP 329 labels, with one transaction per cluster on request).
 Also the check after the migration (`bmk_plan::after`), from the reports before and after it. It
 sees public data only and signs nothing. No I/O.
 

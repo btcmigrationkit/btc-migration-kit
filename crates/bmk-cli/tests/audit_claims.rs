@@ -146,10 +146,13 @@ fn breaking_limits_the_documents_state_refuse_what_passes_them() {
     }
     assert_eq!(bmk_core::facts_json::MAX_SOURCE_LEN, 4096);
 
-    // README and MIGRATING: outputs of 1,000 sats or less stay.
-    says("README.md", "small ones (1,000 sats or less, which may carry an inscription)");
-    says("docs/MIGRATING.md", "outputs of 1,000 sats or less");
-    assert_eq!(bmk_plan::SMALL_OUTPUT_SATS, 1_000);
+    // README and MIGRATING: outputs of 10,000 sats or less (ord's default postage) stay; a wallet
+    // too large for one transaction gets several, each within the weight a node relays.
+    says("README.md", "small ones (10,000 sats or less, which may carry an inscription)");
+    says("docs/MIGRATING.md", "outputs of 10,000 sats or less");
+    assert_eq!(bmk_plan::SMALL_OUTPUT_SATS, 10_000);
+    says("docs/MIGRATING.md", "more than the 400,000 weight units a node relays");
+    assert_eq!(bmk_plan::MAX_STANDARD_WEIGHT.to_wu(), 400_000);
 }
 
 #[test]

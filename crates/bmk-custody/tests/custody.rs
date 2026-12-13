@@ -95,6 +95,7 @@ fn plan(sats: &[u64], rate: u64, split: bool, network: &str, dest: &str) -> Valu
         max_fee: Amount::from_sat(1_000_000),
         grouping: if split { Grouping::OnePerCluster } else { Grouping::OneTransaction },
         include_small: false,
+        tip_height: None,
     };
     let p = bmk_plan::plan(&candidates, &Destination { descriptor: dest.clone(), first_fresh_index: 0 }, &options)
         .expect("plan");

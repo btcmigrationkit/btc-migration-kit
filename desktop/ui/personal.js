@@ -353,7 +353,7 @@ function planPage() {
       h('label', { class: 'field' }, h('span', {}, 'Most fee for one transaction (sats)'), h('input', { type: 'number', min: '1', value: f.max_fee, 'data-input': 'max-fee', oninput: (e) => { f.max_fee = e.target.value; } }))),
     h('div', { class: 'row mt-10' },
       h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, 'data-input': 'per-cluster', onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
-      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 1,000 sats or less too')),
+      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
     f.per_cluster ? h('div', { class: 'mt-12' }, fileCard('p-labels', 'BIP 329 labels', 'The labels your wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null));
   body.push(h('div', { class: 'mt-12' }, freshnessBanner()));
   body.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': 'make-personal-plan', onclick: () => run(makePlan) }, icon('route', 16), 'Make the plan')));
@@ -362,7 +362,7 @@ function planPage() {
   const moved = v.transactions.reduce((n, t) => n + t.inputs.reduce((m, i) => m + i.value_sats, 0), 0);
   const fees = v.transactions.reduce((n, t) => n + t.fee_sats, 0);
   body.push(h('div', { class: 'mt-14' }, banner('good', `Plan ${short(v.digest, 8)}`, `The destination is new by the facts' ${p.plan.freshness}.`)));
-  for (const w of p.plan.warnings) body.push(banner('warn', 'Labels linked', w));
+  for (const w of p.plan.warnings) body.push(banner('warn', 'Read before signing', w));
   body.push(h('div', { class: 'grid four' },
     metric('route', 'Transactions', String(v.transactions.length)),
     metric('coins', 'Moving', sats(moved), count(v.transactions.reduce((n, t) => n + t.inputs.length, 0), 'output')),

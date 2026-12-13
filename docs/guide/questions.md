@@ -44,9 +44,9 @@ and the older `3...` and `1...` forms), of the same wallet.
 
 ## Why are some outputs kept?
 
-Outputs whose key is not shown (`EXPOSED_ON_SPEND`) stay where they are. Outputs of 1,000 sats or
+Outputs whose key is not shown (`EXPOSED_ON_SPEND`) stay where they are. Outputs of 10,000 sats or
 less stay too, unless you ask for them: they may carry an inscription or a rune, which a move could
-spoil. Every output kept is listed in the plan with its reason.
+spoil (10,000 sats is the postage ord gave an inscription by default). Every output kept is listed in the plan with its reason.
 
 ## Which signers can sign?
 

@@ -61,6 +61,7 @@ fn options() -> Options {
         max_fee: Amount::from_sat(100_000),
         grouping: Grouping::OneTransaction,
         include_small: false,
+        tip_height: None,
     }
 }
 

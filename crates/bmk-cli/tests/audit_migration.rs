@@ -438,8 +438,9 @@ fn breaking_a_psbt_too_large_for_the_signer_s_qr_codes_is_still_written_as_a_fil
 }
 
 /// What the fixes leave alone. For a wallet with no lock time on its path, the plan keeps the
-/// sequence that allows replacement and no lock time (a relative lock time is set only where a path
-/// needs one); `bmk psbt`, which now holds each output to its destination, rewrites nothing of the
+/// sequence that allows replacement (a relative lock time is set only where a path needs one), and
+/// its lock time is the facts' tip, as wallets set it (the audit of 2026-12-13, A1), never one a
+/// path asks; `bmk psbt`, which now holds each output to its destination, rewrites nothing of the
 /// plan and carries its transaction byte for byte; and a PSBT small enough for QR codes still gets
 /// them, with no warning (only a PSBT too large for them is written as a file alone).
 #[test]
@@ -454,7 +455,7 @@ fn neutral_the_audit_s_fixes_leave_an_honest_plan_and_its_psbts_as_they_were() {
     let unsigned = planned["transactions"][0]["unsigned_tx"].as_str().expect("tx").to_string();
     let tx: Transaction = deserialize_hex(&unsigned).expect("tx");
     assert!(tx.input.iter().all(|i| i.sequence == bitcoin::Sequence::ENABLE_RBF_NO_LOCKTIME), "{:?}", tx.input);
-    assert_eq!(tx.lock_time, bitcoin::absolute::LockTime::ZERO);
+    assert_eq!(tx.lock_time, bitcoin::absolute::LockTime::from_height(300).expect("the facts' tip"));
 
     let (o, out) = psbts(&d, &wallet, 50_000, &p, "bitcoin-core");
     assert_eq!(code(&o), 0, "{}", stderr(&o));

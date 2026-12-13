@@ -216,7 +216,8 @@ pub struct PlanResult {
     pub moving: usize,
     /// How many outputs stay.
     pub kept: usize,
-    /// "transaction N links the clusters a, b".
+    /// What the person should know before signing, one sentence each: a transaction that links
+    /// clusters, transactions cut by weight, a first sat that goes to the fee.
     pub warnings: Vec<String>,
     /// How the destination was proven fresh: [`FRESH_COMPLETE`] or [`FRESH_PARTIAL`].
     pub freshness: &'static str,
@@ -316,11 +317,18 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         }
     }
     let first_fresh_index = last_used.map_or(0, |u| u + 1);
+    // The lock time of every transaction: the height of the tip the facts were read at, which every
+    // facts file gives (chain-facts/1); 0 if it is not a block height, which no chain reaches.
+    let tip_height = facts["tip"]["height"]
+        .as_u64()
+        .and_then(|h| u32::try_from(h).ok())
+        .and_then(|h| bitcoin::absolute::Height::from_consensus(h).ok());
     let options = Options {
         fee_rate: FeeRate::from_sat_per_vb(r.fee_rate).ok_or_else(|| fail(EXIT_USAGE, "--fee-rate is too large"))?,
         max_fee: Amount::from_sat(r.max_fee),
         grouping: if r.per_cluster { Grouping::OnePerCluster } else { Grouping::OneTransaction },
         include_small: r.include_small,
+        tip_height,
     };
     let planned =
         bmk_plan::plan(&candidates, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
@@ -348,6 +356,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         "first_fresh_index": first_fresh_index,
         "fee_rate_sat_vb": r.fee_rate,
         "max_fee_sats": r.max_fee,
+        "lock_time": tip_height.map_or(0, |h| h.to_consensus_u32()),
     });
     // A plan from a complete history is written as before; one from a partial history says so.
     if partial.is_some() {
@@ -355,14 +364,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     }
     let value = planned.to_value_with(context);
     let moving: usize = planned.transactions.iter().map(|t| t.inputs.len()).sum();
-    let warnings = planned
-        .warnings
-        .iter()
-        .map(|w| {
-            let bmk_plan::Warning::LinksClusters { transaction, clusters } = w;
-            format!("transaction {transaction} links the clusters {}", clusters.join(", "))
-        })
-        .collect();
+    let warnings = planned.warnings.iter().map(ToString::to_string).collect();
     Ok(PlanResult {
         value,
         transactions: planned.transactions.len(),

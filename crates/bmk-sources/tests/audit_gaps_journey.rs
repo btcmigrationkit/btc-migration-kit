@@ -575,7 +575,10 @@ fn passing_a_two_of_three_multisig_read_through_a_server_is_migrated_by_two_cosi
     assert!(tx.is_none());
     let (o, tx) = person.finalize(&plan, &psbt, &[a, b], "two");
     assert_eq!(code(&o), 0, "bmk finalize: {}", stderr(&o));
-    assert_eq!(tx.expect("tx").output[0].script_pubkey, spk(&receive, 2), "to the multisig's next address");
+    // The script that pays the fee comes last in the transaction (lot/fix-plan, I4); the
+    // destination indexes stay in the plan's order.
+    let tx = tx.expect("tx");
+    assert!(tx.output.iter().any(|o| o.script_pubkey == spk(&receive, 2)), "to the multisig's next address");
 }
 
 /// RED. Correction proposed: `bmk psbt` (bmk-ops `psbts`) and the window's Sign step refuse, before

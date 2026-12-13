@@ -42,6 +42,54 @@
 
 ### Fixed
 
+* **The planner, for real wallets** (the audit of completeness of 2026-12-13, points B5, B6, I4 and
+  A1; `crates/bmk-plan/tests/audit_gaps_plan.rs` held each one by a test that failed, and
+  `crates/bmk-plan/tests/audit_gaps_fixes.rs` holds each fix in five classes):
+  * **A fee above the coins of the largest script still gets a plan.** The whole fee of a
+    transaction came from its largest output: thirty deposits of 20,000 sats at 10 sat/vB got no
+    plan ("an output of 0 sats after the fee is below the dust threshold"). What the largest output
+    cannot pay and stay at its dust threshold, the next largest pays, and so on; a plan is refused
+    only when the outputs together cannot pay, and the refusal says how much they could.
+  * **A large wallet gets transactions a node relays.** One transaction for everything had no
+    limit of weight: 1,100 addresses gave 435,658 weight units, above the 400,000 a node relays
+    (Bitcoin Core's `MAX_STANDARD_TX_WEIGHT`), signed for nothing. Each transaction, in both
+    groupings, is now cut so that its signed weight bound stays at or under 400,000, in the plan's
+    order, every output of a script in the same one; the plan says how many transactions and why
+    (`bmk plan`, the window, the plan's `warnings`: `cut_by_weight`), and a script whose outputs
+    alone pass the limit is refused by name. The plan's format is still `migration-plan/1`: it
+    always held several transactions, and `bmk psbt`, `bmk finalize --transaction N` and
+    `bmk after` handle each.
+  * **Inscriptions.** Outputs of 10,000 sats or less now stay unless asked (`--include-small`, the
+    window's box), where the line was 1,000: 10,000 sats is the postage ord gave an inscription by
+    default for years. And the sats of the inputs flow to the outputs in order, the fee last: the
+    first sat of the last input could go to the miner (39 scripts of 50,000 sats and one of 10,000
+    at 5 sat/vB). The scripts that pay the fee now
+    come last, the largest last, and each script's outputs smallest first, so that the first sat of
+    each input stays in a new output; when the fee is too large for that, the plan names the inputs
+    whose first sat goes to it (`first_sat_to_fee`).
+  * **The lock time is the chain's tip.** Every transaction's lock time was 0. It is now the height
+    of the facts' tip, as Bitcoin Core, Sparrow and Electrum set it: a miner who mines the tip
+    again cannot take the transaction with it (fee sniping), and the kit's transactions no longer
+    stand out. The transaction is valid from the next block. The plan's context records it
+    (`lock_time`). Every facts file gives a tip (`chain-facts/1`); the library
+    (`bmk_plan::Options::tip_height`) leaves 0 when its caller gives none.
+  * For the library: `bmk_plan::Options` has a new field, `tip_height`; `PlanError` has
+    `FeeAboveOutputs` and `TooHeavy`; `Warning` has `CutByWeight` and `FirstSatToFee`, is
+    `#[non_exhaustive]` and gives its text (`Display`); `MAX_STANDARD_WEIGHT` is new and
+    `SMALL_OUTPUT_SATS` is 10,000. Code that builds `Options` by a literal adds the field.
+  * The migration vectors (`vectors/migration/`) were written again (`BMK_WRITE_VECTORS=1 cargo test
+    -p bmk-cli --test migration_vectors`). In the ten cases with a plan, every unsigned
+    transaction's lock time is now 300, the facts' tip, and the plan's context says so; the two
+    outputs of the wallet's script at index 0 are spent smallest first, and in `mixed-script-types`
+    and `wpkh-include-small` the script that pays the fee comes last. So the txids, the plans'
+    digests, the PSBTs, the answers and the finalized transactions change, and the check after lists
+    the same outputs in that order. Nothing else does: the facts, the reports, the refusals, the
+    fees, the weights, each script's destination index and amount, and every exit code are as they
+    were. `crates/bmk-ops/examples/data/wpkh-at-rest.json` and the PSBT of
+    `crates/bmk-transport/examples/qr_parts.rs` are copied again from them. Bitcoin Core 32.1 checked
+    the new vectors again (`regtest/vectors-core.sh`, run by hand, outside the CI): it finalizes
+    every accepted answer to the kit's transaction byte for byte, gets no plan transaction from the
+    two refused ones, signs with the vectors' ECDSA signatures, and its answers pass `bmk finalize`.
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and
   their relative links (`../CHANGELOG.md`, `RELEASING.md`, `PUBLISHING.md`, `INTEGRATING.md`,
   `../THREAT-MODEL.md`) answered 404 on the page of the release 0.1.1. The workflow now writes the

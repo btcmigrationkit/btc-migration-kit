@@ -415,6 +415,17 @@ async function checkPlan() {
   await refreshLog();
 }
 
+/** The title and text of a warning of the plan (its `warnings` member), one kind each. */
+export function planWarning(w) {
+  if (w.links_clusters) return ['Clusters linked', `Transaction ${w.links_clusters.transaction} spends outputs of ${w.links_clusters.clusters.join(', ')}: run the plan with one transaction per cluster to keep them apart.`];
+  if (w.cut_by_weight) {
+    const t = w.cut_by_weight.transactions;
+    return ['Several transactions', `Transactions ${t[0]} to ${t[t.length - 1]}: one transaction for these outputs would weigh more than the ${w.cut_by_weight.max_weight.toLocaleString('en-US')} weight units a node relays, so the plan makes ${t.length}, each signed and broadcast on its own.`];
+  }
+  if (w.first_sat_to_fee) return ['A first sat goes to the fee', `Transaction ${w.first_sat_to_fee.transaction}: the fee is large enough that the first sat of ${w.first_sat_to_fee.outpoints.join(', ')} goes to it; an inscription or a rune on that sat would be lost.`];
+  return ['Read before signing', `The plan names a warning of a kind this window does not know (${Object.keys(w).join(', ')}): read the plan file.`];
+}
+
 function planPage() {
   const body = [head('route', 'Plan', 'What moves, in what order, to which fresh destinations, at what fee.'), errorBanner()];
   body.push(h('div', { class: 'tabs', role: 'tablist' },
@@ -436,7 +447,7 @@ function planPage() {
     metric('coins', 'Outputs moving', String(moving), sats(moved)),
     metric('lock', 'Outputs kept', String(v.kept.length)),
     metric('receipt', 'Fees', sats(fees), `at ${v.context?.fee_rate_sat_vb ?? '?'} sat/vB`)));
-  for (const w of v.warnings) body.push(h('div', { class: 'mt-12' }, banner('warn', 'Clusters linked', `Transaction ${w.links_clusters.transaction} spends outputs of ${w.links_clusters.clusters.join(', ')}: run the plan with one transaction per cluster to keep them apart.`)));
+  for (const w of v.warnings) body.push(h('div', { class: 'mt-12' }, banner('warn', ...planWarning(w))));
   body.push(h('div', { class: 'card mt-12' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Txid'), h('th', { class: 'num' }, 'Inputs'), h('th', { class: 'num' }, 'Moving'), h('th', { class: 'num' }, 'Fee'), h('th', {}, 'Destination indexes'))),
     h('tbody', {}, v.transactions.map((t, n) => h('tr', {},
@@ -481,7 +492,7 @@ function makePlanForm() {
         h('label', { class: 'field' }, h('span', {}, 'Most fee per transaction (sats)'), input('max_fee', { type: 'number', min: '1' }))),
       h('div', { class: 'row mt-10' },
         h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; } }), 'One transaction per BIP 329 cluster'),
-        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 1,000 sats or less too')),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
       h('div', { class: 'actions' }, h('button', {
         class: 'btn primary', 'data-action': 'make-plan', disabled: !state.files.report || !state.files.facts,
         onclick: () => run(async () => {
