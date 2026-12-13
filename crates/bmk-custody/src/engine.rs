@@ -93,11 +93,15 @@ pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) 
         },
     );
 
-    let rate = ctx["fee_rate_sat_vb"].as_u64().unwrap_or(u64::MAX);
+    // A whole number of sat/vB, or a decimal (0.5): a plan's rate may be below 1 sat/vB.
+    let rate = ctx["fee_rate_sat_vb"].as_f64().filter(|r| r.is_finite() && *r >= 0.0);
     add(
         "the fee rate is under the policy's",
-        rate <= policy.limits.max_feerate_sat_vb,
-        format!("{rate} sat/vB, at most {}", policy.limits.max_feerate_sat_vb),
+        rate.is_some_and(|r| r <= policy.limits.max_feerate_sat_vb as f64),
+        match rate {
+            Some(r) => format!("{r} sat/vB, at most {}", policy.limits.max_feerate_sat_vb),
+            None => format!("no fee rate in the plan's context, at most {}", policy.limits.max_feerate_sat_vb),
+        },
     );
 
     let mut batch: u64 = 0;

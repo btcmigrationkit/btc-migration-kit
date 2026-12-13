@@ -12,7 +12,10 @@
 //! txid, then checked against the header of the block the server names for it by a Merkle proof
 //! (`/tx/<txid>/merkle-proof`, the header read by height and checked against its hash). The
 //! server's genesis block must be the network's, and its tip is read again at the end: a tip that
-//! moved fails the reading.
+//! moved fails the reading. For each script that holds unspent outputs, the transactions the server
+//! lists as waiting in its mempool (`/scripthash/<hash>/txs/mempool`) are fetched and checked against
+//! their txid: an unspent output one of them spends is named in the facts (`mempool_spends`), for the
+//! plan to say so, and is never counted as spent.
 //!
 //! Transport: an `http://` address is read with the standard library's sockets, as the other
 //! sources do. The kit holds no TLS code: an `https://` address is read by the system's `curl`,
@@ -223,6 +226,15 @@ impl Esplora {
     /// The body of `GET <prefix><path>`, an answer of status 200; a refusal for load is tried
     /// again up to [`MAX_RETRIES`] times.
     fn get(&mut self, path: &str) -> Result<Vec<u8>, String> {
+        match self.answer(path)? {
+            (200, body) => Ok(body),
+            (status, body) => Err(refusal(path, status, &body)),
+        }
+    }
+
+    /// The status and body of `GET <prefix><path>`, a body of status 200 counted in
+    /// [`Esplora::bytes_in`]; a refusal for load is tried again up to [`MAX_RETRIES`] times.
+    fn answer(&mut self, path: &str) -> Result<(u16, Vec<u8>), String> {
         let mut wait = self.retry_delay;
         let mut tries = 0;
         loop {
@@ -243,15 +255,10 @@ impl Esplora {
                 wait *= 2;
                 continue;
             }
-            if status != 200 {
-                let text: String = String::from_utf8_lossy(&body[..body.len().min(200)])
-                    .chars()
-                    .map(|c| if c.is_control() { ' ' } else { c })
-                    .collect();
-                return Err(format!("GET {path}: HTTP {status}: {}", text.trim()));
+            if status == 200 {
+                self.bytes_in += body.len() as u64;
             }
-            self.bytes_in += body.len() as u64;
-            return Ok(body);
+            return Ok((status, body));
         }
     }
 
@@ -415,6 +422,26 @@ impl Esplora {
         Ok(ChainTip { height, hash })
     }
 
+    /// The transactions the server lists as waiting in its mempool for the script `s`
+    /// (`/scripthash/<hash>/txs/mempool`): their txids. A server without that route (HTTP 404) says
+    /// nothing of its mempool.
+    fn mempool(&mut self, s: &ScriptBuf) -> Result<Vec<Txid>, String> {
+        let path = format!("/scripthash/{}/txs/mempool", esplora_scripthash(s));
+        let body = match self.answer(&path)? {
+            (200, body) => body,
+            (404, _) => return Ok(Vec::new()),
+            (status, body) => return Err(refusal(&path, status, &body)),
+        };
+        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
+        let list = v.as_array().ok_or("mempool: not a list")?;
+        list.iter()
+            .map(|e| {
+                let txid = e.get("txid").and_then(Value::as_str).ok_or("mempool: an entry without txid")?;
+                Txid::from_str(txid).map_err(|_| "mempool: a bad txid".to_string())
+            })
+            .collect()
+    }
+
     fn history(&mut self, s: &ScriptBuf, tip_height: u32) -> Result<History, String> {
         let sh = esplora_scripthash(s);
         let mut h = History::default();
@@ -459,6 +486,16 @@ impl Esplora {
     }
 }
 
+/// The error of an answer other than 200: its status and the start of its body, control characters
+/// blanked.
+fn refusal(path: &str, status: u16, body: &[u8]) -> String {
+    let text: String = String::from_utf8_lossy(&body[..body.len().min(200)])
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    format!("GET {path}: HTTP {status}: {}", text.trim())
+}
+
 /// Whether curl's exit `code` and error output `err` say that no connection could be made, so
 /// nothing reached the server: 7 (could not connect), or 28 (a timeout) during the connection. A
 /// timeout once connected, a TLS failure or any other failure is the server's, never tried elsewhere.
@@ -492,6 +529,10 @@ impl ScriptIndex for Esplora {
 
     fn raw_transactions(&mut self, txids: &[&Txid]) -> Result<Vec<Vec<u8>>, String> {
         txids.iter().map(|t| self.get(&format!("/tx/{t}/raw"))).collect()
+    }
+
+    fn mempool_txids(&mut self, script: &ScriptBuf) -> Result<Vec<Txid>, String> {
+        self.mempool(script)
     }
 
     fn header(&mut self, height: u32) -> Result<bitcoin::block::Header, String> {
@@ -582,7 +623,7 @@ pub fn facts_from(
     };
     let source = format!(
         "light mode: Esplora server {server}{}, indexed by script, so the history is partial. \
-         {} wallet scripts asked{}; {} requests, {} bytes received{}; {} unconfirmed history entries ignored. \
+         {} wallet scripts asked{}; {} requests, {} bytes received{}; {} unconfirmed history entries ignored{}. \
          The server saw every script asked{}.",
         if es.transport() == Transport::Curl { " (read through curl)" } else { "" },
         found.wallet_scripts,
@@ -598,6 +639,13 @@ pub fn facts_from(
         es.bytes_in,
         if es.retries > 0 { format!(", {} tried again after a refusal for load", es.retries) } else { String::new() },
         found.unconfirmed,
+        match found.mempool_spends.len() {
+            0 => String::new(),
+            n => format!(
+                "; {n} unspent outputs already spent by a transaction waiting in the mempool, as the server says \
+                 (mempool_spends: named to the person, never counted)"
+            ),
+        },
         if es.remote { ", and it is not on this machine: its operator can link them" } else { "" }
     );
     let summary = format!(
@@ -610,7 +658,7 @@ pub fn facts_from(
         found.utxos.len(),
         es.requests
     );
-    let facts = json!({
+    let mut facts = json!({
         "format": "chain-facts/1",
         "network": network_name(network),
         "tip": {"height": tip.height, "hash": tip.hash.to_string()},
@@ -621,5 +669,9 @@ pub fn facts_from(
         "utxos": found.utxos,
         "transactions": found.transactions,
     });
+    // Only when the server lists one: facts without them are written as before.
+    if !found.mempool_spends.is_empty() {
+        facts["mempool_spends"] = json!(found.mempool_spends);
+    }
     Ok((facts, summary))
 }

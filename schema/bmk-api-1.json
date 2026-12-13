@@ -175,10 +175,10 @@
           "name": "fee_rate",
           "required": true,
           "schema": {
-            "type": "integer",
-            "minimum": 0
+            "type": "number",
+            "minimum": 0.1
           },
-          "description": "sat/vB."
+          "description": "sat/vB, a whole number or a decimal of at most three places (0.5), at least 0.1, the lowest rate Bitcoin Core relays by default since 29.1."
         },
         {
           "name": "max_fee",
@@ -248,7 +248,8 @@
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "description": "What the person should know before signing, one sentence each, kept out of the plan's text: a transaction that links several addresses or clusters, transactions cut by weight, a first sat that goes to the fee, an output a transaction waiting in the mempool already spends."
             },
             "freshness": {
               "type": "string",
@@ -281,6 +282,14 @@
             "type": "string"
           },
           "description": "The previous transactions, one hex transaction per line."
+        },
+        {
+          "name": "facts",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "The chain facts the plan was made from, their file's text: the previous transactions they list are taken from them, each held to its txid; with prev_txs too, both are read."
         },
         {
           "name": "signer",

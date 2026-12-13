@@ -159,8 +159,8 @@ let planned = plan(&PlanRequest {
     facts: facts_document,
     descriptors: &wallet,
     destination: &destination,
-    fee_rate: 2,     // sat/vB
-    max_fee: 10_000, // sats, per transaction
+    fee_rate: fee_rate("2")?, // sat/vB, as a person writes it (0.5 too)
+    max_fee: 10_000,          // sats, per transaction
     per_cluster: false,
     include_small: false,
     labels: None,
