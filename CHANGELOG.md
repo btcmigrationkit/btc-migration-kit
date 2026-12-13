@@ -83,26 +83,32 @@ Both found by the proof on the main network of 2026-12-13, each with its test in
   connection, nothing outside the policy, a log whose alteration is detectable, a local API), what a
   custodian would otherwise build beside what exists, the evidence anyone can check (the four audits
   of 2026-12-13, the public CI, the attested provenance, the code signing policy, the review of BIP
-  362 in the owner's exact words), the offer (a pilot at no cost on a test wallet, ended by the audit
+  362 in the owner's exact words, and the proof on the main chain), the offer (a pilot at no cost on a
+  test wallet, ended by the audit
   of the migration; a sponsored partnership that stays open source), the way to write to the team,
   who makes the kit, and six questions an institution asks. Its figures are read from their sources
   when the site is built: the tests the CI runs, counted in the repository, the vectors, the crates
   published, the audits' public sentences and tests (`web/custody.mjs`). The proof on the main chain
-  is named, not linked, until its page exists; the deploy (`pages.yml`) checks that page before it
-  links it. The header leads to the page beside Download (the header is now 1240 px wide, the
+  ([docs/guide/mainnet-proof.md](docs/guide/mainnet-proof.md)) is linked with its transaction and
+  its block, here and under the download page's pictures of the app; the deploy (`pages.yml`) checks
+  that its page answers before it builds the site. The header leads to the page beside Download (the header is now 1240 px wide, the
   language button shows its code under 1240 px and the five buttons fold under 1180 px), and the home
   page names it under its counters. `web/custody.test.mjs` (step `web`) holds the page in five
   classes: no client, no certification and no external audit claimed, and the author of BIP 362
   named only in that one sentence.
 * **Who makes the kit, on the site only.** Under every page's footer, one discreet line names the
-  team behind the authors' wallet, linked to its site, in the 16 languages; the page for custodians
-  says who we are. The names are written once, in `web/authors.mjs`, the one file that
-  `scripts/repo-checks.mjs` lets name the authors' products, in two spellings: the app, the crates,
-  the command line and the documentation stay neutral.
+  team behind the authors' project, linked to its site, in the 16 languages; the page for
+  custodians says who we are, the same project, and names its wallet once. The names are written
+  once, in `web/authors.mjs`, the one file that `scripts/repo-checks.mjs` lets name the authors'
+  products, in three spellings, never the first word alone: the app, the crates, the command line
+  and the documentation stay neutral.
 * **The download page checks a file without alarm.** Its notes that the release is not signed and
   not audited give way to a section "Verify your download": the SHA-256 sum of the file, the link
   to `SHA256SUMS` and the three commands, then the provenance GitHub attests for each file, with
-  `gh attestation verify`. The first launch (macOS's Open Anyway and its quarantine command,
+  `gh attestation verify`, then the maintainer's two signatures of `SHA256SUMS` (the keys of
+  [keys/](keys/README.md), `minisign -Vm SHA256SUMS -p minisign.pub`, both signatures linked); the
+  sums are signed, the app itself carries no certificate yet, and the page says neither more nor
+  less. The first launch (macOS's Open Anyway and its quarantine command,
   Windows's SmartScreen, Linux) is folded, closed until asked for, in neutral words; trying a small
   amount first stays in the guide.
 
