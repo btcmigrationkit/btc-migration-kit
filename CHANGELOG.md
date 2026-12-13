@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-13)
+
+A person's whole migration in the app, downloadable builds, the library ready for wallet makers,
+the documentation site, and the fixes of the audit of 2026-12-13. The files are not signed yet.
+Release notes: [docs/release-notes-0.1.1.md](docs/release-notes-0.1.1.md).
 
 ### A person's whole migration, in the app
 

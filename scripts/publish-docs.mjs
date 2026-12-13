@@ -88,6 +88,7 @@ export const SPACES = [
             group('Releases'),
             page('publishing.md', 'PUBLISHING.md'),
             page('releasing.md', 'RELEASING.md'),
+            page('release-notes-0.1.1.md', 'release-notes-0.1.1.md'),
             page('release-notes-0.1.0.md', 'release-notes-0.1.0.md'),
             group('Security'),
             link('The threat model', `${REPOSITORY}/blob/main/THREAT-MODEL.md`),

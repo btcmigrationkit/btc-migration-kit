@@ -14,7 +14,7 @@ licence, at your choice: [github.com/btcmigrationkit/btc-migration-kit](https://
   `bmk scan` reads.
 * [Building from source](building.md): the tools, the app, the checks of the CI.
 * [Publishing the library](../PUBLISHING.md): the crates on crates.io and the npm package.
-* [Release notes 0.1.0](../release-notes-0.1.0.md).
+* [Release notes 0.1.1](../release-notes-0.1.1.md), [0.1.0](../release-notes-0.1.0.md).
 * [The threat model](../../THREAT-MODEL.md):
   what the kit defends, and what it does not.
 

@@ -29,7 +29,7 @@ clap = { workspace = true }
 
 [dev-dependencies]
 # The local API, to prove it makes the same plan as the command line (tests/partial_history.rs).
-bmk-api = { path = "../bmk-api", version = "0.1.0" }
+bmk-api = { path = "../bmk-api", version = "0.1.1" }
 
 [lints]
 workspace = true

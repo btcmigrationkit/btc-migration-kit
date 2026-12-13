@@ -1,6 +1,6 @@
 # Threat model
 
-Version covered: 0.1.0, the first release: the exposure scanner, the sources of chain facts, the
+Version covered: 0.1.1, the second release: the exposure scanner, the sources of chain facts, the
 migration, the custodian mode, the local API, the kit's window and the address-check page.
 This document is revised with every version.
 
@@ -315,6 +315,6 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 ## Open items
 
 * Continuous fuzzing (bounded runs only so far: 20 minutes per target, `fuzz/`).
-* Reproducible, signed builds of the command-line tools and of the window: 0.1.0 is built from
-  source and not signed.
+* Reproducible, signed builds of the command-line tools and of the window: the files of 0.1.1 are
+  built by the release workflow from the tag and are not signed.
 * Cross-checking two sources of facts; an external anchoring of the audit log's head.

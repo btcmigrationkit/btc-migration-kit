@@ -22,7 +22,7 @@
       "## Mengapa tingkat itu penting",
       "BIP 362 dibangun di atas dua istilah dari [BIP 360](learn:bip-360-p2mr): paparan panjang, untuk kunci publik yang berada di blockchain, dan paparan pendek, untuk kunci yang hanya muncul selama sebuah pembelanjaan menunggu konfirmasi. Kunci yang sudah ada di blockchain dapat dipelajari selama koin tetap berada di baliknya. Karena itulah kit ini mencantumkan output tersebut lebih dulu, dan memindahkannya ke [alamat yang terikat pada hash seperti bc1q](learn:why-bc1q-not-bc1p). Latar belakangnya ada di [komputasi kuantum dan kunci Bitcoin](learn:quantum-risk-bitcoin).",
       "## Open source, dan dapat diperiksa",
-      "Kit ini open source, di bawah lisensi MIT atau Apache-2.0, dan [kodenya ada di GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Versinya masih awal, 0.1.0. Kit ini lolos semua vektor uji BIP 362 dan 145 vektor dari implementasi referensi BIP tersebut, dan halaman memeriksa SHA-256 modul WebAssembly-nya sebelum menjalankannya. Situs ini dibangun dari repositori yang sama, dan siapa pun dapat membangunnya ulang dan membandingkan file-filenya byte demi byte."
+      "Kit ini open source, di bawah lisensi MIT atau Apache-2.0, dan [kodenya ada di GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Versinya masih awal, 0.1.1. Kit ini lolos semua vektor uji BIP 362 dan 145 vektor dari implementasi referensi BIP tersebut, dan halaman memeriksa SHA-256 modul WebAssembly-nya sebelum menjalankannya. Situs ini dibangun dari repositori yang sama, dan siapa pun dapat membangunnya ulang dan membandingkan file-filenya byte demi byte."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: dompet watch-only di Bitcoin Core Anda (25 atau lebih baru), dipindai ulang sejak tanggal awal yang Anda berikan. Script Anda tetap di node Anda, dan riwayat sebelum tanggal awal itu tidak terlihat.",
       "- **utxos**: himpunan output yang belum dibelanjakan milik node, tanpa riwayat, sehingga output yang terikat pada hash menjadi `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "Kit ini berada di versi 0.1.0, dan kodenya mencatat batasan mode full: setiap kueri memutar ulang rantai yang tersimpan di memori, yang untuk saat ini lebih cocok untuk rantai uji daripada rantai utama.",
+      "Kit ini berada di versi 0.1.1, dan kodenya mencatat batasan mode full: setiap kueri memutar ulang rantai yang tersimpan di memori, yang untuk saat ini lebih cocok untuk rantai uji daripada rantai utama.",
       "## Lalu pindai, secara offline",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",
