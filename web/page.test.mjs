@@ -110,9 +110,9 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, build, csp, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
-import { CONVENTION, DOCS, DOCS_ON_GITHUB, LATEST, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
+import { CONVENTION, DOCS, DOCS_ON_GITHUB, LATEST, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
 import { markSystem, systemOf } from './download.js';
-import { CENSUS_FILE, LEVELS, checkCensus, figures, loadCensus } from './census.mjs';
+import { CENSUS_FILE, LEVELS, checkCensus, figures, labelOf, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE, iconSvg } from './icons.js';
@@ -907,7 +907,7 @@ test('PASSING: the download page is built in the sixteen languages, in its langu
     assert.deepEqual(attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g), cliFiles().map((x) => releaseUrl(x.file)), lang);
     // How to check a file and open it, in its own words, the commands as written.
     const cmds = attr(html, /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
-    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...linuxCommands()], lang);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...macosCommands(), ...linuxCommands()], lang);
     for (const k of ['verify_text', 'verify_limit', 'launch_macos', 'launch_windows', 'launch_linux', 'need_4', 'first_text', 'never_1', 'never_2']) assert.ok(html.includes(shown(d[k])), `${lang} ${k}`);
     assert.ok(html.includes(escaped(d.status).replace('{version}', `<bdi>${RELEASE.version}</bdi>`)), `${lang}: the release is said not signed yet`);
     // The pictures: files of the site, at the size the page declares, with their caption.
@@ -1151,7 +1151,7 @@ test('NEUTRAL: with the link to the sums, the eight files\' buttons and names, t
     // Every file of the version, and the notes, still at the release's page.
     assert.equal(attr(html, /<a [^>]*?href="([^"]+)"/g).filter((h) => h === LATEST).length, 2, lang);
     const cmds = attr(verifyOf(html), /<span class="cmd">(.*?)<\/span>/g).map(unescaped);
-    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...linuxCommands()], lang);
+    assert.deepEqual(cmds, [...verifyCommands().macos, ...verifyCommands().linux, ...verifyCommands().windows, ...macosCommands(), ...linuxCommands()], lang);
   }
   // The script that puts the visitor's system first marks the systems' buttons only, never the sums'.
   const html = downloadPage('en');
@@ -1233,8 +1233,8 @@ test('PASSING: the home page and the download page show the three counters of th
       assert.deepEqual(tiles.map((x) => x.key), ['visible', 'spend', 'unknown'], lang);
       for (const x of tiles) {
         const level = CENSUS.levels[x.key];
-        const words = LEVELS.find((l) => l.key === x.key).words;
-        assert.deepEqual([x.sats, x.btc, x.label, x.text], [level.sats, w.btc(level.sats), dict.levels[`${words}_short`], dict.census[`${x.key}_text`]], `${lang} ${x.key}`);
+        const label = labelOf(LEVELS.find((l) => l.key === x.key), dict);
+        assert.deepEqual([x.sats, x.btc, x.label, x.text], [level.sats, w.btc(level.sats), label, dict.census[`${x.key}_text`]], `${lang} ${x.key}`);
         assert.equal(x.share, dict.census.share.replace('{p}', w.share(level.sats)), `${lang} ${x.key}`);
         assert.equal(x.addresses, dict.census.addresses.replace('{n}', w.many(level.scripts)), `${lang} ${x.key}`);
       }

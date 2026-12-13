@@ -42,11 +42,22 @@ A Taproot output shows its key as soon as it is paid: moving coins there would s
 is meant to hide. The kit moves outputs to addresses that commit to a hash of the key (`bc1q...`,
 and the older `3...` and `1...` forms), of the same wallet.
 
+## Where do I find my descriptor or xpub?
+
+In your wallet software: [Where do I find my descriptor or xpub?](find-your-public-data.md) gives the
+way in Sparrow, Electrum, Bitcoin Core, Coldcard, Ledger Wallet and Trezor Suite. A list of
+addresses can be checked, not moved.
+
 ## Why are some outputs kept?
 
-Outputs whose key is not shown (`EXPOSED_ON_SPEND`) stay where they are. Outputs of 1,000 sats or
-less stay too, unless you ask for them: they may carry an inscription or a rune, which a move could
-spoil. Every output kept is listed in the plan with its reason.
+It depends on where the chain was read. Read through a public server, the normal path, outputs whose
+key the chain has not shown read **Not known** (`UNDETERMINED`), and the plan moves them too: a
+server sees only part of the history, so it cannot vouch that their key was never shown, and BIP 362
+then says to move them. Read from your own node in its `full` mode, which checks the complete
+history, the same outputs read **Visible when spent** (`EXPOSED_ON_SPEND`) and stay where they are:
+nothing to do until you spend them. Outputs of 1,000 sats or less stay too, unless you ask for them:
+they may carry an inscription or a rune, which a move could spoil. Every output kept is listed in the
+plan with its reason.
 
 ## Which signers can sign?
 

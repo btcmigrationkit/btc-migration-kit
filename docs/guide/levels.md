@@ -5,35 +5,41 @@ key that output depends on. The kit gives each output its level, the action BIP 
 and the evidence behind it: the rule that fired, and the transaction and height where the key was
 published or the script revealed.
 
-| Level | What it means | Action | What to do |
-| --- | --- | --- | --- |
-| `EXPOSED_AT_REST` | the chain shows a public key this output depends on, or its script, or a spend of the same script | `MIGRATE` | move it |
-| `EXPOSED_ON_SPEND` | a complete history was checked up to the tip: no exposure found on chain; the key will show when the output is spent | `SWEEP_WHEN_SPENDING` | nothing now; when you spend it, spend every output of its address together, the change to a fresh address |
-| `UNDETERMINED` | the facts establish no other level: a partial history, an unknown type, an invalid key | `MIGRATE` | move it |
-| `NOT_EXPOSED` | reserved by BIP 362 for output types no current type qualifies for | `NONE` | never given |
+This guide names the levels as the site does. The report file and the command line write the code of
+BIP 362, given beside each name.
 
-## Why most outputs come out `UNDETERMINED` with a public server
+| Level | Code | What it means | Action | What to do |
+| --- | --- | --- | --- | --- |
+| **Key already visible** | `EXPOSED_AT_REST` | the chain shows a public key this output depends on, or its script, or a spend of the same script | `MIGRATE` | move it |
+| **Visible when spent** | `EXPOSED_ON_SPEND` | a complete history was checked up to the tip: no exposure found on chain; the key will show when the output is spent | `SWEEP_WHEN_SPENDING` | nothing now; when you spend it, spend every output of its address together, the change to a fresh address |
+| **Not known** | `UNDETERMINED` | the facts establish no other level: a partial history, an unknown type, an invalid key | `MIGRATE` | move it |
+| reserved, never given | `NOT_EXPOSED` | reserved by BIP 362 for output types no current type qualifies for | `NONE` | never given |
 
-`EXPOSED_ON_SPEND` needs a complete history: every transaction of the chain, checked for the key of
-the output. A public server lists the transactions of the addresses it is asked about, and the kit
+## Why most outputs read Not known with a public server
+
+**Visible when spent** needs a complete history: every transaction of the chain, checked for the key
+of the output. A public server lists the transactions of the addresses it is asked about, and the kit
 checks each one against its block header, but a server can leave a transaction out, and an address
 index does not see a key published in another kind of script. So, read through a server, an output
-with no evidence against it stays `UNDETERMINED`, and the plan moves it too: moving it costs a fee,
-and puts it behind a key the chain has never shown.
+with no evidence against it stays **Not known** (`UNDETERMINED`), and the plan moves it too: moving it
+costs a fee, and puts it behind a key the chain has never shown.
+
+The same holds after the move: read through a server, the new address answers **Not known**. That is
+the expected answer, not a failed move.
 
 Only the `full` mode of `bmk-facts`, which reads every block from a Bitcoin Core node of your own,
-gives a complete history, and so `EXPOSED_ON_SPEND`.
+gives a complete history, and so **Visible when spent** (`EXPOSED_ON_SPEND`).
 
 ## What the levels do not say
 
-* `EXPOSED_ON_SPEND` means "no exposure found on chain", nothing more. A key given to someone else
+* **Visible when spent** means "no exposure found on chain", nothing more. A key given to someone else
   with an extended public key, or seen in an unconfirmed or replaced transaction, or on a fork, is
   outside what any facts file shows. You can declare such disclosures (an extended public key you
   gave away, a signed message you published): the report marks the outputs concerned, without
   changing their level.
 * The kit gives no score. It describes the chain up to the tip of the facts, and nothing after it.
-* A Taproot output (`bc1p...`) shows its key as soon as it is paid: it is `EXPOSED_AT_REST` from the
-  start, and the kit never plans a move to one.
+* A Taproot output (`bc1p...`) shows its key as soon as it is paid: it is **Key already visible**
+  (`EXPOSED_AT_REST`) from the start, and the kit never plans a move to one.
 
 ## What a move does
 

@@ -3,7 +3,8 @@
 //
 //   gitbook-docs.yaml      the site: its title and its three spaces (schema https://api.gitbook.com/gitbook-docs.yaml)
 //   README.md              what the repository is, for its page on GitHub (GitBook reads only the spaces)
-//   guide/                 download, first launch, the app step by step, what the levels mean, questions
+//   guide/                 download, first launch, where a wallet shows its public data, the app step
+//                          by step, what the levels mean, questions
 //   command-line/          the guides of the command line, a tutorial, the reference of every command
 //   developers/            the library, the local API, the file formats, building and releasing
 //     README.md            each space's first page
@@ -51,6 +52,7 @@ export const SPACES = [
         toc: [
             page('README.md', 'README.md'),
             page('install.md', 'guide/install.md'),
+            page('find-your-public-data.md', 'guide/find-your-public-data.md'),
             page('migrate-a-wallet.md', 'guide/migrate-a-wallet.md'),
             page('custodian-mode.md', 'guide/custodian-mode.md'),
             page('levels.md', 'guide/levels.md'),

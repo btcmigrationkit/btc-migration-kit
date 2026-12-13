@@ -60,6 +60,29 @@
   destination's output (passing), the fixes leaving an honest plan and its PSBTs as they were
   (neutral), each report planning from its own facts only, both ways, and the PSBT's derivation of
   the destination derived back to the script it pays (inverse).
+* **What a holder reads on the site and in the guide** (comprehension audit of 2026-12-13), in the
+  site's sixteen languages:
+  * the move's step 3, on the home page and in its learn article, says that a public server answers
+    Not known for a new address, and that this is the expected answer: it said the key "must not
+    show as visible", next to a check that answers "Not known, treat it as visible";
+  * the download page and the guide no longer promise a migration from a list of addresses: it can
+    be checked, not moved, as the app needs a new address of the same wallet;
+  * a new page of the guide, [Where do I find my descriptor or xpub?](docs/guide/find-your-public-data.md),
+    gives the way in Sparrow, Electrum, Bitcoin Core, Coldcard, Ledger Wallet and Trezor Suite, each
+    checked against its maker's pages and cited, and says that an extended public key alone is not
+    enough to sign: the descriptor with its origin, or the wallet's export;
+  * the census names its third counter "Other output types", as "Not known" says on the same page
+    that a reading left the key open;
+  * the learn articles send a whole wallet to the app and its download page (a new link target,
+    `download`), the command line as the other way, and no longer call the migration in progress;
+  * the download page says that the app and its documentation are in English, explains the macOS
+    "damaged" message with the install guide's command, and says that a custodian's approvers sign
+    with the command line (`bmk-custody`);
+  * the guide names the levels as the site does (Key already visible, Visible when spent, Not
+    known), the code of BIP 362 beside each name, and its answer on kept outputs starts with the
+    public server, where they read Not known and are moved.
+  `web/audit-ux.test.mjs` holds the findings and the corrections in five classes, in step `web` of
+  `scripts/ci.sh`.
 
 ## 0.1.1 (2026-12-13)
 
