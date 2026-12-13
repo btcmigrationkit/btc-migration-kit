@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use bitcoin::hex::FromHex as _;
 use bitcoin::{Address, Network, ScriptBuf};
 use bmk_core::facts_json::{network_name, parse_network};
+use bmk_inputs::account::{off_purpose, without_origin};
 use bmk_inputs::addresses::parse_address_list;
 use bmk_inputs::descriptors::{
     parse_descriptor, parse_descriptor_file_noting, resolve_cosigner_sections, ParsedDescriptor, SingleForm,
@@ -32,9 +33,11 @@ use miniscript::descriptor::{DescriptorType, Wildcard};
 use miniscript::DescriptorPublicKey;
 use serde_json::{json, Value};
 
-/// The gap limit of the window's reading and scan: twenty unused addresses after the last used one,
-/// as wallets and `bmk-facts` count by default.
+/// The gap limit of the window's reading and scan by default: twenty unused addresses after the last
+/// used one, as wallets and `bmk-facts` count by default. The person can raise it (`gap_limit`).
 pub const GAP_LIMIT: u32 = 20;
+/// The largest gap limit the window reads with: each address is one question to the server.
+pub const MAX_GAP_LIMIT: u32 = 1_000;
 /// Most text read from one paste or file (the command line's limit for descriptor files and lists).
 pub const MAX_TEXT: usize = 64 << 20;
 
@@ -151,9 +154,30 @@ fn no_secret(what: &str, t: &str) -> Result<(), Value> {
     }
 }
 
+/// Why an extended key without its origin is refused when the wallet is read, in plain words.
+pub fn no_origin(from: &str) -> String {
+    format!(
+        "{from}: this extended public key comes without its origin, the [fingerprint/path] your wallet writes \
+         before it (as in [d34db33f/84h/0h/0h]zpub...). A signer that holds your recovery phrase finds its keys by \
+         that origin: without it, it would not recognize the transaction as yours and would sign nothing. Paste \
+         your wallet's descriptor instead, which carries it: Sparrow shows it in the wallet's settings, Bitcoin \
+         Core gives it with listdescriptors, a Coldcard writes it from its export menu. Or write the origin before \
+         the key yourself."
+    )
+}
+
 /// One descriptor of the wallet, with one derivation path, as the scan and the plan take it.
 fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<Value>) -> Result<(), Value> {
     for single in &p.singles {
+        // A key a signer could not find in the PSBT: refused now, before the chain is read.
+        if single.keys().iter().any(without_origin) {
+            return Err(refused("input", no_origin(from)));
+        }
+        // A descriptor of another type than its account's path names: the path and its type.
+        let off_path = match &single.form {
+            SingleForm::Miniscript(d) => off_purpose(d),
+            _ => None,
+        };
         let (descriptor, kind, destination) = match &single.form {
             SingleForm::Miniscript(d) => {
                 let t = d.desc_type();
@@ -170,9 +194,11 @@ fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<
                     DescriptorType::ShWshSortedMulti => "sh-wsh-sortedmulti",
                     DescriptorType::Tr => "tr",
                 };
-                // The plan's destinations: ranged and committed to by hash (tr() shows its key once paid).
+                // The plan's destinations: ranged and committed to by hash (tr() shows its key once paid),
+                // of the script type their account's path names (BIP 44, 49, 84): a wallet and a restore
+                // of the seed look for no other type there.
                 let committed = !matches!(t, DescriptorType::Bare | DescriptorType::Tr);
-                (d.to_string(), kind, single.ranged && committed)
+                (d.to_string(), kind, single.ranged && committed && off_path.is_none())
             }
             SingleForm::Script(s) => match Address::from_script(s, network) {
                 Ok(a) => (format!("addr({a})"), "address", false),
@@ -195,6 +221,8 @@ fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<
             "path": path_of(single),
             "fingerprints": p.fingerprints,
             "destination": destination,
+            "off_path": off_path.as_ref().map(|(path, _)| path.clone()),
+            "path_type": off_path.as_ref().map(|(_, t)| *t),
             "from": from,
         }));
     }
@@ -302,6 +330,18 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     Ok(json!({ "network": network_name(network), "descriptors": out, "notes": notes }))
 }
 
+/// The gap limit of a reading: `gap_limit`, from 1 to [`MAX_GAP_LIMIT`]; [`GAP_LIMIT`] when not given.
+fn gap_limit(params: &Value) -> Result<u32, Value> {
+    match &params["gap_limit"] {
+        Value::Null => Ok(GAP_LIMIT),
+        v => {
+            v.as_u64().filter(|g| (1..=u64::from(MAX_GAP_LIMIT)).contains(g)).map(|g| g as u32).ok_or_else(|| {
+                refused("usage", format!("the gap limit must be a whole number from 1 to {MAX_GAP_LIMIT}"))
+            })
+        }
+    }
+}
+
 /// The chain facts of `descriptors`, read from `source` (`{ kind: "esplora" | "electrum", address }`),
 /// a server on another machine only with `allow_remote`; the server is kept for [`broadcast`].
 pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
@@ -318,6 +358,7 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
         return Err(refused("usage", "read the wallet first"));
     }
     let reach = if params["allow_remote"] == true { Reach::AllowRemote } else { Reach::LocalOnly };
+    let gap_limit = gap_limit(params)?;
     let kind = match params["source"]["kind"].as_str() {
         Some("esplora") => SourceKind::Esplora,
         Some("electrum") => SourceKind::Electrum,
@@ -331,7 +372,7 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
                 esplora: address.clone(),
                 reach,
                 network,
-                gap_limit: GAP_LIMIT,
+                gap_limit,
                 neighbours: true,
                 transport: None,
             },
@@ -342,7 +383,7 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
                 electrum: address.clone(),
                 reach,
                 network,
-                gap_limit: GAP_LIMIT,
+                gap_limit,
                 neighbours: true,
                 wait_tip: None,
             },

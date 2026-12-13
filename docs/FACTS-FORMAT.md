@@ -84,7 +84,9 @@ counts are those of the listed transactions, and the first spend is the earliest
 height, then transaction id).
 
 A script counts as used, for the gap limit, when it has an unspent output, a positive
-`tx_count` or a positive `spend_count`.
+`tx_count` or a positive `spend_count`. The scan then derives every ranged descriptor at least up to
+the wallet's highest used index, plus one, plus one per script holding unspent outputs (the room a
+migration plan needs for its new addresses); a source writes the facts of the same scripts.
 
 ### `published_keys[]`
 

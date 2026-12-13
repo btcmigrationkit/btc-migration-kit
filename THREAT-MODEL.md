@@ -152,9 +152,13 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   facts come from a server asked about each script and its neighbour scripts, about exactly the
   scripts the report's scan derived, the destination scanned as a descriptor of its own, and no
   extended public key of the destination was declared disclosed; the destination index is then past
-  every index the wallet used, within the addresses the server was asked about, and neither its
+  every index the wallet used, within the addresses the server was asked about (the facts and the
+  scan read every chain that far: one address per script holding coins past the highest used index,
+  by one rule, `bmk_scan::derivation_reach`), and neither its
   address, nor another form of its key or script, nor the key itself, is in a transaction the server
-  listed; the plan's context records it (`freshness`), under its digest. Each migrated script gets
+  listed; the plan's context records it (`freshness`), under its digest. A destination of another
+  script type than the BIP 44, 49, 84 or 86 purpose its key origin names is refused: neither the
+  wallet nor a restore of the seed looks for it there. Each migrated script gets
   its own destination index, with no history and no published key in the facts; `tr()` and destinations that commit to a key are
   refused; every output of one script moves together; outputs of 10,000 sats or less stay (they may
   carry an inscription), and the outputs that pay the fee come last so that the first sat of each
@@ -162,7 +166,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   `--max-fee`. The plan is made only from the facts the report was computed from (the report records
   their SHA-256). The plan carries its SHA-256, and every later step refuses a plan whose digest does
   not match, or one whose outputs do not pay its destination at the indexes it gives them. The PSBTs carry the derivations of the inputs and of the destination, so that a signer
-  can show the destination as its own. `bmk finalize` keeps nothing of an answer but its signatures,
+  can show the destination as its own; an extended key below the master without its origin is
+  refused before any PSBT is written, since a signer that holds the seed would find nothing to sign. `bmk finalize` keeps nothing of an answer but its signatures,
   verifies each against a sighash recomputed from the plan, and holds the transaction to the plan:
   its inputs, sequences and outputs, its fee under the cap and, when every input is segwit, the txid
   the plan fixed before signing. Every QR decoder is bounded before it allocates; a PSBT too large for its signer's QR

@@ -54,6 +54,7 @@ export const p = {
   server: 0,
   own: { kind: 'esplora', address: '' },
   remoteRefused: false,
+  gapLimit: '20', // unused addresses read past the last used one, on each chain
   source: null, // { kind, address, label, remote, agreed } or { kind: 'file' }
   facts: null, // text
   summary: null,
@@ -89,6 +90,13 @@ const go = (step) => { p.step = step; state.error = null; render(); };
 const next = (step, label) => h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-next': step, onclick: () => go(step) }, label, icon('arrow-right', 16)));
 const needs = (what, step) => banner('info', what, `Go back to step ${PERSONAL_STEPS.findIndex(([id]) => id === step) + 1}.`);
 const singles = () => p.wallet?.descriptors ?? [];
+
+/** The gap limit set on the Chain data step, as a number; refused when it is not one the window reads with. */
+export function gapLimit() {
+  const g = Number(p.gapLimit);
+  if (!Number.isInteger(g) || g < 1 || g > 1000) throw new Error('The gap limit is a whole number from 1 to 1,000.');
+  return g;
+}
 const txCount = () => p.plan?.value?.transactions?.length ?? 0;
 
 export function personalDone(step) {
@@ -153,7 +161,8 @@ function walletPage() {
   body.push(h('div', { class: 'card mt-12' },
     h('label', { class: 'field' }, h('span', {}, 'Descriptors (one per line), an extended public key (xpub, zpub, tpub...), or addresses'),
       h('textarea', { 'data-input': 'wallet-text', rows: '5', spellcheck: 'false', oninput: (e) => { p.text = e.target.value; } }, p.text)),
-    h('p', { class: 'dim small m-0 mt-8' }, 'Never a recovery phrase or a private key: the kit refuses them, and needs neither.')));
+    h('p', { class: 'dim small m-0 mt-8' }, 'Never a recovery phrase or a private key: the kit refuses them, and needs neither.'),
+    h('p', { class: 'dim small m-0 mt-8' }, 'An extended public key goes with its origin, as in [d34db33f/84h/0h/0h]zpub...: your signer finds its keys by it. The descriptor your wallet exports carries it.')));
   const opened = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file'));
   body.push(h('div', { class: 'card file mt-12', 'data-card': 'wallet-files' },
     h('span', { class: 'ico' }, icon('file', 20)),
@@ -174,7 +183,7 @@ function walletPage() {
       h('td', {}, h('span', { class: 'tag' }, d.type)),
       h('td', {}, d.path ?? (d.ranged ? 'ranged' : 'one script')),
       h('td', { class: 'mono' }, short(d.descriptor, 26)),
-      h('td', {}, d.destination ? h('span', { class: 'tag good' }, 'can receive') : h('span', { class: 'dim' }, ''))))))));
+      h('td', {}, d.destination ? h('span', { class: 'tag good' }, 'can receive') : h('span', { class: 'dim small' }, d.off_path ? `${d.off_path} is ${d.path_type}'s path` : ''))))))));
   body.push(next('chain', 'Read the chain'));
   return body;
 }
@@ -188,6 +197,7 @@ async function readFacts(source) {
     descriptors: singles().map((d) => d.descriptor),
     source: { kind: source.kind, address: source.address },
     allow_remote: Boolean(source.agreed),
+    gap_limit: gapLimit(),
   });
   p.facts = r.facts;
   p.summary = r.summary;
@@ -196,7 +206,7 @@ async function readFacts(source) {
 }
 
 async function scan() {
-  const r = await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts: p.facts });
+  const r = await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts: p.facts, gap_limit: gapLimit() });
   p.report = { text: r.report, value: JSON.parse(r.report) };
 }
 
@@ -251,6 +261,10 @@ function chainPage() {
       await scan();
     })));
   }
+  body.push(h('div', { class: 'card mt-12', 'data-card': 'gap-limit' }, h('div', { class: 'row' },
+    h('label', { class: 'field w-220' }, h('span', {}, 'Gap limit'),
+      h('input', { type: 'number', min: '1', max: '1000', value: p.gapLimit, 'data-input': 'gap-limit', oninput: (e) => { p.gapLimit = e.target.value; }, onchange: () => { if (p.facts) { clearFrom('chain'); render(); } } })),
+    h('p', { class: 'dim small m-0 grow' }, 'Unused addresses read past the last used one, on each chain: 20, as most wallets count. If your wallet left more addresses unused in a row, raise it to what your wallet uses (Sparrow and Electrum call it the gap limit). The new addresses of the plan are read too, past every one the wallet used.'))));
   const busy = busyBanner(p.sourceTab === 'file' ? 'Reading the facts' : 'Reading the chain');
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
   if (!p.report) return body;
@@ -297,11 +311,25 @@ function reportPage() {
 
 // ---- 4. Plan ------------------------------------------------------------------------------------
 
-function form() {
+/** The value of the report's outputs by script type of the descriptor that holds them (each descriptor is an input of the scan, in order). */
+function heldByType(report) {
+  const held = {};
+  for (const o of report?.outputs ?? []) {
+    const type = singles()[o.source?.input]?.type;
+    if (type) held[type] = (held[type] ?? 0) + o.value_sats;
+  }
+  return held;
+}
+
+/** The plan's options; the destination proposed is a receive path, of the script type that holds the most coins of the wallet. */
+export function form() {
   if (!p.form) {
     const dests = singles().filter((d) => d.destination);
-    const order = ['wpkh', 'wsh', 'wsh-sortedmulti', 'sh-wpkh', 'sh-wsh', 'sh-wsh-sortedmulti', 'pkh', 'sh', 'sh-sortedmulti'];
-    dests.sort((a, b) => (a.path === 'receive' ? 0 : 1) - (b.path === 'receive' ? 0 : 1) || order.indexOf(a.type) - order.indexOf(b.type));
+    // When the coins cannot tell (none on a type that can receive), the oldest type first: a plain
+    // xpub is a P2PKH account's (SLIP-132), as are the master keys of the first wallets.
+    const order = ['pkh', 'sh-wpkh', 'wpkh', 'wsh', 'wsh-sortedmulti', 'sh-wsh', 'sh-wsh-sortedmulti', 'sh', 'sh-sortedmulti'];
+    const held = heldByType(p.report?.value);
+    dests.sort((a, b) => (a.path === 'receive' ? 0 : 1) - (b.path === 'receive' ? 0 : 1) || (held[b.type] ?? 0) - (held[a.type] ?? 0) || order.indexOf(a.type) - order.indexOf(b.type));
     p.form = { destination: dests[0]?.checksum ?? null, fee_rate: p.network === 'bitcoin' ? '4' : '2', max_fee: p.network === 'bitcoin' ? '20000' : '2000', per_cluster: false, include_small: false };
   }
   return p.form;
@@ -324,6 +352,12 @@ async function makePlan() {
     include_small: f.include_small,
     labels: f.per_cluster ? state.files['p-labels']?.text ?? null : null,
     accept_partial_history: partial,
+  }).catch((e) => {
+    // The new addresses go past those the server was asked about: what to do, in the window.
+    if (/the server was asked about the destination's first \d+ addresses only/.test(e?.message ?? '')) {
+      throw { ...e, message: `${e.message}. In this window: raise the gap limit on step 2 (Chain data), read the chain again, then make the plan.` };
+    }
+    throw e;
   });
   const value = JSON.parse(r.plan);
   const scripts = value.transactions.flatMap((t) => t.outputs.map((o) => o.script_pubkey));
@@ -344,7 +378,7 @@ function planPage() {
   if (!p.report) return [...body, needs('No report yet', 'chain')];
   const f = form();
   const dests = singles().filter((d) => d.destination);
-  if (!dests.length) return [...body, banner('bad', 'No descriptor of this wallet can receive the coins', 'Give a descriptor whose addresses commit to their key by a hash (wpkh, sh(wpkh), wsh, pkh), with a range (/*): a tr() address shows its key once paid.')];
+  if (!dests.length) return [...body, banner('bad', 'No descriptor of this wallet can receive the coins', 'Give a descriptor whose addresses commit to their key by a hash (wpkh, sh(wpkh), wsh, pkh), with a range (/*), of the type its account\'s path names (pkh on m/44h, sh(wpkh) on m/49h, wpkh on m/84h): a tr() address shows its key once paid, and another type on that path is one your wallet does not look for.')];
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Send to a new address of'),
     h('div', { class: 'signers' }, dests.map((d) => h('button', { class: f.destination === d.checksum ? 'on' : '', 'data-destination': d.checksum, onclick: () => { f.destination = d.checksum; clearFrom('migrate-plan'); render(); } }, `${d.type}${d.path ? `, ${d.path}` : ''} (${d.checksum})`))),
@@ -497,9 +531,10 @@ async function checkAfter() {
       descriptors: singles().map((d) => d.descriptor),
       source: { kind: p.source.kind, address: p.source.address },
       allow_remote: Boolean(p.source.agreed),
+      gap_limit: gapLimit(),
     })).facts;
   }
-  const report = (await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts })).report;
+  const report = (await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts, gap_limit: gapLimit() })).report;
   const result = await rpc('after', { plan: p.plan.text, before: p.report.text, after: report, min_confirmations: Number(p.minConf) });
   p.after = { report: { text: report, value: JSON.parse(report) }, result };
 }

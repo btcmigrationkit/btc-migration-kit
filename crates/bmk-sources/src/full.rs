@@ -16,6 +16,7 @@ use bmk_core::classify::derived_lookups;
 use bmk_core::facts_json::network_name;
 use bmk_core::{recognize, ChainFacts};
 use bmk_inputs::descriptors::ParsedDescriptor;
+use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
 use crate::derive::derive_wallet;
@@ -30,7 +31,12 @@ pub fn facts(
     network: Network,
     remote: bool,
 ) -> Result<(Value, String), String> {
-    let wallet = derive_wallet(parsed, gap_limit, &mut |scripts| Ok(scripts.iter().map(|s| r.used(s)).collect()))?;
+    let wallet = derive_wallet(parsed, gap_limit, &mut |scripts| {
+        Ok(scripts
+            .iter()
+            .map(|s| ScriptUse { used: r.used(s), holding: r.utxos.get(s).is_some_and(|o| !o.is_empty()) })
+            .collect())
+    })?;
     let mut seen: BTreeSet<ScriptBuf> = BTreeSet::new();
     let mut scripts = Vec::new();
     let mut utxos = Vec::new();

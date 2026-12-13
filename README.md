@@ -470,8 +470,12 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
   chains. Multisig keys (`Ypub`, `Zpub`) need the wallet's descriptor.
 * `--gap-limit` (default 20, at most 100,000) is the number of consecutive unused scripts derived
   after the last used one; "used" means the facts show an unspent output or some history for the
-  script. Derivation stops at the last unhardened index, with a warning. Only the scripts that hold
-  unspent outputs are kept in memory.
+  script. Then every ranged descriptor is derived at least up to the wallet's highest used index,
+  plus one, plus one per script holding unspent outputs: a migration plan gives each script it
+  moves a new address past every index the wallet used, and finds them all among the scripts read.
+  `bmk-facts` follows the same rule (`bmk_scan::derivation_reach`), so its facts cover exactly the
+  scripts the scan looks up. Derivation stops at the last unhardened index, with a warning. Only the
+  scripts that hold unspent outputs are kept in memory.
 * `--disclosed-xpub` declares an extended public key as given to a third party: outputs whose keys
   are its non-hardened descendants get an `out_of_band_disclosure` attribute. The match is made on
   the extended keys of descriptor and `--xpub` inputs. A key given alone (a descriptor with a plain

@@ -31,7 +31,13 @@ bmk vectors
 * `--xpub zpub...`: an extended public key (a plain `xpub` scans the four usual single-key types);
 * `--addresses FILE`: one address per line, `#` starts a comment.
 
-Ranged inputs are derived up to the gap limit (`--gap-limit`, default 20).
+Ranged inputs are derived up to the gap limit (`--gap-limit`, default 20), then at least as far as a
+migration plan needs: past the wallet's highest used index, one address per script holding coins.
+Give `bmk-facts` and `bmk scan` the same gap limit.
+
+An extended public key needs its key origin, `[fingerprint/path]` before it, as your wallet exports
+it in its descriptor: a signer that holds the recovery phrase finds its keys by that origin, and
+`bmk psbt` refuses a key below the master that comes without it. A master key (depth 0) needs none.
 
 ## 3. Read the chain
 

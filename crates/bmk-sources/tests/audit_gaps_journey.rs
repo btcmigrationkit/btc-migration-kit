@@ -11,18 +11,20 @@
 //!             at a higher fee rate while the first transaction waits in the mempool spends the same
 //!             outputs to the same new addresses and replaces it (BIP 125): re-planning is the fee
 //!             bump, from the window as from the command line;
-//!   BREAKING  RED: a wallet with more scripts to move than the gap limit, or whose change chain is
-//!             used further than its receive chain, gets no plan from a server's facts (the window
-//!             has no gap limit to raise); RED: an account key without its origin gives a PSBT the
-//!             seed's signer cannot sign, and the kit says nothing; RED: a destination of another
-//!             script type than its account's path is planned without a word; RED: `bmk plan` says
-//!             nothing of the link one transaction makes between every address it spends; RED: an
-//!             output a payment waiting in the mempool spends is planned again without a word; RED
-//!             (improvements): `bmk psbt` cannot take the previous transactions from the facts, and
-//!             a fee rate below 1 sat/vB is refused;
+//!   BREAKING  a wallet with more scripts to move than the gap limit, or whose change chain is used
+//!             further than its receive chain, gets its plan from a server's facts (fixed: the facts
+//!             and the scan read every chain as far as a plan needs); an account key without its
+//!             origin is refused by `bmk psbt` before anything is written (fixed); a destination of
+//!             another script type than its account's path is refused, its path named (fixed); RED:
+//!             `bmk plan` says nothing of the link one transaction makes between every address it
+//!             spends; RED: an output a payment waiting in the mempool spends is planned again
+//!             without a word; RED (improvements): `bmk psbt` cannot take the previous transactions
+//!             from the facts, and a fee rate below 1 sat/vB is refused;
 //!   NEUTRAL   a destination of its account's own script type is planned as before, with no warning;
 //!   INVERSE   the wallet refused at the gap limit of 20 gets its plan with a gap limit of 60;
 //!   DERIVED   coins past twenty unused addresses are in the facts only with a larger gap limit.
+//!
+//! Then the fixes of B1 to B3 (lot fix-journey), five classes each, at the end of the file.
 //!
 //! The `bmk` binary is the workspace's, next to `bmk-facts` (`cargo build -p bmk-cli` first).
 
@@ -581,11 +583,10 @@ fn passing_a_two_of_three_multisig_read_through_a_server_is_migrated_by_two_cosi
     assert!(tx.output.iter().any(|o| o.script_pubkey == spk(&receive, 2)), "to the multisig's next address");
 }
 
-/// RED. Correction proposed: `bmk psbt` (bmk-ops `psbts`) and the window's Sign step refuse, before
-/// writing anything, an input or output key that has no origin and is not a master key (depth > 0):
-/// "give the wallet's descriptor with its key origin [fingerprint/path], as your wallet exports it",
-/// or ask the master fingerprint and the account path. Vectors: unchanged (their keys are master
-/// keys, depth 0, whose own fingerprint is the master's).
+/// Fixed (B2): `bmk psbt` (bmk-ops `psbts`) refuses, before writing anything, an input or output key
+/// that has no origin and is not a master key (depth > 0), and says to give the wallet's descriptor
+/// with its key origin; the window refuses it when the wallet is read. Vectors: unchanged (their
+/// keys are master keys, depth 0, whose own fingerprint is the master's).
 #[test]
 fn breaking_an_account_key_without_its_origin_gives_a_psbt_the_seed_s_signer_signs_or_is_refused_first() {
     let (receive, change) = bip84(false);
@@ -604,17 +605,16 @@ fn breaking_an_account_key_without_its_origin_gives_a_psbt_the_seed_s_signer_sig
     assert_eq!(
         code(&o),
         0,
-        "RED: bmk psbt wrote, without a word, a PSBT whose keys name the account key's own fingerprint; the seed's \
+        "bmk psbt wrote, without a word, a PSBT whose keys name the account key's own fingerprint; the seed's \
          signer found {signatures} key of its own in it and signed nothing; bmk finalize: {}",
         stderr(&o).trim()
     );
 }
 
-/// RED. Correction proposed: in `bmk plan` (bmk-ops) and the window, a destination whose key origin
-/// names a BIP 44, 49, 84 or 86 purpose is refused unless its script type is that purpose's (pkh,
-/// sh(wpkh), wpkh, tr), with what to give instead; and the window proposes as destination, from a
-/// plain `xpub`, the script type the wallet's coins are on, never `wpkh` first whatever the path.
-/// Vectors: unchanged (no origin, no purpose).
+/// Fixed (B3): `bmk plan` (bmk-ops) refuses a destination whose key origin names a BIP 44, 49, 84 or
+/// 86 purpose unless its script type is that purpose's (pkh, sh(wpkh), wpkh, tr), with what to give
+/// instead; the window offers no such destination and proposes the script type the wallet's coins
+/// are on. Vectors: unchanged (no origin, no purpose).
 #[test]
 fn breaking_a_destination_of_another_script_type_than_its_account_s_path_is_refused_or_named() {
     let legacy = desc("pkh", SEED, 44, true, 0);
@@ -628,7 +628,7 @@ fn breaking_a_destination_of_another_script_type_than_its_account_s_path_is_refu
     let named = said.contains("44h") || said.contains("44'") || said.to_lowercase().contains("path");
     assert!(
         named,
-        "RED: the coins of a BIP 44 account go to P2WPKH addresses on its path (m/44'/...), which no wallet watches \
+        "the coins of a BIP 44 account go to P2WPKH addresses on its path (m/44'/...), which no wallet watches \
          and no standard restore of the seed scans (P2WPKH is looked for under m/84'); exit {}: {}",
         code(&o),
         said.trim()
@@ -653,11 +653,10 @@ fn neutral_a_destination_of_its_account_s_own_script_type_is_planned_with_no_war
 /// address of the destination, past every index the wallet used, and the partial history accepts
 /// only an address the server was asked about (the destination's last used index + 1 + 20).
 ///
-/// RED. Correction proposed: the window (and `bmk-facts`, for the destination) reads the
-/// destination's chain far enough for the plan: up to the wallet's highest used index + the number
-/// of scripts to move + the gap limit, before the plan (bmk-sources `derive_wallet` given a floor
-/// for the destination, the window passing it); or the window raises the gap limit and reads again
-/// when the plan says so. Vectors: unchanged (complete history).
+/// Fixed (B1): the facts (bmk-sources `derive_wallet`) and the scan read every ranged chain at least
+/// up to the wallet's highest used index, plus one, plus one per script holding coins
+/// (bmk-scan `derivation_reach`, one rule for both), and the window lets the person raise the gap
+/// limit. Vectors: unchanged (their wallets need no more than their gap).
 #[test]
 fn breaking_a_wallet_with_more_scripts_to_move_than_the_gap_limit_gets_a_plan_from_a_server_s_facts() {
     let (receive, change) = bip84(true);
@@ -670,13 +669,13 @@ fn breaking_a_wallet_with_more_scripts_to_move_than_the_gap_limit_gets_a_plan_fr
     assert_eq!(
         code(&o),
         0,
-        "RED: 22 addresses holding coins (every one UNDETERMINED from a server, so every one moves), and no plan \
+        "22 addresses holding coins (every one UNDETERMINED from a server, so every one moves), and no plan \
          at the window's gap limit: {}",
         stderr(&o).trim()
     );
 }
 
-/// RED, same correction.
+/// Fixed (B1), the same way.
 #[test]
 fn breaking_a_wallet_whose_change_is_used_further_than_its_receive_chain_gets_a_plan_to_its_receive_chain() {
     let (receive, change) = bip84(true);
@@ -694,7 +693,7 @@ fn breaking_a_wallet_whose_change_is_used_further_than_its_receive_chain_gets_a_
     assert_eq!(
         code(&o),
         0,
-        "RED: change used up to index 25, receive up to 0: the window's default destination (receive) gets no \
+        "change used up to index 25, receive up to 0: the window's default destination (receive) gets no \
          plan, for four addresses: {}",
         stderr(&o).trim()
     );
@@ -852,4 +851,312 @@ fn breaking_a_fee_rate_below_1_sat_per_vbyte_is_accepted() {
     let (f, r) = person.read_chain("before");
     let (o, _) = person.plan(&f, &r, &receive, "0.5", "a");
     assert_eq!(code(&o), 0, "RED: {}", stderr(&o).trim());
+}
+
+// ---- B1 to B3, the fixes (lot fix-journey) --------------------------------------------------------
+//
+//   PASSING   22 scripts move to new addresses 22 to 43 and the seed signs them all; a BIP 44 wallet
+//             moves to its own account's type; with its origin, an account key is written and signed;
+//   BREAKING  facts and a scan read with different gap limits are still refused; `bmk psbt` refuses an
+//             account key without its origin before writing anything, and says what to give; a
+//             destination off its account's path is refused, its path and the type to give named;
+//   NEUTRAL   a wallet whose plan fits in its gap is read as far as before; a master key without
+//             origin is written and signed as before; a destination with no purpose in its path is
+//             planned whatever its type;
+//   INVERSE   the scan derives every script the server was asked about, and the change chain too
+//             gets its plan; a destination without its origin is refused like an input; a BIP 84
+//             account given as pkh is refused, naming wpkh;
+//   DERIVED   every chain is read up to the wallet's highest used index plus one per script holding
+//             coins, the same twice; with the origin written, the same facts give a plan the seed
+//             signs (the origin changes no address).
+
+/// The facts' provenance: wallet scripts asked (neighbours apart).
+fn wallet_scripts_asked(facts: &Path) -> u64 {
+    let p = &read(facts)["provenance"];
+    p["scripts_asked"].as_u64().expect("asked") - p["neighbour_scripts_asked"].as_u64().expect("neighbours")
+}
+
+/// The report's scripts, input by input.
+fn derived(report: &Path) -> Vec<u64> {
+    read(report)["inputs"].as_array().expect("inputs").iter().map(|i| i["scripts"].as_u64().expect("n")).collect()
+}
+
+fn output_indexes(plan: &Path) -> Vec<u64> {
+    read(plan)["transactions"]
+        .as_array()
+        .expect("transactions")
+        .iter()
+        .flat_map(|t| t["outputs"].as_array().expect("o").iter().map(|o| o["index"].as_u64().expect("index")))
+        .collect()
+}
+
+/// 22 addresses of the receive chain holding 20,000 sats each.
+fn many() -> (String, String, Chain) {
+    let (receive, change) = bip84(true);
+    let outs: Vec<(ScriptBuf, u64)> = (0..22).map(|i| (spk(&receive, i), 20_000)).collect();
+    let (chain, _) = Chain::funded(&outs);
+    (receive, change, chain)
+}
+
+/// Receive used at 0, change at 5, 15 and 25.
+fn change_further() -> (String, String, Chain) {
+    let (receive, change) = bip84(true);
+    let outs = vec![
+        (spk(&receive, 0), 30_000),
+        (spk(&change, 5), 20_000),
+        (spk(&change, 15), 20_000),
+        (spk(&change, 25), 20_000),
+    ];
+    let (chain, _) = Chain::funded(&outs);
+    (receive, change, chain)
+}
+
+impl Person {
+    /// `bmk scan` alone, on facts read before: the report.
+    fn scan_only(&self, facts: &Path, tag: &str) -> PathBuf {
+        let r = self.path(&format!("report-{tag}.json"));
+        let gap = self.gap.to_string();
+        let o = run(
+            &bmk_bin(),
+            &self.with_descriptors(args(&[
+                "scan",
+                "--network",
+                "regtest",
+                "--facts",
+                &s(facts),
+                "--gap-limit",
+                &gap,
+                "--out",
+                &s(&r),
+            ])),
+        );
+        assert_eq!(code(&o), 0, "bmk scan: {}", stderr(&o));
+        r
+    }
+}
+
+fn master_xpub(seed: u8) -> Xpub {
+    Xpub::from_priv(&Secp256k1::new(), &master(seed))
+}
+
+#[test]
+fn passing_twenty_two_scripts_move_to_new_addresses_past_every_used_one_and_the_seed_signs_them_all() {
+    let (receive, change, chain) = many();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-many", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "bmk plan: {}", stderr(&o));
+    assert_eq!(output_indexes(&plan), (22..44).collect::<Vec<u64>>(), "one new address per script, past index 21");
+    let (o, psbt) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 0, "bmk psbt: {}", stderr(&o));
+    let (o, signatures, tx) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
+    assert_eq!(signatures, 22);
+    assert_eq!(code(&o), 0, "bmk finalize: {}", stderr(&o));
+    let tx = tx.expect("tx");
+    assert_eq!((tx.input.len(), tx.output.len()), (22, 22));
+    assert_eq!(tx.output[21].script_pubkey, spk(&receive, 43));
+}
+
+#[test]
+fn breaking_facts_and_a_scan_read_with_different_gap_limits_are_still_refused() {
+    // Two coins: each chain ends at its own gap, which the room for the plan does not reach.
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let mut person = Person::new("fix-gaps-apart", &url, vec![receive.clone(), change]);
+    let (f, _) = person.read_chain("20");
+    person.gap = 21;
+    let r = person.scan_only(&f, "21");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 4, "the facts refused: {}", stderr(&o));
+    assert!(stderr(&o).contains("the same gap limit"), "{}", stderr(&o));
+    assert!(!plan.exists(), "no plan written");
+}
+
+#[test]
+fn neutral_a_wallet_whose_plan_fits_in_its_gap_is_read_as_far_as_before() {
+    let (receive, change) = bip84(true);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-small", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    // The gap rule alone: receive used up to 1, so 0 to 21; change unused, so 0 to 19.
+    assert_eq!(derived(&r), vec![22, 20]);
+    assert_eq!(wallet_scripts_asked(&f), 42);
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(output_indexes(&plan), vec![2, 3]);
+}
+
+#[test]
+fn inverse_the_scan_derives_every_script_the_server_was_asked_about_and_the_change_chain_too_gets_its_plan() {
+    let (receive, change, chain) = change_further();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-change-dest", &url, vec![receive, change.clone()]);
+    let (f, r) = person.read_chain("before");
+    assert_eq!(derived(&r).iter().sum::<u64>(), wallet_scripts_asked(&f), "the facts' scripts are the scan's");
+    let (o, plan) = person.plan(&f, &r, &change, "2", "a");
+    assert_eq!(code(&o), 0, "bmk plan: {}", stderr(&o));
+    assert_eq!(output_indexes(&plan), vec![26, 27, 28, 29]);
+}
+
+#[test]
+fn derived_every_chain_is_read_up_to_the_highest_used_index_plus_one_per_script_holding_coins() {
+    // 22 used, all holding: 21 + 1 + 22 = 44 on each chain (receive's own gap ends at 42).
+    let (receive, change, chain) = many();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-floor-many", &url, vec![receive, change]);
+    let (f, r) = person.read_chain("one");
+    assert_eq!(derived(&r), vec![44, 44]);
+    assert_eq!(wallet_scripts_asked(&f), 88);
+    let (g, _) = person.read_chain("two");
+    assert_eq!(std::fs::read(&f).expect("f"), std::fs::read(&g).expect("g"), "the same chain read twice");
+    // Change used up to 25, four scripts holding coins: 25 + 1 + 4 = 30 for receive; change keeps its
+    // own gap, 25 + 1 + 20 = 46.
+    let (receive, change, chain) = change_further();
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-floor-change", &url, vec![receive, change]);
+    let (_, r) = person.read_chain("one");
+    assert_eq!(derived(&r), vec![30, 46]);
+}
+
+#[test]
+fn breaking_bmk_psbt_refuses_an_account_key_without_its_origin_before_writing_and_says_what_to_give() {
+    let (receive, change) = bip84(false);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-no-origin", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, psbt) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 3, "an input refused: {}", stderr(&o));
+    let said = stderr(&o);
+    for words in
+        ["transaction 0, input 0", "without its key origin", "descriptor", "listdescriptors", "scan and plan again"]
+    {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    let (_, x) = account(SEED, 84);
+    assert!(!said.contains(&x.to_string()[..20]), "the key is never repeated: {said}");
+    assert!(!psbt.exists() && !person.path("psbt-a").exists(), "nothing written");
+}
+
+#[test]
+fn neutral_a_master_key_without_origin_is_written_and_signed_as_before() {
+    let x = master_xpub(SEED);
+    let (receive, change) = (format!("wpkh({x}/0/*)"), format!("wpkh({x}/1/*)"));
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-master", &url, vec![receive.clone(), change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, psbt) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 0, "a master key's own fingerprint is the master's: {}", stderr(&o));
+    let (o, signatures, _) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
+    assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
+}
+
+#[test]
+fn inverse_a_destination_without_its_origin_is_refused_like_an_input() {
+    let (receive, change) = bip84(true);
+    let destination = desc("wpkh", 8, 84, false, 0);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-dest-no-origin", &url, vec![receive, change, destination.clone()]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &destination, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, _) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 3, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("the destination: its extended public key is given without its key origin"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn derived_with_the_origin_written_the_same_facts_give_a_plan_the_seed_signs() {
+    let (bare_receive, bare_change) = bip84(false);
+    let (chain, _) = Chain::funded(&[(spk(&bare_receive, 0), 60_000), (spk(&bare_receive, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let bare = Person::new("fix-origin-later-a", &url, vec![bare_receive, bare_change]);
+    let (f, _) = bare.read_chain("before");
+    // The same keys with their origin: the same addresses, so the same facts serve.
+    let (receive, change) = bip84(true);
+    let person = Person::new("fix-origin-later-b", &url, vec![receive.clone(), change]);
+    let r = person.scan_only(&f, "again");
+    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, psbt) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, signatures, _) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
+    assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
+}
+
+#[test]
+fn passing_a_bip44_wallet_moves_to_its_own_account_s_type_and_the_seed_signs() {
+    let (legacy, legacy_change) = (desc("pkh", SEED, 44, true, 0), desc("pkh", SEED, 44, true, 1));
+    let (chain, _) = Chain::funded(&[(spk(&legacy, 0), 60_000), (spk(&legacy, 1), 50_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-bip44", &url, vec![legacy.clone(), legacy_change]);
+    let (f, r) = person.read_chain("before");
+    let (o, plan) = person.plan(&f, &r, &legacy, "2", "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, psbt) = person.psbt(&plan, &f, "a");
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let (o, signatures, tx) = person.sign_and_finalize(SEED, &plan, &psbt, "a");
+    assert_eq!((signatures, code(&o)), (2, 0), "{}", stderr(&o));
+    assert_eq!(tx.expect("tx").output[0].script_pubkey, spk(&legacy, 2), "a P2PKH address of the same account");
+}
+
+#[test]
+fn breaking_a_destination_off_its_path_is_refused_naming_the_path_and_the_type_to_give() {
+    let legacy = desc("pkh", SEED, 44, true, 0);
+    let wrong = desc("wpkh", SEED, 44, true, 0);
+    let nested_wrong = format!("{})", desc("sh(wpkh", SEED, 84, true, 0));
+    let (chain, _) = Chain::funded(&[(spk(&legacy, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-off-path", &url, vec![legacy, wrong.clone(), nested_wrong.clone()]);
+    let (f, r) = person.read_chain("before");
+    for (destination, path, kind, tag) in
+        [(&wrong, "m/44h/1h/0h", "pkh(...)", "w"), (&nested_wrong, "m/84h/1h/0h", "wpkh(...)", "n")]
+    {
+        let (o, plan) = person.plan(&f, &r, destination, "2", tag);
+        assert_eq!(code(&o), 3, "{}", stderr(&o));
+        assert!(stderr(&o).contains(path) && stderr(&o).contains(kind), "{}", stderr(&o));
+        assert!(!plan.exists(), "no plan written");
+    }
+}
+
+#[test]
+fn neutral_a_destination_with_no_purpose_in_its_path_is_planned_whatever_its_type() {
+    let x = master_xpub(SEED);
+    let (legacy, segwit) = (format!("pkh({x}/0/*)"), format!("wpkh({x}/0/*)"));
+    let (chain, _) = Chain::funded(&[(spk(&legacy, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-no-purpose", &url, vec![legacy, segwit.clone()]);
+    let (f, r) = person.read_chain("before");
+    let (o, _) = person.plan(&f, &r, &segwit, "2", "a");
+    assert_eq!(code(&o), 0, "a master key's path m/0 names no purpose: {}", stderr(&o));
+}
+
+#[test]
+fn inverse_a_bip84_account_given_as_pkh_is_refused_naming_wpkh() {
+    let (receive, change) = bip84(true);
+    let wrong = desc("pkh", SEED, 84, true, 0);
+    let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000)]);
+    let (url, _chain) = serve(chain);
+    let person = Person::new("fix-84-as-pkh", &url, vec![receive, change, wrong.clone()]);
+    let (f, r) = person.read_chain("before");
+    let (o, _) = person.plan(&f, &r, &wrong, "2", "a");
+    assert_eq!(code(&o), 3, "{}", stderr(&o));
+    assert!(
+        stderr(&o).contains("gives pkh addresses on the account path m/84h/1h/0h, whose script type is wpkh"),
+        "{}",
+        stderr(&o)
+    );
 }

@@ -79,7 +79,9 @@ Exit codes: 0 written, 2 usage, 3 input refused, 4 source failed or disagreed, 5
 
 Every mode takes the wallet's public data the same way as `bmk scan` (`--descriptor`,
 `--descriptor-file`, `--xpub`, `--addresses`, each repeatable, `--gap-limit` for ranged inputs):
-give both programs the same inputs. A server that is not on this machine is contacted only with
+give both programs the same inputs. Both derive the same scripts: each ranged descriptor up to its
+gap limit, then at least up to the wallet's highest used index, plus one, plus one per script holding
+unspent outputs, so that a migration plan finds its new addresses among the scripts read. A server that is not on this machine is contacted only with
 `--allow-remote`; it then sees every script asked, and the facts and the report say so.
 
 Which mode to choose: a public Esplora server is the usual one, with nothing to install. A server or

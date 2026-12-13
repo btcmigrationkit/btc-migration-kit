@@ -18,6 +18,7 @@ use bitcoin::block::Header;
 use bitcoin::consensus::encode::serialize_hex;
 use bitcoin::{OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_inputs::descriptors::ParsedDescriptor;
+use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
 use crate::derive::{derive_wallet, key_neighbours, script_neighbours};
@@ -81,14 +82,25 @@ pub fn scan<I: ScriptIndex>(
     tip_height: u32,
 ) -> Result<Scanned, String> {
     let mut hist: BTreeMap<ScriptBuf, History> = BTreeMap::new();
+    let mut txs: BTreeMap<Txid, Transaction> = BTreeMap::new();
     let wallet = derive_wallet(parsed, gap_limit, &mut |scripts| {
         fetch_histories(ix, scripts, tip_height, &mut hist)?;
-        Ok(scripts.iter().map(|s| !hist[s].confirmed.is_empty()).collect())
+        // The transactions of the scripts used, for the outputs they still hold: a script's history
+        // lists the transactions that pay it and those that spend from it.
+        let want: BTreeSet<Txid> = scripts.iter().flat_map(|s| hist[s].confirmed.iter().map(|(t, _)| *t)).collect();
+        fetch_txs(ix, &want, &mut txs)?;
+        let spent = spent_in(&txs);
+        Ok(scripts
+            .iter()
+            .map(|s| ScriptUse {
+                used: !hist[s].confirmed.is_empty(),
+                holding: !unspent_of(&hist, &txs, &spent, s).is_empty(),
+            })
+            .collect())
     })?;
     let wallet_scripts: BTreeSet<ScriptBuf> = wallet.iter().map(|w| w.script.clone()).collect();
 
     // The wallet's transactions, and its unspent outputs.
-    let mut txs: BTreeMap<Txid, Transaction> = BTreeMap::new();
     let mut heights: BTreeMap<Txid, u32> = BTreeMap::new();
     let mut want: BTreeSet<Txid> = BTreeSet::new();
     for s in &wallet_scripts {
@@ -102,8 +114,9 @@ pub fn scan<I: ScriptIndex>(
     // Neighbour scripts of the scripts that hold unspent outputs.
     let mut near: BTreeSet<ScriptBuf> = BTreeSet::new();
     if neighbours {
+        let spent = spent_in(&txs);
         for w in &wallet {
-            if unspent_of(&hist, &txs, &w.script).is_empty() {
+            if unspent_of(&hist, &txs, &spent, &w.script).is_empty() {
                 continue;
             }
             for x in &w.keys {
@@ -178,8 +191,9 @@ pub fn scan<I: ScriptIndex>(
         }));
     }
     let mut utxos = Vec::new();
+    let spent = spent_in(&txs);
     for s in &wallet_scripts {
-        for (op, value) in unspent_of(&hist, &txs, s) {
+        for (op, value) in unspent_of(&hist, &txs, &spent, s) {
             utxos.push(json!({
                 "outpoint": op.to_string(),
                 "script_pubkey": s.to_hex_string(),
@@ -251,13 +265,19 @@ fn fetch_txs<I: ScriptIndex>(
     Ok(())
 }
 
-/// The outputs paying `s` in its confirmed history that no listed transaction spends.
+/// The outputs the transactions `txs` spend.
+fn spent_in(txs: &BTreeMap<Txid, Transaction>) -> BTreeSet<OutPoint> {
+    txs.values().flat_map(|t| t.input.iter().map(|i| i.previous_output)).collect()
+}
+
+/// The outputs paying `s` in its confirmed history that no listed transaction spends (`spent`, the
+/// outputs `txs` spend).
 fn unspent_of(
     hist: &BTreeMap<ScriptBuf, History>,
     txs: &BTreeMap<Txid, Transaction>,
+    spent: &BTreeSet<OutPoint>,
     s: &ScriptBuf,
 ) -> Vec<(OutPoint, u64)> {
-    let spent: BTreeSet<OutPoint> = txs.values().flat_map(|t| t.input.iter().map(|i| i.previous_output)).collect();
     let mut v = Vec::new();
     for (t, _) in &hist[s].confirmed {
         for (vout, out) in txs[t].output.iter().enumerate() {

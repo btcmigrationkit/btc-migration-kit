@@ -234,76 +234,141 @@ pub fn input_label(input: &ScanInput, ordinal: usize) -> String {
     }
 }
 
-struct Deriving<'a> {
-    deriver: Deriver,
-    facts: &'a dyn ChainFacts,
-    declarations: &'a Declarations,
-    gap_limit: u32,
-    max_index: u32,
-    warnings: BTreeSet<String>,
+/// What the chain facts show of one script, for the derivation rule of [`derivation_reach`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScriptUse {
+    /// The script was used: it holds an unspent output, or has a transaction or a spend.
+    pub used: bool,
+    /// It holds unspent outputs.
+    pub holding: bool,
 }
 
-impl Deriving<'_> {
-    fn disclosed_by(&self, single: &SingleDescriptor) -> Vec<usize> {
-        let xkeys = single.xkeys();
-        self.declarations
-            .xpubs
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| xkeys.iter().any(|x| xkey_derivable_from(x, &d.key, self.deriver.secp())))
-            .map(|(i, _)| i)
-            .collect()
-    }
+/// How far [`derivation_reach`] derived each item of a wallet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DerivationReach {
+    /// Per item, the scripts derived: indexes `0..scripts[i]` of a ranged item, index 0 of another.
+    pub scripts: Vec<u64>,
+    /// Per item, whether its derivation stopped at the highest index before its rule was met.
+    pub stopped: Vec<bool>,
+}
 
-    fn derive_single(
-        &mut self,
-        single: &SingleDescriptor,
-        input: usize,
-        label: &str,
-        out: &mut Collector<'_>,
-    ) -> Result<(), ScanError> {
-        let disclosed_by_xpub = self.disclosed_by(single);
-        if !single.ranged {
-            let d = self.deriver.derive(single, 0, label)?;
-            out.offer(d.script_pubkey, input, None, &d.keys, &disclosed_by_xpub);
-            return Ok(());
-        }
-        let mut index: u32 = 0;
-        let mut last_used: Option<u32> = None;
-        loop {
-            let end = last_used.map_or(u64::from(self.gap_limit), |u| u64::from(u) + 1 + u64::from(self.gap_limit));
-            if u64::from(index) >= end {
-                break;
-            }
-            if index > self.max_index {
-                self.warnings.insert(format!(
-                    "{label}: derivation stopped at index {}; later scripts were not scanned",
-                    self.max_index
-                ));
-                break;
-            }
-            let d = self.deriver.derive(single, index, label)?;
-            if self.facts.script_used(&d.script_pubkey) {
-                last_used = Some(index);
-            }
-            out.offer(d.script_pubkey, input, d.index, &d.keys, &disclosed_by_xpub);
-            index += 1;
-        }
-        Ok(())
-    }
+struct Walk {
+    next: Vec<u64>,
+    last_used: Vec<Option<u64>>,
+    stopped: Vec<bool>,
+    holding: u64,
+}
 
-    fn derive_parsed(
-        &mut self,
-        parsed: &ParsedDescriptor,
-        input: usize,
-        label: &str,
-        out: &mut Collector<'_>,
-    ) -> Result<(), ScanError> {
-        for (i, single) in parsed.singles.iter().enumerate() {
-            let single_label = if parsed.singles.len() > 1 { format!("{label}, path {i}") } else { label.to_string() };
-            self.derive_single(single, input, &single_label, out)?;
+/// The derivation callback of [`derivation_reach`]: derives indexes `start..end` of item `i` and
+/// says what the facts show of each.
+pub type Ask<'a, E> = dyn FnMut(usize, u32, u32) -> Result<Vec<ScriptUse>, E> + 'a;
+
+/// Derives ranged item `k` up to `floor` and past it by its gap rule; whether anything was derived.
+fn extend<E>(w: &mut Walk, k: usize, floor: u64, gap: u64, limit: u64, ask: &mut Ask<'_, E>) -> Result<bool, E> {
+    let mut grew = false;
+    loop {
+        let end = floor.max(w.last_used[k].map_or(gap, |u| u + 1 + gap));
+        if end > limit {
+            w.stopped[k] = true;
         }
-        Ok(())
+        let end = end.min(limit);
+        if w.next[k] >= end {
+            return Ok(grew);
+        }
+        // `limit` is at most 2^31: both bounds fit in a u32.
+        let uses = ask(k, w.next[k] as u32, end as u32)?;
+        for (j, u) in uses.iter().enumerate() {
+            if u.used {
+                w.last_used[k] = Some(w.next[k] + j as u64);
+            }
+            if u.holding {
+                w.holding += 1;
+            }
+        }
+        w.next[k] = end;
+        grew = true;
+    }
+}
+
+/// How far the scripts of a wallet are derived: the scan's rule, which the sources of facts
+/// (`bmk-sources`) follow too, so that the facts cover exactly the scripts the scan looks up.
+///
+/// 1. A ranged item is derived until `gap_limit` consecutive scripts after its last used one are
+///    unused (the first `gap_limit` when none is).
+/// 2. Then every ranged item is derived at least up to the wallet's highest used index (over all
+///    its ranged items), plus one, plus one per script that holds unspent outputs: a migration plan
+///    gives each script it moves a new address past every index the wallet used, and finds them
+///    all among the scripts read. A script used there extends its item by the gap limit again,
+///    and the floor is computed again, until nothing grows.
+///
+/// `ranged[i]` says whether item `i` is ranged. `ask(i, start, end)` derives indexes `start..end`
+/// of item `i` in that order (index 0 of an item that is not ranged), and says what the facts show
+/// of each. No index above `max_index` is derived.
+pub fn derivation_reach<E>(
+    ranged: &[bool],
+    gap_limit: u32,
+    max_index: u32,
+    ask: &mut Ask<'_, E>,
+) -> Result<DerivationReach, E> {
+    let n = ranged.len();
+    let (gap, limit) = (u64::from(gap_limit), u64::from(max_index.min(MAX_DERIVATION_INDEX)) + 1);
+    let mut w = Walk { next: vec![0; n], last_used: vec![None; n], stopped: vec![false; n], holding: 0 };
+    for (k, r) in ranged.iter().enumerate() {
+        if *r {
+            extend(&mut w, k, 0, gap, limit, ask)?;
+        } else {
+            if ask(k, 0, 1)?.first().is_some_and(|u| u.holding) {
+                w.holding += 1;
+            }
+            w.next[k] = 1;
+        }
+    }
+    loop {
+        let highest = (0..n).filter(|k| ranged[*k]).filter_map(|k| w.last_used[k]).max();
+        let Some(highest) = highest else { break };
+        let floor = highest + 1 + w.holding;
+        let mut grew = false;
+        for k in (0..n).filter(|k| ranged[*k]) {
+            grew |= extend(&mut w, k, floor, gap, limit, ask)?;
+        }
+        if !grew {
+            break;
+        }
+    }
+    Ok(DerivationReach { scripts: w.next, stopped: w.stopped })
+}
+
+/// One item of a scan's derivation: a single descriptor of an input, or an address of a list.
+enum Item<'a> {
+    Single { single: &'a SingleDescriptor, input: usize, label: String, disclosed_by_xpub: Vec<usize> },
+    Address { script_pubkey: &'a ScriptBuf, input: usize },
+}
+
+/// The declared extended keys from which `single` derives.
+fn disclosed_by(single: &SingleDescriptor, declarations: &Declarations, deriver: &Deriver) -> Vec<usize> {
+    let xkeys = single.xkeys();
+    declarations
+        .xpubs
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| xkeys.iter().any(|x| xkey_derivable_from(x, &d.key, deriver.secp())))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn push_parsed<'a>(
+    items: &mut Vec<Item<'a>>,
+    parsed: &'a ParsedDescriptor,
+    input: usize,
+    label: &str,
+    declarations: &Declarations,
+    deriver: &Deriver,
+) {
+    for (i, single) in parsed.singles.iter().enumerate() {
+        let label = if parsed.singles.len() > 1 { format!("{label}, path {i}") } else { label.to_string() };
+        let disclosed_by_xpub = disclosed_by(single, declarations, deriver);
+        items.push(Item::Single { single, input, label, disclosed_by_xpub });
     }
 }
 
@@ -389,42 +454,38 @@ pub fn scan(
     if options.gap_limit > MAX_GAP_LIMIT {
         return Err(ScanError::GapLimitTooLarge);
     }
-    let mut deriving = Deriving {
-        deriver: Deriver::default(),
-        facts,
-        declarations,
-        gap_limit: options.gap_limit,
-        max_index: options.max_derivation_index.min(MAX_DERIVATION_INDEX),
-        warnings: BTreeSet::new(),
-    };
+    let deriver = Deriver::default();
+    let mut warnings = BTreeSet::new();
     let mut collector = Collector {
         facts,
         found: BTreeMap::new(),
         scripts: vec![0; inputs.len()],
         with_unspent: vec![BTreeSet::new(); inputs.len()],
     };
-    let mut input_reports = Vec::new();
+    // The items to derive, input by input, and what each input's report says of it.
+    let mut items: Vec<Item<'_>> = Vec::new();
+    let mut described = Vec::new();
     for (i, input) in inputs.iter().enumerate() {
         let label = input_label(input, i + 1);
         let mut checksums = Vec::new();
         let mut fingerprints = Vec::new();
         let (kind, file_sha256) = match input {
             ScanInput::Descriptor { parsed } => {
-                deriving.derive_parsed(parsed, i, &label, &mut collector)?;
+                push_parsed(&mut items, parsed, i, &label, declarations, &deriver);
                 checksums.push(parsed.checksum.clone());
                 fingerprints.extend(parsed.fingerprints.iter().cloned());
                 ("descriptor", None)
             }
             ScanInput::DescriptorFile { parsed, file_sha256, left_out } => {
                 if !left_out.is_empty() {
-                    deriving.warnings.insert(format!(
+                    warnings.insert(format!(
                         "{label}: the multisig section(s) {} of the Coldcard export name one cosigner's key, not a \
                          wallet, and were not scanned; give the wallet's Coldcard multisig setup file or its descriptor",
                         left_out.join(", ")
                     ));
                 }
                 for (j, p) in parsed.iter().enumerate() {
-                    deriving.derive_parsed(p, i, &format!("{label}, descriptor {}", j + 1), &mut collector)?;
+                    push_parsed(&mut items, p, i, &format!("{label}, descriptor {}", j + 1), declarations, &deriver);
                     checksums.push(p.checksum.clone());
                     fingerprints.extend(p.fingerprints.iter().cloned());
                 }
@@ -432,7 +493,7 @@ pub fn scan(
             }
             ScanInput::Xpub { parsed } => {
                 for (name, p) in &parsed.descriptors {
-                    deriving.derive_parsed(p, i, &format!("{label} ({name})"), &mut collector)?;
+                    push_parsed(&mut items, p, i, &format!("{label} ({name})"), declarations, &deriver);
                     checksums.push(p.checksum.clone());
                     fingerprints.extend(p.fingerprints.iter().cloned());
                 }
@@ -440,14 +501,46 @@ pub fn scan(
                 ("xpub", None)
             }
             ScanInput::Addresses { entries, file_sha256 } => {
-                for e in entries {
-                    collector.offer(e.script_pubkey.clone(), i, None, &[], &[]);
-                }
+                items.extend(entries.iter().map(|e| Item::Address { script_pubkey: &e.script_pubkey, input: i }));
                 ("address_list", Some(file_sha256.clone()))
             }
         };
         fingerprints.sort();
         fingerprints.dedup();
+        described.push((kind, label, file_sha256, checksums, fingerprints));
+    }
+
+    // Scripts are looked up as they are derived, by the rule the sources of facts follow too.
+    let ranged: Vec<bool> = items.iter().map(|it| matches!(it, Item::Single { single, .. } if single.ranged)).collect();
+    let use_of =
+        |s: &ScriptBuf| ScriptUse { used: facts.script_used(s), holding: !facts.unspent_outputs(s).is_empty() };
+    let max_index = options.max_derivation_index.min(MAX_DERIVATION_INDEX);
+    let reach = derivation_reach(&ranged, options.gap_limit, max_index, &mut |k, start, end| {
+        let mut uses = Vec::with_capacity((end - start) as usize);
+        match &items[k] {
+            Item::Single { single, input, label, disclosed_by_xpub } => {
+                for index in start..end {
+                    let d = deriver.derive(single, index, label)?;
+                    uses.push(use_of(&d.script_pubkey));
+                    let at = if single.ranged { d.index } else { None };
+                    collector.offer(d.script_pubkey, *input, at, &d.keys, disclosed_by_xpub);
+                }
+            }
+            Item::Address { script_pubkey, input } => {
+                uses.push(use_of(script_pubkey));
+                collector.offer((*script_pubkey).clone(), *input, None, &[], &[]);
+            }
+        }
+        Ok::<_, ScanError>(uses)
+    })?;
+    for (item, stopped) in items.iter().zip(&reach.stopped) {
+        if let (Item::Single { label, .. }, true) = (item, stopped) {
+            warnings
+                .insert(format!("{label}: derivation stopped at index {max_index}; later scripts were not scanned"));
+        }
+    }
+    let mut input_reports = Vec::new();
+    for (i, (kind, label, file_sha256, checksums, fingerprints)) in described.into_iter().enumerate() {
         input_reports.push(InputReport {
             kind: kind.to_string(),
             label,
@@ -539,7 +632,6 @@ pub fn scan(
     }
 
     let meta = &facts_info.meta;
-    let mut warnings = deriving.warnings;
     if meta.history == History::Partial {
         warnings.insert(
             "history is partial: a hash-committed output with no positive spend count and no matching published key, \

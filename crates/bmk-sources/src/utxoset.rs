@@ -18,6 +18,7 @@ use std::str::FromStr;
 use bitcoin::{BlockHash, Network, OutPoint, ScriptBuf, Txid};
 use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
+use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
 use crate::derive::derive_wallet;
@@ -118,7 +119,8 @@ pub fn facts(
                 unspent.insert(u.outpoint, u);
             }
         }
-        Ok(scripts.iter().map(|s| holding.contains(s)).collect())
+        // The node's set of unspent outputs: a script is used here when it holds one.
+        Ok(scripts.iter().map(|s| ScriptUse { used: holding.contains(s), holding: holding.contains(s) }).collect())
     })?;
     let (height, hash) = tip.ok_or("no script to scan")?;
 

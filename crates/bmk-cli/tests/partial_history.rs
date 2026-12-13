@@ -261,8 +261,15 @@ fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_
         4,
         "declared disclosed",
     );
-    // The first fresh index past the addresses the server was asked about (the wallet used Taproot 19).
-    refused("window", Spec { held_at: 19, ..Spec::default() }, &[], 3, "first 20 addresses only");
+    // The first fresh index past the addresses the server was asked about: a script of the wallet far
+    // past its gap (Taproot 50, paid in a transaction the server listed), beyond what the facts read.
+    refused(
+        "window",
+        Spec { extra: vec![paying(0x63, vec![(script(&tr(), 50), 5_000)])], ..Spec::default() },
+        &[],
+        3,
+        "first 20 addresses only",
+    );
     // Another form of the destination key (its P2PKH) paid in a transaction the server listed.
     let pkh = ScriptBuf::new_p2pkh(&dest_key(1).pubkey_hash());
     refused(
@@ -369,4 +376,19 @@ fn derived_the_plan_carries_how_its_destination_was_proven_fresh_and_the_next_st
     let o = bmk(&["psbt", "--plan", &out, "--signer", "bitcoin-core", "--out-dir", psbt.to_str().expect("path")]);
     assert_eq!(code(&o), 0, "{}", stderr(&o));
     assert!(psbt.join("tx-0.psbt").exists());
+}
+
+/// The room a plan needs (fix-journey, B1): the wallet used Taproot 19 and one script holds coins, so
+/// the destination is read to 19 + 1 + 1 = 21 addresses, past its own gap of 20, and its index 20 is
+/// planned; the server was asked about those 21 (the facts' provenance), as the scan derives them.
+#[test]
+fn derived_the_destination_is_read_past_the_wallet_s_highest_used_index_one_address_per_script_holding_coins() {
+    let s = Spec { held_at: 19, asked: Some(40 + 21), ..Spec::default() };
+    let (d, f, r) = scanned("room", &s, &[]);
+    let scripts: Vec<u64> =
+        read(&r)["inputs"].as_array().expect("inputs").iter().map(|i| i["scripts"].as_u64().expect("n")).collect();
+    assert_eq!(scripts, vec![40, 21], "Taproot to 19 + 1 + 20; the destination to 19 + 1 + 1");
+    let (o, out) = plan(&d, &f, &r, ACCEPT);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    assert_eq!(read(&out)["transactions"][0]["outputs"][0]["index"], 20);
 }

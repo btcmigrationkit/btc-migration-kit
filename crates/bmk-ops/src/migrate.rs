@@ -40,6 +40,14 @@ pub const FRESH_COMPLETE: &str = "complete history";
 /// user accepted (`--accept-partial-history`). The plan's context says so (`freshness`).
 pub const FRESH_PARTIAL: &str = "server index, partial history, accepted by the user";
 
+/// Why a key without its origin is refused before any PSBT is written, and what to give instead.
+pub const NO_ORIGIN: &str = "its extended public key is given without its key origin [fingerprint/path], and is \
+     not a master key: a signer that holds the recovery phrase finds its keys by the master fingerprint and their \
+     paths, would find none in this PSBT, and would sign nothing. Give the wallet's descriptor with its key \
+     origin, as the wallet exports it (Sparrow: the wallet's settings; Bitcoin Core: listdescriptors; a \
+     Coldcard: its export menu), or write the origin before the key ([fingerprint/84h/0h/0h]zpub...); then \
+     scan and plan again with it (the facts stay valid: the origin changes no address)";
+
 /// The refusal of a partial history.
 pub const PARTIAL_REFUSED: &str = "facts refused: a fresh destination can only be proven from a complete history";
 /// What the refusal adds when the option could accept the facts (a server asked about the wallet's
@@ -270,6 +278,19 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     };
     if destination.desc_type() == DescriptorType::Tr {
         return Err(fail(EXIT_INPUT, bmk_plan::PlanError::DestinationExposedOnReceipt.to_string()));
+    }
+    if let Some((path, kind)) = bmk_inputs::account::off_purpose(&destination) {
+        let given = bmk_inputs::account::type_name(&destination).unwrap_or("another type");
+        return Err(fail(
+            EXIT_INPUT,
+            format!(
+                "the destination gives {given} addresses on the account path {path}, whose script type is {kind}: \
+                 neither a wallet that follows this path nor a restore of the seed looks for {given} addresses \
+                 there, so the coins would be seen by none of them. Give the destination of the account's own \
+                 type, {kind}(...) on {path}, or a descriptor of another account of the wallet (wpkh on m/84h/..., \
+                 sh(wpkh) on m/49h/..., pkh on m/44h/...)"
+            ),
+        ));
     }
 
     let (by_address, by_output) = match r.labels {
@@ -547,7 +568,8 @@ fn partial_index_fresh(
     let refuse = |what: String| fail(EXIT_INPUT, format!("destination index {index} is not fresh: {what}"));
     if u64::from(index) >= window {
         return Err(refuse(format!(
-            "the server was asked about the destination's first {window} addresses only: scan with a larger gap limit"
+            "the server was asked about the destination's first {window} addresses only: read the facts and scan \
+             again with a larger gap limit, the same for both"
         )));
     }
     let definite =
@@ -694,6 +716,17 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
                 .map_err(|_| fail(EXIT_INPUT, format!("previous transactions: line {} is not a transaction", n + 1)))?;
             prevs.insert(tx.compute_txid(), tx);
         }
+    }
+    // A key a signer could not find: refused before anything is written.
+    for (n, t) in plan.txs.iter().enumerate() {
+        for (i, (_, _, descriptor)) in t.inputs.iter().enumerate() {
+            if !descriptor.for_each_key(|k| !bmk_inputs::account::without_origin(k.as_descriptor_public_key())) {
+                return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: {NO_ORIGIN}")));
+            }
+        }
+    }
+    if !plan.destination.for_each_key(|k| !bmk_inputs::account::without_origin(k)) {
+        return Err(fail(EXIT_INPUT, format!("the destination: {NO_ORIGIN}")));
     }
     let mut out = Vec::new();
     for (n, t) in plan.txs.iter().enumerate() {
