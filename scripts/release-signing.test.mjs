@@ -333,8 +333,9 @@ test('NEUTRAL: with no signing setting the builds, the archives and the sums run
     ]) assert.ok(DOC.jobs[job].steps.some((s) => (s.run ?? '').split('\n').some((l) => l.trim() === line)), `${job}: ${line}`);
     // The folder of an archive is the name 0.1.1 gave it, now from the job's variable.
     assert.equal(DOC.jobs.cli.env.BMK_NAME, 'bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}');
-    // The sums job leaves a release without a maintainer's signature as it was.
+    // The sums job leaves a release without the maintainer's signatures as it was.
     assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig --repo "\$GITHUB_REPOSITORY" --yes; fi/);
+    assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig2 \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig2 --repo "\$GITHUB_REPOSITORY" --yes; fi/);
 });
 
 test('NEUTRAL: the reader of YAML loses nothing of a workflow: every job, every step, every action and every script of the three workflows is read', () => {
@@ -425,9 +426,14 @@ test('INVERSE: the documents check a download the other way round, with the repo
     assert.ok(read('docs/RELEASING.md').includes(`gh attestation verify btc-migration-kit_X.Y.Z_macos_universal.dmg --repo ${REPOSITORY}`), 'RELEASING.md');
     assert.ok(read('docs/RELEASING.md').includes(`--signer-workflow ${REPOSITORY}/.github/workflows/release.yml`));
     assert.equal(`https://github.com/${REPOSITORY}`, SITE_REPO, 'the repository the site names');
-    for (const doc of ['README.md', 'docs/RELEASING.md']) assert.ok(read(doc).includes('minisign -Vm SHA256SUMS -p minisign.pub'), doc);
-    assert.match(read('scripts/sign-sums.mjs'), /export const PUBLIC_KEY = 'keys\/minisign\.pub';/);
-    assert.match(read('docs/RELEASING.md'), /minisign -G -p keys\/minisign\.pub/);
+    for (const doc of ['README.md', 'docs/RELEASING.md']) {
+        assert.ok(read(doc).includes('minisign -Vm SHA256SUMS -p minisign.pub'), doc);
+        assert.ok(read(doc).includes('minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub'), doc);
+    }
+    assert.match(read('scripts/sign-sums.mjs'), /publicKey: 'keys\/minisign\.pub',/);
+    assert.match(read('scripts/sign-sums.mjs'), /publicKey: 'keys\/minisign2\.pub',/);
+    assert.match(read('docs/RELEASING.md'), /minisign -G -E -p keys\/minisign\.pub/);
+    assert.match(read('docs/RELEASING.md'), /minisign -G -p keys\/minisign2\.pub/);
 });
 
 // ---- DERIVED
