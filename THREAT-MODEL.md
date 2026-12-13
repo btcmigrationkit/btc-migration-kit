@@ -164,7 +164,11 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   can show the destination as its own. `bmk finalize` keeps nothing of an answer but its signatures,
   verifies each against a sighash recomputed from the plan, and holds the transaction to the plan:
   its inputs, sequences and outputs, its fee under the cap and, when every input is segwit, the txid
-  the plan fixed before signing. Every QR decoder is bounded before it allocates; a PSBT too large for its signer's QR
+  the plan fixed before signing. An answer may be the transaction the signer finalized (a Coldcard
+  gives it back once its signatures are complete): it is read only as one whole transaction of at
+  most 4,000,000 bytes, must be the plan's once its scriptSigs and witnesses are set aside, and only
+  its signatures, each verified, are kept; the kit rebuilds its scriptSigs and witnesses from its own
+  PSBT. Every QR decoder is bounded before it allocates; a PSBT too large for its signer's QR
   codes is still written as a file, with a warning. `bmk after`
   checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
   kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,

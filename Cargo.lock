@@ -228,6 +228,7 @@ dependencies = [
  "bmk-transport",
  "miniscript",
  "serde_json",
+ "ur",
 ]
 
 [[package]]

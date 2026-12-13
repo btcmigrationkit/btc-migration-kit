@@ -16,6 +16,8 @@ bmk-core = { path = "../crates/bmk-core" }
 bmk-inputs = { path = "../crates/bmk-inputs" }
 bmk-transport = { path = "../crates/bmk-transport" }
 bmk-psbt = { path = "../crates/bmk-psbt" }
+bmk-ops = { path = "../crates/bmk-ops" }
+serde_json = "1.0"
 
 [[bin]]
 name = "facts_json"
@@ -38,6 +40,12 @@ doc = false
 [[bin]]
 name = "psbt"
 path = "fuzz_targets/psbt.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "answer"
+path = "fuzz_targets/answer.rs"
 test = false
 doc = false
 

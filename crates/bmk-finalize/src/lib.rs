@@ -15,6 +15,11 @@
 //!   are left), each matched to the key of the input's script it verifies under, then checked as
 //!   above; the final scriptSig and witness themselves are never used: miniscript rebuilds them
 //!   from the kit's PSBT. A signature that verifies under no key of the script is refused;
+//! * **a transaction the signer finalized** (Coldcard gives it back once its signatures are
+//!   complete, Passport on microSD and Sparrow too): [`answer_from_transaction`] makes it the answer
+//!   above, its scriptSigs and witnesses as final fields, and it goes through the same checks: the
+//!   transaction without them must be the plan's byte for byte, and only its verified signatures
+//!   are kept;
 //! * **before any broadcast**: the finalized transaction has the plan's inputs, sequences,
 //!   outputs (scripts and amounts), version and lock time; once its scriptSigs and witnesses are set
 //!   aside it is the plan's unsigned transaction; when every input is segwit, its txid is the one
@@ -128,6 +133,45 @@ impl fmt::Display for FinalizeError {
 }
 
 impl std::error::Error for FinalizeError {}
+
+/// A transaction a signer finalized, as an answer [`finalize`] reads: a version 0 PSBT whose unsigned
+/// transaction is `tx` with its scriptSigs and witnesses set aside, and whose inputs carry them as
+/// their final scriptSig and witness. Coldcard gives back the transaction itself once its
+/// signatures are complete (a QR code of hex or a BBQr code of type `T` on a Coldcard Q, `-final.txn`
+/// on microSD), and so do Passport on microSD and Sparrow.
+///
+/// Nothing of it is trusted here: [`finalize`] refuses it unless the transaction without its
+/// scriptSigs and witnesses is the plan's byte for byte (inputs, sequences, outputs, version and lock
+/// time), takes the signatures out of the final fields and verifies each one (a key of the input's
+/// descriptor, the sighash recomputed from the plan, type `ALL`, or `DEFAULT` for Taproot), and
+/// rebuilds the scriptSigs and witnesses from the kit's own PSBT; the fee is then held to the plan
+/// and its cap.
+pub fn answer_from_transaction(tx: &Transaction) -> Psbt {
+    let mut unsigned_tx = tx.clone();
+    let inputs = unsigned_tx
+        .input
+        .iter_mut()
+        .map(|txin| {
+            let script_sig = core::mem::take(&mut txin.script_sig);
+            let witness = core::mem::take(&mut txin.witness);
+            bitcoin::psbt::Input {
+                final_script_sig: (!script_sig.is_empty()).then_some(script_sig),
+                final_script_witness: (!witness.is_empty()).then_some(witness),
+                ..Default::default()
+            }
+        })
+        .collect();
+    let outputs = vec![bitcoin::psbt::Output::default(); unsigned_tx.output.len()];
+    Psbt {
+        unsigned_tx,
+        version: 0,
+        xpub: Default::default(),
+        proprietary: Default::default(),
+        unknown: Default::default(),
+        inputs,
+        outputs,
+    }
+}
 
 fn add(checks: &mut Vec<Check>, name: &'static str, ok: bool, detail: String) {
     checks.push(Check { name, ok, detail });

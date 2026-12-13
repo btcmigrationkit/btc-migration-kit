@@ -172,7 +172,7 @@ Options:
       --plan <PATH>       The plan written by `bmk plan`
       --transaction <N>   Which transaction of the plan (tx-N) [default: 0]
       --psbt <PATH>       The PSBT `bmk psbt` wrote for it (tx-N.psbt)
-      --answer <PATH>     A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, or UR or BBQr parts one per line
+      --answer <PATH>     A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, the transaction the signer finalized in hex or binary (a Coldcard's -final.txn), or UR or BBQr parts one per line
       --out <PATH>        Where to write the finalized transaction (hex), to broadcast through a public server or from a node of your own
       --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
       --approvals <PATH>  The approvals of the policy and of the plan (lines written by bmk-custody approve)
@@ -185,7 +185,10 @@ the plan; the transaction is then held to the plan (inputs, sequences, outputs, 
 and the txid the plan fixed when every input is segwit). Any difference refuses it, and nothing is
 written. An answer the signer finalized, as Bitcoin Core does unless told not to, is taken too: the
 signatures of its final scriptSig and witness are taken out and verified like the others, and the
-final fields themselves are rebuilt by the kit from its own PSBT.
+final fields themselves are rebuilt by the kit from its own PSBT. So is the transaction a signer
+gives back once its signatures are complete (a Coldcard's `-final.txn`, the hex of a Coldcard Q's QR
+code, Sparrow's `.txn`): it must be the plan's once its scriptSigs and witnesses are set aside, and
+only its verified signatures are kept.
 
 The last line says where to broadcast the transaction: through a public server (its broadcast page,
 `https://mempool.space/tx/push` on bitcoin, or its API), or from a node of your own.

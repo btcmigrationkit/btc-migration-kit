@@ -244,8 +244,9 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
     Ok(())
 }
 
-/// A signer's answer, from a file: binary, base64 or hex, or the parts of a UR or BBQr code one per
-/// line; always given back as a version 0 PSBT.
+/// A signer's answer, from a file: a PSBT in binary, base64 or hex, the transaction the signer
+/// finalized in hex or binary, or the parts of a UR or BBQr code one per line; always given back as
+/// a version 0 PSBT.
 fn read_answer(path: &std::path::Path) -> Result<bitcoin::psbt::Psbt, Failure> {
     let bytes = crate::read_limited(path, MAX_FACTS_BYTES, "answer", EXIT_INPUT)?;
     bmk_ops::migrate::answer(&bytes).map_err(|e| fail(EXIT_INPUT, format!("answer {} refused: {e}", shown(path))))
@@ -262,8 +263,9 @@ pub(crate) struct FinalizeArgs {
     /// The PSBT `bmk psbt` wrote for it (tx-N.psbt).
     #[arg(long, value_name = "PATH")]
     psbt: PathBuf,
-    /// A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, or UR or BBQr
-    /// parts one per line.
+    /// A signer's answer (repeatable, one per cosigner): a PSBT file, base64 or hex, the transaction
+    /// the signer finalized in hex or binary (a Coldcard's -final.txn), or UR or BBQr parts one per
+    /// line.
     #[arg(long = "answer", value_name = "PATH")]
     answers: Vec<PathBuf>,
     /// Where to write the finalized transaction (hex), to broadcast through a public server or from
