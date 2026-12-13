@@ -11,10 +11,14 @@
 // the logo, the fonts and the kit's WebAssembly module from wasm/pkg/ (checked against its
 // manifest); a sitemap with every alternate, robots.txt, and a manifest of every file's SHA-256. The
 // Content-Security-Policy of every page opens its own files and the servers of web/model.js only.
-// Every page's menu leads to the articles and to the download page; every page's footer links the
-// code signing policy (CODE-SIGNING-POLICY.md, on GitHub). The home page and the download
-// page show the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
-// its levels add up to its total; the file is served too, at /data/exposure-census.json.
+// Every page opens with the same header: the kit's mark, then Check (the address check of the home
+// page), Learn (the articles), Docs (the documentation, docs.btcmigrationkit.com) and Download, the
+// main action, the page the reader is on marked, then the language button; on a phone the four
+// fold into a menu that opens without a script (a <details>, as the language button). Every page's
+// footer links the code signing policy (CODE-SIGNING-POLICY.md, on GitHub). Under the header, every
+// page shows the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
+// its levels add up to its total: on the home page the three counters, first of all; on every other
+// page a band of the first one; the file is served too, at /data/exposure-census.json.
 // The same sources give the same bytes: no date is read from a clock.
 //
 //   node web/build.mjs          writes web/dist/
@@ -29,7 +33,7 @@ import { iconSvg } from './icons.js';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
 import { SERVERS, serverOrigins } from './model.js';
-import { checkCensus, loadCensus, renderCensus } from './census.mjs';
+import { checkCensus, loadCensus, renderBand, renderCensus } from './census.mjs';
 import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, LATEST, PROGRAMS, RELEASE, SHOTS, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
@@ -152,15 +156,47 @@ function fill(template, dict, values, where) {
   return out;
 }
 
+/** The buttons of the header, in their order: what each is, its class and the icon it shows. */
+export const HEADER_BUTTONS = [
+  { key: 'check', cls: 'nav-check', icon: 'search' },
+  { key: 'learn', cls: 'nav-learn', icon: 'graduation-cap' },
+  { key: 'docs', cls: 'nav-docs', icon: 'book-open' },
+  { key: 'download', cls: 'nav-dl', icon: 'download' },
+];
+
 /**
- * The menu of every page, from `root`: the articles (when the site holds them) and the download page,
- * the one the reader is on marked.
+ * The header's buttons of a page, from `root`: the address check (on the home page itself, its
+ * section), the articles (when the site holds them), the documentation (another site) and the
+ * download page. `current` is the page the reader is on: check (the home page), learn (the list of
+ * articles), article (one of them, which marks Learn as the part of the site it belongs to) or
+ * download.
  */
-export function navOf(lang, dict, root, { learn = true, current = null } = {}) {
-  const item = (cls, href, inner, here) => `<a class="${cls}" href="${href}"${here ? ' aria-current="page"' : ''}>${inner}</a>`;
-  const learnLink = learn ? item('nav-learn', `${root}${learnPath(lang)}`, escapeHtml(dict.learn.nav), current === 'learn') : '';
-  const dl = item('nav-dl', `${root}${downloadPath(lang)}`, `${iconSvg('download', 15)}<span>${escapeHtml(dict.download.nav)}</span>`, current === 'download');
-  return `<nav class="top-nav" aria-label="${escapeHtml(dict.header.nav)}">${learnLink}${dl}</nav>`;
+function headerLinks(lang, dict, root, { learn = true, current = null } = {}) {
+  const target = {
+    check: current === 'check' ? '#check' : `${root}${pathOf(lang)}#check`,
+    learn: `${root}${learnPath(lang)}`,
+    docs: DOCS,
+    download: `${root}${downloadPath(lang)}`,
+  };
+  const words = { check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, download: dict.download.nav };
+  const out = iconSvg('arrow-up-right', 13).replace('class="ic"', 'class="ic out flip"');
+  return HEADER_BUTTONS.filter((b) => learn || b.key !== 'learn').map((b) => {
+    const here = current === b.key ? ' aria-current="page"' : current === 'article' && b.key === 'learn' ? ' aria-current="true"' : '';
+    return `<a class="${b.cls}" href="${target[b.key]}"${here}>${iconSvg(b.icon, 16)}<span>${escapeHtml(words[b.key])}</span>${b.key === 'docs' ? out : ''}</a>`;
+  }).join('');
+}
+
+/** The header's buttons in a row, on a laptop (hidden on a phone). */
+export function navOf(lang, dict, root, opts = {}) {
+  return `<nav class="top-nav" aria-label="${escapeHtml(dict.header.nav)}">${headerLinks(lang, dict, root, opts)}</nav>`;
+}
+
+/** The same buttons folded into a menu, on a phone (hidden on a laptop): a <details>, which opens and
+ * closes from the keyboard with no script, as the learn pages run none. It shares its name with the
+ * language button's, so that opening one closes the other. */
+export function menuOf(lang, dict, root, opts = {}) {
+  const label = escapeHtml(dict.header.nav);
+  return `<details class="nav-menu" name="top-menu"><summary aria-label="${label}">${iconSvg('menu', 20).replace('class="ic"', 'class="ic i-open"')}${iconSvg('x', 20).replace('class="ic"', 'class="ic i-close"')}</summary><nav class="menu-panel" aria-label="${label}">${headerLinks(lang, dict, root, opts)}</nav></details>`;
 }
 
 /** The language menu: each language's own version of the page at `pathIn(lang)`, from `root`. */
@@ -279,15 +315,17 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     bip362,
     learn_home: articles.length ? learnSection(lang, dict, loadLearn(lang), articles, root) : '',
     learn_foot: articles.length ? `    <a class="foot-learn" href="${root}${learnPath(lang)}">${escapeHtml(dict.learn.nav)}</a>\n` : '',
-    nav: navOf(lang, dict, root, { learn: articles.length > 0 }),
+    nav: navOf(lang, dict, root, { learn: articles.length > 0, current: 'check' }),
+    menu: menuOf(lang, dict, root, { learn: articles.length > 0, current: 'check' }),
     census: renderCensus(census, dict, lang),
     download: `${root}${downloadPath(lang)}`,
   };
   return keepTogether(fill(template, dict, values, lang));
 }
 
-/** The values every learn page shares, for a page at `path` in `lang`. */
-function learnValues(lang, dict, path, pathIn, current = null) {
+/** The values every learn page shares, for a page at `path` in `lang`: its header, the band of the
+ * counters that opens it (`census`), its language menu and its footer. */
+function learnValues(lang, dict, path, pathIn, current, census) {
   const root = rootOf(path);
   return {
     lang,
@@ -302,6 +340,8 @@ function learnValues(lang, dict, path, pathIn, current = null) {
     hub: `${root}${learnPath(lang)}`,
     download: `${root}${downloadPath(lang)}`,
     nav: navOf(lang, dict, root, { current }),
+    menu: menuOf(lang, dict, root, { current }),
+    figures: renderBand(census, dict, lang, `${root}${pathOf(lang)}#census-method`),
     langs_menu: languageMenu(lang, root, pathIn),
     og_locale: OG_LOCALE[lang],
     body_class: 'learn',
@@ -331,11 +371,11 @@ const ogMore = (lang, extra = '') =>
   [...LANGUAGES.filter((l) => l !== lang).map((l) => `<meta property="og:locale:alternate" content="${OG_LOCALE[l]}">`), extra].filter(Boolean).join('\n');
 
 /** The list of articles, in one language. */
-export function renderHub(lang, template, articles = ARTICLES) {
+export function renderHub(lang, template, articles = ARTICLES, census = loadCensus()) {
   const dict = load(lang);
   const learn = loadLearn(lang);
   const path = learnPath(lang);
-  const v = learnValues(lang, dict, path, (l) => learnPath(l), 'learn');
+  const v = learnValues(lang, dict, path, (l) => learnPath(l), 'learn', census);
   const title = `${dict.learn.hub_title}${SEPARATOR}${BRAND}`;
   const main = `<div class="wrap learn-wrap">
 ${crumbs(dict, [[BRAND, v.home], [dict.learn.nav, null]])}
@@ -375,13 +415,13 @@ ${toCheck(dict, `${v.home}#check`)}
 }
 
 /** One article, in one language. */
-export function renderArticle(lang, template, article, articles = ARTICLES) {
+export function renderArticle(lang, template, article, articles = ARTICLES, census = loadCensus()) {
   const dict = load(lang);
   const learn = loadLearn(lang);
   const art = learn[article.slug];
   if (!art) throw new Error(`${lang}: no text for the article ${article.slug}`);
   const path = learnPath(lang, article.slug);
-  const v = learnValues(lang, dict, path, (l) => learnPath(l, article.slug));
+  const v = learnValues(lang, dict, path, (l) => learnPath(l, article.slug), 'article', census);
   const title = plainOf(art.title);
   const url = learnUrl(lang, article.slug);
   const related = article.related.filter((r) => articles.some((x) => x.slug === r));
@@ -443,7 +483,7 @@ export function renderDownload(lang, template, census = loadCensus()) {
   const dict = load(lang);
   const d = dict.download;
   const path = downloadPath(lang);
-  const v = learnValues(lang, dict, path, (l) => downloadPath(l), 'download');
+  const v = learnValues(lang, dict, path, (l) => downloadPath(l), 'download', census);
   const url = downloadUrl(lang);
   const version = RELEASE.version;
   const arrow = (size) => iconSvg('arrow-right', size).replace('class="ic"', 'class="ic flip"');
@@ -483,9 +523,6 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <section class="dl-sec" id="app" aria-labelledby="app-title">
 <h2 id="app-title">${escapeHtml(d.shots_title)}</h2>
 <div class="shots">${shots}</div>
-</section>
-<section class="dl-sec" id="census" aria-labelledby="census-title">
-${renderCensus(census, dict, lang, { compact: true })}
 </section>
 <section class="dl-sec" id="uses" aria-labelledby="uses-title">
 <h2 id="uses-title">${escapeHtml(d.uses_title)}</h2>
@@ -571,7 +608,7 @@ ${toCheck(dict, `${v.home}#check`)}
 
 /** The page served for an address the site does not hold, at any depth: every link starts at the
  * root, and it says, in the sixteen languages, where the address check and the articles are. */
-export function renderNotFound(template) {
+export function renderNotFound(template, census = loadCensus()) {
   const dict = load('en');
   const rows = LANGUAGES.map((l) => {
     const d = load(l);
@@ -596,6 +633,8 @@ ${rows}
     hub: `/${learnPath('en')}`,
     download: `/${downloadPath('en')}`,
     nav: navOf('en', dict, '/'),
+    menu: menuOf('en', dict, '/'),
+    figures: renderBand(census, dict, 'en', '/#census-method'),
     body_class: 'learn',
     head_more: '',
     langs_menu: languageMenu('en', '/', pathOf),
@@ -664,11 +703,11 @@ export function build(out, { census = loadCensus() } = {}) {
   };
   for (const lang of LANGUAGES) {
     write(pathOf(lang), renderPage(lang, template, wasmSha256, bip362, ARTICLES, census));
-    write(learnPath(lang), renderHub(lang, learnTemplate));
-    for (const article of ARTICLES) write(learnPath(lang, article.slug), renderArticle(lang, learnTemplate, article));
+    write(learnPath(lang), renderHub(lang, learnTemplate, ARTICLES, census));
+    for (const article of ARTICLES) write(learnPath(lang, article.slug), renderArticle(lang, learnTemplate, article, ARTICLES, census));
     write(downloadPath(lang), renderDownload(lang, learnTemplate, census));
   }
-  writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate));
+  writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate, census));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));
   for (const name of FONTS) cpSync(join(WEB_DIR, 'fonts', name), join(out, 'fonts', name));
   writeFileSync(join(out, 'sitemap.xml'), sitemap());

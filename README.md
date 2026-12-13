@@ -129,7 +129,10 @@ drawn by `web/og.mjs` and committed), and a manifest of SHA-256. The same source
 bytes. Its Content-Security-Policy opens the page's own files and the servers it lists only; the
 fonts (Inter,
 SIL Open Font License) and the icons (Lucide, ISC) are files of the page, nothing is fetched from
-elsewhere. `node --test web/page.test.mjs` holds the 16 pages to the module and to each other;
+elsewhere. Every page opens with the same header (Check, Learn, Docs and Download, folded into a
+menu on a phone) and with the exposure figures of the whole chain (`web/data/exposure-census.json`).
+`node --test web/page.test.mjs` holds the 16 pages to the module and to each other,
+`node --test web/header.test.mjs` their header and their figures;
 `web/smoke.mjs` drives them in a headless Chrome on the developer's machine (`CHROME_BIN=...`;
 `SMOKE_SHOTS=<dir>` keeps screenshots, `SMOKE_LIVE=1` adds a reading from every public server the
 page lists).

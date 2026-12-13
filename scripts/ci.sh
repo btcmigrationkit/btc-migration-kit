@@ -29,8 +29,9 @@
 #            package wasm/ is (wasm/build.mjs --check, wasm/module.test.mjs, wasm/package.test.mjs);
 #            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are)
 #   web      the address-check page (web/): built twice and compared byte for byte, then its tests
-#            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/, and the
-#            comprehension audit of the site and the guide (web/audit-ux.test.mjs)
+#            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/, the header
+#            and the figures that open every page (web/header.test.mjs), and the comprehension audit
+#            of the site and the guide (web/audit-ux.test.mjs)
 #   desktop  the kit's window (desktop/): its page and development server against the kit's bmk-api
 #            and the window's own commands (desktop/dev/window.test.mjs), the comprehension audit of
 #            its pages (desktop/dev/audit-ux.test.mjs) and what that audit and the completeness audit
@@ -101,7 +102,7 @@ step_vectors() {
         --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json
 }
 step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wasm/package.test.mjs; }
-step_web() { node web/build.mjs --check && node --test web/page.test.mjs web/audit-ux.test.mjs; }
+step_web() { node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs; }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
     (cd desktop/src-tauri && cargo build --locked --features dev-native --bin bmk-window-native) || return 1

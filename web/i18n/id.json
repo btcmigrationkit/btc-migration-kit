@@ -10,7 +10,9 @@
     "language": "Bahasa",
     "skip": "Langsung ke pemeriksaan",
     "github": "Kode sumber di GitHub",
-    "nav": "Menu"
+    "nav": "Menu",
+    "check": "Periksa",
+    "docs": "Dokumentasi"
   },
   "hero": {
     "eyebrow": "Pemeriksaan alamat gratis dan open source",
@@ -241,7 +243,9 @@
     "share": "{p} dari semua bitcoin",
     "note": "Kunci yang ditunjukkan di luar blockchain (kunci publik yang diperluas yang diserahkan ke suatu layanan, pesan bertanda tangan, rantai lain yang lahir dari Bitcoin) tidak dihitung: angka pertama adalah batas bawah, angka kedua batas atas.",
     "source": "Pada blok {height}, {date}. Sumber: {link}, data di bawah CC0. Alamat di sini adalah script output yang berbeda.",
-    "source_name": "sensus publik btc-exposure-index, oleh penulis BIP 362"
+    "source_name": "sensus publik btc-exposure-index, oleh penulis BIP 362",
+    "at": "Pada blok {height}, {date}.",
+    "method": "Metode dan sumber"
   },
   "footer": {
     "line": "BTC Migration Kit adalah open source, dengan lisensi MIT atau Apache-2.0.",

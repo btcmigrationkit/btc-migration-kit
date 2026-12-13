@@ -60,16 +60,17 @@
 //            files the page offers, the same link in every language;
 //   DERIVED   every file the page offers, the sums included, has its own link at the page's version.
 //
-// The exposure counters (web/census.mjs, web/data/exposure-census.json), on the home page and the
-// download page:
+// The exposure counters (web/census.mjs, web/data/exposure-census.json), at the head of the home page,
+// and the band of the first one that opens the download page (every page's header and figures are held
+// in web/header.test.mjs):
 //
-//   PASSING  the three counters of the file, in the sixteen languages, with the block, its date and
-//            the source;
+//   PASSING  the three counters of the file on the home page, in the sixteen languages, with the block,
+//            its date and the source; the band of the download page;
 //   BREAKING  a census whose levels do not add up, of another network, under a closed licence, without
 //            a source or with a count that is not whole is refused and stops the build; a text of fear
 //            (vulnerable, at risk) is refused in any language;
-//   NEUTRAL   another census changes the counters' section only: the address check, its script, its
-//            data and the CSP stay as they are; no script reads the figures;
+//   NEUTRAL   another census changes the counters' section and the band only: the address check, its
+//            script, its data and the CSP stay as they are; no script reads the figures;
 //   INVERSE  from the file to the pages and from the pages back to the file: the same values;
 //   DERIVED   the totals and the shares hold, each language writes the numbers its own way, the source
 //            and the date are always shown, the file served is the file read.
@@ -409,7 +410,7 @@ test('DERIVED: the sitemap, the resources, the names and words, and the sixteen 
   }
   // The page holds the icons it shows, and only those.
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
-  const scripts = ['app.js', 'model.js', 'build.mjs'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
+  const scripts = ['app.js', 'model.js', 'build.mjs', 'census.mjs'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
   const named = [...template.matchAll(/\{\{icon:([a-z0-9-]+):/g), ...scripts.matchAll(/icon\('([a-z0-9-]+)'/g)].map((m) => m[1]);
   for (const name of named) assert.ok(name in LUCIDE, `the page shows ${name}, which icons.js does not hold`);
   for (const name of Object.keys(LUCIDE)) assert.ok(named.includes(name) || scripts.includes(`'${name}'`), `icons.js holds ${name}, which no page shows`);
@@ -715,7 +716,8 @@ test('NEUTRAL: the tool page is the same with or without the learn pages but for
     const full = renderPage(lang, template, '00', '0.8.1');
     const bare = renderPage(lang, template, '00', '0.8.1', []);
     assert.ok(!bare.includes('learn/') && !bare.includes('id="learn"'), lang);
-    const stripped = full.replace(/ {2}<section class="sec" id="learn"[\s\S]*?<\/section>\n/, '').replace(/ {4}<a class="foot-learn"[^\n]*\n/, '').replace(/<a class="nav-learn" [^>]*>[^<]*<\/a>/, '');
+    // The header and the phone's menu each hold a link to them.
+    const stripped = full.replace(/ {2}<section class="sec" id="learn"[\s\S]*?<\/section>\n/, '').replace(/ {4}<a class="foot-learn"[^\n]*\n/, '').replace(/<a class="nav-learn" [^>]*>[\s\S]*?<\/a>/g, '');
     assert.equal(stripped, bare, lang);
     // The address check itself: its wizard, its page data and its structured data come first, as in W1.
     const ld = ldOf(page(lang));
@@ -749,7 +751,7 @@ test('INVERSE: each learn page names the same page in every language, as its alt
   }
 });
 
-test('INVERSE: every link of the site leads to a file it holds and to an anchor of that page; every article is reached from its list and from another article; links out lead to GitHub only', () => {
+test('INVERSE: every link of the site leads to a file it holds and to an anchor of that page; every article is reached from its list and from another article; links out of the learn pages lead to GitHub, and from the header to the documentation, only', () => {
   const inbound = new Map(ARTICLES.map((x) => [x.slug, new Set()]));
   for (const [name, bytes] of FILES) {
     if (!name.endsWith('.html')) continue;
@@ -757,7 +759,7 @@ test('INVERSE: every link of the site leads to a file it holds and to an anchor 
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
       const href = unescaped(raw);
       if (/^https:\/\//.test(href)) {
-        if (name.includes('learn/')) assert.ok(href.startsWith('https://github.com/'), `${name} links to ${href}`);
+        if (name.includes('learn/')) assert.ok(href.startsWith('https://github.com/') || href === DOCS, `${name} links to ${href}`);
         continue;
       }
       if (href.startsWith('#')) {
@@ -770,6 +772,12 @@ test('INVERSE: every link of the site leads to a file it holds and to an anchor 
       if (anchor) assert.ok(FILES.get(file).toString('utf8').includes(`id="${anchor}"`), `${name} links to ${href}: no such anchor`);
       const m = /(?:^|\/)learn\/([a-z0-9-]+)\/index\.html$/.exec(file);
       if (m && file !== name) inbound.get(m[1]).add(name);
+    }
+    // The documentation, another site, is linked from the header (its row and the phone's menu) alone
+    // on the learn pages.
+    if (name.includes('learn/')) {
+      const header = html.match(/<header class="top">[\s\S]*?<\/header>/)[0];
+      assert.equal(attr(html, /<a [^>]*?href="([^"]+)"/g).filter((h) => h === DOCS).length, attr(header, /<a [^>]*?href="([^"]+)"/g).filter((h) => h === DOCS).length, `${name}: the documentation linked outside the header`);
     }
   }
   for (const [slug, from] of inbound) {
@@ -1049,7 +1057,8 @@ test('INVERSE: the download page names itself in every language, as its alternat
     assert.ok(/<a class="nav-dl" href="[^"]+" aria-current="page">/.test(html), lang);
     assert.ok(/<a class="nav-learn" href="[^"]+">/.test(html), lang);
     assert.ok(/<a class="nav-learn" href="[^"]+" aria-current="page">/.test(learnPage(lang)) && !/<a class="nav-dl" href="[^"]+" aria-current/.test(learnPage(lang)), lang);
-    assert.ok(!page(lang).match(/<nav class="top-nav"[\s\S]*?<\/nav>/)[0].includes('aria-current'), `${lang}: the home page's menu marks nothing`);
+    // The home page's menu marks Check, and nothing else: the address check is that page.
+    assert.deepEqual(attr(page(lang).match(/<nav class="top-nav"[\s\S]*?<\/nav>/)[0], /<a class="([a-z-]+)" href="[^"]+" aria-current=/g), ['nav-check'], `${lang}: the home page's menu marks Check`);
     assert.deepEqual(files(html), en, lang);
     assert.equal(html.includes('dir="rtl"'), RTL.has(lang), lang);
     // The app's own names stay in English, isolated, inside a page of any direction.
@@ -1191,12 +1200,15 @@ test('DERIVED: every file the page offers, the sums included, has its own link a
   assert.equal(offeredFiles().length, 9);
 });
 
-// ---- The exposure counters: the census file, written into the home page and the download page.
+// ---- The exposure counters: the census file, written at the head of the home page and in the band
+// that opens the download page.
 
 const CENSUS = loadCensus();
-/** The counters' section of a page: the home page's or the download page's. */
-const censusOf = (html) => html.match(/<section class="(?:sec|dl-sec)" id="census"[\s\S]*?<\/section>/)[0];
-/** What a page shows of the counters: per level, the satoshis it carries and the words it writes. */
+/** The counters' section of the home page, at the head of its main content. */
+const censusOf = (html) => html.match(/<section class="census-top" id="census"[\s\S]*?<\/section>/)[0];
+/** The band of the counters that opens every other page. */
+const bandOf = (html) => html.match(/<section class="census-band lv-visible"[\s\S]*?<\/section>/)[0];
+/** What the home page shows of the counters: per level, the satoshis it carries and the words it writes. */
 function shownCensus(html) {
   const s = censusOf(html);
   const tiles = [...s.matchAll(/<li class="tally lv-([a-z]+)">([\s\S]*?)<\/li>/g)].map(([, key, inner]) => ({
@@ -1210,6 +1222,20 @@ function shownCensus(html) {
   }));
   return { section: s, tiles, height: Number(s.match(/data-height="(\d+)"/)[1]) };
 }
+/** What a band shows: the satoshis it carries, the words it writes, the block and where it leads. */
+function shownBand(html) {
+  const s = bandOf(html);
+  return {
+    section: s,
+    sats: Number(s.match(/<data value="(\d+)">/)[1]),
+    btc: unescaped(s.match(/<data value="\d+">([^<]+)<\/data> BTC/)[1]),
+    share: unescaped(s.match(/<span class="band-share">([\s\S]*?)<\/span>/)[1].replace(/<\/?bdi>/g, '')),
+    label: unescaped(s.match(/<span class="band-label">([^<]*)<\/span>/)[1]),
+    height: Number(s.match(/data-height="(\d+)"/)[1]),
+    at: unescaped(s.match(/<span class="band-at" data-height="\d+">([\s\S]*?)<\/span><a /)[1].replace(/<[^>]+>/g, '')),
+    href: unescaped(s.match(/<a class="band-method" href="([^"]+)">/)[1]),
+  };
+}
 /** The numbers as each language writes them, computed here apart from web/census.mjs. */
 function written(lang, c) {
   const loc = lang === 'ar' ? 'ar-u-nu-latn' : lang;
@@ -1222,28 +1248,38 @@ function written(lang, c) {
   };
 }
 
-test('PASSING: the home page and the download page show the three counters of the census file in the sixteen languages, with the block, its date and the source', () => {
+test('PASSING: the home page shows the three counters of the census file in the sixteen languages, with the block, its date and the source; the download page opens with the band of the first one', () => {
   assert.deepEqual(checkCensus(CENSUS), []);
   for (const lang of LANGUAGES) {
     const dict = load(lang);
     const w = written(lang, CENSUS);
-    for (const html of [page(lang), downloadPage(lang)]) {
-      const { section, tiles, height } = shownCensus(html);
-      assert.equal(height, CENSUS.height, lang);
-      assert.deepEqual(tiles.map((x) => x.key), ['visible', 'spend', 'unknown'], lang);
-      for (const x of tiles) {
-        const level = CENSUS.levels[x.key];
-        const label = labelOf(LEVELS.find((l) => l.key === x.key), dict);
-        assert.deepEqual([x.sats, x.btc, x.label, x.text], [level.sats, w.btc(level.sats), label, dict.census[`${x.key}_text`]], `${lang} ${x.key}`);
-        assert.equal(x.share, dict.census.share.replace('{p}', w.share(level.sats)), `${lang} ${x.key}`);
-        assert.equal(x.addresses, dict.census.addresses.replace('{n}', w.many(level.scripts)), `${lang} ${x.key}`);
-      }
-      // The sentence that says the first figure is a minimum and the second a maximum, then the block, its date and the source.
-      assert.ok(section.includes(`<span>${shown(dict.census.note)}</span>`), lang);
-      const source = section.match(/<p class="census-source">([\s\S]*?)<\/p>/)[1];
-      assert.ok(source.includes(`<bdi>${w.height}</bdi>`) && source.includes(`<time datetime="${CENSUS.block_time}">${escaped(w.date)}</time>`), lang);
-      assert.ok(source.includes(`<a href="${CENSUS.source.url}">${shown(dict.census.source_name)}</a>`) && source.includes('CC0'), lang);
+    const { section, tiles, height } = shownCensus(page(lang));
+    assert.equal(height, CENSUS.height, lang);
+    assert.deepEqual(tiles.map((x) => x.key), ['visible', 'spend', 'unknown'], lang);
+    for (const x of tiles) {
+      const level = CENSUS.levels[x.key];
+      const label = labelOf(LEVELS.find((l) => l.key === x.key), dict);
+      assert.deepEqual([x.sats, x.btc, x.label, x.text], [level.sats, w.btc(level.sats), label, dict.census[`${x.key}_text`]], `${lang} ${x.key}`);
+      assert.equal(x.share, dict.census.share.replace('{p}', w.share(level.sats)), `${lang} ${x.key}`);
+      assert.equal(x.addresses, dict.census.addresses.replace('{n}', w.many(level.scripts)), `${lang} ${x.key}`);
     }
+    // Above the counters the block and its date; under them, in the method, what is counted, the
+    // sentence that says the first figure is a minimum and the second a maximum, then the source.
+    const at = section.match(/<p class="census-at">[\s\S]*?<\/p>/)[0];
+    assert.ok(at.includes(`<bdi>${w.height}</bdi>`) && at.includes(`<time datetime="${CENSUS.block_time}">${escaped(w.date)}</time>`), lang);
+    assert.ok(section.indexOf('class="census-at"') < section.indexOf('<ul class="census"'), `${lang}: the block above the counters`);
+    const method = section.match(/<details class="census-method"><summary>([\s\S]*?)<\/summary>\n<div class="census-more" id="census-method">([\s\S]*?)<\/div><\/details>/);
+    assert.ok(method && method[1].startsWith(shown(dict.census.method)), `${lang}: the method, named`);
+    assert.ok(method[2].includes(`<p class="census-text">${shown(dict.census.text)}</p>`) && method[2].includes(`<span>${shown(dict.census.note)}</span>`), lang);
+    const source = method[2].match(/<p class="census-source">([\s\S]*?)<\/p>/)[1];
+    assert.ok(source.includes(`<bdi>${w.height}</bdi>`) && source.includes(`<time datetime="${CENSUS.block_time}">${escaped(w.date)}</time>`), lang);
+    assert.ok(source.includes(`<a href="${CENSUS.source.url}">${shown(dict.census.source_name)}</a>`) && source.includes('CC0'), lang);
+    // The download page: the band, in the language of the page, leading to the method on the home page.
+    const band = shownBand(downloadPage(lang));
+    assert.deepEqual([band.sats, band.btc, band.share, band.label, band.height], [CENSUS.levels.visible.sats, w.btc(CENSUS.levels.visible.sats), dict.census.share.replace('{p}', w.share(CENSUS.levels.visible.sats)), dict.levels.visible_short, CENSUS.height], lang);
+    assert.equal(band.at, dict.census.at.replace('{height}', w.height).replace('{date}', w.date), lang);
+    assert.equal(target(`${downloadPath(lang)}index.html`, band.href), `${pathOf(lang)}index.html`, lang);
+    assert.equal(band.href.split('#')[1], 'census-method', lang);
   }
   // The file is served as it is read.
   assert.equal(FILES.get('data/exposure-census.json').toString('utf8'), readFileSync(CENSUS_FILE, 'utf8'));
@@ -1280,7 +1316,7 @@ test('BREAKING: a census whose levels do not add up, of another network, under a
   }
 });
 
-test('NEUTRAL: another census changes the counters\' section only: the address check, its script, its data and the CSP stay as they are; no script reads the figures', () => {
+test('NEUTRAL: another census changes the counters\' section and the band only: the address check, its script, its data and the CSP stay as they are; no script reads the figures', () => {
   const other = structuredClone(CENSUS);
   other.height = CENSUS.height + 4321;
   other.block_time = '2026-12-13T00:52:00Z';
@@ -1289,13 +1325,16 @@ test('NEUTRAL: another census changes the counters\' section only: the address c
   assert.deepEqual(checkCensus(other), []);
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
-  const strip = (html) => html.replace(/<section class="(?:sec|dl-sec)" id="census"[\s\S]*?<\/section>/, '');
+  const strip = (html) => html.replace(/<section class="census-top" id="census"[\s\S]*?<\/section>/, '').replace(/<section class="census-band lv-visible"[\s\S]*?<\/section>/, '');
   for (const lang of LANGUAGES) {
     const a = renderPage(lang, template, '00', '0.8.1', ARTICLES, CENSUS);
     const b = renderPage(lang, template, '00', '0.8.1', ARTICLES, other);
     assert.notEqual(a, b, lang);
     assert.equal(strip(a), strip(b), lang);
-    assert.equal(strip(renderDownload(lang, learnTemplate, CENSUS)), strip(renderDownload(lang, learnTemplate, other)), lang);
+    const [da, db] = [renderDownload(lang, learnTemplate, CENSUS), renderDownload(lang, learnTemplate, other)];
+    assert.notEqual(da, db, lang);
+    assert.equal(strip(da), strip(db), lang);
+    assert.equal(strip(renderHub(lang, learnTemplate, ARTICLES, CENSUS)), strip(renderHub(lang, learnTemplate, ARTICLES, other)), lang);
     // The figures are in the page, not in its data for the script.
     assert.ok(!JSON.stringify(pageData(lang)).includes(String(CENSUS.levels.visible.sats)), lang);
     assert.ok(page(lang).includes(`content="${csp()}"`), lang);
@@ -1305,20 +1344,22 @@ test('NEUTRAL: another census changes the counters\' section only: the address c
 
 test('INVERSE: from the file to the pages and from the pages back to the file: the same values, their sum the total', () => {
   for (const lang of LANGUAGES) {
-    for (const html of [page(lang), downloadPage(lang)]) {
-      const { tiles, height } = shownCensus(html);
-      const back = Object.fromEntries(tiles.map((x) => [x.key, x.sats]));
-      assert.deepEqual(back, Object.fromEntries(LEVELS.map((l) => [l.key, CENSUS.levels[l.key].sats])), lang);
-      assert.equal(tiles.reduce((n, x) => n + x.sats, 0), CENSUS.total.sats, lang);
-      assert.equal(height, CENSUS.height, lang);
-    }
+    const { tiles, height } = shownCensus(page(lang));
+    const back = Object.fromEntries(tiles.map((x) => [x.key, x.sats]));
+    assert.deepEqual(back, Object.fromEntries(LEVELS.map((l) => [l.key, CENSUS.levels[l.key].sats])), lang);
+    assert.equal(tiles.reduce((n, x) => n + x.sats, 0), CENSUS.total.sats, lang);
+    assert.equal(height, CENSUS.height, lang);
+    // The band of the download page carries the home page's first counter.
+    const band = shownBand(downloadPage(lang));
+    assert.deepEqual([band.sats, band.btc, band.height], [tiles[0].sats, tiles[0].btc, height], lang);
   }
-  // A census whose first two levels are swapped shows them swapped, under the same words.
+  // A census whose first two levels are swapped shows them swapped, under the same words; the band follows.
   const swapped = structuredClone(CENSUS);
   [swapped.levels.visible, swapped.levels.spend] = [swapped.levels.spend, swapped.levels.visible];
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   const s = shownCensus(renderPage('en', template, '00', '0.8.1', ARTICLES, swapped)).tiles;
   assert.deepEqual([s[0].sats, s[1].sats, s[0].label], [CENSUS.levels.spend.sats, CENSUS.levels.visible.sats, load('en').levels.visible_short]);
+  assert.equal(shownBand(renderDownload('en', readFileSync(join(WEB_DIR, 'learn.html'), 'utf8'), swapped)).sats, CENSUS.levels.spend.sats);
   // English, read back as numbers: the shares of the page are the file's, to two decimals.
   const en = shownCensus(page('en')).tiles;
   for (const x of en) assert.equal(Number(x.share.match(/[\d.]+/)[0]), Math.round((CENSUS.levels[x.key].sats / CENSUS.total.sats) * 10000) / 100, x.key);
@@ -1350,7 +1391,7 @@ test('DERIVED: the totals and the shares hold, each language writes the numbers 
       for (const re of [...FEAR, ...SAFETY, QUANTUM, ...URGENCY, TYPOGRAPHY]) assert.ok(!re.test(v), `${lang} census.${k}: ${re}`);
     }
     // Placeholders kept: every language says the share, the addresses, the block, the date and the source.
-    for (const [k, ph] of [['share', '{p}'], ['addresses', '{n}'], ['source', '{height}'], ['source', '{date}'], ['source', '{link}']]) assert.ok(dict.census[k].includes(ph), `${lang} ${k} ${ph}`);
+    for (const [k, ph] of [['share', '{p}'], ['addresses', '{n}'], ['source', '{height}'], ['source', '{date}'], ['source', '{link}'], ['at', '{height}'], ['at', '{date}']]) assert.ok(dict.census[k].includes(ph), `${lang} ${k} ${ph}`);
   }
 });
 
@@ -1544,8 +1585,9 @@ test('NEUTRAL: the link changes the footer only: without it each page is the pag
     assert.deepEqual(sumsLinks(html), [rel('SHA256SUMS')], lang);
     const downloads = attr(html, /<a [^>]*?href="([^"]+)"/g).map(unescaped).filter((h) => h.includes('/releases/download/'));
     assert.deepEqual(downloads.sort(), [...eight, 'SHA256SUMS'].map(rel).sort(), lang);
-    // The counters of the census file, on the download page and the home page.
-    for (const p of [html, page(lang)]) assert.deepEqual(shownCensus(p).tiles.map((x) => [x.key, x.sats]), tally, lang);
+    // The counters of the census file, on the home page, and the band of the first on the download page.
+    assert.deepEqual(shownCensus(page(lang)).tiles.map((x) => [x.key, x.sats]), tally, lang);
+    assert.equal(shownBand(html).sats, tally[0][1], lang);
     // The page itself holds no link to the policy: only its footer does; the CSP is the site's.
     assert.ok(!html.match(/<main[^>]*>[\s\S]*?<\/main>/)[0].includes('CODE-SIGNING-POLICY') && !page(lang).match(/<main>[\s\S]*?<\/main>/)[0].includes('CODE-SIGNING-POLICY'), lang);
     assert.ok(html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`) && page(lang).includes(`content="${csp()}"`), lang);

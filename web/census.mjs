@@ -1,5 +1,8 @@
 // The exposure counters of the site: how many bitcoins sit behind a key the chain already shows, how
 // many behind a key no reading found yet, and how many the standard cannot classify, at one block.
+// They open every page: on the home page the three counters come first under the header, the first
+// large (renderCensus); every other page opens with a band of the first one, its share, the block and
+// its date, and the way to the home page's counters (renderBand).
 //
 // The figures come from one data file, web/data/exposure-census.json (schema exposure-census/1): the
 // block, its time, the source with its licence and the SHA-256 of the file it was taken from, and,
@@ -80,13 +83,17 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** A text escaped, its {placeholders} filled with HTML (already escaped or built here). */
 const withHtml = (text, values) => esc(text).replace(/\{([a-z]+)\}/g, (m, k) => (k in values ? values[k] : m));
 
+/** The block and its date, in the words of a language: `text` holds {height} and {date}. */
+const atBlock = (text, c, f) => withHtml(text, { height: `<bdi>${esc(f.height)}</bdi>`, date: `<time datetime="${esc(c.block_time)}">${esc(f.date)}</time>` });
+
 /**
- * The counters in one language, as HTML: the three levels with their bitcoins, share and addresses,
- * the sentence that says the first is a minimum and the second a maximum, and the block, its date and
- * the source with its licence. `heading` is the level of the title (2 on both pages), `id` the
- * section's anchor.
+ * The counters in one language, as HTML, at the head of the home page: the three levels with their
+ * bitcoins, share and addresses, the first one large; above them the block and its date; under them the
+ * method in a disclosure (what is counted, the sentence that says the first figure is a minimum and
+ * the second a maximum, the source with its licence). The method's content carries the id `method`,
+ * which the band of every other page links to: a browser opens the disclosure it is in.
  */
-export function renderCensus(c, dict, lang, { id = 'census', compact = false } = {}) {
+export function renderCensus(c, dict, lang, { method = 'census-method' } = {}) {
   const t = dict.census;
   const f = figures(c, lang);
   const tiles = LEVELS.map((l) => {
@@ -99,11 +106,27 @@ export function renderCensus(c, dict, lang, { id = 'census', compact = false } =
   }).join('');
   const link = `<a href="${esc(c.source.url)}">${esc(t.source_name)}</a>`;
   const source = withHtml(t.source, { height: `<bdi>${esc(f.height)}</bdi>`, date: `<time datetime="${esc(c.block_time)}">${esc(f.date)}</time>`, link });
-  const head = compact
-    ? `<h2 id="${id}-title">${esc(t.title)}</h2>\n<p>${esc(t.text)}</p>`
-    : `<div class="sec-head"><p class="eyebrow">${esc(t.eyebrow)}</p><h2 id="${id}-title">${esc(t.title)}</h2><p>${esc(t.text)}</p></div>`;
-  return `${head}
-<ul class="census${compact ? ' compact' : ''}" data-height="${c.height}">${tiles}</ul>
+  return `<div class="census-head"><p class="eyebrow">${esc(t.eyebrow)}</p><p class="census-at">${iconSvg('box', 15)}<span>${atBlock(t.at, c, f)}</span></p></div>
+<ul class="census" data-height="${c.height}">${tiles}</ul>
+<details class="census-method"><summary>${esc(t.method)} ${iconSvg('chevron-down', 16)}</summary>
+<div class="census-more" id="${method}"><p class="census-text">${esc(t.text)}</p>
 <p class="census-note">${iconSvg('triangle-alert', 15)} <span>${esc(t.note)}</span></p>
-<p class="census-source">${source}</p>`;
+<p class="census-source">${source}</p></div></details>`;
+}
+
+/**
+ * The band that opens every page but the home page, in one language: the bitcoins behind a key the
+ * chain already shows and their share, under the address check's name for that level, the block and
+ * its date, and the link `method` to the counters' method on the home page.
+ */
+export function renderBand(c, dict, lang, method) {
+  const t = dict.census;
+  const f = figures(c, lang);
+  const x = f.levels.visible;
+  const arrow = iconSvg('arrow-right', 14).replace('class="ic"', 'class="ic flip"');
+  return `<section class="census-band lv-visible" aria-label="${esc(t.title)}"><div class="wrap">
+<p class="band-figure"><span class="badge">${iconSvg('eye', 15)}</span><b class="band-btc"><data value="${x.sats}">${esc(x.btc)}</data> BTC</b><span class="band-share">${withHtml(t.share, { p: `<bdi>${esc(x.share)}</bdi>` })}</span><span class="band-label">${esc(dict.levels.visible_short)}</span></p>
+<p class="band-meta"><span class="band-at" data-height="${c.height}">${atBlock(t.at, c, f)}</span><a class="band-method" href="${esc(method)}">${esc(t.method)} ${arrow}</a></p>
+</div></section>
+`;
 }

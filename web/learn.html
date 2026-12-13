@@ -34,15 +34,16 @@
   <div class="wrap">
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="40" height="40"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
     {{nav}}
-    <details class="langs">
+    <details class="langs" name="top-menu">
       <summary aria-label="{{t:header.language}}">{{icon:languages:16}} <span class="lang-name">{{t:lang_name}}</span><span class="lang-code">{{lang_code}}</span></summary>
       <ul>{{langs_menu}}</ul>
     </details>
+    {{menu}}
   </div>
 </header>
 
 <main id="content">
-{{main}}
+{{figures}}{{main}}
 </main>
 
 <footer class="site-foot">

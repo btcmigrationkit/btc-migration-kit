@@ -10,7 +10,9 @@
     "language": "Ngôn ngữ",
     "skip": "Đi tới phần kiểm tra",
     "github": "Mã nguồn trên GitHub",
-    "nav": "Menu"
+    "nav": "Menu",
+    "check": "Kiểm tra",
+    "docs": "Tài liệu"
   },
   "hero": {
     "eyebrow": "Kiểm tra địa chỉ miễn phí, mã nguồn mở",
@@ -241,7 +243,9 @@
     "share": "{p} tổng số bitcoin",
     "note": "Một khóa được lộ ra ngoài blockchain (khóa công khai mở rộng giao cho một dịch vụ, một tin nhắn đã ký, một chuỗi khác tách ra từ Bitcoin) không được tính: con số đầu là mức tối thiểu, con số thứ hai là mức tối đa.",
     "source": "Tại khối {height}, ngày {date}. Nguồn: {link}, dữ liệu theo CC0. Địa chỉ ở đây là các script đầu ra khác nhau.",
-    "source_name": "cuộc thống kê công khai của btc-exposure-index, do tác giả của BIP 362 thực hiện"
+    "source_name": "cuộc thống kê công khai của btc-exposure-index, do tác giả của BIP 362 thực hiện",
+    "at": "Tại khối {height}, ngày {date}.",
+    "method": "Phương pháp và nguồn"
   },
   "footer": {
     "line": "BTC Migration Kit là mã nguồn mở, theo giấy phép MIT hoặc Apache-2.0.",

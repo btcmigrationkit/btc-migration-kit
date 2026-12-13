@@ -4,9 +4,11 @@
 //
 //   PASSING  the module loads after its SHA-256 is checked; the three steps run with the example
 //            addresses on this computer: the Taproot key is visible, the two others need the chain;
-//            in every language the address field is on the first screen of a laptop and a phone; in
-//            every language the list of articles and three articles open, in their language; an
-//            address the site does not hold answers the 404 page, styled, at any depth;
+//            in every language the figures come first under the header, the first of them whole on
+//            the first screen of a laptop and a phone, and the header's Check brings the address
+//            field on screen; in every language the list of articles and three articles open, in
+//            their language; an address the site does not hold answers the 404 page, styled, at any
+//            depth;
 //   BREAKING  a request to an origin the CSP does not list is refused by the browser; an Ethereum
 //            address is refused with its network named, a near miss with the plain refusal; a recovery
 //            phrase pasted one word per line is named a secret and adds nothing;
@@ -20,6 +22,20 @@
 //            the screen, and in Hebrew no line ends with a prefix cut from its word (ל-Taproot); on a
 //            laptop the footer holds on one row; the open language menu stays inside the screen; the
 //            pages write nothing to the console.
+//
+// The header of every page (Check, Learn, Docs, Download) and the figures under it, in every language:
+//
+//   PASSING  on a laptop the four buttons and the language button are on screen, each answering a
+//            click at its middle; on a phone they fold into the menu, which the keyboard opens (Enter
+//            on its button, then Tab to the first of the four) and closes;
+//   BREAKING  on a phone the row of buttons is hidden, nothing of it left to click;
+//   NEUTRAL   opening the menu asks for nothing and moves nothing of the page under it;
+//   INVERSE  in Arabic and Hebrew the header runs right to left (the mark on the right, the buttons
+//            from right to left, the language button on the left; on a phone the menu's button on
+//            the left, its icons on the right of their words), in the other languages left to right;
+//   DERIVED   at 1280 px the header holds on one line, every item on one axis, none over another or
+//            under the corner ribbon; on a phone the mark, the language button and the menu's button
+//            hold on one line, clear of the ribbon, and the open menu stays inside the screen.
 //
 // The download page, in every language:
 //
@@ -308,18 +324,31 @@ check('BREAKING: a recovery phrase pasted one word per line is named a secret, o
 const wide = [];
 const wrongDir = [];
 const low = [];
+const toCheck = [];
 const ribbon = [];
 for (const lang of LANGUAGES) {
   await viewport(1280);
   const ok = await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
   if (!ok) wrongDir.push(`${lang}: module`);
   if ((await evaluate(`document.documentElement.dir`)) !== (RTL.has(lang) ? 'rtl' : 'ltr')) wrongDir.push(lang);
-  // The address field is whole on the first screen of a laptop and of a phone: no scrolling to paste.
+  // The figures come first under the header, the first of them (its name, its bitcoins, its share)
+  // whole on the first screen of a laptop and of a phone; the header's Check, in its row on a laptop
+  // and in the menu on a phone, brings the address field on screen.
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await sleep(200);
-    const bottom = await evaluate(`(() => { window.scrollTo(0, 0); const r = document.querySelector('.field').getBoundingClientRect(); return r.top >= 0 ? Math.ceil(r.bottom) : 1e9; })()`);
-    if (bottom > height) low.push(`${lang}@${width}x${height}: field ends at ${bottom}`);
+    const first = await evaluate(`(() => { window.scrollTo(0, 0); const main = document.querySelector('main');
+      if (main.firstElementChild?.id !== 'census') return 'the main content opens with ' + (main.firstElementChild?.className || 'nothing');
+      const header = document.querySelector('header.top').getBoundingClientRect();
+      const t = document.querySelector('#census .tally'); const parts = [t.querySelector('.tally-label'), t.querySelector('.tally-btc'), t.querySelector('.tally-share')].map((e) => e.getBoundingClientRect());
+      if (parts.some((r) => r.top < header.bottom || r.bottom > ${height})) return 'the first figure runs from ' + Math.round(Math.min(...parts.map((r) => r.top))) + ' to ' + Math.round(Math.max(...parts.map((r) => r.bottom)));
+      return ''; })()`);
+    if (first) low.push(`${lang}@${width}x${height}: ${first}`);
+    if (width < 600) await evaluate(`document.querySelector('.nav-menu').open = true`);
+    await click(width < 600 ? '.menu-panel .nav-check' : '.top-nav .nav-check');
+    const reached = await waitFor(`(() => { const r = document.querySelector('.field').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight && location.hash === '#check'; })()`, 5000);
+    if (!reached) toCheck.push(`${lang}@${width}x${height}`);
+    await evaluate(`(() => { const d = document.querySelector('.nav-menu'); d.open = false; history.replaceState(null, '', location.pathname); window.scrollTo(0, 0); return true; })()`);
   }
   await viewport(1280);
   await example();
@@ -351,7 +380,8 @@ for (const lang of LANGUAGES) {
 }
 check('INVERSE: in the sixteen languages the module loads, Arabic and Hebrew right to left, the others left to right', wrongDir.length === 0, wrongDir.join(' '));
 check('DERIVED: no page is wider than a desktop window or a phone, and its header holds on one line, in any language', wide.length === 0, wide.join(' '));
-check('PASSING: in every language the address field is on the first screen of a laptop (1280 by 800) and of a phone', low.length === 0, low.join(' '));
+check('PASSING: in every language the figures come first under the header, the first of them whole on the first screen of a laptop (1280 by 800) and of a phone', low.length === 0, low.join(' '));
+check('PASSING: in every language the header\'s Check, in its row on a laptop and in the menu on a phone, brings the address field on screen', toCheck.length === 0, toCheck.join(' '));
 check('DERIVED: in every language, on a laptop and a phone, the GitHub ribbon covers nothing of the language button, opens the repository, and sits on the button\'s side', ribbon.length === 0, ribbon.join(' '));
 
 // Addresses of other networks (lot W3), in every language: an Ethereum address is refused with its
@@ -390,6 +420,118 @@ for (const lang of LANGUAGES) {
   if (got.some((g, i) => g !== want[i])) otherWrong.push(`${lang}: ${JSON.stringify(got)}`);
 }
 check('BREAKING: in every language an Ethereum address is refused with its network named, a near miss with the plain refusal, and a Bitcoin address is still read', otherWrong.length === 0, otherWrong.join(' '));
+
+// The header of every page, in every language (see the families at the top): the home page, the
+// download page, the list of articles and an article, on a laptop (1280 px, and 1061 px, the narrowest
+// width that keeps the row) and on a phone (390 px, and 320 px).
+const HEADER_ROW = `(() => {
+  window.scrollTo(0, 0);
+  const wrap = document.querySelector('.top .wrap'); const w = document.documentElement.clientWidth;
+  const items = [...wrap.children].filter((e) => getComputedStyle(e).display !== 'none');
+  const boxes = items.flatMap((e) => (e.classList.contains('top-nav') ? [...e.children] : e.matches('details') ? [e.querySelector('summary')] : [e]));
+  const r = boxes.map((b) => b.getBoundingClientRect());
+  const name = (b) => (b.className || b.parentElement.className || b.tagName).toString();
+  const mids = r.map((x) => (x.top + x.bottom) / 2);
+  if (Math.max(...mids) - Math.min(...mids) > 2) return 'not on one line: ' + mids.map(Math.round).join(',');
+  for (let i = 0; i < r.length; i++) for (let j = i + 1; j < r.length; j++) if (r[i].left < r[j].right - 0.5 && r[j].left < r[i].right - 0.5) return name(boxes[i]) + ' over ' + name(boxes[j]);
+  if (r.some((x) => x.width === 0 || x.left < 0 || x.right > w)) return 'off screen';
+  // Each answers a click at its middle and at the middle of each edge; at its corners, rounded, nothing
+  // of the corner ribbon lies over it.
+  for (const [i, b] of boxes.entries()) {
+    const x = r[i]; const cx = (x.left + x.right) / 2; const cy = (x.top + x.bottom) / 2;
+    for (const [px, py] of [[cx, cy], [cx, x.top + 3], [cx, x.bottom - 3], [x.left + 3, cy], [x.right - 3, cy]]) {
+      const hit = document.elementFromPoint(px, py);
+      if (!hit || !b.contains(hit)) return name(b) + ' covered by ' + (hit?.className?.toString() || hit?.tagName) + ' at ' + Math.round(px) + ',' + Math.round(py);
+    }
+    // A rounded corner is measured where its curve passes (0.3 of its radius in from the box's corner).
+    const k = 2 + 0.3 * Math.min(parseFloat(getComputedStyle(b).borderTopLeftRadius) || 0, x.width / 2, x.height / 2);
+    for (const [px, py] of [[x.left + k, x.top + k], [x.right - k, x.top + k], [x.left + k, x.bottom - k], [x.right - k, x.bottom - k]]) {
+      if (document.elementFromPoint(px, py)?.closest('.gh-ribbon')) return name(b) + ' under the ribbon at ' + Math.round(px) + ',' + Math.round(py);
+    }
+  }
+  return boxes.length + ' items';
+})()`;
+// The order of the header's items along the line: the mark, the four buttons, the language button (on a
+// phone: the mark, the language button, the menu's button), from left to right or from right to left.
+const HEADER_ORDER = `(() => {
+  const phone = getComputedStyle(document.querySelector('.nav-menu')).display !== 'none';
+  const sels = phone ? ['.top .logo', '.langs summary', '.nav-menu summary'] : ['.top .logo', '.top-nav .nav-check', '.top-nav .nav-learn', '.top-nav .nav-docs', '.top-nav .nav-dl', '.langs summary'];
+  const xs = sels.map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return (r.left + r.right) / 2; });
+  const rtl = document.documentElement.dir === 'rtl';
+  return xs.every((x, i) => i === 0 || (rtl ? x < xs[i - 1] : x > xs[i - 1])) ? '' : 'out of order: ' + xs.map(Math.round).join(','); })()`;
+// The open menu on a phone: inside the screen, its four buttons there to click, each icon on the side
+// the line starts from; the row of buttons hidden, nothing of it left to click.
+const MENU_OPEN = `(() => {
+  const w = document.documentElement.clientWidth; const rtl = document.documentElement.dir === 'rtl';
+  const row = document.querySelector('.top-nav');
+  if (getComputedStyle(row).display !== 'none' || [...row.children].some((a) => a.getBoundingClientRect().width > 0)) return 'the row of buttons is shown';
+  const panel = document.querySelector('.menu-panel').getBoundingClientRect();
+  if (panel.width === 0 || panel.left < 0 || panel.right > w || panel.bottom > window.innerHeight) return 'the menu runs from ' + Math.round(panel.left) + ' to ' + Math.round(panel.right) + ', down to ' + Math.round(panel.bottom);
+  const links = [...document.querySelectorAll('.menu-panel a')];
+  if (links.map((a) => a.className).join() !== 'nav-check,nav-learn,nav-docs,nav-dl') return 'the menu holds ' + links.map((a) => a.className).join();
+  for (const a of links) {
+    const r = a.getBoundingClientRect(); const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if (!hit || !a.contains(hit)) return a.className + ' covered by ' + (hit?.className?.toString() || hit?.tagName);
+    const icon = a.querySelector('.ic').getBoundingClientRect(); const word = a.querySelector('span').getBoundingClientRect();
+    if (rtl ? icon.left < word.right : icon.right > word.left) return a.className + ': its icon after its word';
+  }
+  return ''; })()`;
+// Chrome's own keys, as a keyboard sends them.
+const press = async (key, shift = false) => {
+  const code = { Enter: 13, Tab: 9 }[key];
+  const base = { key, code: key, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers: shift ? 8 : 0 };
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  await sleep(120);
+};
+const rowWrong = [];
+const foldWrong = [];
+const keyWrong = [];
+const dirWrong = [];
+const menuMoved = [];
+for (const lang of LANGUAGES) {
+  const paths = [lang === 'en' ? 'index.html' : `${lang}/index.html`, downloadPath(lang), learnPath(lang), learnPath(lang, 'public-key-vs-address')];
+  for (const path of paths) {
+    await send('Page.navigate', { url: `${origin}/${path}` });
+    await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
+    for (const width of [1280, 1061]) {
+      await viewport(width);
+      const row = await evaluate(HEADER_ROW);
+      if (row !== '6 items') rowWrong.push(`${path}@${width}: ${row}`);
+      const order = await evaluate(HEADER_ORDER);
+      if (order) dirWrong.push(`${path}@${width}: ${order}`);
+    }
+    for (const width of [390, 320]) {
+      await viewport(width);
+      const row = await evaluate(HEADER_ROW);
+      if (row !== '3 items') foldWrong.push(`${path}@${width}: ${row}`);
+      const order = await evaluate(HEADER_ORDER);
+      if (order) dirWrong.push(`${path}@${width}: ${order}`);
+      // The keyboard opens the menu, enters it, and closes it; the page under it does not move and
+      // nothing is asked.
+      const before = [events.filter((e) => e.method === 'Network.requestWillBeSent').length, await evaluate(`Math.round(document.querySelector('main').getBoundingClientRect().top)`)];
+      await evaluate(`document.querySelector('.nav-menu summary').focus()`);
+      await press('Enter');
+      const opened = await evaluate(`document.querySelector('.nav-menu').open`);
+      const menu = await evaluate(MENU_OPEN);
+      if (menu) foldWrong.push(`${path}@${width} open: ${menu}`);
+      await press('Tab');
+      const into = await evaluate(`document.activeElement?.matches('.menu-panel .nav-check') ?? false`);
+      const after = [events.filter((e) => e.method === 'Network.requestWillBeSent').length, await evaluate(`Math.round(document.querySelector('main').getBoundingClientRect().top)`)];
+      await press('Tab', true);
+      await press('Enter');
+      const closed = await evaluate(`!document.querySelector('.nav-menu').open && !document.querySelector('.menu-panel').checkVisibility()`);
+      if (!(opened && into && closed)) keyWrong.push(`${path}@${width}: ${JSON.stringify([opened, into, closed])}`);
+      if (after[0] !== before[0] || after[1] !== before[1]) menuMoved.push(`${path}@${width}: ${JSON.stringify([before, after])}`);
+    }
+  }
+}
+check('PASSING: on a laptop the header\'s four buttons and the language button are on screen, each answering a click, on every page in every language', rowWrong.filter((x) => / covered | off screen/.test(x)).length === 0, rowWrong.join(' '));
+check('DERIVED: at 1280 px (and down to 1061 px) the header holds on one line, every item on one axis, none over another or under the ribbon, on every page in every language', rowWrong.length === 0, rowWrong.join(' '));
+check('PASSING: on a phone the keyboard opens the menu (Enter on its button), goes into it (Tab to Check) and closes it, on every page in every language', keyWrong.length === 0, keyWrong.join(' '));
+check('BREAKING: on a phone the row of buttons is hidden, nothing of it left to click, and the open menu holds the four buttons inside the screen; the mark, the language button and the menu\'s button hold on one line clear of the ribbon', foldWrong.length === 0, foldWrong.join(' '));
+check('NEUTRAL: opening the menu asks for nothing and moves nothing of the page under it', menuMoved.length === 0, menuMoved.join(' '));
+check('INVERSE: in Arabic and Hebrew the header runs right to left, on a laptop and in the phone\'s menu, and left to right in the other languages', dirWrong.length === 0, dirWrong.join(' '));
 
 // The language menu, open, in every language: inside the screen of a laptop and of a phone (on a
 // phone it once ran 12 px off the screen, on the left, or on the right in Arabic and Hebrew).
@@ -489,11 +631,14 @@ const OFF_SCREEN = `(() => {
   for (const pre of document.querySelectorAll('pre')) if (pre.scrollWidth > pre.clientWidth + 1) return 'a command scrolls: ' + pre.textContent.slice(0, 40);
   return '';
 })()`;
-// The menu's link to the download page: on screen, and a click at its middle reaches it (the corner
-// ribbon covers none of it).
-const NAV_FREE = `(() => { window.scrollTo(0, 0); const a = document.querySelector('.nav-dl'); if (!a) return 'no link';
-  const r = a.getBoundingClientRect(); if (r.width === 0 || r.bottom > window.innerHeight || r.right > document.documentElement.clientWidth || r.left < 0) return 'off screen';
-  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); return hit && a.contains(hit) ? '' : 'covered by ' + (hit?.className || hit?.tagName); })()`;
+// The header's link to the download page: on screen, and a click at its middle reaches it (the corner
+// ribbon covers none of it); on a phone, in the menu, opened.
+const NAV_FREE = `(() => { window.scrollTo(0, 0); const menu = document.querySelector('.nav-menu'); const phone = getComputedStyle(menu).display !== 'none'; menu.open = phone;
+  const a = document.querySelector(phone ? '.menu-panel .nav-dl' : '.top-nav .nav-dl'); if (!a) return 'no link';
+  const r = a.getBoundingClientRect(); let out = '';
+  if (r.width === 0 || r.bottom > window.innerHeight || r.right > document.documentElement.clientWidth || r.left < 0) out = 'off screen';
+  else { const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2); if (!hit || !a.contains(hit)) out = 'covered by ' + (hit?.className || hit?.tagName); }
+  menu.open = false; return out; })()`;
 const HERE = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform] ?? null;
 const CARDS = `(() => { const y = document.querySelector('.os.yours'); const cards = [...document.querySelectorAll('.os')];
   const first = y ? cards.every((c) => (document.documentElement.dir === 'rtl' ? c.getBoundingClientRect().right <= y.getBoundingClientRect().right + 0.5 : c.getBoundingClientRect().left >= y.getBoundingClientRect().left - 0.5)
@@ -507,7 +652,7 @@ const navCovered = [];
 const dlAsked = [];
 const dlFoot = [];
 const censusOff = [];
-const CENSUS_OFF = OFF_SCREEN.replace("'main *, header *, footer *'", "'#census, #census *'");
+const CENSUS_OFF = OFF_SCREEN.replace("'main *, header *, footer *'", "'#census, #census *, .census-band, .census-band *'");
 const openDownload = async (lang) => {
   await send('Page.navigate', { url: `${origin}/${downloadPath(lang)}` });
   await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
@@ -543,10 +688,8 @@ for (const lang of LANGUAGES) {
       await viewport(width);
       const nav = await evaluate(NAV_FREE);
       if (nav) navCovered.push(`${path}@${width}: ${nav}`);
-      if (!path.includes('learn/')) {
-        const off2 = await evaluate(CENSUS_OFF);
-        if (off2) censusOff.push(`${path}@${width}: ${off2}`);
-      }
+      const off2 = await evaluate(CENSUS_OFF);
+      if (off2) censusOff.push(`${path}@${width}: ${off2}`);
     }
     if (shots && !path.includes('learn/') && ['en', 'fr', 'ar'].includes(lang)) {
       for (const width of [1440, 390]) {
@@ -569,7 +712,7 @@ for (const lang of LANGUAGES) {
 }
 check('PASSING: in every language the download page opens in its language and direction, this machine\'s system first, labelled, its button the main one', dlWrong.length === 0, dlWrong.join(' '));
 check('NEUTRAL: the download page asks for nothing beyond the site\'s own files', dlAsked.length === 0, dlAsked.join(' '));
-check('DERIVED: nothing of the exposure counters runs off the screen, on the home page and the download page, on a laptop and a phone, in every language', censusOff.length === 0, censusOff.join(' '));
+check('DERIVED: nothing of the exposure figures runs off the screen, on the home page, the download page and the list of articles, on a laptop and a phone, in every language', censusOff.length === 0, censusOff.join(' '));
 check('DERIVED: nothing of the download page is wider than a laptop or a phone and no command runs off the screen, in any language; on a laptop its footer holds on one row', dlWide.length === 0 && dlFoot.length === 0, [...dlWide, ...dlFoot].join(' '));
 check('DERIVED: the menu\'s link to the download page is on screen and free of the corner ribbon, on the home page, the articles and the download page, on a laptop and a phone, in every language', navCovered.length === 0, navCovered.join(' '));
 // Another system's browser, then a phone's: the page is the same file, only the card put first changes.

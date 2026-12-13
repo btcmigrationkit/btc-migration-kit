@@ -10,7 +10,9 @@
     "language": "语言",
     "skip": "跳到检查",
     "github": "GitHub 上的源代码",
-    "nav": "菜单"
+    "nav": "菜单",
+    "check": "检查",
+    "docs": "文档"
   },
   "hero": {
     "eyebrow": "免费、开源的地址检查",
@@ -241,7 +243,9 @@
     "share": "占全部比特币的 {p}",
     "note": "在链外展示过的公钥（交给某个服务的扩展公钥、签名消息、从比特币分叉出的其他链）不计入：第一个数字是下限，第二个数字是上限。",
     "source": "区块 {height}，{date}。来源：{link}，数据采用 CC0。这里的地址指不同的输出脚本。",
-    "source_name": "BIP 362 作者的 btc-exposure-index 公开统计"
+    "source_name": "BIP 362 作者的 btc-exposure-index 公开统计",
+    "at": "区块 {height}，{date}。",
+    "method": "方法与来源"
   },
   "footer": {
     "line": "BTC Migration Kit 是开源软件，采用 MIT 或 Apache-2.0 许可证。",

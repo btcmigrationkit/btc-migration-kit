@@ -73,8 +73,9 @@ h1, h2, h3 { text-wrap: balance; }
 .skip:focus { width: auto; height: auto; clip-path: none; inset-inline-start: 16px; top: 12px; z-index: 10; background: var(--orange); color: var(--orange-ink); padding: 8px 14px; border-radius: 10px; font-weight: 700; }
 :focus-visible { outline: 3px solid var(--orange-soft); outline-offset: 2px; border-radius: 8px; }
 
-/* Header */
-.top { border-bottom: 1px solid var(--line); }
+/* Header: the mark, then Check, Learn, Docs and Download (the main action), then the language button;
+   on a phone the four fold into a menu (.nav-menu), a <details> that needs no script. */
+.top { position: relative; z-index: 20; border-bottom: 1px solid var(--line); }
 /* The corner ribbon to the public repository: a band across the top corner on the side of the
    language button (right, or left in Arabic and Hebrew). Only the band takes the pointer. */
 .gh-ribbon { position: absolute; top: 0; inset-inline-end: 0; width: 120px; height: 120px; overflow: hidden; z-index: 30; pointer-events: none; text-decoration: none; }
@@ -85,48 +86,79 @@ h1, h2, h3 { text-wrap: balance; }
 .gh-ribbon:hover span, .gh-ribbon:focus-visible span { filter: brightness(1.08); }
 .gh-ribbon:focus-visible { outline: none; }
 .gh-ribbon:focus-visible span { outline: 2px solid #fff; outline-offset: 2px; }
-/* Below 1330 px the header's own margin cannot keep the language button out of the band, which
-   crosses the header between 10 and 86 px from the corner: the header keeps 104 px clear. */
-@media (max-width: 1330px) { .top .wrap { padding-inline-end: 104px; } }
-/* On a phone, a smaller ribbon: its band crosses the header within 53 px of the corner. */
+/* The band crosses the header between 10 and 86 px from the corner. On a wide screen the margin beside
+   the page keeps the header clear of it; from 1280 px down the header's own padding takes the rest,
+   up to 104 px under 1080 px. */
+.top .wrap { padding-inline-end: clamp(32px, calc(640px - 50vw), 104px); }
+/* On a phone, a smaller ribbon: its band crosses the header within 53 px of the corner; the header
+   keeps 58 px clear, which leaves the round button of the menu 6 px from the band. */
 @media (max-width: 600px) {
   .gh-ribbon { width: 84px; height: 84px; }
   .gh-ribbon span { top: 16px; right: -38px; width: 130px; height: 24px; font-size: 11px; gap: 4px; }
   [dir="rtl"] .gh-ribbon span { left: -38px; }
-  .top .wrap { padding-inline-end: 62px; }
+  .top .wrap { padding-inline-end: 58px; }
 }
 .foot-repo { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; }
 .foot-repo:hover { color: var(--ink); }
-.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; gap: 20px; }
-.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+.top .wrap { display: flex; align-items: center; height: 72px; gap: 12px; }
+.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; flex: none; }
 .logo img { width: 40px; height: 40px; display: block; }
 .wordmark { font-size: 19px; font-weight: 850; letter-spacing: -0.04em; color: #fff; white-space: nowrap; }
 .wordmark span { color: var(--orange); }
-.langs { position: relative; }
-/* The menu of every page: the articles and the download page, beside the language button; on a narrow
-   screen, a row of its own under the logo (beside it, the header would not hold on one line). */
-.top-nav { display: flex; align-items: center; gap: 4px; margin-inline-start: auto; }
-.top-nav a { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; font-size: 14.5px; font-weight: 650; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.langs { position: relative; flex: none; margin-inline-start: 4px; }
+.top-nav { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
+.top-nav a { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px; border-radius: 10px; font-size: 14.5px; font-weight: 650;
+  color: var(--muted); text-decoration: none; white-space: nowrap; transition: color 0.15s, background 0.15s; }
+.top-nav a .ic { color: var(--dim); transition: color 0.15s; }
 .top-nav a:hover { color: var(--ink); background: var(--raised); }
-.top-nav a[aria-current='page'] { color: var(--orange-soft); }
-.top-nav .nav-dl { color: var(--orange-soft); border: 1px solid rgba(247, 147, 26, 0.4); }
-.top-nav .nav-dl:hover { border-color: var(--orange); }
-.top-nav .nav-dl[aria-current='page'] { background: rgba(247, 147, 26, 0.14); }
-/* A grid, not a wrapping row: the logo and the language button keep the first row at every width (on
-   a 320 px phone a wrapping row put the button on a line of its own, its menu off the screen). */
-@media (max-width: 900px) {
-  .top .wrap { display: grid; grid-template-columns: auto auto; justify-content: space-between; height: auto; min-height: 62px; padding-top: 10px; padding-bottom: 10px; row-gap: 6px; }
-  .top-nav { grid-column: 1 / -1; grid-row: 2; margin-inline-start: -12px; }
-  .top-nav a { padding: 5px 12px; font-size: 14px; }
-  .top-nav .nav-dl { margin-inline-start: 4px; }
+.top-nav a:hover .ic { color: var(--orange-soft); }
+/* The page the reader is on: its word lit, and a line of orange on the header's edge under it. */
+.top-nav a[aria-current] { color: var(--ink); }
+.top-nav a[aria-current] .ic { color: var(--orange-soft); }
+.top-nav a[aria-current]::after { content: ''; position: absolute; inset-inline: 12px; bottom: -17px; height: 2px; border-radius: 2px; background: var(--orange); }
+/* Docs opens another site: a small arrow says so. */
+.top-nav .out { margin-inline-start: -3px; }
+/* Download, the main action: a button of its own. */
+.top-nav .nav-dl { margin-inline-start: 8px; padding: 0 16px; color: var(--orange-ink); background: var(--orange); font-weight: 750; box-shadow: 0 10px 22px -14px rgba(247, 147, 26, 0.9); }
+.top-nav .nav-dl .ic, .top-nav .nav-dl:hover .ic, .top-nav .nav-dl[aria-current] .ic { color: currentColor; }
+.top-nav .nav-dl:hover { color: var(--orange-ink); background: var(--orange-2); }
+.top-nav .nav-dl[aria-current] { color: var(--orange-ink); }
+/* The phone's menu: a round button beside the language button, its panel under the header. */
+.nav-menu { display: none; flex: none; }
+.nav-menu summary { list-style: none; cursor: pointer; display: grid; place-items: center; width: 42px; height: 38px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+.nav-menu summary::-webkit-details-marker { display: none; }
+.nav-menu summary:hover, .nav-menu[open] summary { color: var(--ink); border-color: var(--line-2); background: var(--raised); }
+.nav-menu .i-close, .nav-menu[open] .i-open { display: none; }
+/* A closed menu lays nothing out (a closed <details> would still place its hidden list, off the screen
+   once it hangs from the header). */
+.langs:not([open]) ul, .nav-menu:not([open]) .menu-panel { display: none; }
+.nav-menu[open] .i-close { display: block; }
+.menu-panel { position: absolute; top: 100%; inset-inline: 12px; margin-top: 8px; padding: 8px; display: grid; gap: 2px; background: var(--panel); border: 1px solid var(--line-2); border-radius: 18px;
+  box-shadow: 0 30px 60px -24px rgba(0, 0, 0, 0.95); }
+.menu-panel a { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 14px; border-radius: 12px; border-inline-start: 3px solid transparent; font-size: 16px; font-weight: 650; color: var(--ink); text-decoration: none; }
+.menu-panel a .ic { color: var(--orange-soft); }
+.menu-panel a:hover { background: var(--raised); }
+.menu-panel a[aria-current] { background: var(--raised); border-inline-start-color: var(--orange); }
+.menu-panel .out { margin-inline-start: auto; color: var(--dim); }
+.menu-panel .nav-dl { justify-content: center; margin: 6px 3px 3px; border-inline-start: 0; color: var(--orange-ink); background: var(--orange); font-weight: 750; }
+.menu-panel .nav-dl .ic { color: currentColor; }
+.menu-panel .nav-dl:hover { background: var(--orange-2); }
+.menu-panel .nav-dl[aria-current] { background: var(--orange); box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px rgba(247, 147, 26, 0.5); }
+/* Under 1140 px the language button shows its code, so that the four buttons keep their words; under
+   1061 px they fold into the menu (French, the longest, needs 890 px for the row with the code). */
+@media (max-width: 1139px) { .top .lang-name { display: none; } .top .lang-code { display: inline; } }
+@media (max-width: 1060px) {
+  .top .wrap { height: 62px; }
+  .top-nav { display: none; }
+  .nav-menu { display: block; }
+  .langs { margin-inline-start: auto; }
 }
 .langs summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 650; color: var(--muted); }
 .langs summary::-webkit-details-marker { display: none; }
 .langs summary span { white-space: nowrap; }
-/* On a narrow screen the button shows the language's code: a long name (Bahasa Indonesia) would
-   take two lines beside the wordmark. */
+/* On a narrower screen the button shows the language's code (see the header above): a long name
+   (Bahasa Indonesia) would take the room of the header's buttons. */
 .lang-code { display: none; }
-@media (max-width: 480px) { .lang-name { display: none; } .lang-code { display: inline; } }
 .langs summary:hover { color: var(--ink); border-color: var(--line-2); }
 .langs ul { position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 5; margin: 0; padding: 8px; list-style: none; background: var(--panel);
   border: 1px solid var(--line-2); border-radius: 14px; display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 2px;
@@ -135,12 +167,15 @@ h1, h2, h3 { text-wrap: balance; }
 .langs a:hover { background: var(--raised); color: var(--ink); }
 .langs a[aria-current='page'] { color: var(--orange-soft); font-weight: 700; }
 
-/* Hero: one axis for the title, the wizard and every section below, the wizard on the first screen. */
-/* The glow behind the title is 980 px wide: clipped at the screen's sides, so that a phone's page is no
-   wider than the phone (it was 685 px wide on a 390 px screen), and free above, behind the header. */
-.hero { position: relative; padding: 40px 0 28px; text-align: center; overflow-x: clip; }
-.hero::before { content: ''; position: absolute; left: 50%; top: -220px; width: 980px; height: 560px; transform: translateX(-50%); pointer-events: none;
-  background: radial-gradient(closest-side, rgba(247, 147, 26, 0.2), transparent 72%); }
+/* Hero: one axis for the counters, the title, the wizard and every section below. The counters come
+   first (web/census.mjs, renderCensus), then the title, then the wizard. */
+/* The glow behind the counters is 980 px wide: clipped at the screen's sides, so that a phone's page is
+   no wider than the phone (it was 685 px wide on a 390 px screen), and free above, behind the header. */
+.census-top { position: relative; padding: 30px 0 0; overflow-x: clip; }
+.census-top::before { content: ''; position: absolute; left: 50%; top: -220px; width: 980px; height: 560px; transform: translateX(-50%); pointer-events: none;
+  background: radial-gradient(closest-side, rgba(247, 147, 26, 0.16), transparent 72%); }
+.census-top .wrap { position: relative; }
+.hero { position: relative; padding: 52px 0 28px; text-align: center; }
 .hero .wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
 .pill { display: inline-flex; align-items: center; gap: 10px; padding: 5px 16px 5px 5px; border-radius: 999px; border: 1px solid rgba(247, 147, 26, 0.3); background: rgba(247, 147, 26, 0.08); }
 .coin { width: 26px; height: 26px; border-radius: 999px; display: grid; place-items: center; flex: none; background: var(--orange); color: #fff; }
@@ -394,6 +429,8 @@ h1, h2, h3 { text-wrap: balance; }
 .hub-head { margin: 0 0 34px; }
 .hub-head h1 { margin: 12px 0 14px; }
 .hub-head p { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
+/* Its eyebrow reads as every other page's: small, orange (the rule above made it a grey lead). */
+.hub-head .eyebrow { font-size: 13px; color: var(--orange-soft); }
 .foot-learn, .foot-dl { color: var(--muted); text-decoration: none; }
 .foot-learn:hover, .foot-dl:hover { color: var(--ink); }
 /* The code signing policy closes the license line, inside it: the footer keeps its one row on a laptop,
@@ -405,25 +442,59 @@ h1, h2, h3 { text-wrap: balance; }
 .nf-list b { flex-basis: 100%; font-size: 15px; }
 .nf-list span { flex-basis: 100%; color: var(--muted); }
 
-/* The exposure counters (web/census.mjs), on the home page and on the download page: the three levels
-   of the address check, in their colours, the third smaller; under them, the sentence that says the
-   first is a minimum and the second a maximum, then the block, its date and the source. */
-.census { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.72fr); gap: 16px; }
-.tally { display: flex; flex-direction: column; gap: 6px; padding: 22px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c); min-width: 0; }
+/* The exposure counters (web/census.mjs) at the head of the home page: above them the block and its
+   date; the three levels of the address check in their colours, the first one large, the two others
+   beside it; under them the method, opened on demand: what is counted, the sentence that says the
+   first figure is a minimum and the second a maximum, the source and its licence. */
+.census-head { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 16px; }
+.census-at { display: inline-flex; align-items: center; gap: 7px; margin: 0; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.census-at .ic { color: var(--dim); }
+.census { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }
+.tally { display: flex; flex-direction: column; gap: 4px; padding: 18px 22px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--c); min-width: 0; }
 .tally-label { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 750; color: var(--c); }
 .tally .badge { width: 30px; height: 30px; border-radius: 9px; }
-.tally-btc { margin-top: 8px; font-size: 34px; line-height: 1.1; font-weight: 850; letter-spacing: -0.03em; color: var(--ink); overflow-wrap: anywhere; }
+.tally-btc { margin-top: 6px; font-size: 28px; line-height: 1.1; font-weight: 850; letter-spacing: -0.03em; color: var(--ink); overflow-wrap: anywhere; }
 .tally-btc data { font-variant-numeric: tabular-nums; }
 .tally-share { font-size: 15px; font-weight: 700; color: var(--ink); }
 .tally-addr { font-size: 14px; color: var(--muted); }
-.tally-text { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.5; color: var(--muted); }
-.tally.lv-unknown .tally-btc, .census.compact .tally-btc { font-size: 26px; }
-:is(.sec, .dl-sec) .census-note { display: flex; gap: 10px; align-items: flex-start; max-width: none; margin: 16px 0 0; padding: 14px 18px; border-radius: 14px; border: 1px solid var(--line);
-  background: var(--panel); color: var(--muted); font-size: 14.5px; line-height: 1.55; }
+.tally-text { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; color: var(--muted); }
+/* The two other levels: the share and the addresses on one line. */
+.census .tally:not(:first-child) { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: baseline; column-gap: 14px; row-gap: 4px; }
+.census .tally:not(:first-child) :is(.tally-label, .tally-btc, .tally-text) { grid-column: 1 / -1; }
+/* The first level, the figure the page opens with: two rows high, its bitcoins in large type. */
+.census .tally:first-child { grid-row: span 2; justify-content: center; padding: 26px 30px; border-color: var(--visible-line); border-top-color: var(--c);
+  background: linear-gradient(160deg, rgba(244, 63, 94, 0.15), rgba(16, 20, 31, 0.92) 58%); }
+.census .tally:first-child .tally-btc { margin-top: 14px; font-size: 66px; line-height: 1; letter-spacing: -0.03em; }
+.census .tally:first-child .tally-share { margin-top: 6px; font-size: 22px; font-weight: 800; color: var(--c); }
+.census .tally:first-child .tally-text { font-size: 16px; color: #d6dbe7; }
+.census-method { margin: 12px 0 0; }
+.census-method summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 2px; font-size: 14px; font-weight: 700; color: var(--orange-soft); }
+.census-method summary::-webkit-details-marker { display: none; }
+.census-method summary:hover { color: #fff; }
+.census-method summary .ic { transition: transform 0.15s; }
+.census-method[open] summary .ic { transform: rotate(180deg); }
+.census-more { display: grid; gap: 10px; margin-top: 6px; padding: 16px 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--panel); scroll-margin-top: 16px; }
+.census-more p { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--muted); }
+.census-more .census-note { display: flex; gap: 10px; align-items: flex-start; }
 .census-note .ic { margin-top: 3px; flex: none; color: var(--chain); }
-:is(.sec, .dl-sec) .census-source { max-width: none; margin: 12px 0 0; font-size: 13.5px; line-height: 1.55; color: var(--dim); }
+.census-more .census-source { font-size: 13.5px; color: var(--dim); }
 .census-source a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .census-source a:hover { color: var(--ink); }
+
+/* The band that opens every other page (web/census.mjs, renderBand): the same first figure, its share
+   and the block, on one line on a laptop, and the way to the method on the home page. */
+.census-band { border-bottom: 1px solid var(--line); background: linear-gradient(90deg, rgba(244, 63, 94, 0.11), rgba(244, 63, 94, 0.02) 55%, transparent); }
+[dir='rtl'] .census-band { background: linear-gradient(270deg, rgba(244, 63, 94, 0.11), rgba(244, 63, 94, 0.02) 55%, transparent); }
+.census-band .wrap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px; padding-top: 11px; padding-bottom: 11px; }
+.band-figure { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0; }
+.band-figure .badge { width: 28px; height: 28px; border-radius: 8px; }
+.band-btc { font-size: 21px; line-height: 1.2; font-weight: 850; letter-spacing: -0.02em; color: var(--ink); white-space: nowrap; }
+.band-btc data { font-variant-numeric: tabular-nums; }
+.band-share { font-size: 15px; font-weight: 750; color: var(--c); white-space: nowrap; }
+.band-label { font-size: 13px; font-weight: 650; color: #fecdd3; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--visible-line); background: var(--visible-bg); white-space: nowrap; }
+.band-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: 13.5px; color: var(--dim); }
+.band-method { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; color: var(--orange-soft); text-decoration: none; white-space: nowrap; }
+.band-method:hover { color: #fff; text-decoration: underline; }
 
 /* The download page: wider than an article, for the three systems side by side and the pictures of
    the app; its commands read as the learn pages' do. */
@@ -509,12 +580,33 @@ html:is(:lang(ar), :lang(he), :lang(hi), :lang(ja), :lang(ko), :lang(zh)) :is(.p
 html:is(:lang(ja), :lang(zh)) :is(.prose p, .prose li) { line-height: 1.85; }
 html:lang(ja) :is(h1, h2, h3, summary, .learn-card b) { word-break: auto-phrase; }
 html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+/* Arabic letters, drawn by the system's font, read smaller than Inter's at the same size: the words of
+   the header and of its menu, and the labels of the figures, one step larger. */
+html:lang(ar) :is(.top-nav a, .band-label, .band-meta, .census-at, .census-method summary, .tally-label) { font-size: 16px; }
+html:lang(ar) :is(.tally-text, .tally-addr) { font-size: 15px; }
+html:lang(ar) .menu-panel a { font-size: 17px; }
 
 @media (max-width: 760px) {
   .wrap { padding: 0 18px; }
   .logo img { width: 34px; height: 34px; }
   .wordmark { font-size: 16px; }
-  .hero { padding: 22px 0 18px; }
+  .hero { padding: 34px 0 18px; }
+  .census-top { padding-top: 18px; }
+  .census-head { margin-bottom: 12px; }
+  .census { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .census .tally:first-child { grid-row: auto; padding: 20px; }
+  .census .tally:first-child .tally-btc { font-size: 44px; margin-top: 10px; }
+  .census .tally:first-child .tally-share { font-size: 19px; }
+  .census .tally:first-child .tally-text { font-size: 15px; }
+  .tally { padding: 14px; border-radius: 16px; }
+  .tally-label { font-size: 14px; gap: 8px; }
+  .tally .badge { width: 26px; height: 26px; border-radius: 8px; }
+  .tally-btc { font-size: 22px; }
+  .tally-share { font-size: 14px; }
+  .tally-addr { font-size: 13px; }
+  .tally-text { font-size: 13.5px; }
+  .census-band .wrap { padding-top: 10px; padding-bottom: 10px; }
+  .band-btc { font-size: 19px; }
   .pill { font-size: 11px; letter-spacing: 0.08em; border-radius: 18px; text-align: start; }
   .hero h1 { font-size: 31px; margin: 14px 0 10px; }
   .sub { font-size: 15.5px; }
@@ -552,10 +644,40 @@ html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
   .dl-lead { font-size: 17px; }
   .dl-sec { margin-top: 44px; }
   .dl-sec > h2 { font-size: 25px; }
-  .os-list, .shots, .uses, .cmd-cards, .programs, .archives, .census { grid-template-columns: 1fr; }
-  .tally-btc { font-size: 28px; }
+  .os-list, .shots, .uses, .cmd-cards, .programs, .archives { grid-template-columns: 1fr; }
   .os-get, .doc-links .btn, .archives .btn { justify-content: center; }
   .doc-links { flex-direction: column; }
   .to-check { flex-direction: column; align-items: stretch; padding: 20px; }
   .to-check .btn { justify-content: center; }
+}
+
+/* The phone's header holds the mark, the language button and the menu's button on one line, clear of
+   the ribbon: from 600 px down a smaller mark; under 390 px the language button drops its icon, under
+   350 px the mark keeps its picture alone (its name stays for screen readers). */
+@media (max-width: 600px) {
+  .top .wrap { gap: 8px; }
+  .logo { gap: 9px; }
+  .logo img { width: 32px; height: 32px; }
+  .wordmark { font-size: 15px; }
+  .langs summary { padding: 7px 11px; gap: 6px; }
+  .nav-menu summary { width: 40px; }
+}
+@media (max-width: 389px) {
+  .langs summary .ic { display: none; }
+  .wordmark { font-size: 14px; }
+}
+@media (max-width: 349px) {
+  .top .wordmark { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Once the buttons fold into the menu, the language button is no longer at the header's end: both
+   menus hang from the header itself, their end under the menu's button (104 px from the screen's
+   edge, out of the corner ribbon's band, which reaches 35 px in at the menus' top), and on a phone
+   across its width. */
+@media (max-width: 1060px) {
+  .langs { position: static; }
+  .langs ul, .menu-panel { top: 100%; margin-top: 8px; inset-inline-start: auto; inset-inline-end: 104px; width: min(420px, calc(100vw - 122px)); }
+}
+@media (max-width: 600px) {
+  .langs ul, .menu-panel { inset-inline: 12px; width: auto; }
 }

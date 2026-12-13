@@ -10,7 +10,9 @@
     "language": "언어",
     "skip": "확인으로 건너뛰기",
     "github": "GitHub의 소스 코드",
-    "nav": "메뉴"
+    "nav": "메뉴",
+    "check": "확인하기",
+    "docs": "문서"
   },
   "hero": {
     "eyebrow": "무료 오픈소스 주소 확인",
@@ -241,7 +243,9 @@
     "share": "전체 비트코인의 {p}",
     "note": "블록체인 밖에서 드러난 키(서비스에 맡긴 확장 공개 키, 서명된 메시지, 비트코인에서 갈라진 다른 체인)는 세지 않습니다. 첫 번째 수치는 최솟값, 두 번째 수치는 최댓값입니다.",
     "source": "블록 {height} 기준, {date}. 출처: {link}, 데이터는 CC0. 여기서 주소는 서로 다른 출력 스크립트입니다.",
-    "source_name": "BIP 362 작성자의 btc-exposure-index 공개 집계"
+    "source_name": "BIP 362 작성자의 btc-exposure-index 공개 집계",
+    "at": "블록 {height} 기준, {date}.",
+    "method": "방법과 출처"
   },
   "footer": {
     "line": "BTC Migration Kit은 MIT 또는 Apache-2.0 라이선스의 오픈소스입니다.",

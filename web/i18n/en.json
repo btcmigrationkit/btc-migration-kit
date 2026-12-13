@@ -10,7 +10,9 @@
     "language": "Language",
     "skip": "Skip to the check",
     "github": "Source code on GitHub",
-    "nav": "Menu"
+    "nav": "Menu",
+    "check": "Check",
+    "docs": "Docs"
   },
   "hero": {
     "eyebrow": "Free, open-source address check",
@@ -241,7 +243,9 @@
     "share": "{p} of all bitcoins",
     "note": "A key shown off the chain (an extended public key given to a service, a signed message, another chain born from Bitcoin) is not counted: the first figure is a minimum, the second a maximum.",
     "source": "At block {height}, on {date}. Source: {link}, data under CC0. Addresses are distinct output scripts.",
-    "source_name": "the public census of btc-exposure-index, by the author of BIP 362"
+    "source_name": "the public census of btc-exposure-index, by the author of BIP 362",
+    "at": "At block {height}, on {date}.",
+    "method": "Method and source"
   },
   "footer": {
     "line": "BTC Migration Kit is open source, under the MIT or Apache-2.0 license.",

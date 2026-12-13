@@ -10,7 +10,9 @@
     "language": "Idioma",
     "skip": "Ir para a verificação",
     "github": "Código-fonte no GitHub",
-    "nav": "Menu"
+    "nav": "Menu",
+    "check": "Verificar",
+    "docs": "Documentação"
   },
   "hero": {
     "eyebrow": "Verificação de endereços gratuita e de código aberto",
@@ -241,7 +243,9 @@
     "share": "{p} de todos os bitcoins",
     "note": "Uma chave mostrada fora da blockchain (uma chave pública estendida confiada a um serviço, uma mensagem assinada, outra cadeia nascida do Bitcoin) não é contada: o primeiro número é um mínimo, o segundo um máximo.",
     "source": "No bloco {height}, em {date}. Fonte: {link}, dados sob CC0. Os endereços são os scripts de saída distintos.",
-    "source_name": "o censo público do btc-exposure-index, do autor do BIP 362"
+    "source_name": "o censo público do btc-exposure-index, do autor do BIP 362",
+    "at": "No bloco {height}, em {date}.",
+    "method": "Método e fonte"
   },
   "footer": {
     "line": "BTC Migration Kit é de código aberto, sob a licença MIT ou Apache-2.0.",

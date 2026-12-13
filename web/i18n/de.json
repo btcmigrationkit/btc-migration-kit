@@ -10,7 +10,9 @@
     "language": "Sprache",
     "skip": "Zur Prüfung springen",
     "github": "Quellcode auf GitHub",
-    "nav": "Menü"
+    "nav": "Menü",
+    "check": "Prüfen",
+    "docs": "Dokumentation"
   },
   "hero": {
     "eyebrow": "Kostenlose Open-Source-Adressprüfung",
@@ -241,7 +243,9 @@
     "share": "{p} aller Bitcoins",
     "note": "Ein außerhalb der Blockchain gezeigter Schlüssel (ein erweiterter öffentlicher Schlüssel bei einem Dienst, eine signierte Nachricht, eine von Bitcoin abgespaltene Chain) wird nicht gezählt: Die erste Zahl ist ein Minimum, die zweite ein Maximum.",
     "source": "Bei Block {height}, am {date}. Quelle: {link}, Daten unter CC0. Adressen sind die verschiedenen Output-Skripte.",
-    "source_name": "der öffentliche Zensus von btc-exposure-index, vom Autor von BIP 362"
+    "source_name": "der öffentliche Zensus von btc-exposure-index, vom Autor von BIP 362",
+    "at": "Bei Block {height}, am {date}.",
+    "method": "Methode und Quelle"
   },
   "footer": {
     "line": "BTC Migration Kit ist Open Source, unter der Lizenz MIT oder Apache-2.0.",

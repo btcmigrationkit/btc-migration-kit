@@ -10,7 +10,9 @@
     "language": "Dil",
     "skip": "Kontrole geç",
     "github": "Kaynak kodu GitHub'da",
-    "nav": "Menü"
+    "nav": "Menü",
+    "check": "Kontrol et",
+    "docs": "Belgeler"
   },
   "hero": {
     "eyebrow": "Ücretsiz, açık kaynaklı adres kontrolü",
@@ -241,7 +243,9 @@
     "share": "Tüm bitcoinler içindeki payı: {p}",
     "note": "Blok zinciri dışında gösterilmiş bir anahtar (bir hizmete verilmiş genişletilmiş açık anahtar, imzalı bir mesaj, Bitcoin'den doğmuş başka bir zincir) sayılmaz: ilk rakam bir alt sınır, ikincisi bir üst sınırdır.",
     "source": "{height}. blokta, {date}. Kaynak: {link}, veriler CC0 altında. Adresler, birbirinden farklı çıktı script'leridir.",
-    "source_name": "BIP 362'nin yazarının btc-exposure-index açık sayımı"
+    "source_name": "BIP 362'nin yazarının btc-exposure-index açık sayımı",
+    "at": "{height}. blokta, {date}.",
+    "method": "Yöntem ve kaynak"
   },
   "footer": {
     "line": "BTC Migration Kit, MIT veya Apache-2.0 lisansıyla açık kaynaklıdır.",

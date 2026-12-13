@@ -37,14 +37,21 @@
   <div class="wrap">
     <a class="logo" href="{{home}}"><img src="{{root}}logo.svg" alt="" width="40" height="40"><span class="wordmark">BTC MIGRATION <span>KIT</span></span></a>
     {{nav}}
-    <details class="langs">
+    <details class="langs" name="top-menu">
       <summary aria-label="{{t:header.language}}">{{icon:languages:16}} <span class="lang-name">{{t:lang_name}}</span><span class="lang-code">{{lang_code}}</span></summary>
       <ul>{{langs_menu}}</ul>
     </details>
+    {{menu}}
   </div>
 </header>
 
 <main>
+  <section class="census-top" id="census" aria-label="{{t:census.title}}">
+    <div class="wrap">
+{{census}}
+    </div>
+  </section>
+
   <section class="hero">
     <div class="wrap">
       <p class="eyebrow pill"><span class="coin">{{icon:bitcoin:14}}</span>{{t:hero.eyebrow}}</p>
@@ -75,12 +82,6 @@
         <li><span class="fi">{{icon:cloud-off:18}}</span><div><b>{{t:hero.fact_2_title}}</b><span>{{t:hero.fact_2_text}}</span></div></li>
         <li><span class="fi">{{icon:code-xml:18}}</span><div><b>{{t:hero.fact_3_title}}</b><span>{{t:hero.fact_3_text}}</span></div></li>
       </ul>
-    </div>
-  </section>
-
-  <section class="sec" id="census" aria-labelledby="census-title">
-    <div class="wrap">
-{{census}}
     </div>
   </section>
 
