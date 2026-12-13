@@ -110,7 +110,7 @@ step_desktop() {
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {
-    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs scripts/audit2.test.mjs &&
+    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs scripts/audit2.test.mjs scripts/travail-lourd.test.mjs &&
         python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs
 }
 
