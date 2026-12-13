@@ -1,0 +1,43 @@
+{
+"answers": {
+"/address/bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820": {
+"status": 200,
+"text": "{\"address\":\"bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820\",\"chain_stats\":{\"funded_txo_count\":1,\"funded_txo_sum\":32445,\"spent_txo_count\":1,\"spent_txo_sum\":32445,\"tx_count\":2},\"mempool_stats\":{\"funded_txo_count\":0,\"funded_txo_sum\":0,\"spent_txo_count\":0,\"spent_txo_sum\":0,\"tx_count\":0}}"
+},
+"/address/bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820/txs/chain": {
+"status": 200,
+"text": "[{\"txid\":\"3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8\",\"status\":{\"confirmed\":true,\"block_height\":980038},\"vin\":[{\"is_coinbase\":false,\"prevout\":{\"scriptpubkey\":\"5120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7\"}}]},{\"txid\":\"06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e\",\"status\":{\"confirmed\":true,\"block_height\":980032},\"vin\":[{\"is_coinbase\":false,\"prevout\":{\"scriptpubkey\":\"0014d3b7e0ee145a1243d24d232f4c5ad033fe904916\"}},{\"is_coinbase\":false,\"prevout\":{\"scriptpubkey\":\"0014d3b7e0ee145a1243d24d232f4c5ad033fe904916\"}}]}]"
+},
+"/address/bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820/utxo": {
+"status": 200,
+"text": "[]"
+},
+"/address/bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a": {
+"status": 200,
+"text": "{\"address\":\"bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a\",\"chain_stats\":{\"funded_txo_count\":1,\"funded_txo_sum\":32335,\"spent_txo_count\":0,\"spent_txo_sum\":0,\"tx_count\":1},\"mempool_stats\":{\"funded_txo_count\":0,\"funded_txo_sum\":0,\"spent_txo_count\":0,\"spent_txo_sum\":0,\"tx_count\":0}}"
+},
+"/address/bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a/txs/chain": {
+"status": 200,
+"text": "[{\"txid\":\"3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8\",\"status\":{\"confirmed\":true,\"block_height\":980038},\"vin\":[{\"is_coinbase\":false,\"prevout\":{\"scriptpubkey\":\"5120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7\"}}]}]"
+},
+"/address/bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a/utxo": {
+"status": 200,
+"text": "[{\"txid\":\"3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8\",\"vout\":0,\"status\":{\"confirmed\":true,\"block_height\":980038,\"block_hash\":\"00000000000000000001a532105b7534143c8273ef911d5002952659db330114\",\"block_time\":1797198869},\"value\":32335}]"
+},
+"/block/00000000000000000001ace9fd09126da11356a2ac2030872a988172d07f0d5e": {
+"status": 200,
+"text": "{\"id\":\"00000000000000000001ace9fd09126da11356a2ac2030872a988172d07f0d5e\",\"height\":980049}"
+},
+"/blocks/tip/hash": {
+"status": 200,
+"text": "00000000000000000001ace9fd09126da11356a2ac2030872a988172d07f0d5e"
+},
+"/tx/3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8/hex": {
+"status": 200,
+"text": "020000000001014ea0f793ab424ea28149993bb38c55409ce5de503e58afc64970d93e7689c5060000000000fdffffff014f7e000000000000160014b9db2441e755da264bd5b0869d63ee6859e3cba3014024f48cb627589c9ff2e630a71e35472c0f9b50560e20f020ba5af7b53418185aec3f487b3d8b5fd0322eb86b2795a844bb0aa65314b6d00da750e07ef56058f143f40e00"
+}
+},
+"read": "2026-12-14",
+"upstream": "https://blockstream.info/api",
+"what": "every answer to the address-check page's reader (web/esplora-facts.js) for the two addresses of the main network proof; history pages and transactions reduced to txid, status and the scripts their inputs spend"
+}
