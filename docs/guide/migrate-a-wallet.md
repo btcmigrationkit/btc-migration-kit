@@ -1,0 +1,167 @@
+# Migrate a wallet
+
+The app's path for a person: from your wallet's public data to its coins moved to a fresh address of
+the same wallet, signed by your own signer. Seven steps, in order: the wallet, the chain data, the
+report, the plan, the signature, the finalization and the sending, then the check once the
+transaction is confirmed. Nothing to install but the app: it reads the chain through a public
+server, and that server sees your wallet's addresses.
+
+The pictures below are a real migration, made with the app on testnet4, Bitcoin's public test
+network, on 2026-12-13: one output of 82,000 sats whose key the chain showed, moved to a fresh
+address of the same wallet for a fee of 199 sats, in transaction
+[f80b3322...5bb66e](https://mempool.space/testnet4/tx/f80b3322f89f07cc71aaa668ebe5e1249a75e98535933451b69cd2dde45bb66e),
+confirmed in block 166,253. The chain was read through mempool.space; the signer was an offline
+Bitcoin Core wallet, which connects to nothing. Where a picture shows a refusal, it comes from the app's own
+test walk, on test data.
+
+## Before you start
+
+* **The app**: see [Install](install.md).
+* **Your wallet's public data**: an output descriptor, an extended public key (`xpub`, `zpub`), the
+  export of Bitcoin Core (`listdescriptors`) or of a Coldcard (its generic JSON export), or a list of
+  addresses. Your wallet software shows them: Sparrow in the settings of the wallet, Bitcoin Core
+  with `listdescriptors`, a Coldcard in its export menu.
+* **Your signer**: the device or the software that holds the keys. It signs; the app never does.
+
+Never type a recovery phrase or a private key into the app: it refuses them, and needs neither.
+
+When the app opens, choose **Migrate a wallet**. **Custodian mode** is the path of a custodian: see
+[Custodian mode](custodian-mode.md).
+
+![The app's first screen: Migrate a wallet, or Custodian mode](images/migrate/testnet4-00-start.png)
+
+*The first screen: two ways through the app. The app holds no key: your signer signs, and the app
+checks what it signed against the plan.*
+
+## 1. Wallet
+
+Choose the network, then paste the wallet's public data, or open a file your wallet wrote. **Read the
+wallet** reads it on this computer: nothing is sent anywhere. The app lists each descriptor it read,
+and which of them can receive the migrated coins: an address that commits to its key by a hash
+(`wpkh`, `sh(wpkh)`, `wsh`, `pkh`), never a Taproot one, which shows its key as soon as it is paid.
+
+![The Wallet step: two descriptors read, one of them can receive the coins](images/migrate/testnet4-01-wallet.png)
+
+*The testnet4 wallet: a Taproot descriptor, which held the coins, and a SegWit (`wpkh`) one of the
+same wallet, which can receive them.*
+
+A recovery phrase or a private key is refused at once: the field is emptied, nothing of it is kept,
+and it is never shown back.
+
+![The Wallet step refusing a recovery phrase](images/migrate/migrate-02-wallet-secret-refused.png)
+
+*A recovery phrase pasted by mistake: refused before it is read, and not repeated.*
+
+## 2. Chain data
+
+Where the chain is read from. By default, a public server: mempool.space, or blockstream.info. Before
+it asks anything, the app says that this server will see the addresses of your wallet and can link
+them together; it sees no key and cannot move your coins. **Agree and read** reads the coins of each
+address and the transactions that show their keys, each one checked against its block.
+
+![The Chain data step: mempool.space will see the addresses of this wallet](images/migrate/testnet4-02-consent.png)
+
+*The public server, and what it will see, said before anything is asked.*
+
+![The chain read at block 166,251: one unspent output of 82,000 sats](images/migrate/testnet4-04-chain-read.png)
+
+*Read in a few seconds: 41 scripts of the wallet and 17 neighbour scripts asked, one transaction
+listed and checked by its Merkle proof, one unspent output.*
+
+For more privacy, **My own server**: an Esplora or Electrum server you run, on this computer by
+default. A server on another machine is asked only once you agree that it will see the addresses.
+
+![My own server: a server on another machine refused until you agree](images/migrate/migrate-05-chain-own-refused.png)
+
+*A server that is not on this computer: refused, with a second button to agree that it sees the
+addresses.*
+
+Or **A facts file**, written by `bmk-facts` on the command line, for example from a Bitcoin Core node
+of your own in its `full` mode, the only one that reads the complete history.
+
+![A facts file opened and scanned](images/migrate/migrate-06-chain-file-read.png)
+
+*A facts file written by `bmk-facts`, opened and scanned on this computer.*
+
+## 3. Report
+
+Each unspent output of the wallet, its level, and what to do: see [What the levels mean](levels.md).
+Read through a server, the history is partial, and the report says so. It can be saved as JSON and as
+PDF.
+
+![The Report step: 82,000 sats exposed at rest](images/migrate/testnet4-05-report.png)
+
+*The output held on a Taproot address: its key is on the chain, so it is `EXPOSED_AT_REST`, to
+migrate.*
+
+## 4. Plan
+
+Where the coins go: a fresh address of your own wallet, at the fee rate you set, and never more than
+the most you allow for one transaction. The plan moves what the report says to move, every output of
+one address together, and lists what it keeps, and why.
+
+The app checks that the new address is fresh by the server's index: the server was asked about every
+address of the wallet and the other forms of their keys, and the plan takes an address past every one
+the wallet used, that no transaction the server knows of has touched, and whose key appears in none.
+A server can leave a transaction out: the address is new as far as that server knows. With a facts
+file of the complete history, it is checked against the whole chain.
+
+![The Plan step: 82,000 sats to a new address, 199 sats of fee](images/migrate/testnet4-06-plan.png)
+
+*The plan: one transaction, 81,801 sats to index 1 of the SegWit descriptor, 199 sats of fee at
+2 sat/vB.*
+
+## 5. Sign
+
+The unsigned transaction (a PSBT), for the signer you choose: a file to save and carry to it, and for
+a signer that reads QR codes, an animated code to show it. Then the signer's answer: paste its text
+or the parts of its code, or open the file it wrote.
+
+![The Sign step: the PSBT for Bitcoin Core, saved as a file](images/migrate/testnet4-07-sign.png)
+
+*Nine signers by name. Bitcoin Core reads a file; a Coldcard Q or a Keystone reads an animated QR
+code.*
+
+![The signer's answer pasted](images/migrate/testnet4-08-answer.png)
+
+*The answer of the offline Bitcoin Core wallet, pasted back.*
+
+## 6. Finalize and send
+
+The answer is verified against the plan, signature by signature, and the transaction held to it: its
+inputs, its outputs, its fee. An answer signed for another plan is refused, and no transaction is
+shown.
+
+![An answer for another plan refused](images/migrate/migrate-11-finalize-refused.png)
+
+*An answer that does not belong to this plan: refused.*
+
+The transaction finalized: its id, the amount to your new address and the fee. Before anything leaves
+this computer, the app asks whether to send it through the server you chose. Once sent, it cannot be
+called back. You can also save it, and send it some other way.
+
+![Finalized and held to the plan, and the question before sending](images/migrate/testnet4-10-confirm.png)
+
+*Ten checks held, one signature kept; then the question: send it through mempool.space now?*
+
+![Sent through mempool.space](images/migrate/testnet4-11-sent.png)
+
+*Sent: the transaction id, and the next step.*
+
+## 7. After
+
+Once the transaction is confirmed, read the chain again from the same server: the coins arrived at
+the new address, the old outputs are spent, nothing else moved, and the levels before and after.
+
+![The After step: the migration is complete](images/migrate/testnet4-13-after.png)
+
+*Complete: 81,801 sats arrived with one confirmation, the old output is spent. The new output reads
+`UNDETERMINED`, as every output does from a server's partial history; its key is not on the chain.*
+
+The output that showed its key is gone; its coins wait at a fresh address, behind a key the chain has
+never shown. The old key stays shown, and the new one will show the day that output is spent.
+
+## The same on the command line
+
+Every step is a command of the kit: see [Checking your addresses](../GUIDE.md) and
+[Migrating your outputs](../MIGRATING.md).

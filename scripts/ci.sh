@@ -36,7 +36,8 @@
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
 #            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
-#            and docs/API.md's methods as the schema gives them (scripts/api-doc.py --check)
+#            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), and the tree
+#            of the documentation site written from docs/ (scripts/publish-docs.test.mjs)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
@@ -96,7 +97,7 @@ step_desktop() {
 }
 step_repo() {
     node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs &&
-        python3 -I scripts/api-doc.py --check
+        python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then

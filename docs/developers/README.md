@@ -1,0 +1,22 @@
+# Developers
+
+For wallets, services and contributors: the kit's code as a library, its local API, its file
+formats, and how it is built and released. The kit is open source, under the MIT or the Apache 2.0
+licence, at your choice: [github.com/btcmigrationkit/btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit).
+
+* [Integrating the kit](../INTEGRATING.md): the WebAssembly module, the Rust crates and what each
+  holds, the local API, and the vectors to hold an integration to.
+* [The local API](../API.md): `bmk-api`, JSON-RPC 2.0 on this machine, every method and its
+  parameters.
+* [API stability of the library crates](../API-STABILITY.md): what a release may change without
+  breaking you.
+* [Chain facts format](../FACTS-FORMAT.md): the `chain-facts/1` file that `bmk-facts` writes and
+  `bmk scan` reads.
+* [Building from source](building.md): the tools, the app, the checks of the CI.
+* [Publishing the library](../PUBLISHING.md): the crates on crates.io and the npm package.
+* [Release notes 0.1.0](../release-notes-0.1.0.md).
+* [The threat model](../../THREAT-MODEL.md):
+  what the kit defends, and what it does not.
+
+Report a vulnerability privately, never in a public issue:
+[SECURITY.md](../../SECURITY.md).

@@ -1,7 +1,9 @@
 # Checking your addresses
 
-This guide takes you from a fresh checkout to a report that says, for each unspent output of your
-wallet, whether the chain already shows the public key it depends on. It uses two programs:
+This guide takes you from your wallet's public data to a report that says, for each unspent output
+of your wallet, whether the chain already shows the public key it depends on, on the command line.
+The window does the same in a few clicks: see [Migrate a wallet](guide/migrate-a-wallet.md). It
+uses two programs:
 
 * `bmk-facts` reads the chain from a source **you choose** and writes a facts file;
 * `bmk scan` reads that file and your wallet's public data, and writes the report. It opens no
@@ -12,17 +14,11 @@ by mistake and the input is refused before it is parsed, without being repeated.
 
 ## 1. Install
 
-Rust 1.92 or later, then from the repository's root:
+Download the command-line tools for your system and check their SHA-256 sums, or build them from
+source: see [Install](guide/install.md). Check them with the BIP 362 vectors:
 
 ```
-cargo build --release
-```
-
-The two programs are `target/release/bmk` and `target/release/bmk-facts`. Check the build with
-the BIP 362 vectors:
-
-```
-target/release/bmk vectors
+bmk vectors
 ```
 
 ## 2. Gather your wallet's public data
@@ -37,19 +33,33 @@ target/release/bmk vectors
 
 Ranged inputs are derived up to the gap limit (`--gap-limit`, default 20).
 
-## 3. Read the chain: choose a mode
+## 3. Read the chain
 
-Each mode of `bmk-facts` contacts **only the address you give it**, and only on this machine
-unless you add `--allow-remote`. Whatever server answers learns what it is asked. The table says
-what each mode sends, and what you get back.
+The usual source is a public Esplora server, with nothing to install: mempool.space, or
+blockstream.info as a second one. That server sees your wallet's addresses, and can link them; the
+facts file and the report say that a remote server saw them.
+
+```
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin --xpub zpub... --out facts.json
+bmk-facts esplora --esplora https://blockstream.info/api --allow-remote --network bitcoin --xpub zpub... --out facts.json
+```
+
+A public server gives a partial history: it lists the transactions of the addresses it is asked
+about, and the kit checks each one against its block header by a Merkle proof, but a server can
+leave a transaction out. Outputs without evidence then come out `UNDETERMINED`, and the plan moves
+them too.
+
+For more privacy, read the chain from a server or a node of your own: nothing then leaves your
+machine. Each mode of `bmk-facts` contacts **only the address you give it**, and only on this
+machine unless you add `--allow-remote`. The table says what each mode sends, and what you get back.
 
 | Mode | Source | What it sends | History | What it gives |
 | --- | --- | --- | --- | --- |
-| `full` | your Bitcoin Core with `-rest=1` | block requests only: the node is never asked about a script | complete | every level, including `EXPOSED_ON_SPEND` |
-| `light` | an Electrum server (electrs, Fulcrum) | the hash of every script of your wallet, and of its neighbour scripts (other encodings of the same keys; `--no-neighbours` to skip them) | partial | outputs without evidence come out `UNDETERMINED` |
-| `esplora` | an Esplora server (electrs in its Esplora flavour, a mempool instance) | the same as `light`, over HTTP; an `https://` address goes through your system's `curl` | partial | the same as `light` |
-| `wallet` | your Bitcoin Core over RPC: a watch-only wallet it keeps, rescanned from a birthday | every script of your wallet, to your own node, kept in that wallet | partial: nothing before the birthday | the same as `light` |
+| `esplora` | an Esplora server: a public one (mempool.space, blockstream.info), or your own (electrs in its Esplora flavour, a mempool instance) | the hash of every script of your wallet, which names its address, and of its neighbour scripts (other encodings of the same keys; `--no-neighbours` to skip them); an `https://` address goes through your system's `curl` | partial | outputs without evidence come out `UNDETERMINED` |
+| `light` | an Electrum server (electrs, Fulcrum) | the hash of every script of your wallet, and of its neighbour scripts | partial | the same as `esplora` |
+| `wallet` | your Bitcoin Core over RPC: a watch-only wallet it keeps, rescanned from a birthday | every script of your wallet, to your own node, kept in that wallet | partial: nothing before the birthday | the same as `esplora` |
 | `utxos` | your Bitcoin Core over RPC (`scantxoutset`, with the node's cookie file) | every script of your wallet, to your own node | none | hash-committed outputs come out `UNDETERMINED` |
+| `full` | your Bitcoin Core with `-rest=1` | block requests only: the node is never asked about a script | complete | every level, including `EXPOSED_ON_SPEND` |
 | `tables` | the tables of a chain-wide index, on disk | nothing: the files are read locally, after checking their `SHA256SUMS` | adds index records to facts read at the tables' height | evidence where the index holds a record |
 
 `bmk-facts index-tables --index-dir index/ --network bitcoin --out tables/` writes such tables
@@ -59,7 +69,7 @@ height of the indexed chain); `tables` then reads them like the published ones.
 filter of the same commitments, for a person without a node. Such a person then runs:
 
 ```
-bmk-facts light --electrum 127.0.0.1:50001 --network bitcoin --descriptor-file wallet.json --out facts.json
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin --descriptor-file wallet.json --out facts.json
 bmk-facts filter --manifest published/manifest.json --publisher-key KEY --facts facts.json --need > blocks.txt
 while read height hash; do curl -s -o "blocks/$hash.bin" "https://mempool.space/api/block/$hash/raw"; done < blocks.txt
 bmk-facts filter --manifest published/manifest.json --publisher-key KEY --facts facts.json \
@@ -73,7 +83,7 @@ manifest itself. The filter is looked up on your machine; the server that gives 
 which blocks you asked for, never an address. A key or script found that way makes the output `EXPOSED_AT_REST`; the
 absence of a hit changes nothing, so outputs without other evidence stay `UNDETERMINED`.
 
-Examples:
+Examples, with a server or a node of your own:
 
 ```
 bmk-facts full  --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json
@@ -91,13 +101,11 @@ wallet of several descriptors makes tens of them); later readings import only ne
 the scripts in its wallet (`bmk-facts-watch` by default, `--wallet NAME` to choose); it holds no
 private key, and you can delete its folder from the node's `wallets` directory.
 
-If you point `light`, `esplora`, `utxos` or `wallet` at a server you do not run, add `--allow-remote`: the
-facts file and the report then say that a remote server saw your wallet's scripts. Prefer a server
-you run: an address list sent to someone else's server tells it which addresses belong together.
-A public Esplora (for example `https://mempool.space/api`) works the same way, with that warning
-printed; it may also refuse you for load after a few hundred requests (the kit waits and asks again
-four times, then stops and writes nothing). A server can also leave a transaction out: a Merkle
-proof shows that a transaction is in a block, never that no other one is. Only `full` closes that.
+Pointed at a server that is not on this machine, `light`, `esplora`, `utxos` and `wallet` need
+`--allow-remote`, and print a warning that the server will see every script of the wallet. A public
+Esplora may refuse you for load after a few hundred requests (the kit waits and asks again four
+times, then stops and writes nothing). A server can also leave a transaction out: a Merkle proof
+shows that a transaction is in a block, never that no other one is. Only `full` closes that.
 
 The facts format is described in [FACTS-FORMAT.md](FACTS-FORMAT.md).
 
@@ -112,10 +120,11 @@ bmk report-pdf --report report.json --out report.pdf
 document ([its schema](../schema/exposure-report-1.schema.json)), and `bmk report-pdf` writes a
 PDF whose bytes depend on the report alone.
 
-To try it without a node, scan the synthetic example shipped with the kit:
+To try it on synthetic data, from a checkout of the repository, scan the example shipped with the
+kit:
 
 ```
-target/release/bmk scan --network regtest \
+bmk scan --network regtest \
     --facts examples/regtest-facts.json \
     --addresses examples/regtest-addresses.txt \
     --out report.json

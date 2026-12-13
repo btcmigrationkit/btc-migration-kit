@@ -230,9 +230,8 @@ fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_sa
     assert!(read("Cargo.toml").contains("rust-version = \"1.92\""));
 }
 
-/// RED until the documentation lot rewrites it (docs/** belongs to the GitBook lot): the facts
-/// format page says that facts files are written by hand today, while `bmk-facts` writes them from
-/// seven sources in this very release.
+/// The facts format page said that facts files were written by hand, while `bmk-facts` writes them
+/// from seven sources in this very release: it now names the tool.
 #[test]
 fn derived_the_facts_format_page_names_the_tool_that_writes_facts_files() {
     assert!(root().join("crates/bmk-sources/src/bin/bmk-facts.rs").exists(), "bmk-facts is part of the kit");
@@ -286,11 +285,11 @@ fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
     }
 }
 
-/// RED until the documents follow the owner's rule of 2026-12-13 (no one is asked to run a node; a
-/// public server is the normal path, one's own node an option): docs/MIGRATING.md (the GitBook lot)
-/// and the README's migration (the main lot) still make a node a requirement at three steps, the
-/// facts, the previous transactions and the broadcast, and never name `bmk-facts esplora`; the help
-/// of `bmk-facts` (crate bmk-sources) says it reads "a source you run".
+/// The owner's rule of 2026-12-13: no one is asked to run a node; a public server is the normal path,
+/// one's own node an option. docs/MIGRATING.md reads the facts, the previous transactions and the
+/// broadcast through the public server, its node an option, and the help of `bmk-facts` names both.
+/// RED until the README's migration follows it (the main lot): it still sends the transaction "on
+/// your own node".
 #[test]
 fn breaking_the_migration_documents_ask_for_no_node_at_any_step() {
     let node_only = [

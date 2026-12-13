@@ -21,16 +21,24 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The README and every Markdown file of docs/, its folders included.
 fn documents() -> Vec<(String, String)> {
     let mut files = vec![root().join("README.md")];
-    for e in std::fs::read_dir(root().join("docs")).expect("docs") {
-        let p = e.expect("entry").path();
-        if p.extension().is_some_and(|x| x == "md") {
-            files.push(p);
-        }
-    }
+    markdown_under(&root().join("docs"), &mut files);
     files.sort();
     files.into_iter().map(|p| (p.display().to_string(), std::fs::read_to_string(&p).expect("doc"))).collect()
+}
+
+/// The Markdown files under `dir`, at any depth.
+fn markdown_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).expect("folder") {
+        let p = e.expect("entry").path();
+        if p.is_dir() {
+            markdown_under(&p, out);
+        } else if p.extension().is_some_and(|x| x == "md") {
+            out.push(p);
+        }
+    }
 }
 
 /// Splits a shell line into words: quotes group, a backslash at the end of a line continues it.
@@ -242,6 +250,281 @@ fn inverse_every_subcommand_of_the_tools_appears_in_the_docs() {
     assert!(missing.is_empty(), "no example in the docs: {missing:?}");
 }
 
+// ---- The command reference (docs/command-line/reference/) held to the tools' own help.
+//
+// Under a heading that names a command with a help of its own (`bmk` and each of its subcommands,
+// `bmk-facts`, `bmk-custody`, `bmk-api`), the first block of code is that help, as the tool gives it.
+// After a change of the tools, `BMK_WRITE_DOCS=1 cargo test -p bmk-cli --test docs` writes it again.
+
+/// Where the reference pages are, in docs/.
+const REFERENCE: &str = "command-line/reference";
+
+/// What a heading of the command reference names: a command with a help of its own (the help, as the
+/// tool gives it), a command of a tool whose help covers it, or nothing the tools know.
+#[derive(Debug, PartialEq)]
+enum Named {
+    Help(String),
+    Covered,
+    Unknown,
+}
+
+/// The header of a tool's source after its title: its usage, its notes and its exit codes, as written.
+fn header_help(source: &str) -> String {
+    let lines: Vec<&str> = source
+        .lines()
+        .take_while(|l| l.starts_with("//!"))
+        .map(|l| l.trim_start_matches("//!"))
+        .map(|l| l.strip_prefix(' ').unwrap_or(l))
+        .collect();
+    let rest: Vec<&str> = lines.into_iter().skip_while(|l| !l.is_empty()).skip(1).collect();
+    format!("{}\n", rest.join("\n").trim_end())
+}
+
+fn bmk_help(args: &[&str]) -> Option<String> {
+    let o = Command::new(env!("CARGO_BIN_EXE_bmk")).args(args).output().expect("bmk");
+    o.status.success().then(|| format!("{}\n", String::from_utf8_lossy(&o.stdout).trim_end()))
+}
+
+fn named(command: &str) -> Named {
+    let w: Vec<&str> = command.split(' ').collect();
+    let help = |h: Option<String>| h.map_or(Named::Unknown, Named::Help);
+    match w.as_slice() {
+        ["bmk"] => help(bmk_help(&["--help"])),
+        ["bmk", "help"] => Named::Unknown,
+        ["bmk", sub] => help(bmk_help(&[*sub, "--help"])),
+        ["bmk-facts"] => Named::Help(format!("{}\n", FACTS_HELP.trim_end())),
+        ["bmk-custody"] => Named::Help(header_help(CUSTODY_SOURCE)),
+        ["bmk-api"] => Named::Help(header_help(API_SOURCE)),
+        [tool @ ("bmk-facts" | "bmk-custody"), sub] if documented(tool, Some(*sub)).is_some() => Named::Covered,
+        _ => Named::Unknown,
+    }
+}
+
+/// The command a heading names: a heading whose whole text is one command of the tools in backticks.
+fn heading_command(line: &str) -> Option<String> {
+    let text = line.trim_end().trim_start_matches('#');
+    if text.len() == line.trim_end().len() || !text.starts_with(' ') {
+        return None;
+    }
+    let inner = text.trim().strip_prefix('`')?.strip_suffix('`')?;
+    TOOLS.contains(&inner.split(' ').next()?).then(|| inner.to_string())
+}
+
+/// A page of the command reference with each help written again: under a heading that names a command
+/// with a help of its own, the first block of code is that help. Also the faults (a heading of no
+/// command, a help heading with no block before the next heading) and the number of helps.
+fn with_help(page: &str, text: &str, named: &dyn Fn(&str) -> Named) -> (String, Vec<String>, usize) {
+    let mut out = String::new();
+    let mut problems = Vec::new();
+    let mut helps = 0;
+    let mut pending: Option<(String, String)> = None;
+    let (mut inside, mut replacing) = (false, false);
+    for line in text.split_inclusive('\n') {
+        let fence = line.trim_start().starts_with("```");
+        if replacing {
+            if fence {
+                out.push_str(line);
+                replacing = false;
+            }
+            continue;
+        }
+        if inside {
+            inside = !fence;
+            out.push_str(line);
+            continue;
+        }
+        if fence {
+            out.push_str(line);
+            match pending.take() {
+                Some((_, help)) => {
+                    out.push_str(&help);
+                    replacing = true;
+                    helps += 1;
+                }
+                None => inside = true,
+            }
+            continue;
+        }
+        if line.starts_with('#') {
+            if let Some((command, _)) = pending.take() {
+                problems.push(format!("{page}: {command} has no block for its help before the next heading"));
+            }
+            if let Some(command) = heading_command(line) {
+                match named(&command) {
+                    Named::Help(help) => pending = Some((command, help)),
+                    Named::Covered => {}
+                    Named::Unknown => problems.push(format!("{page}: {command} is not a command of the tools")),
+                }
+            }
+        }
+        out.push_str(line);
+    }
+    if let Some((command, _)) = pending {
+        problems.push(format!("{page}: {command} has no block for its help"));
+    }
+    (out, problems, helps)
+}
+
+/// The reference pages.
+fn reference_pages() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    markdown_under(&root().join("docs").join(REFERENCE), &mut files);
+    files.sort();
+    files
+}
+
+/// A text without its blocks of code.
+fn prose(text: &str) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            inside = !inside;
+        } else if !inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The commands the reference pages name in their headings.
+fn reference_commands() -> BTreeSet<String> {
+    reference_pages()
+        .iter()
+        .flat_map(|p| {
+            prose(&std::fs::read_to_string(p).expect("page")).lines().filter_map(heading_command).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The subcommands `bmk --help` lists, `help` aside.
+fn bmk_subcommands() -> Vec<String> {
+    bmk_help(&["--help"])
+        .expect("bmk --help")
+        .lines()
+        .skip_while(|l| !l.starts_with("Commands:"))
+        .skip(1)
+        .take_while(|l| l.starts_with("  "))
+        .filter_map(|l| l.split_whitespace().next().map(str::to_string))
+        .filter(|s| s != "help")
+        .collect()
+}
+
+#[test]
+fn passing_the_command_reference_holds_each_tool_s_help_as_the_tool_gives_it() {
+    let write = std::env::var_os("BMK_WRITE_DOCS").is_some();
+    let mut found = Vec::new();
+    let mut helps = 0;
+    for path in reference_pages() {
+        let page = path.display().to_string();
+        let text = std::fs::read_to_string(&path).expect("page");
+        let (fresh, problems, n) = with_help(&page, &text, &named);
+        found.extend(problems);
+        helps += n;
+        if fresh != text {
+            if write {
+                std::fs::write(&path, &fresh).expect("write");
+            } else {
+                found.push(format!(
+                    "{page}: a help is not the tool's (BMK_WRITE_DOCS=1 cargo test -p bmk-cli --test docs)"
+                ));
+            }
+        }
+    }
+    // bmk and each of its subcommands, bmk-facts, bmk-custody and bmk-api.
+    assert_eq!(helps, bmk_subcommands().len() + 4, "helps found in docs/{REFERENCE}");
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn breaking_a_stale_help_a_heading_of_no_command_and_a_help_without_its_block_are_caught() {
+    let tools = |c: &str| match c {
+        "bmk plan" => Named::Help("Usage: bmk plan\n  --fee-rate\n".to_string()),
+        "bmk-facts esplora" => Named::Covered,
+        _ => Named::Unknown,
+    };
+    // A help that is not the tool's is written again, so a page holding it is not the page written.
+    let stale = "# R\n\n## `bmk plan`\n\n```text\nUsage: bmk plan\n```\n";
+    let (fresh, problems, helps) = with_help("r.md", stale, &tools);
+    assert!(problems.is_empty() && helps == 1 && fresh != stale);
+    assert_eq!(fresh, "# R\n\n## `bmk plan`\n\n```text\nUsage: bmk plan\n  --fee-rate\n```\n");
+    let (_, problems, _) =
+        with_help("r.md", "## `bmk migrate`\n\n## `bmk plan`\n\n## Examples\n\n```\nx\n```\n", &tools);
+    assert_eq!(
+        problems,
+        [
+            "r.md: bmk migrate is not a command of the tools",
+            "r.md: bmk plan has no block for its help before the next heading"
+        ]
+    );
+    let (_, problems, _) = with_help("r.md", "## `bmk plan`\n\nNo block.\n", &tools);
+    assert_eq!(problems, ["r.md: bmk plan has no block for its help"]);
+    // The real tools know none of these.
+    for unknown in ["bmk migrate", "bmk help", "bmk-facts nowhere", "bmk-custody sign", "bitcoin-cli getinfo"] {
+        assert_eq!(named(unknown), Named::Unknown, "{unknown}");
+    }
+}
+
+#[test]
+fn neutral_writing_the_reference_again_changes_nothing_and_a_heading_in_a_block_of_code_is_not_read() {
+    // Each reference page, written again from the tools, is itself, and so is the result written again.
+    for path in reference_pages() {
+        let text = std::fs::read_to_string(&path).expect("page");
+        let (once, _, _) = with_help("p", &text, &named);
+        let (twice, _, _) = with_help("p", &once, &named);
+        assert_eq!(once, twice, "{}", path.display());
+    }
+    // A heading in prose that names no tool, a command heading inside a block of code: neither is read.
+    let page = "# Title\n\n## Examples\n\n```\n## `bmk nothing`\n```\n\n---\n\nText.\n";
+    let (same, problems, helps) = with_help("p.md", page, &named);
+    assert!(same == page && problems.is_empty() && helps == 0);
+    assert_eq!(heading_command("## Examples"), None);
+    assert_eq!(heading_command("##`bmk plan`"), None);
+    assert_eq!(heading_command("### `bmk-facts esplora`"), Some("bmk-facts esplora".to_string()));
+}
+
+#[test]
+fn inverse_every_command_and_mode_of_the_tools_has_its_section_in_the_reference() {
+    let in_reference = reference_commands();
+    let mut wanted: BTreeSet<String> = ["bmk", "bmk-facts", "bmk-custody", "bmk-api"].map(String::from).into();
+    wanted.extend(bmk_subcommands().into_iter().map(|s| format!("bmk {s}")));
+    for line in FACTS_HELP.lines() {
+        if let Some(rest) = line.strip_prefix("  bmk-facts ") {
+            wanted.insert(format!("bmk-facts {}", rest.split_whitespace().next().expect("mode")));
+        }
+    }
+    wanted.extend(
+        ["pubkey", "approve", "check", "log-checkpoint", "log-verify", "export"].map(|s| format!("bmk-custody {s}")),
+    );
+    assert!(wanted.len() >= 25, "{wanted:?}");
+    let missing: Vec<&String> = wanted.iter().filter(|c| !in_reference.contains(*c)).collect();
+    assert!(missing.is_empty(), "no section in docs/{REFERENCE} for {missing:?}");
+    // And the other way: the reference names no command the tools do not know.
+    let unknown: Vec<&String> = in_reference.iter().filter(|c| named(c) == Named::Unknown).collect();
+    assert!(unknown.is_empty(), "{unknown:?}");
+}
+
+#[test]
+fn derived_the_reference_shows_every_option_the_tools_document_and_the_headers_as_written() {
+    // Every option bmk's subcommands print, every option of bmk-facts' help: each is in the reference.
+    let text: String = reference_pages().iter().map(|p| std::fs::read_to_string(p).expect("page")).collect();
+    let mut options = BTreeSet::new();
+    for sub in bmk_subcommands() {
+        options.extend(documented("bmk", Some(sub.as_str())).expect("subcommand"));
+    }
+    for line in FACTS_HELP.lines().filter_map(|l| l.strip_prefix("  bmk-facts ")) {
+        options.extend(documented("bmk-facts", line.split_whitespace().next()).expect("mode"));
+    }
+    assert!(options.len() >= 40, "{options:?}");
+    let absent: Vec<&String> = options.iter().filter(|o| !text.contains(o.as_str())).collect();
+    assert!(absent.is_empty(), "options the reference does not show: {absent:?}");
+    // The usage of bmk-custody and bmk-api is their source's header, title aside.
+    assert!(header_help(CUSTODY_SOURCE).starts_with("  bmk-custody pubkey --secret-key-file KEY\n"));
+    assert!(header_help(API_SOURCE).starts_with("  bmk-api --listen 127.0.0.1:PORT"));
+    assert!(!header_help(API_SOURCE).contains("`bmk-api`:"), "the title line is left out");
+}
+
 #[test]
 fn derived_the_api_reference_names_exactly_the_schema_s_methods_and_their_parameters() {
     let schema: serde_json::Value =
@@ -264,8 +547,8 @@ fn derived_the_api_reference_names_exactly_the_schema_s_methods_and_their_parame
 }
 
 /// Audit of 2026-12-13, the inverse of the case above for `bmk-facts`: every subcommand its help
-/// lists has an example in the docs. RED until the documentation shows `index-sync` and
-/// `electrum-tip`, which the help lists and no document runs.
+/// lists has an example in the docs (`index-sync` and `electrum-tip` had none; the command reference
+/// of docs/command-line/reference/bmk-facts.md shows each one).
 #[test]
 fn inverse_every_subcommand_of_bmk_facts_appears_in_the_docs() {
     let used: BTreeSet<String> = documents()
