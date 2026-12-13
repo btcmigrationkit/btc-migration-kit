@@ -396,6 +396,21 @@ impl Esplora {
         Ok(text.trim().to_string())
     }
 
+    /// The server's fee estimates (`GET /fee-estimates`): for each confirmation target, in blocks,
+    /// the fee rate in sat/vB it expects to confirm within it, in the order of the targets. A target
+    /// or a rate that is not a number is left out; an empty list when the server has none (a regtest
+    /// server). An estimate is the server's guess, never a fact the kit checks.
+    pub fn fee_estimates(&mut self) -> Result<Vec<(u32, f64)>, String> {
+        let v = self.get_json("/fee-estimates")?;
+        let map = v.as_object().ok_or("GET /fee-estimates: not an object of targets")?;
+        let mut out: Vec<(u32, f64)> = map
+            .iter()
+            .filter_map(|(k, r)| Some((k.parse::<u32>().ok()?, r.as_f64().filter(|r| r.is_finite() && *r > 0.0)?)))
+            .collect();
+        out.sort_by_key(|(target, _)| *target);
+        Ok(out)
+    }
+
     /// The hash of the block at `height` on the server's chain.
     pub fn hash_at(&mut self, height: u32) -> Result<BlockHash, String> {
         let text = self.get_text(&format!("/block-height/{height}"))?;
