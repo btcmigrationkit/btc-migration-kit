@@ -256,3 +256,23 @@ fn derived_the_api_reference_names_exactly_the_schema_s_methods_and_their_parame
         }
     }
 }
+
+/// Audit of 2026-12-13, the inverse of the case above for `bmk-facts`: every subcommand its help
+/// lists has an example in the docs. RED until the documentation shows `index-sync` and
+/// `electrum-tip`, which the help lists and no document runs.
+#[test]
+fn inverse_every_subcommand_of_bmk_facts_appears_in_the_docs() {
+    let used: BTreeSet<String> = documents()
+        .iter()
+        .flat_map(|(_, t)| commands(t))
+        .filter(|w| w[0] == "bmk-facts")
+        .filter_map(|w| w.get(1).cloned())
+        .collect();
+    let subs: BTreeSet<String> = FACTS_HELP
+        .lines()
+        .filter_map(|l| l.strip_prefix("  bmk-facts ")?.split_whitespace().next().map(str::to_string))
+        .collect();
+    assert!(subs.len() >= 10, "{subs:?}");
+    let missing: Vec<&String> = subs.iter().filter(|s| !used.contains(*s)).collect();
+    assert!(missing.is_empty(), "bmk-facts subcommands with no example in the docs: {missing:?}");
+}

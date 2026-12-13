@@ -36,7 +36,7 @@ use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::Network;
 
 use crate::descriptors::{parse_descriptor, ParsedDescriptor};
-use crate::secrets::{contains_private_key, Secret};
+use crate::secrets::{contains_private_key, contains_recovery_phrase, Secret};
 use crate::xpub::parse_extended_key;
 use crate::InputError;
 
@@ -190,6 +190,12 @@ fn check_path_format(path: &DerivationPath, format: MultisigFormat, at: &str) ->
 pub fn parse_coldcard_multisig(text: &str, network: Network, label: &str) -> Result<ColdcardMultisig, InputError> {
     if contains_private_key(text) {
         return Err(InputError::new(label, Secret::PrivateKey.refusal()));
+    }
+    // The file stands where a descriptor is expected: what looks like a recovery phrase on any line
+    // that is not a comment, or over several of them, is refused before the lines are read.
+    let content: Vec<&str> = text.lines().filter_map(strip_comment).collect();
+    if contains_recovery_phrase(&content.join("\n")) {
+        return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
     }
     let mut name = None;
     let mut policy: Option<(usize, usize)> = None;

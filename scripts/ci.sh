@@ -30,12 +30,16 @@
 #            needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
+#            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
 #            and docs/API.md's methods as the schema gives them (scripts/api-doc.py --check)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
 
 STEPS=(build test clippy fmt deny vectors wasm web desktop repo)
+# Where cargo writes what it builds: the scripts that run a built binary are told, so that a pass
+# with CARGO_TARGET_DIR set runs the binaries it just built.
+TARGET_DIR=${CARGO_TARGET_DIR:-target}
 
 step_build() { cargo build --locked --release --workspace; }
 step_test() { cargo test --locked --release --workspace --no-fail-fast; }
@@ -48,18 +52,22 @@ step_vectors() {
         echo "vectors: KIT_REFERENCE_DIR is not set: the differential bench needs a checkout of the reference implementation" >&2
         return 1
     fi
-    PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py --reference "$KIT_REFERENCE_DIR" vectors || return 1
-    PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py --reference "$KIT_REFERENCE_DIR" migration \
-        vectors/migration/migration-vectors-1.json
+    BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
+        --reference "$KIT_REFERENCE_DIR" vectors || return 1
+    BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
+        --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json
 }
 step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs; }
 step_web() { node web/build.mjs --check && node --test web/page.test.mjs; }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
-    node --test desktop/dev/window.test.mjs || return 1
+    BMK_BIN_DIR="$TARGET_DIR/debug" node --test desktop/dev/window.test.mjs || return 1
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 }
-step_repo() { node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs && python3 -I scripts/api-doc.py --check; }
+step_repo() {
+    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs &&
+        python3 -I scripts/api-doc.py --check
+}
 
 if [ "${1:-}" = "--list" ]; then
     printf '%s\n' "${STEPS[@]}"

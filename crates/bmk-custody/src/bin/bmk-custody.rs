@@ -25,8 +25,49 @@ use bmk_custody::approval::{parse_file, Approval, Subject};
 use bmk_custody::{engine, export, log, policy};
 use serde_json::{json, Value};
 
-const USAGE: &str =
-    "usage: bmk-custody pubkey|approve|check|log-checkpoint|log-verify ... (see the header of src/bin/bmk-custody.rs)";
+const USAGE: &str = "usage: bmk-custody pubkey|approve|check|log-checkpoint|log-verify|export ... (bmk-custody --help)";
+/// What `bmk-custody --help` prints: every subcommand as the header of this file gives it, and every
+/// option.
+const HELP: &str = "\
+bmk-custody: the custodian mode of btc-migration-kit. It signs approvals and log checkpoints with an
+approver's key, checks a plan against the custodian's policy, verifies the audit log and exports a
+batch. It never reads a wallet's key and moves no coin.
+
+Usage:
+  bmk-custody pubkey --secret-key-file KEY
+  bmk-custody approve (--policy FILE | --plan FILE) --secret-key-file KEY [--approvals FILE]
+  bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
+  bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
+  bmk-custody log-verify --log FILE --policy FILE
+  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
+                     --log FILE --out-json FILE --out-csv FILE
+
+Subcommands:
+  pubkey          print the x-only public key of an approver's secret key, for the policy
+  approve         sign the SHA-256 of a policy file, or the digest of a plan, as an approver
+  check           hold a plan to the policy and count both quorums; every check is printed
+  log-checkpoint  append a checkpoint of the audit log, signed by an approver
+  log-verify      redo the audit log's chain and name the first line that breaks it
+  export          write one batch as JSON and CSV, tied to the head of the audit log
+
+Options:
+  --secret-key-file KEY   an approver's secret key, 32 bytes of hex in a file only its owner can
+                          read (chmod 600); never a wallet's key, never printed
+  --policy FILE           the custodian's policy (custody-policy/1, JSON)
+  --plan FILE             a plan written by bmk plan (migration-plan/1)
+  --approvals FILE        the approvals, one JSON line each; approve appends to it, or prints the
+                          approval when it is absent
+  --at UNIX               the time the policy's hours are checked at, in Unix seconds (default: now)
+  --log FILE              the audit log, JSON lines appended only
+  --before FILE           the report of the scan before the migration
+  --after FILE            the report of the scan after it, to say where each output arrived
+  --min-confirmations N   the confirmations a planned output needs (default 6)
+  --out-json FILE         where export writes its JSON (custody-export/1)
+  --out-csv FILE          where export writes its CSV
+
+Exit codes: 0 done or held; 2 usage; 3 an input refused; 5 a file could not be written; 7 a check
+of the policy, a quorum or the log failed.
+";
 const MAX_FILE: u64 = 64 << 20;
 
 struct Failure(u8, String);
@@ -120,6 +161,11 @@ fn log_text(path: &str) -> Result<String, Failure> {
 }
 
 fn run(argv: &[String]) -> Result<(), Failure> {
+    // Help, asked for the command or for one of its subcommands, on standard output.
+    if argv.iter().any(|x| matches!(x.as_str(), "--help" | "-h")) || argv.first().is_some_and(|x| x == "help") {
+        print!("{HELP}");
+        return Ok(());
+    }
     let cmd = argv.first().ok_or_else(|| usage(USAGE))?;
     let a = args(&argv[1..])?;
     let mut err = std::io::stderr();
