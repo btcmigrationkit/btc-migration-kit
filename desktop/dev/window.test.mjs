@@ -211,9 +211,9 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
     cut_by_weight: { transactions: [0, 1, 2], max_weight: 400000 },
     first_sat_to_fee: { transaction: 1, outpoints: ['aa:0'] },
   };
-  assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 0 to 2: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);
-  assert.deepEqual(planWarning({ first_sat_to_fee: samples.first_sat_to_fee }), ['A first sat goes to the fee', 'Transaction 1: the fee is large enough that the first sat of aa:0 goes to it; an inscription or a rune on that sat would be lost.']);
-  assert.match(planWarning({ links_clusters: samples.links_clusters })[1], /^Transaction 0 spends outputs of salary, savings:/);
+  assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 1 to 3: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);
+  assert.deepEqual(planWarning({ first_sat_to_fee: samples.first_sat_to_fee }), ['A first sat goes to the fee', 'Transaction 2: the fee is large enough that the first sat of aa:0 goes to it; an inscription or a rune on that sat would be lost.']);
+  assert.match(planWarning({ links_clusters: samples.links_clusters })[1], /^Transaction 1 spends outputs of salary, savings:/);
   for (const k of kinds) {
     const [title, text] = planWarning({ [k]: samples[k] });
     assert.ok(title && /\.$/.test(text) && !/undefined|\[object/.test(text), k);
@@ -284,7 +284,7 @@ test('DERIVED: the levels the window explains are BIP 362\'s, in its words, and 
 test('PASSING: a server that does not answer is said in plain words, with what to do, its details kept apart', async () => {
   const r = await native(server.origin, 'facts', { network: 'regtest', descriptors: [vector.descriptors[0]], source: { kind: 'esplora', address: 'http://127.0.0.1:1/api' }, allow_remote: false });
   assert.equal(r.error.kind, 'unreachable', JSON.stringify(r));
-  assert.equal(r.error.message, '127.0.0.1 did not answer. Check this computer\'s connection, then try again, or choose another server.');
+  assert.equal(r.error.message, '127.0.0.1 did not answer. Is your server running? Check its address and port, then try again, or choose another server.');
   assert.match(r.error.detail, /^connect 127\.0\.0\.1:1: /, 'the source\'s own words, kept for the details');
 });
 

@@ -21,6 +21,7 @@ use bitcoin::{
     merkle_tree, Amount, BlockHash, CompactTarget, Network, NetworkKind, OutPoint, ScriptBuf, Transaction, TxIn,
     TxMerkleNode, TxOut,
 };
+use bmk_desktop::personal::{busy, busy_answer, estimate_for, other_network, wallet, FEE_TARGETS};
 use miniscript::{Descriptor, DescriptorPublicKey};
 use serde_json::{json, Value};
 use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
@@ -142,6 +143,8 @@ struct Fake {
     log: Arc<Mutex<Vec<String>>>,
     /// The answer to a broadcast: `None` mines it and answers its txid.
     refuse: Arc<Mutex<Option<(u16, String)>>>,
+    /// The answer to `GET /fee-estimates`: `{}` by default, as a regtest server gives.
+    fees: Arc<Mutex<String>>,
 }
 
 fn fake() -> Fake {
@@ -150,7 +153,8 @@ fn fake() -> Fake {
     let chain = Arc::new(Mutex::new(start_chain()));
     let log = Arc::new(Mutex::new(Vec::new()));
     let refuse: Arc<Mutex<Option<(u16, String)>>> = Arc::new(Mutex::new(None));
-    let (c, l, r) = (chain.clone(), log.clone(), refuse.clone());
+    let fees = Arc::new(Mutex::new("{}".to_string()));
+    let (c, l, r, e) = (chain.clone(), log.clone(), refuse.clone(), fees.clone());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -176,6 +180,8 @@ fn fake() -> Fake {
             l.lock().expect("log").push(format!("{method} {path}"));
             let (status, answer) = if method == "POST" {
                 broadcast(&c, &r, &path, &body)
+            } else if path == "/api/fee-estimates" {
+                (200, e.lock().expect("fees").clone().into_bytes())
             } else {
                 route(&c.lock().expect("chain"), &path)
             };
@@ -186,7 +192,7 @@ fn fake() -> Fake {
             let _ = stream.write_all(&out);
         }
     });
-    Fake { url, chain, log, refuse }
+    Fake { url, chain, log, refuse, fees }
 }
 
 fn broadcast(
@@ -702,4 +708,311 @@ fn derived_a_wallet_with_more_addresses_to_move_than_the_gap_limit_gets_its_plan
     let psbt = rpc(&w, "psbt", json!({ "plan": plan["plan"], "prev_txs": prev.join("\n"), "signer": "coldcard-q" }))
         .expect("psbt");
     assert_eq!(psbt["psbts"][0]["inputs"], 22);
+}
+
+// ---- The window for an ordinary holder (lot fix-window) ----------------------------------------------
+//
+// The fee estimates of the server read from (I1), the plan's Not known outputs kept unless asked (B1),
+// a key or an address of another network named, a busy server said plainly.
+//
+//   PASSING   the server's estimates are given for the next block, about an hour and about a day; on a
+//             server's partial history the plan keeps the Not known outputs when asked, moves the
+//             visible one, and the check after holds;
+//   BREAKING  no estimate is asked before the chain was read from a server; a plan that keeps the Not
+//             known outputs and has nothing else to move is refused; a key, an address of another
+//             network, or an Ethereum address names what to choose; a server's 429 or 503 is busy, a 500
+//             stays a refusal with its words;
+//   NEUTRAL   a server without estimates gives none, and reading them changes nothing of the facts;
+//             without keep_undetermined, the plan moves every output it moved before, and with it, a
+//             wallet without Not known outputs gets the same plan, to the byte;
+//   INVERSE   the estimates follow the server the facts came from, as a broadcast does; a key of the
+//             network chosen is read, and the same key with another network chosen is named;
+//   DERIVED   the estimate for a target is the server's for the largest target not above it; the kept
+//             outputs are listed in the report's order with the reason undetermined, and the plan's
+//             digest holds.
+
+const ESTIMATES: &str = r#"{"1": 12.5, "2": 10.0, "3": 9.1, "5": 6.0, "6": 5.2, "144": 1.1, "1008": 1.0}"#;
+
+/// The plan of the window's wallet (`tr()` and `wpkh()`), to its `wpkh()` destination, from the facts
+/// read now, with `extra` parameters.
+fn plan_now(
+    w: &tauri::WebviewWindow<MockRuntime>,
+    f: &Fake,
+    extra: Value,
+) -> (Vec<String>, String, Result<Value, Value>) {
+    let descriptors = wallet_of(w);
+    let facts = read_facts(w, &f.url, &descriptors, false).expect("facts");
+    let facts_text = facts["facts"].as_str().expect("facts").to_string();
+    let report = scan(w, &descriptors, &facts_text);
+    let mut params = json!({ "network": "regtest", "report": report, "facts": facts_text, "descriptors": descriptors,
+                             "destination": descriptors[1], "fee_rate": 2, "max_fee": 2000, "accept_partial_history": true });
+    for (k, v) in extra.as_object().expect("object") {
+        params[k] = v.clone();
+    }
+    let plan = rpc(w, "plan", params);
+    (descriptors, report, plan)
+}
+
+/// The outpoint of the report's output on `script`.
+fn outpoint_on(report: &str, s: &ScriptBuf) -> String {
+    let r: Value = serde_json::from_str(report).expect("report");
+    r["outputs"].as_array().expect("outputs").iter().find(|o| o["script_pubkey"] == s.to_hex_string()).expect("output")
+        ["outpoint"]
+        .as_str()
+        .expect("outpoint")
+        .to_string()
+}
+
+#[test]
+fn passing_the_server_s_estimates_are_given_for_the_next_block_an_hour_and_a_day() {
+    let (_app, w) = window();
+    let f = fake();
+    *f.fees.lock().expect("fees") = ESTIMATES.to_string();
+    read_facts(&w, &f.url, &wallet_of(&w), false).expect("facts");
+    let e = native(&w, "fees", json!({})).expect("fees");
+    assert_eq!(e["server"], "127.0.0.1");
+    assert_eq!(e["fast"], json!({ "blocks": 1, "sat_vb": 12.5 }));
+    assert_eq!(e["normal"], json!({ "blocks": 6, "sat_vb": 5.2 }));
+    assert_eq!(e["slow"], json!({ "blocks": 144, "sat_vb": 1.1 }));
+}
+
+#[test]
+fn passing_on_a_server_s_partial_history_the_plan_keeps_the_not_known_outputs_when_asked_and_moves_the_visible_one() {
+    let (_app, w) = window();
+    let f = fake();
+    // The wallet's SegWit index 0 holds 30,000 sats no server saw spent: Not known (UNDETERMINED).
+    let unknown = script(&wpkh(), 0);
+    f.chain.lock().expect("chain").blocks.push(vec![coinbase(3, vec![(unknown.clone(), 30_000)])]);
+    let (descriptors, report, plan) = plan_now(&w, &f, json!({ "keep_undetermined": true }));
+    let r: Value = serde_json::from_str(&report).expect("report");
+    assert_eq!(r["summary"]["by_level"]["UNDETERMINED"]["value_sats"], 30_000);
+    let plan = plan.expect("plan");
+    let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
+    let inputs: Vec<u64> = p["transactions"][0]["inputs"]
+        .as_array()
+        .expect("i")
+        .iter()
+        .map(|i| i["value_sats"].as_u64().expect("v"))
+        .collect();
+    assert_eq!(inputs, [82_000], "the visible Taproot output moves, alone");
+    assert_eq!(p["kept"], json!([{ "outpoint": outpoint_on(&report, &unknown), "reason": "undetermined" }]));
+    assert_eq!((plan["kept"].clone(), plan["moving"].clone()), (json!(1), json!(1)));
+    assert_eq!(p["transactions"][0]["outputs"][0]["index"], 1, "past the SegWit index 0 the wallet used");
+    // Signed, sent, mined: the check after holds, the kept output did not move.
+    let psbt = rpc(&w, "psbt", json!({ "plan": plan["plan"], "signer": "bitcoin-core" })).expect("psbt");
+    let base64 = psbt["psbts"][0]["base64"].as_str().expect("base64").to_string();
+    let mut signed = bitcoin::psbt::Psbt::from_str(&base64).expect("psbt");
+    signed.sign(&xpriv(WALLET), &Secp256k1::new()).expect("signed");
+    let done = rpc(
+        &w,
+        "finalize",
+        json!({ "plan": plan["plan"], "transaction": 0, "psbt": base64, "answers": [signed.to_string()] }),
+    )
+    .expect("finalize");
+    native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect("sent");
+    let after_facts = read_facts(&w, &f.url, &descriptors, false).expect("facts after");
+    let after = scan(&w, &descriptors, after_facts["facts"].as_str().expect("facts"));
+    let a = rpc(&w, "after", json!({ "plan": plan["plan"], "before": report, "after": after, "min_confirmations": 1 }))
+        .expect("after");
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(a["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .any(|c| c["name"] == "a kept output did not move and kept its level" && c["ok"] == true));
+}
+
+#[test]
+fn breaking_no_estimate_is_asked_before_a_reading_and_a_plan_with_only_not_known_outputs_kept_is_refused() {
+    let (_app, w) = window();
+    let f = fake();
+    *f.fees.lock().expect("fees") = ESTIMATES.to_string();
+    let e = native(&w, "fees", json!({})).expect_err("no server read yet");
+    assert_eq!(e["kind"], "usage");
+    assert!(f.log.lock().expect("log").is_empty(), "no server asked");
+    // A wallet whose only coins are Not known: kept, nothing to move.
+    let unknown = script(&wpkh(), 0);
+    {
+        let mut c = f.chain.lock().expect("chain");
+        c.blocks = vec![vec![], vec![coinbase(4, vec![(unknown, 30_000)])]];
+    }
+    let (_, _, plan) = plan_now(&w, &f, json!({ "keep_undetermined": true }));
+    let e = plan.expect_err("nothing to move");
+    assert!(e["message"].as_str().expect("message").contains("nothing to move"), "{e}");
+    let (_, _, plan) = plan_now(&w, &f, json!({ "keep_undetermined": "yes" }));
+    assert_eq!(plan.expect_err("not a flag")["code"], -32602);
+}
+
+#[test]
+fn breaking_a_key_or_an_address_of_another_network_and_an_ethereum_address_name_what_to_choose() {
+    let tpub = Xpub::from_priv(&Secp256k1::new(), &xpriv(WALLET)).to_string();
+    let xpub = Xpub::from_priv(&Secp256k1::new(), &Xpriv::new_master(NetworkKind::Main, &[WALLET; 32]).expect("m"))
+        .to_string();
+    let bcrt = bitcoin::Address::from_script(&script(&wpkh(), 0), Network::Regtest).expect("address").to_string();
+    let bc = bitcoin::Address::from_script(&script(&wpkh(), 0), Network::Bitcoin).expect("address").to_string();
+    for (network, text, said) in [
+        (
+            "bitcoin",
+            tpub.clone(),
+            "This key is for a test network (tpub): choose Testnet4, Testnet3, Signet or Regtest above.",
+        ),
+        ("bitcoin", format!("wpkh({tpub}/0/*)"), "This key is for a test network (tpub)"),
+        (
+            "testnet4",
+            xpub.clone(),
+            "This key is for Bitcoin, the real network (xpub): choose Bitcoin above, or give a key of Testnet4.",
+        ),
+        ("bitcoin", bcrt.clone(), "is for Regtest: choose Regtest above, or give an address of Bitcoin."),
+        (
+            "regtest",
+            bc.clone(),
+            "is for Bitcoin, the real network: choose Bitcoin above, or give an address of Regtest.",
+        ),
+        (
+            "bitcoin",
+            "0x52908400098527886E0F7030069857D2E4169EE7".to_string(),
+            "an address of another network (Ethereum/EVM)",
+        ),
+        ("bitcoin", String::new(), "Paste your wallet's public data, or open a file, first."),
+    ] {
+        let e = wallet(&json!({ "network": network, "text": text, "files": [] })).expect_err("refused");
+        assert_eq!(e["kind"], "input", "{e}");
+        assert!(e["message"].as_str().expect("message").contains(said), "{network} {text}: {e}");
+    }
+    // In a file too: an address list of another network names the network.
+    let e = wallet(
+        &json!({ "network": "bitcoin", "text": "", "files": [{ "name": "a.txt", "text": format!("{bcrt}\n") }] }),
+    )
+    .expect_err("refused");
+    assert!(e["message"].as_str().expect("m").contains("is for Regtest"), "{e}");
+}
+
+#[test]
+fn breaking_a_server_s_429_or_503_is_busy_and_a_500_stays_a_refusal_with_its_words() {
+    assert_eq!(busy_answer("GET /block-height/0: HTTP 503: busy"), Some((503, "busy".to_string())));
+    assert_eq!(
+        busy_answer("GET /scripthash/ab/txs/chain: HTTP 429: Too Many Requests"),
+        Some((429, "Too Many Requests".to_string()))
+    );
+    assert_eq!(busy_answer("GET /x: HTTP 502:"), Some((502, String::new())));
+    for answered in [
+        "GET /blocks/tip/hash: HTTP 500: the index is rebuilding",
+        "GET /tx/ab/raw: HTTP 404: no",
+        "connect 127.0.0.1:1: refused",
+    ] {
+        assert_eq!(busy_answer(answered), None, "{answered}");
+    }
+    let b = busy("mempool.space", 429, "Too Many Requests", "GET /x: HTTP 429: Too Many Requests");
+    assert_eq!(b["kind"], "busy");
+    assert_eq!(
+        b["message"],
+        "mempool.space answered with an error (429: Too Many Requests): it is busy, or limits how much one computer asks. Try again in a minute, or choose another server."
+    );
+    assert_eq!(b["detail"], "GET /x: HTTP 429: Too Many Requests");
+}
+
+#[test]
+fn neutral_a_server_without_estimates_gives_none_and_reading_them_changes_nothing_of_the_facts() {
+    let (_app, w) = window();
+    let f = fake();
+    let descriptors = wallet_of(&w);
+    let before = read_facts(&w, &f.url, &descriptors, false).expect("facts");
+    let e = native(&w, "fees", json!({})).expect("fees");
+    assert_eq!((e["fast"].clone(), e["normal"].clone(), e["slow"].clone()), (Value::Null, Value::Null, Value::Null));
+    let again = read_facts(&w, &f.url, &descriptors, false).expect("facts");
+    assert_eq!(before["facts"], again["facts"]);
+    assert_eq!(
+        f.log.lock().expect("log").iter().filter(|l| l.ends_with("/fee-estimates")).count(),
+        1,
+        "asked once, when asked"
+    );
+}
+
+#[test]
+fn neutral_without_keep_undetermined_the_plan_moves_what_it_moved_and_with_it_a_wallet_without_not_known_gets_the_same_plan(
+) {
+    let (_app, w) = window();
+    let f = fake();
+    let (_, _, plain) = plan_now(&w, &f, json!({}));
+    let (_, _, keeping) = plan_now(&w, &f, json!({ "keep_undetermined": true }));
+    let (_, _, not_keeping) = plan_now(&w, &f, json!({ "keep_undetermined": false }));
+    let plain = plain.expect("plan");
+    assert_eq!(plain["plan"], keeping.expect("plan")["plan"], "no Not known output: the same plan, to the byte");
+    assert_eq!(plain["plan"], not_keeping.expect("plan")["plan"]);
+    // A Not known output, without the flag: moved, as the command line moves it.
+    f.chain.lock().expect("chain").blocks.push(vec![coinbase(3, vec![(script(&wpkh(), 0), 30_000)])]);
+    let (_, _, moved) = plan_now(&w, &f, json!({}));
+    let p: Value = serde_json::from_str(moved.expect("plan")["plan"].as_str().expect("plan")).expect("JSON");
+    assert_eq!(p["transactions"][0]["inputs"].as_array().expect("i").len(), 2);
+    assert_eq!(p["kept"], json!([]));
+}
+
+#[test]
+fn inverse_the_estimates_follow_the_server_the_facts_came_from() {
+    let (_app, w) = window();
+    let (a, b) = (fake(), fake());
+    *a.fees.lock().expect("fees") = r#"{"1": 40, "6": 20, "144": 8}"#.to_string();
+    *b.fees.lock().expect("fees") = ESTIMATES.to_string();
+    let descriptors = wallet_of(&w);
+    read_facts(&w, &a.url, &descriptors, false).expect("facts from a");
+    assert_eq!(native(&w, "fees", json!({})).expect("fees")["normal"]["sat_vb"], 20.0);
+    read_facts(&w, &b.url, &descriptors, false).expect("facts from b");
+    assert_eq!(native(&w, "fees", json!({})).expect("fees")["normal"]["sat_vb"], 5.2);
+    assert_eq!(
+        a.log.lock().expect("log").iter().filter(|l| l.ends_with("/fee-estimates")).count(),
+        1,
+        "a asked once, before b"
+    );
+}
+
+#[test]
+fn inverse_a_key_of_the_network_chosen_is_read_and_the_same_key_on_another_network_is_named() {
+    let tpub = Xpub::from_priv(&Secp256k1::new(), &xpriv(WALLET)).to_string();
+    let read =
+        wallet(&json!({ "network": "testnet4", "text": format!("wpkh({tpub}/0/*)"), "files": [] })).expect("read");
+    assert_eq!(read["descriptors"].as_array().expect("d").len(), 1);
+    let e = wallet(&json!({ "network": "bitcoin", "text": format!("wpkh({tpub}/0/*)"), "files": [] }))
+        .expect_err("refused");
+    assert!(e["message"].as_str().expect("m").starts_with("This key is for a test network (tpub)"), "{e}");
+    assert_eq!(other_network(&format!("wpkh({tpub}/0/*)"), Network::Testnet4), None);
+}
+
+#[test]
+fn derived_the_estimate_for_a_target_is_the_server_s_for_the_largest_target_not_above_it_and_the_kept_outputs_keep_the_report_s_order(
+) {
+    let e = [(1, 12.5), (2, 10.0), (5, 6.0), (144, 1.1)];
+    assert_eq!(estimate_for(&e, 1), Some((1, 12.5)));
+    assert_eq!(estimate_for(&e, 6), Some((5, 6.0)), "no 6: the 5");
+    assert_eq!(estimate_for(&e, 144), Some((144, 1.1)));
+    assert_eq!(estimate_for(&[(3, 9.0)], 1), Some((3, 9.0)), "no target as near: the nearest above");
+    assert_eq!(estimate_for(&[], 6), None);
+    assert_eq!(FEE_TARGETS, [("fast", 1), ("normal", 6), ("slow", 144)]);
+    // Two Not known outputs kept: in the report's order, each with its reason, the digest holding.
+    let (_app, w) = window();
+    let f = fake();
+    let (u0, u3) = (script(&wpkh(), 0), script(&wpkh(), 3));
+    f.chain.lock().expect("chain").blocks.push(vec![coinbase(5, vec![(u3.clone(), 7_000_000), (u0.clone(), 30_000)])]);
+    let (_, report, plan) = plan_now(&w, &f, json!({ "keep_undetermined": true }));
+    let plan = plan.expect("plan");
+    let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
+    let r: Value = serde_json::from_str(&report).expect("report");
+    let order: Vec<&str> = r["outputs"]
+        .as_array()
+        .expect("o")
+        .iter()
+        .filter(|o| o["level"] == "UNDETERMINED")
+        .map(|o| o["outpoint"].as_str().expect("op"))
+        .collect();
+    let kept: Vec<&str> =
+        p["kept"].as_array().expect("k").iter().map(|k| k["outpoint"].as_str().expect("op")).collect();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(kept, order);
+    assert!(p["kept"].as_array().expect("k").iter().all(|k| k["reason"] == "undetermined"));
+    for s in [&u0, &u3] {
+        assert!(kept.contains(&outpoint_on(&report, s).as_str()));
+    }
+    // The next step reads the plan back: its digest holds.
+    let psbt =
+        rpc(&w, "psbt", json!({ "plan": plan["plan"], "signer": "bitcoin-core" })).expect("the plan is read back");
+    assert_eq!(psbt["psbts"][0]["inputs"], 1, "the Taproot output alone");
 }

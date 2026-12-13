@@ -7,15 +7,15 @@
 // corrections, each named in its case.
 //
 //   PASSING   the window takes the previous transactions from the facts it read: no node, no file;
-//   BREAKING  RED: the fee rate is a constant (4 sat/vB on Bitcoin), never the server's estimates;
-//             RED: the Plan step does not say that one transaction links every address it spends;
-//             RED: nothing offers to raise the fee of a sent transaction that waits;
-//             the gap limit can be raised (fixed: the Chain data step sets it);
+//   BREAKING  the fee rate comes from the server's estimates, a constant only without them (fixed,
+//             lot fix-window: I1); the Plan step says that one transaction links every address it
+//             spends (fixed: I3); "Raise the fee" for a sent transaction that waits, and the guide
+//             says how (fixed: I2); the gap limit can be raised (fixed: the Chain data step sets it);
 //             from a plain xpub, the destination proposed is the type the coins are on (fixed);
 //             RED: installing the window asks the person to bypass Gatekeeper or SmartScreen;
 //   NEUTRAL   the window still asks nothing of a public server before the person agrees;
-//   INVERSE   RED (an improvement): the window calls a migration complete after one confirmation,
-//             the command line after six;
+//   INVERSE   the window calls a migration complete after six confirmations, as the command line
+//             does (fixed: A4);
 //   DERIVED   the window's default signer is Coldcard Q, whose answer for a single-key wallet is the
 //             finalized transaction, a form the kit refused on main (64b0213) and now reads
 //             (crates/bmk-ops/tests/audit_gaps_answers.rs).
@@ -49,42 +49,43 @@ test('PASSING: the window takes the previous transactions of the PSBT from the f
     assert.match(body('signPage'), /transactions \?\? \[\]\)\.length\)/);
 });
 
-// RED. Correction proposed: after the facts, the window reads the fee estimates of the same server
-// (Esplora GET /fee-estimates, Electrum blockchain.estimatefee), after the same consent, and proposes
-// the rate for about six blocks, with the 1-block and 144-block ones beside it; a rate below the
-// 144-block estimate or above twice the 1-block one asks a confirmation. Vectors: unchanged.
+// Fixed (I1). After the facts, the window reads the fee estimates of the same server (Esplora GET
+// /fee-estimates, Electrum blockchain.estimatefee: the native command fees, which asks only the
+// server already read from), and proposes the rate for about six blocks, with Slow (144 blocks) and
+// Fast (1 block) beside it; a rate below the slow estimate or above twice the fast one is warned of.
+// A constant stays only for facts without a server. Vectors: unchanged.
 test('BREAKING: the window proposes the fee rate from the server\'s estimates, not a constant', () => {
     const constant = /fee_rate:\s*p\.network === 'bitcoin' \? '\d+'/.test(body('form'));
     const estimates = /fee-estimates|estimatefee/.test(JS + NATIVE);
     assert.ok(
         !constant && estimates,
-        'RED: the rate proposed is 4 sat/vB on Bitcoin whatever the mempool: too low it waits for days, too high it pays several times the fee; the server\'s /fee-estimates is never read',
+        'the rate proposed is a constant whatever the mempool: too low it waits for days, too high it pays several times the fee; the server\'s /fee-estimates is never read',
     );
 });
 
-// RED. Correction proposed: the Plan step says, when a transaction spends several addresses and
-// "one transaction per label" is off: "This transaction spends N addresses together: it tells the
-// chain they belong to one wallet. To keep groups apart, use one transaction per BIP 329 label."
-// (the site's own words: "Moving several addresses in one transaction tells the chain they belong
-// together"). Vectors: unchanged.
+// Fixed (I3, the window's side; bmk plan's is another lot's). The Plan step says, when a transaction
+// spends several addresses: "This transaction spends N addresses together", with the site's own words
+// ("Moving several addresses in one transaction tells the chain they belong together") and the way to
+// keep groups apart, one transaction per BIP 329 label. Vectors: unchanged.
 test('BREAKING: the Plan step says that one transaction links every address it spends', () => {
     const plan = body('planPage');
     assert.match(
         plan,
         /tells the chain|belong together|links? (these|the|every|all) addresses|linked on the chain/i,
-        'RED: read through a server, every output is UNDETERMINED and moves, so one transaction joins every address of the wallet on the chain; the window warns only of BIP 329 labels',
+        'one transaction joins every address it spends on the chain; the window must say so, not only of BIP 329 labels',
     );
 });
 
-// RED. Correction proposed: on the Finalize and After steps, a sent transaction not confirmed yet
-// offers "Raise the fee": back to the Plan step with the same facts and the next rate (the plan made
-// again spends the same outputs to the same addresses and replaces the first, as the Rust case
+// Fixed (I2). On the Finalize and After steps, a sent transaction not confirmed yet offers "Raise the
+// fee": back to the Plan step with the same facts and a higher rate (the plan made again spends the
+// same outputs to the same addresses and replaces the first, as the Rust case
 // passing_a_plan_made_again_at_a_higher_rate_while_the_first_waits_replaces_it shows), and the guide
-// says so. Vectors: unchanged.
+// says so; the check after is complete with the first transaction if it confirms first. Vectors:
+// unchanged.
 test('BREAKING: the window offers to raise the fee of a sent transaction that waits, and the guide says how', () => {
     const offered = /raise the fee|higher fee|bump|speed (it )?up/i.test(body('finalizePage') + body('afterPage'));
     const said = /raise the fee|higher fee|fee bump|replace-by-fee|RBF|speed (it )?up/i.test(GUIDE);
-    assert.ok(offered && said, `RED: offered in the window: ${offered}; said in the guide: ${said}. "Not complete yet" is all a person waiting for days reads`);
+    assert.ok(offered && said, `offered in the window: ${offered}; said in the guide: ${said}. "Not complete yet" must not be all a person waiting for days reads`);
 });
 
 // Fixed (B1): the facts and the scan read every chain as far as the plan needs (bmk-scan
@@ -137,13 +138,16 @@ test('NEUTRAL: the window still asks nothing of a public server before the perso
     assert.match(NATIVE, /Reach::AllowRemote } else \{ Reach::LocalOnly \}/);
 });
 
-// RED (an improvement). Correction proposed: the window's default is the command line's, 6, and the
-// After step says "confirmed, N of 6" until then. Vectors: unchanged.
+// Fixed (A4). The window's default is the command line's, 6, the safer of the two: for a while a block
+// can be replaced by another, so "complete" after one confirmation could be undone. The After step
+// says "N of 6" until then. Vectors: unchanged.
 test('INVERSE: the window calls a migration complete after as many confirmations as the command line asks', () => {
-    const windowDefault = Number(/minConf: '(\d+)'/.exec(JS)[1]);
+    // The window's default is its constant CONFIRMATIONS, which the After step starts from.
+    assert.match(JS, /minConf: String\(CONFIRMATIONS\)/);
+    const windowDefault = Number(/export const CONFIRMATIONS = (\d+);/.exec(JS)[1]);
     const cli = Number(/min-confirmations[^\n]*default_value_t = (\d+)/.exec(read('crates/bmk-cli/src/migrate.rs'))[1]);
     assert.equal(cli, 6);
-    assert.equal(windowDefault, cli, `RED: the window says "The migration is complete" after ${windowDefault} confirmation, the command line after ${cli}`);
+    assert.equal(windowDefault, cli, `the window says "The migration is complete" after ${windowDefault} confirmation(s), the command line after ${cli}`);
 });
 
 test('DERIVED: the window\'s default signer is Coldcard Q, which gives back a finalized transaction for a single-key wallet', () => {

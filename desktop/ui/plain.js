@@ -1,0 +1,164 @@
+// Plain words for what the kit says, in the window: the levels named as the site names them, each
+// refusal with what to do in this window, the checks after the move as sentences. The kit's own
+// words are never lost: a refusal keeps them, with its code, for the details. Nothing here draws or
+// calls anything: app.js and personal.js show what these functions return.
+
+/** The four levels of BIP 362, as the site names them (web/i18n/en.json, levels): code, name, tone, meaning. Never "safe". */
+export const LEVELS = [
+  ['EXPOSED_AT_REST', 'Key already visible', 'bad', 'Its public key is on the chain now: move these coins.'],
+  ['UNDETERMINED', 'Not known', 'warn', 'What was read does not show the key: a server sees only part of the history.'],
+  ['EXPOSED_ON_SPEND', 'Visible when spent', 'good', 'No exposure found on chain: its key will show when it is spent.'],
+  ['NOT_EXPOSED', 'Not exposed', '', 'Reserved: no Bitcoin address gets it today.'],
+];
+
+/** What each action of the report asks, in a person's words. */
+export const ACTIONS = { MIGRATE: 'Move it', SWEEP_WHEN_SPENDING: 'Leave it; when you spend from it, spend all of it', NONE: 'Nothing to do' };
+
+/** The name of a level for its code; the code itself when the window does not know it. */
+export const levelName = (code) => LEVELS.find(([k]) => k === code)?.[1] ?? code;
+export const levelTone = (code) => LEVELS.find(([k]) => k === code)?.[2] ?? '';
+
+/** A text with every level code it names replaced by the level's name. */
+export function namedLevels(text) {
+  return String(text ?? '').replace(/\b(EXPOSED_AT_REST|EXPOSED_ON_SPEND|UNDETERMINED|NOT_EXPOSED)\b/g, (code) => levelName(code));
+}
+
+const n = (x) => Number(x).toLocaleString('en-US');
+const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+const shortId = (s) => (s && s.length > 21 ? `${s.slice(0, 10)}…${s.slice(-10)}` : s ?? '');
+
+/**
+ * The notes of a report, as a person reads them: what a server's partial history means for the
+ * levels, and what the server received. A note the window does not know keeps the kit's words, its
+ * level codes named.
+ */
+export function reportNote(note, server = 'the server') {
+  if (/^history is partial:/.test(note)) {
+    return `Read through ${server}, which sees only part of the history: an address whose key was never seen reads Not known, not Visible when spent.`;
+  }
+  const remote = /^the facts come from a server on another machine \(([^,]+), ([^)]+)\): it received (\d+) script/.exec(note);
+  if (remote) return `${server} received the ${n(remote[3])} addresses of this wallet, and the other forms of their keys, and can link them.`;
+  const outside = /^(\d+) unspent output\(s\) of the facts belong to none of the scanned scripts/.exec(note);
+  if (outside) return `${n(outside[1])} unspent ${Number(outside[1]) === 1 ? 'output' : 'outputs'} of what was read belong to no address of this wallet, and are not shown.`;
+  return cap(namedLevels(note).replace(/\boutput\(s\)/g, 'outputs').replace(/\bscript\(s\)/g, 'addresses').replace(/\bhash-committed\b/g, 'hash-based'));
+}
+
+/** A check after the move, as a sentence that starts with a capital, its levels named. */
+export function afterCheck(c) {
+  const names = {
+    'the second report was read at a later tip': 'The chain was read again, at a later block',
+    'a spent output is gone': 'An old output is spent',
+    'a planned output arrived, script and amount, confirmed enough': 'The coins arrived at the new address, the planned amount, confirmed enough',
+    'a kept output did not move and kept its level': 'A kept output stayed where it was, at the same level',
+  };
+  let detail = namedLevels(c.detail ?? '');
+  const tips = /^(\d+) then (\d+)$/.exec(detail);
+  if (tips) detail = `Block ${n(tips[1])}, then block ${n(tips[2])}`;
+  const arrived = /^(\S+): (\d+) sats, (\d+) confirmation\(s\), (\d+) asked$/.exec(detail);
+  if (arrived) detail = `${shortId(arrived[1].split(':')[0])}:${arrived[1].split(':')[1] ?? ''}: ${n(arrived[2])} sats, ${n(arrived[3])} of ${n(arrived[4])} confirmations`;
+  return { ...c, name: names[c.name] ?? cap(namedLevels(c.name)), detail };
+}
+
+/**
+ * A refusal of the kit, in plain words: `{ title, message }` say what happened and what to do in this
+ * window; `detail` keeps the kit's own words and code. `where` is the way through the window
+ * ('personal' or 'custody'); `params` are the call's, to tell the window's own files apart.
+ */
+export function plainRefusal(method, e, params = {}, where = 'personal') {
+  const said = String(e?.message ?? e ?? '');
+  // The kit's words for the details, its options named as the window passed them (the API's
+  // parameters): the window never shows an option of the command line.
+  const asSent = said.replace(/--([a-z]+(?:-[a-z]+)*)/g, (_, o) => o.replace(/-/g, '_'));
+  const detail = [asSent, e?.code ? `(code ${e.code})` : null, e?.detail].filter(Boolean).join(' ');
+  const out = (title, message) => ({ ...e, title, message, detail, plain: true });
+  let m;
+  // The plan.
+  if ((m = /transaction (\d+): a fee of (\d+) sats is above the cap of (\d+) sats/.exec(said))) {
+    return out('No plan', `Transaction ${Number(m[1]) + 1} of the plan would pay ${n(m[2])} sats of fee, more than your most of ${n(m[3])} sats: lower the fee rate, or raise the most fee for one transaction.`);
+  }
+  if ((m = /fee.rate must be at least ([\d.]+) sat\/vB/.exec(said)) || /^fee_rate is required/.test(said)) {
+    return out('No plan', `Give a fee rate of at least ${m?.[1] ?? '0.1'} sat/vB.`);
+  }
+  if (/fee.rate must be a/.test(said)) return out('No plan', 'Give the fee rate as a number of sat/vB: a whole number or a decimal of at most three places, such as 2 or 1.5.');
+  if (/fee.rate is too large/.test(said)) return out('No plan', 'This fee rate is too large: give the rate in sat/vB, such as 2 or 1.5.');
+  if (/^max_fee (is required|must be)/.test(said)) return out('No plan', 'Give the most fee for one transaction as a whole number of sats, such as 20000.');
+  if ((m = /transaction (\d+): an output of (\d+) sats after the fee is below the dust threshold/.exec(said))) {
+    return out('No plan', `After the fee, transaction ${Number(m[1]) + 1} would leave an output of ${n(m[2])} sats, too small to be relayed: lower the fee rate.`);
+  }
+  if ((m = /transaction (\d+): a fee of (\d+) sats is more than its outputs can pay/.exec(said))) {
+    return out('No plan', `Transaction ${Number(m[1]) + 1} would pay ${n(m[2])} sats of fee, more than its coins can pay: lower the fee rate.`);
+  }
+  if (/nothing to move: no output is exposed at rest or undetermined/.test(said)) {
+    return out('Nothing to move', params.keep_undetermined
+      ? 'No output of this wallet has its key visible on chain. To move the Not known ones anyway, tick Also move the Not known outputs.'
+      : 'No output of this wallet has its key visible on chain, and the small ones stay unless you tick Move outputs of 10,000 sats or less too.');
+  }
+  if (/the server was asked about the destination's first \d+ addresses only/.test(said)) {
+    return out('No plan', 'The new addresses go past those the server was asked about: raise the gap limit on step 2 (Chain data), read the chain again, then make the plan.');
+  }
+  if (/^partial history refused:/.test(said)) {
+    return out('No plan', 'These facts were read without the other forms of the wallet\'s keys, so the new address cannot be checked: read the chain in step 2 with Public server or My own server instead.');
+  }
+  // The transaction for the signer.
+  if ((m = /transaction (\d+), input (\d+): its full previous transaction ([0-9a-f]{64}) is needed/.exec(said))) {
+    return out('Not prepared', `Open the previous transactions (the card above): input ${Number(m[2]) + 1} of transaction ${Number(m[1]) + 1} needs its transaction ${shortId(m[3])}.`);
+  }
+  // The signer's answer.
+  if ((m = /answer (\d+) is not the plan's transaction/.exec(said))) {
+    return out('Not finalized', where === 'custody'
+      ? `Answer ${Number(m[1]) + 1} is for another transaction: remove it (the cross beside it), give the signer this plan's transaction, and add what it gives back.`
+      : 'This answer is for another transaction. Remove it in step 5, show your signer the code of this plan, and add what it gives back.');
+  }
+  if (/finalized by miniscript, every input checked by its interpreter/.test(said)) {
+    const unsigned = (params.answers ?? []).some((a) => String(a).trim() === String(params.psbt ?? '').trim());
+    return out('Not finalized', unsigned
+      ? 'This answer carries no signature: it is the unsigned transaction itself. Sign it on your signer, then add what the signer gives back.'
+      : 'This answer carries no signature, or not every one it needs: the signer did not sign, or a cosigner is missing. Sign it on your signer, then add what the signer gives back.');
+  }
+  if (/^not finalized: refused:/.test(said)) {
+    return out('Not finalized', `The answer does not hold to the plan, so no transaction is shown: ${said.replace(/^not finalized: refused: /, '')}.`);
+  }
+  // The custodian's policy.
+  if (method === 'custody_policy' || method === 'log_verify') {
+    let format = null;
+    try {
+      format = JSON.parse(params.policy ?? '')?.format ?? null;
+    } catch {
+      format = null;
+    }
+    if (format === 'migration-plan/1') return out('Not a policy', 'This file is a plan, not a policy: open the policy file (custody-policy/1) here, and the plan in step 2.');
+    if (format && format !== 'custody-policy/1') return out('Not a policy', `This file is ${format}, not a policy: open the policy file (custody-policy/1) here.`);
+  }
+  // The window's own refusals already speak plainly; any other keeps the kit's words, named.
+  if (e?.kind) return { ...e, title: null, detail: e.detail ?? null };
+  return out('Not done', cap(namedLevels(asSent)));
+}
+
+/**
+ * A sentence of the plan's `warnings` (what the kit says before signing, kept out of the plan's file),
+ * as `[title, text]` in a person's words; null for those the window says otherwise: the plan's own
+ * warnings (its file's `warnings`, read by planWarning) and the link one transaction makes between the
+ * addresses it spends (the window's own banner, from the plan). One the window does not know keeps the
+ * kit's words.
+ */
+export function planNote(w) {
+  const said = String(w ?? '');
+  let m;
+  if ((m = /^transaction (\d+) spends (.+?), which ([0-9a-f]{64}), a transaction waiting in the mempool, already spends/.exec(said))) {
+    return ['A transaction waiting already spends this', `Transaction ${Number(m[1]) + 1} of the plan spends ${m[2]}, which a transaction waiting in the mempool (${shortId(m[3])}) already spends, as the server said when the chain was read. If it is a payment you made, this plan would replace it at a higher fee and the payment would not happen: wait until it confirms, then read the chain again. If it is this migration's own transaction, still waiting, this plan replaces it, as Raise the fee does.`];
+  }
+  if (/^transaction \d+ spends \d+ addresses: /.test(said)) return null;
+  if (/^transaction \d+ links the clusters |^transactions \d+ to \d+: one transaction for these outputs would weigh|^transaction \d+: the fee is large enough that the first sat/.test(said)) return null;
+  return ['Read before signing', cap(namedLevels(said.replace(/--([a-z]+(?:-[a-z]+)*)/g, (_, o) => o.replace(/-/g, '_'))))];
+}
+
+/** A detail of the custodian's checks with its Unix times as UTC dates, its amounts grouped, its plurals right. */
+export function custodyDetail(text) {
+  return String(text ?? '')
+    .replace(/Unix time (\d{9,11})/g, (_, t) => `${new Date(Number(t) * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC`)
+    .replace(/\b(\d{4,})( sats\b)/g, (_, v, s) => `${n(v)}${s}`)
+    .replace(/\bat most (\d{4,})\b/g, (_, v) => `at most ${n(v)}`)
+    .replace(/\btransaction (\d+):/g, (_, t) => `transaction ${Number(t) + 1}:`)
+    .replace(/\b1 transactions\b/g, '1 transaction')
+    .replace(/\b1 outputs\b/g, '1 output');
+}

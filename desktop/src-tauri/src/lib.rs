@@ -8,9 +8,10 @@
 //! - `choose_log`: the custodian opens an existing audit log or names a new one.
 //! - `save_text`, `save_bytes`: what the kit wrote (a plan, a PSBT, a transaction, an export, a
 //!   report's PDF) saved where the person says.
-//! - `wallet`, `facts`, `addresses`, `report_pdf`, `broadcast`: a person's migration
-//!   ([`personal`]): the wallet read, its chain facts read from the server the person chose, and
-//!   the finalized transaction sent through that server once the person confirms it.
+//! - `wallet`, `facts`, `fees`, `addresses`, `report_pdf`, `broadcast`: a person's migration
+//!   ([`personal`]): the wallet read, its chain facts and that server's fee estimates read from the
+//!   server the person chose, and the finalized transaction sent through that server once the
+//!   person confirms it.
 //!
 //! The window holds no key: approvals are signed with `bmk-custody`, transactions on the signers.
 //! It connects to one server only, the one the person chose for the facts of their wallet (a public
@@ -33,8 +34,8 @@ pub mod personal;
 pub use personal::Personal;
 
 /// The commands the page may call: `desktop/ui/app.js` calls these and no other.
-pub const COMMANDS: [&str; 9] =
-    ["rpc", "choose_log", "save_text", "save_bytes", "wallet", "facts", "addresses", "report_pdf", "broadcast"];
+pub const COMMANDS: [&str; 10] =
+    ["rpc", "choose_log", "save_text", "save_bytes", "wallet", "facts", "fees", "addresses", "report_pdf", "broadcast"];
 
 /// What the window keeps between calls: the audit log chosen, if any.
 #[derive(Default)]
@@ -123,6 +124,13 @@ fn facts(params: Value, kept: State<'_, Personal>) -> Result<Value, Value> {
     personal::facts(&kept, &params)
 }
 
+/// The fee estimates of the server the facts were read from (`params` takes nothing).
+#[tauri::command(async)]
+fn fees(params: Value, kept: State<'_, Personal>) -> Result<Value, Value> {
+    let _ = params;
+    personal::fees(&kept)
+}
+
 #[tauri::command(async)]
 fn addresses(params: Value) -> Result<Value, Value> {
     personal::addresses(&params)
@@ -143,7 +151,7 @@ fn broadcast(params: Value, kept: State<'_, Personal>) -> Result<Value, Value> {
 pub fn setup<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.plugin(tauri_plugin_dialog::init()).manage(Custody::default()).manage(Personal::default()).invoke_handler(
         tauri::generate_handler![
-            rpc, choose_log, save_text, save_bytes, wallet, facts, addresses, report_pdf, broadcast
+            rpc, choose_log, save_text, save_bytes, wallet, facts, fees, addresses, report_pdf, broadcast
         ],
     )
 }

@@ -286,3 +286,20 @@ input:focus, textarea:focus { border-color: var(--orange); }
 .file.bad .ico { color: var(--bad); background: var(--bad-bg); }
 .file.bad { border-color: var(--bad-line); }
 .file .actions { margin-top: 0; }
+
+/* A fold a person opens when they need it: where a wallet shows its public data. */
+details.fold > summary { cursor: pointer; color: var(--orange); font-weight: 600; font-size: 13px; }
+.banner details.fold > summary { color: var(--dim); font-weight: 400; font-size: 12.5px; }
+.card details.fold { margin-top: 10px; }
+.ways { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+.ways li { margin: 4px 0; }
+.ways b { color: var(--ink); }
+/* The level's code, small, beside the site's name: the report file and the command line write it. */
+.code-sm { margin-left: auto; font-family: var(--mono); font-size: 10.5px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
+.metric.lv-bad .k { color: var(--bad); }
+.metric.lv-warn .k { color: var(--warn); }
+.metric.lv-good .k { color: var(--good); }
+.signers .group-label { align-self: center; margin-left: 6px; }
+/* What the signer must show, beside its code: compared before it signs. */
+.must-show { background: var(--night); border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 12px; }
+.must-show .checks li { padding: 4px 0; }

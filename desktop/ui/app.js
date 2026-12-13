@@ -7,7 +7,8 @@
 // which passes them to a bmk-api and to the window's own commands. The window holds no key.
 
 import { ICONS } from './icons.js';
-import { PERSONAL_PAGES, PERSONAL_STEPS, p as personal, personalDone, personalFrame, personalPills } from './personal.js';
+import { PERSONAL_PAGES, PERSONAL_STEPS, keptReason, p as personal, personalDone, personalFrame, personalPills } from './personal.js';
+import { afterCheck, custodyDetail, levelName, plainRefusal } from './plain.js';
 import qrcode from './vendor/qrcode-generator-2.0.4.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -59,7 +60,7 @@ export const state = {
 
 // ---- The kit ------------------------------------------------------------------------------------
 
-export async function rpc(method, params = {}) {
+async function kit(method, params) {
   const tauri = globalThis.__TAURI__?.core?.invoke;
   if (tauri) return tauri('rpc', { method, params });
   const r = await fetch('/rpc', {
@@ -70,6 +71,15 @@ export async function rpc(method, params = {}) {
   const v = await r.json();
   if (v.error) throw v.error;
   return v.result;
+}
+
+/** A call of the kit's API; a refusal comes back in plain words, what to do in this window first, the kit's own words and code kept for the details (plain.js). */
+export async function rpc(method, params = {}) {
+  try {
+    return await kit(method, params);
+  } catch (e) {
+    throw plainRefusal(method, e?.message ? e : { message: String(e) }, params, state.mode === 'custody' ? 'custody' : 'personal');
+  }
 }
 
 /** Saves what the kit wrote: through the save dialog in the desktop window, as a download in a browser. */
@@ -279,10 +289,10 @@ function startPage() {
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Move your bitcoin away from addresses whose key is visible'), h('p', { class: 'lede' }, 'The window holds no key: your signer signs, and the window checks what it signed against the plan.'))),
     h('div', { class: 'grid two' },
       choice('personal', 'key-round', 'Migrate a wallet', 'For a person: your wallet\'s public descriptors, a public server to read the chain, your own signer.',
-        ['Reads the chain through mempool.space, with nothing to install', 'Says which coins have their key visible, by BIP 362', 'Plans the move to a new address of your wallet, signs on your signer, sends'],
+        ['Reads the chain through mempool.space, with nothing to install', 'Says which coins have their key visible, following BIP 362, a Bitcoin proposal', 'Plans the move to a new address of your wallet, signs on your signer, sends'],
         'Migrate a wallet'),
       choice('custody', 'shield-check', 'Custodian mode', 'For a custodian: a signed policy, approvals by a quorum, and an audit log of every step.',
-        ['Holds every plan to the policy\'s limits', 'Writes nothing without the approvals', 'Exports the batch, tied to the log\'s head'],
+        ['Holds every plan to the policy\'s limits', 'Writes nothing without the approvals', 'Exports the batch for reporting, tied to the audit log'],
         'Custodian mode')),
   ];
 }
@@ -326,19 +336,28 @@ export function errorBanner(other) {
     return banner('info', n);
   }
   if (!state.error) return null;
-  if (state.error.kind === 'unreachable') {
-    return h('div', { class: 'banner warn', role: 'status', 'data-error': 'unreachable' },
+  if (state.error.kind === 'unreachable' || state.error.kind === 'busy') {
+    return h('div', { class: 'banner warn', role: 'status', 'data-error': state.error.kind },
       h('span', { class: 'ico' }, icon('refresh-cw', 20)),
       h('div', { class: 'grow' },
-        h('b', {}, 'No answer from the server'),
+        h('b', {}, state.error.kind === 'busy' ? 'The server is busy' : 'No answer from the server'),
         h('p', {}, state.error.message),
         state.error.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, state.error.detail)) : null,
         h('div', { class: 'actions' },
           state.retry ? h('button', { class: 'btn', 'data-action': 'retry', onclick: () => run(state.retry) }, icon('refresh-cw', 16), 'Try again') : null,
           other ? h('button', { class: 'btn', 'data-action': 'other-server', onclick: () => { state.error = null; other(); render(); } }, icon('link', 16), 'Choose another server') : null)));
   }
-  const code = state.error.code ? ` (${state.error.code})` : '';
-  return banner('bad', `Refused${code}`, state.error.message);
+  // A refusal: what to do first, in plain words; the kit's own words and code folded under Details.
+  const e = state.error;
+  const titles = { secret: 'Not read', input: 'Not read', remote: 'Your agreement is needed', usage: 'Not done', source: 'Not read' };
+  const title = e.title ?? titles[e.kind] ?? 'Not done';
+  const tone = e.kind === 'remote' ? 'warn' : 'bad';
+  return h('div', { class: `banner ${tone}`, role: tone === 'bad' ? 'alert' : 'status', 'data-error': e.kind ?? 'refused' },
+    h('span', { class: 'ico' }, icon(tone === 'bad' ? 'circle-alert' : 'triangle-alert', 20)),
+    h('div', { class: 'grow' },
+      h('b', {}, title),
+      h('p', {}, e.message),
+      e.plain && e.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, e.detail)) : null));
 }
 
 // The broadcast page of a public server, by network: the normal path, as for the facts. Regtest has
@@ -438,12 +457,13 @@ async function checkPlan() {
 
 /** The title and text of a warning of the plan (its `warnings` member), one kind each. */
 export function planWarning(w) {
-  if (w.links_clusters) return ['Clusters linked', `Transaction ${w.links_clusters.transaction} spends outputs of ${w.links_clusters.clusters.join(', ')}: run the plan with one transaction per cluster to keep them apart.`];
+  // Transactions numbered from 1, as the window shows them; the plan's file counts from 0.
+  if (w.links_clusters) return ['Labels linked', `Transaction ${w.links_clusters.transaction + 1} spends outputs of ${w.links_clusters.clusters.join(', ')}: make the plan with one transaction per label to keep them apart.`];
   if (w.cut_by_weight) {
     const t = w.cut_by_weight.transactions;
-    return ['Several transactions', `Transactions ${t[0]} to ${t[t.length - 1]}: one transaction for these outputs would weigh more than the ${w.cut_by_weight.max_weight.toLocaleString('en-US')} weight units a node relays, so the plan makes ${t.length}, each signed and broadcast on its own.`];
+    return ['Several transactions', `Transactions ${t[0] + 1} to ${t[t.length - 1] + 1}: one transaction for these outputs would weigh more than the ${w.cut_by_weight.max_weight.toLocaleString('en-US')} weight units a node relays, so the plan makes ${t.length}, each signed and broadcast on its own.`];
   }
-  if (w.first_sat_to_fee) return ['A first sat goes to the fee', `Transaction ${w.first_sat_to_fee.transaction}: the fee is large enough that the first sat of ${w.first_sat_to_fee.outpoints.join(', ')} goes to it; an inscription or a rune on that sat would be lost.`];
+  if (w.first_sat_to_fee) return ['A first sat goes to the fee', `Transaction ${w.first_sat_to_fee.transaction + 1}: the fee is large enough that the first sat of ${w.first_sat_to_fee.outpoints.join(', ')} goes to it; an inscription or a rune on that sat would be lost.`];
   return ['Read before signing', `The plan names a warning of a kind this window does not know (${Object.keys(w).join(', ')}): read the plan file.`];
 }
 
@@ -472,14 +492,14 @@ function planPage() {
   body.push(h('div', { class: 'card mt-12' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Txid'), h('th', { class: 'num' }, 'Inputs'), h('th', { class: 'num' }, 'Moving'), h('th', { class: 'num' }, 'Fee'), h('th', {}, 'Destination indexes'))),
     h('tbody', {}, v.transactions.map((t, n) => h('tr', {},
-      h('td', {}, String(n)),
+      h('td', {}, String(n + 1)),
       h('td', { class: 'mono' }, t.txid ? short(t.txid, 10) : h('span', { class: 'dim' }, 'known once signed (a legacy input)')),
       h('td', { class: 'num' }, String(t.inputs.length)),
       h('td', { class: 'num' }, sats(t.inputs.reduce((m, i) => m + i.value_sats, 0))),
       h('td', { class: 'num' }, sats(t.fee_sats)),
       h('td', {}, t.outputs.map((o) => o.index).join(', '))))))));
   if (v.kept.length) {
-    body.push(h('h2', {}, 'Kept'), h('div', { class: 'card' }, h('table', {}, h('tbody', {}, v.kept.map((k) => h('tr', {}, h('td', { class: 'mono' }, short(k.outpoint, 14)), h('td', {}, h('span', { class: 'tag' }, k.reason.replace(/_/g, ' ')))))))));
+    body.push(h('h2', {}, 'Kept'), h('div', { class: 'card' }, h('table', {}, h('tbody', {}, v.kept.map((k) => h('tr', {}, h('td', { class: 'mono' }, short(k.outpoint, 14)), h('td', {}, keptReason(k.reason))))))));
   }
   body.push(h('h2', {}, 'Held to the policy'));
   if (!state.files.policy) {
@@ -490,7 +510,7 @@ function planPage() {
       ? banner('good', 'The plan holds to the policy', `Approved by ${c.plan_quorum.approved_by.join(', ')}. Logged.`)
       : banner('bad', 'The plan does not hold to the policy', c.plan_quorum.met ? 'A limit is not met: see below.' : `${c.plan_quorum.approved_by.length} of the ${c.plan_quorum.needed} approvals of the plan: bmk-custody approve --plan.`));
     const quorum = (what, q) => ({ name: `${what} approved by ${q.needed} of its approvers`, ok: q.met, detail: q.approved_by.length ? `${q.approved_by.length}: ${q.approved_by.join(', ')}` : 'no approver yet' });
-    body.push(h('div', { class: 'card' }, checkList([...c.checks, quorum('the policy', c.policy_quorum), quorum('the plan', c.plan_quorum)])));
+    body.push(h('div', { class: 'card' }, checkList([...c.checks.map((x) => ({ ...x, detail: custodyDetail(x.detail) })), quorum('the policy', c.policy_quorum), quorum('the plan', c.plan_quorum)])));
   }
   body.push(h('div', { class: 'actions' },
     h('button', { class: 'btn', onclick: () => run(checkPlan), disabled: !state.files.policy, 'data-action': 'check' }, icon('refresh-cw', 16), 'Check again'),
@@ -509,10 +529,10 @@ function makePlanForm() {
       h('label', { class: 'field' }, h('span', {}, 'Wallet descriptors, one per line'), h('textarea', { oninput: (e) => { f.descriptors = e.target.value; }, 'data-input': 'descriptors' }, f.descriptors)),
       h('label', { class: 'field mt-10' }, h('span', {}, 'Destination: a ranged hash-committed descriptor the same scan derived'), input('destination')),
       h('div', { class: 'grid two mt-10' },
-        h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), input('fee_rate', { type: 'number', min: '1' })),
+        h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), input('fee_rate', { type: 'number', min: '0.1', step: 'any' })),
         h('label', { class: 'field' }, h('span', {}, 'Most fee per transaction (sats)'), input('max_fee', { type: 'number', min: '1' }))),
       h('div', { class: 'row mt-10' },
-        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; } }), 'One transaction per BIP 329 cluster'),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; } }), 'One transaction per BIP 329 label'),
         h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
       h('div', { class: 'actions' }, h('button', {
         class: 'btn primary', 'data-action': 'make-plan', disabled: !state.files.report || !state.files.facts,
@@ -560,14 +580,14 @@ function signPage() {
   state.psbts.psbts.forEach((p, n) => {
     const parts = p.qr?.parts ?? [];
     const frame = parts.length ? parts[state.frame % parts.length] : null;
-    body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card qr' },
+    body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card qr' },
       frame ? h('div', { class: 'code', 'data-qr': String(n) }, qrSvg(frame)) : h('div', { class: 'empty' }, h('div', { class: 'ico' }, icon('file', 28)), 'This signer reads the file'),
       h('div', {},
         h('div', { class: 'row' }, h('span', { class: 'tag' }, count(p.inputs, 'input')), p.qr ? h('span', { class: 'tag' }, `${p.qr.kind.toUpperCase()}, ${count(parts.length, 'part')}`) : null, parts.length > 1 ? h('span', { class: 'tag', 'data-frame': String(n) }, `part ${(state.frame % parts.length) + 1} of ${parts.length}`) : null),
         h('p', { class: 'muted' }, !p.qr ? 'Save the file and carry it to the signer.' : parts.length > 1 ? 'Show the code to the signer until it has read every part, or save the file and carry it.' : 'Show the code to the signer, or save the file and carry it.'),
         h('div', { class: 'actions' },
-          h('button', { class: 'btn', 'data-action': `save-psbt-${n}`, onclick: () => saveText(`tx-${n}.psbt.txt`, `${p.base64}\n`) }, icon('download', 16), 'Save the PSBT (base64)'),
-          p.qr ? h('button', { class: 'btn', 'data-action': `save-qr-${n}`, onclick: () => saveText(`tx-${n}.${p.qr.kind}.txt`, `${parts.join('\n')}\n`) }, icon('download', 16), 'Save the QR parts') : null))));
+          h('button', { class: 'btn', 'data-action': `save-psbt-${n}`, onclick: () => saveText(`tx-${n + 1}.psbt.txt`, `${p.base64}\n`) }, icon('download', 16), 'Save the PSBT (base64)'),
+          p.qr ? h('button', { class: 'btn', 'data-action': `save-qr-${n}`, onclick: () => saveText(`tx-${n + 1}.${p.qr.kind}.txt`, `${parts.join('\n')}\n`) }, icon('download', 16), 'Save the QR parts') : null))));
   });
   return body;
 }
@@ -600,8 +620,8 @@ function finalizePage() {
   state.plan.value.transactions.forEach((t, n) => {
     const answers = state.answers[n] ?? [];
     const done = state.finalized[n];
-    body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card', 'data-tx': String(n) },
-      answers.length ? h('ul', { class: 'checks' }, answers.map((a, i) => h('li', {}, h('span', { class: 'ok' }, icon('file', 16)), h('div', { class: 'grow' }, h('span', { class: 'dim' }, `Answer ${i}: `), a.name),
+    body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card', 'data-tx': String(n) },
+      answers.length ? h('ul', { class: 'checks' }, answers.map((a, i) => h('li', {}, h('span', { class: 'ok' }, icon('file', 16)), h('div', { class: 'grow' }, h('span', { class: 'dim' }, `Answer ${i + 1}: `), a.name),
         h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete state.finalized[n]; state.error = null; render(); } }, icon('x', 15))))) : h('p', { class: 'dim m-0' }, 'No answer yet: open the file, base64, hex or QR parts the signer gave back, the PSBT or the signed transaction (one per cosigner).'),
       h('div', { class: 'actions' },
         h('button', { class: 'btn', 'data-open': `answer-${n}`, onclick: () => openFile(`answer-${n}`, ANSWER_FILES, async () => { (state.answers[n] ??= []).push(state.files[`answer-${n}`]); }, readAnswerFile) }, icon('plus', 16), 'Add an answer'),
@@ -616,7 +636,7 @@ function finalizePage() {
         banner('good', `Finalized: ${short(done.txid, 12)}`, `${count(done.checks, 'check')} held, ${count(done.signatures, 'signature')} kept.`),
         done.ignored.length ? banner('warn', 'Ignored from the answers', done.ignored.join('; ')) : null,
         ...broadcastHelp(state.policy?.network ?? state.plan.value.context?.network, done.hex),
-        h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `save-tx-${n}`, onclick: () => saveText(`tx-${n}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction'))) : null));
+        h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `save-tx-${n}`, onclick: () => saveText(`tx-${n + 1}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction'))) : null));
   });
   return body;
 }
@@ -641,10 +661,10 @@ function afterPage() {
   const a = state.after;
   body.push(h('div', { class: 'mt-14' }, a.ok ? banner('good', 'The migration is complete', 'Every planned output arrived and is confirmed enough; nothing else moved.') : banner('bad', 'The migration is not complete', 'See the checks below.')));
   for (const d of a.deposits_on_migrated_scripts) body.push(banner('bad', 'Paid to a migrated script', `${d} was paid to an address the plan left: its key is shown, move it too.`));
-  body.push(h('div', { class: 'card' }, checkList(a.checks)));
+  body.push(h('div', { class: 'card' }, checkList(a.checks.map(afterCheck))));
   body.push(h('h2', {}, 'By level'), h('div', { class: 'card' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, 'Level'), h('th', { class: 'num' }, 'Before'), h('th', { class: 'num' }, 'After'))),
-    h('tbody', {}, a.levels.map((l) => h('tr', {}, h('td', {}, l.level), h('td', { class: 'num' }, sats(l.before.sats), h('div', { class: 'dim small' }, count(l.before.outputs, 'output'))), h('td', { class: 'num' }, sats(l.after.sats), h('div', { class: 'dim small' }, count(l.after.outputs, 'output')))))))));
+    h('tbody', {}, a.levels.map((l) => h('tr', {}, h('td', {}, levelName(l.level)), h('td', { class: 'num' }, sats(l.before.sats), h('div', { class: 'dim small' }, count(l.before.outputs, 'output'))), h('td', { class: 'num' }, sats(l.after.sats), h('div', { class: 'dim small' }, count(l.after.outputs, 'output')))))))));
   return body;
 }
 

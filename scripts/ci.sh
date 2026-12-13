@@ -32,7 +32,9 @@
 #            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/, and the
 #            comprehension audit of the site and the guide (web/audit-ux.test.mjs)
 #   desktop  the kit's window (desktop/): its page and development server against the kit's bmk-api
-#            and the window's own commands (desktop/dev/window.test.mjs), then its native side, a
+#            and the window's own commands (desktop/dev/window.test.mjs), the comprehension audit of
+#            its pages (desktop/dev/audit-ux.test.mjs) and what that audit and the completeness audit
+#            asked of it (desktop/dev/fix-window.test.mjs), then its native side, a
 #            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
 #            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
@@ -104,7 +106,7 @@ step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
     (cd desktop/src-tauri && cargo build --locked --features dev-native --bin bmk-window-native) || return 1
     BMK_BIN_DIR="$TARGET_DIR/debug" BMK_NATIVE="${CARGO_TARGET_DIR:-desktop/src-tauri/target}/debug/bmk-window-native" \
-        node --test desktop/dev/window.test.mjs || return 1
+        node --test desktop/dev/window.test.mjs desktop/dev/audit-ux.test.mjs desktop/dev/fix-window.test.mjs || return 1
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {

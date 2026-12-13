@@ -6,7 +6,7 @@
 //! Test addresses only: a closed port of this machine, and an address of TEST-NET-1 (RFC 5737),
 //! refused before any connection.
 
-use bmk_desktop::personal::{facts, no_answer, wallet, Personal};
+use bmk_desktop::personal::{did_not_answer, facts, no_answer, on_this_computer, wallet, Personal};
 use bmk_sources::Reach;
 use serde_json::{json, Value};
 
@@ -25,11 +25,28 @@ fn read_from(address: &str) -> Value {
 fn passing_a_server_that_does_not_answer_is_said_plainly_with_what_to_do_its_words_kept_apart() {
     let e = read_from("http://127.0.0.1:1/api");
     assert_eq!(e["kind"], "unreachable", "{e}");
+    // A server of this computer is most often not started: the window asks that first (lot fix-window).
     assert_eq!(
         e["message"],
-        "127.0.0.1 did not answer. Check this computer's connection, then try again, or choose another server."
+        "127.0.0.1 did not answer. Is your server running? Check its address and port, then try again, or choose \
+         another server."
     );
     assert!(e["detail"].as_str().expect("detail").starts_with("connect 127.0.0.1:1: "), "{e}");
+    // One elsewhere: the connection of this computer.
+    let elsewhere = did_not_answer("mempool.space", "try again, or choose another server.", "connect: refused");
+    assert_eq!(
+        elsewhere["message"],
+        "mempool.space did not answer. Check this computer's connection, then try again, or choose another server."
+    );
+    for (server, here) in [
+        ("127.0.0.1", true),
+        ("127.0.0.1:50001", true),
+        ("localhost", true),
+        ("[::1]:3002", true),
+        ("192.0.2.1", false),
+    ] {
+        assert_eq!(on_this_computer(server), here, "{server}");
+    }
 }
 
 #[test]
