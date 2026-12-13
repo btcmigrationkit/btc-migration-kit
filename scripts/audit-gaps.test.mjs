@@ -17,7 +17,8 @@
 //   INVERSE   RED (an improvement): the window calls a migration complete after one confirmation,
 //             the command line after six;
 //   DERIVED   the window's default signer is Coldcard Q, whose answer for a single-key wallet is the
-//             finalized transaction, the form the kit refuses (crates/bmk-ops/tests/audit_gaps_answers.rs).
+//             finalized transaction, a form the kit refused on main (64b0213) and now reads
+//             (crates/bmk-ops/tests/audit_gaps_answers.rs).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -147,8 +148,8 @@ test('INVERSE: the window calls a migration complete after as many confirmations
 
 test('DERIVED: the window\'s default signer is Coldcard Q, which gives back a finalized transaction for a single-key wallet', () => {
     assert.match(JS, /signer: 'coldcard-q'/);
-    // Its answer goes to the API's finalize as text: a PSBT is read, a transaction is refused
-    // (crates/bmk-ops/tests/audit_gaps_answers.rs, RED there).
+    // Its answer goes to the API's finalize as text: a PSBT or the finalized transaction, both read
+    // (crates/bmk-ops/tests/audit_gaps_answers.rs; desktop/dev/window.test.mjs).
     assert.match(body('finalizePage'), /rpc\('finalize'/);
     // And the wallet field invites an extended public key, which carries no origin by itself
     // (crates/bmk-sources/tests/audit_gaps_journey.rs, the case without origin, RED there).

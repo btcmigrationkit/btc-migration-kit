@@ -147,14 +147,35 @@ export function checkList(checks) {
   return h('ul', { class: 'checks' }, checks.map((c) => h('li', {}, h('span', { class: c.ok ? 'ok' : 'ko' }, icon(c.ok ? 'circle-check' : 'circle-alert', 17)), h('div', {}, h('div', {}, c.name), c.detail ? h('div', { class: 'detail' }, c.detail) : null))));
 }
 
-/** Opens a file chosen by the user and keeps its text under `key`. */
-export function openFile(key, accept, then) {
+/**
+ * The files a signer's answer comes in: a PSBT (.psbt, or its base64 or hex in .txt), or the
+ * transaction the signer finalized (.txn: a Coldcard's or a Passport's -final.txn, Sparrow's .txn).
+ */
+export const ANSWER_FILES = '.psbt,.txt,.txn';
+
+/**
+ * The bytes of a signer's answer as the text the kit reads: the text itself when it is UTF-8 (base64,
+ * hex, QR parts), else its hex (a binary PSBT or transaction, which a text would garble).
+ */
+export function answerText(bytes) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+}
+
+/** Reads a signer's answer file: see answerText. */
+export const readAnswerFile = async (f) => answerText(new Uint8Array(await f.arrayBuffer()));
+
+/** Opens a file chosen by the user and keeps its text under `key` (`read` makes it the text). */
+export function openFile(key, accept, then, read = (f) => f.text()) {
   const input = h('input', { type: 'file', accept, hidden: true, 'data-file': key });
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
     input.remove();
     if (!f) return;
-    state.files[key] = { name: f.name, text: await f.text() };
+    state.files[key] = { name: f.name, text: await read(f) };
     state.error = null;
     if (then) state.justOpened = key; // read at once: a refusal is this file's
     if (then) await then();
@@ -570,9 +591,9 @@ function finalizePage() {
     const done = state.finalized[n];
     body.push(h('h2', {}, `Transaction ${n}`), h('div', { class: 'card', 'data-tx': String(n) },
       answers.length ? h('ul', { class: 'checks' }, answers.map((a, i) => h('li', {}, h('span', { class: 'ok' }, icon('file', 16)), h('div', { class: 'grow' }, h('span', { class: 'dim' }, `Answer ${i}: `), a.name),
-        h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete state.finalized[n]; state.error = null; render(); } }, icon('x', 15))))) : h('p', { class: 'dim m-0' }, 'No answer yet: open the file, base64 or QR parts the signer gave back (one per cosigner).'),
+        h('button', { class: 'icon-btn', title: 'Remove this answer', 'aria-label': `Remove ${a.name}`, 'data-remove': `${n}-${i}`, onclick: () => { answers.splice(i, 1); delete state.finalized[n]; state.error = null; render(); } }, icon('x', 15))))) : h('p', { class: 'dim m-0' }, 'No answer yet: open the file, base64, hex or QR parts the signer gave back, the PSBT or the signed transaction (one per cosigner).'),
       h('div', { class: 'actions' },
-        h('button', { class: 'btn', 'data-open': `answer-${n}`, onclick: () => openFile(`answer-${n}`, '.psbt,.txt', async () => { (state.answers[n] ??= []).push(state.files[`answer-${n}`]); }) }, icon('plus', 16), 'Add an answer'),
+        h('button', { class: 'btn', 'data-open': `answer-${n}`, onclick: () => openFile(`answer-${n}`, ANSWER_FILES, async () => { (state.answers[n] ??= []).push(state.files[`answer-${n}`]); }, readAnswerFile) }, icon('plus', 16), 'Add an answer'),
         h('button', {
           class: 'btn primary', disabled: !answers.length, 'data-action': `finalize-${n}`,
           onclick: () => run(async () => {
