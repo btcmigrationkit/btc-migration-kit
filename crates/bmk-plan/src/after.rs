@@ -5,8 +5,10 @@
 //! * **the outputs**: every planned output is there, with its script and amount, with at least the asked
 //!   confirmations; every spent output is gone; the kept outputs did not move and kept their level;
 //! * **the levels**: the totals per level, before and after;
-//! * **the deposits**: any output found on a migrated script is an alert: a deposit to an address the plan
-//!   left, which is exposed. Running the check again later watches those scripts.
+//! * **the deposits**: any output found on a migrated script, other than the plan's own inputs, is an
+//!   alert: a deposit to an address the plan left, which is exposed. Running the check again later
+//!   watches those scripts. A planned input still there means its transaction has not confirmed (the
+//!   check "a spent output is gone" fails), not that coins were paid to it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,7 +45,7 @@ pub struct After {
     pub checks: Vec<AfterCheck>,
     /// The totals per level.
     pub levels: Vec<LevelChange>,
-    /// Outputs found on a migrated script (`<txid>:<vout>`).
+    /// Outputs found on a migrated script (`<txid>:<vout>`), the plan's own inputs aside.
     pub deposits_on_migrated_scripts: Vec<String>,
 }
 
@@ -90,6 +92,9 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
 
     let mut migrated = BTreeSet::new();
+    // The plan's own inputs: still there while its transaction waits for a block, which the check
+    // "a spent output is gone" says; never a deposit.
+    let mut planned_inputs = BTreeSet::new();
     for t in list(&plan["transactions"]) {
         // The txid the plan fixed before signing; without one (a legacy input, whose scriptSig
         // holds its signature), a planned output is found by its script, fresh when planned, and
@@ -97,7 +102,8 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
         let txid = t["txid"].as_str().map(str::to_string);
         for i in list(&t["inputs"]) {
             let op = i["outpoint"].as_str().unwrap_or_default().to_string();
-            add("a spent output is gone", !outs_after.contains_key(&op), op);
+            add("a spent output is gone", !outs_after.contains_key(&op), op.clone());
+            planned_inputs.insert(op);
         }
         for (vout, o) in list(&t["outputs"]).iter().enumerate() {
             let want_value = o["value_sats"].as_u64().unwrap_or(0);
@@ -158,7 +164,9 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
 
     let deposits_on_migrated_scripts = outs_after
         .iter()
-        .filter(|(_, o)| o["script_pubkey"].as_str().is_some_and(|s| migrated.contains(s)))
+        .filter(|(op, o)| {
+            !planned_inputs.contains(*op) && o["script_pubkey"].as_str().is_some_and(|s| migrated.contains(s))
+        })
         .map(|(op, _)| op.clone())
         .collect();
     let levels = LEVELS
