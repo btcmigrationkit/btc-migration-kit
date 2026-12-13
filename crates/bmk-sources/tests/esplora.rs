@@ -366,6 +366,27 @@ fn curl_present() -> bool {
 }
 
 #[test]
+fn inverse_a_server_bound_to_127_0_0_1_is_read_through_localhost_by_both_transports() {
+    // `localhost` may give ::1 before 127.0.0.1, where nothing listens at this port: the refused
+    // address is left for the next one, by the sockets and by curl alike.
+    let want = without_source(read(Faults::default(), &[1]).expect("facts"));
+    let mut transports = vec![Transport::Socket];
+    if curl_present() {
+        transports.push(Transport::Curl);
+    }
+    for transport in transports {
+        let server = serve(Faults::default());
+        let url = server.url.replace("127.0.0.1", "localhost");
+        let mut es = Esplora::new(&url, Reach::LocalOnly, Some(transport)).expect("client");
+        let (facts, _) =
+            facts_from(&mut es, &wallet(&[1]), Network::Regtest, 20, true).expect("facts through localhost");
+        assert!(!es.remote, "{transport:?}");
+        assert_eq!(facts["provenance"]["remote"], false, "{transport:?}");
+        assert_eq!(without_source(facts), want, "{transport:?}");
+    }
+}
+
+#[test]
 fn passing_the_facts_list_the_wallet_s_transactions_checked_by_merkle_proof_and_its_unspent_output() {
     let c = chain();
     let facts = read(Faults::default(), &[1]).expect("facts");

@@ -18,6 +18,9 @@
 //! sources do. The kit holds no TLS code: an `https://` address is read by the system's `curl`,
 //! run without a shell, its configuration files ignored (`-q`), with no redirect, a bound on every
 //! answer, and the address the kit checked pinned (`--resolve`), so the name is not resolved twice.
+//! A name with several addresses is read at the first that can be reached: an address where no
+//! connection could be made is left for the next one; an answer or a failure of a server reached
+//! is never asked again elsewhere ([`crate::first_reached`]).
 //!
 //! A public instance sees every script the wallet asks about, and its operator can link them: the
 //! address is refused unless the caller allows a remote server, and the facts then say so. A
@@ -27,7 +30,7 @@
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -40,7 +43,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::script_scan::{branch_proves, scan, History, ScriptIndex};
-use crate::{resolve, Provenance, Reach};
+use crate::{first_reached, resolve_all, Attempt, Provenance, Reach};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -195,7 +198,7 @@ impl Esplora {
         if url.https && transport == Transport::Socket {
             return Err("the kit holds no TLS code: an https:// address is read through curl".to_string());
         }
-        resolve(&url.authority(), reach)?;
+        resolve_all(&url.authority(), reach)?;
         Ok(Esplora {
             url,
             reach,
@@ -223,13 +226,15 @@ impl Esplora {
         let mut wait = self.retry_delay;
         let mut tries = 0;
         loop {
-            let sock = resolve(&self.url.authority(), self.reach)?;
-            self.remote |= !sock.ip().is_loopback();
+            let authority = self.url.authority();
+            let socks = resolve_all(&authority, self.reach)?;
+            // Any address of the name may be the one that answers: the facts say remote when one is.
+            self.remote |= socks.iter().any(|sock| !sock.ip().is_loopback());
             let full = format!("{}{path}", self.url.prefix);
-            let (status, body) = match self.transport {
-                Transport::Socket => self.get_socket(sock, &full)?,
-                Transport::Curl => self.get_curl(sock, &full)?,
-            };
+            let (_, (status, body)) = first_reached(&authority, &socks, |sock| match self.transport {
+                Transport::Socket => self.get_socket(sock, &full),
+                Transport::Curl => self.get_curl(sock, &full),
+            })?;
             self.requests += 1;
             if (status == 429 || status == 503) && tries < MAX_RETRIES {
                 tries += 1;
@@ -250,9 +255,14 @@ impl Esplora {
         }
     }
 
-    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), String> {
-        let mut s = TcpStream::connect_timeout(&sock, Duration::from_secs(10))
-            .map_err(|e| format!("connect {}: {e}", self.url.authority()))?;
+    /// One request at `sock`: [`Attempt::Unreached`] when no connection could be made.
+    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), Attempt> {
+        let s = TcpStream::connect_timeout(&sock, Duration::from_secs(10))
+            .map_err(|e| Attempt::Unreached(e.to_string()))?;
+        self.read_socket(s, path).map_err(Attempt::Failed)
+    }
+
+    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<(u16, Vec<u8>), String> {
         s.set_read_timeout(Some(Duration::from_secs(120))).map_err(|e| e.to_string())?;
         use std::io::Write;
         write!(
@@ -302,7 +312,39 @@ impl Esplora {
         Ok((status, body))
     }
 
-    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), String> {
+    /// One request at `sock` through `curl`: [`Attempt::Unreached`] when curl could connect to no
+    /// address ([`curl_unreached`]).
+    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), Attempt> {
+        let (exit, err, mut out) = self.run_curl(sock, path).map_err(Attempt::Failed)?;
+        if !exit.success() {
+            let code = exit.code().unwrap_or(-1);
+            if code == 63 {
+                return Err(Attempt::Failed(format!(
+                    "GET {path}: the answer is longer than {} bytes; refused",
+                    self.max_response
+                )));
+            }
+            let message = format!("GET {path}: curl failed ({code}): {}", err.lines().next().unwrap_or("").trim());
+            return Err(if curl_unreached(code, &err) {
+                Attempt::Unreached(message)
+            } else {
+                Attempt::Failed(message)
+            });
+        }
+        let cut = out
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .ok_or_else(|| Attempt::Failed(format!("GET {path}: curl gave no status")))?;
+        let status: u16 = std::str::from_utf8(&out[cut + 1..])
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .ok_or_else(|| Attempt::Failed(format!("GET {path}: curl gave no status")))?;
+        out.truncate(cut);
+        Ok((status, out))
+    }
+
+    /// Runs curl for one request: its exit, the start of its error output, and its output.
+    fn run_curl(&self, sock: SocketAddr, path: &str) -> Result<(ExitStatus, String, Vec<u8>), String> {
         let url = format!("{}://{}{path}", self.url.scheme(), self.url.host_header());
         let mut cmd = Command::new("curl");
         // -q first: no .curlrc. No redirect, no other protocol, bounded in time and size.
@@ -311,7 +353,7 @@ impl Esplora {
             .args(["--max-filesize", &self.max_response.to_string()])
             .args(["-A", "btc-migration-kit", "-o", "-", "-w", "\n%{http_code}"]);
         if self.url.host.parse::<IpAddr>().is_err() && !self.url.host.starts_with('[') {
-            // The address checked by `resolve`, so curl does not resolve the name again.
+            // The address checked by `resolve_all`, so curl does not resolve the name again.
             let ip = match sock.ip() {
                 IpAddr::V4(v4) => v4.to_string(),
                 IpAddr::V6(v6) => format!("[{v6}]"),
@@ -339,21 +381,8 @@ impl Esplora {
         if let Some(mut e) = child.stderr.take() {
             let _ = (&mut e).take(4096).read_to_string(&mut err);
         }
-        let status = child.wait().map_err(|e| format!("curl: {e}"))?;
-        if !status.success() {
-            let code = status.code().unwrap_or(-1);
-            if code == 63 {
-                return Err(format!("GET {path}: the answer is longer than {} bytes; refused", self.max_response));
-            }
-            return Err(format!("GET {path}: curl failed ({code}): {}", err.lines().next().unwrap_or("").trim()));
-        }
-        let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(|| format!("GET {path}: curl gave no status"))?;
-        let status: u16 = std::str::from_utf8(&out[cut + 1..])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| format!("GET {path}: curl gave no status"))?;
-        out.truncate(cut);
-        Ok((status, out))
+        let exit = child.wait().map_err(|e| format!("curl: {e}"))?;
+        Ok((exit, err, out))
     }
 
     fn get_json(&mut self, path: &str) -> Result<Value, String> {
@@ -428,6 +457,13 @@ impl Esplora {
             }
         }
     }
+}
+
+/// Whether curl's exit `code` and error output `err` say that no connection could be made, so
+/// nothing reached the server: 7 (could not connect), or 28 (a timeout) during the connection. A
+/// timeout once connected, a TLS failure or any other failure is the server's, never tried elsewhere.
+pub fn curl_unreached(code: i32, err: &str) -> bool {
+    code == 7 || (code == 28 && err.contains("Failed to connect"))
 }
 
 /// Decodes a body sent with `Transfer-Encoding: chunked`.

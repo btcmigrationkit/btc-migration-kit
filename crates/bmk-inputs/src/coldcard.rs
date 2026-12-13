@@ -1,4 +1,4 @@
-//! Coldcard's "generic JSON" wallet export (Advanced/Tools, Export Wallet, Generic JSON; lot M1c),
+//! Coldcard's "generic JSON" wallet export (Advanced/Tools, Export Wallet, Generic JSON),
 //! as the firmware writes it (`export.py`, `generate_generic_export`): one object with the master
 //! fingerprint `xfp`, and one section per account type. Each section has its `deriv` path, its
 //! extended public key `xpub` (BIP 32 form; `_pub` holds the SLIP-132 form), the fingerprint `xfp`
@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use crate::coldcard_multisig::MultisigFormat;
 use crate::descriptors::{parse_descriptor, Deriver, ParsedDescriptor};
-use crate::secrets::{contains_private_key, Secret};
+use crate::secrets::{contains_private_key, contains_recovery_phrase, Secret};
 use crate::xpub::parse_extended_key;
 use crate::InputError;
 
@@ -127,6 +127,16 @@ fn section_key(
     Ok((key_text.to_string(), key))
 }
 
+/// Whether a text of `v`, a member's name or a string at any depth, looks like a recovery phrase.
+fn holds_phrase(v: &Value) -> bool {
+    match v {
+        Value::String(s) => contains_recovery_phrase(s),
+        Value::Array(a) => a.iter().any(holds_phrase),
+        Value::Object(o) => o.iter().any(|(k, x)| contains_recovery_phrase(k) || holds_phrase(x)),
+        _ => false,
+    }
+}
+
 /// Parses a Coldcard generic JSON export for `network`.
 pub fn parse_coldcard_export(text: &str, network: Network, label: &str) -> Result<ColdcardExport, InputError> {
     if contains_private_key(text) {
@@ -134,6 +144,11 @@ pub fn parse_coldcard_export(text: &str, network: Network, label: &str) -> Resul
     }
     let v: Value = serde_json::from_str(text)
         .map_err(|e| InputError::new(label, format!("not valid JSON (line {}, column {})", e.line(), e.column())))?;
+    // The export stands where a descriptor is expected: what looks like a recovery phrase in any of
+    // its texts, members it does not read included, is refused before its sections are read.
+    if holds_phrase(&v) {
+        return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
+    }
     let xfp_text =
         v.get("xfp").and_then(Value::as_str).ok_or_else(|| InputError::new(label, "no \"xfp\" master fingerprint"))?;
     let xfp = Fingerprint::from_str(xfp_text).map_err(|_| InputError::new(label, "\"xfp\" is not 8 hex digits"))?;

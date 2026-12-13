@@ -152,7 +152,8 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
 # sign psbt/tx-0.psbt (or its QR parts) on the signer, then:
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
-# bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node; once confirmed:
+# broadcast tx.hex: from the kit's window, which sends it through the server it read once you
+# confirm, from a public server's broadcast page, or from your own node; once confirmed:
 bmk after --plan plan.json --before report.json --after report-after.json
 ```
 
@@ -293,7 +294,10 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
 * [docs/MIGRATING.md](docs/MIGRATING.md): moving the outputs a report shows, with your own signer;
 * [docs/CUSTODY.md](docs/CUSTODY.md): the custodian mode (policy, approvals, audit log, exports);
 * [docs/INTEGRATING.md](docs/INTEGRATING.md): for wallets and services (the WebAssembly module, the
-  crates, the API, the vectors to hold an integration to);
+  crates, the API, the vectors to hold an integration to), with how a wallet classifies its outputs
+  and prepares a migration with the library;
+* [docs/PUBLISHING.md](docs/PUBLISHING.md): which crates go to crates.io and the npm package, why,
+  in what order, and the commands (nothing is published yet);
 * [docs/API.md](docs/API.md): the local API's reference;
 * [docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md) and [docs/API-STABILITY.md](docs/API-STABILITY.md);
   [THREAT-MODEL.md](THREAT-MODEL.md).
@@ -324,9 +328,10 @@ bmk report-pdf --report report.json --out report.pdf
 bmk vectors                                   # BIP 362 text vectors and the 145 reference vectors
 ```
 
-Facts from a source you run (inputs as for `bmk scan`):
+Facts from the source you choose, a public server or your own node or server (inputs as for `bmk scan`):
 
 ```
+bmk-facts esplora --esplora https://mempool.space/api --network bitcoin --descriptor-file wallet.json --allow-remote --out facts.json
 bmk-facts full  --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json
 bmk-facts light --electrum 127.0.0.1:50001 --network bitcoin --descriptor-file wallet.json --out facts.json
 bmk-facts esplora --esplora http://127.0.0.1:3000 --network bitcoin --descriptor-file wallet.json --out facts.json
@@ -437,7 +442,8 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
 
 Exit codes: 0 report written; 1 internal error; 2 usage error; 3 an input was refused; 4 the
 facts file was refused or describes another network; 5 the report could not be written; 6
-(`vectors`) a test vector failed.
+(`vectors`) a test vector failed; 7 (`psbt`, `finalize`, `after`) a check before or after the
+broadcast failed.
 
 ## Example
 
@@ -544,6 +550,9 @@ workspace.
 
 ## Layout
 
+* The nine library crates prepared for crates.io (see [docs/PUBLISHING.md](docs/PUBLISHING.md))
+  each have a README and, for `bmk-core`, `bmk-transport` and `bmk-ops`, examples (`examples/`) that the
+  `test` step of `scripts/ci.sh` runs.
 * `crates/bmk-core`: BIP 362 levels, key encodings, script recognition, evidence extraction from
   transactions, the `ChainFacts` trait, an in-memory index, the JSON facts parser, the classifier,
   the vector runners. No I/O, no network, `#![forbid(unsafe_code)]`.
@@ -571,7 +580,10 @@ workspace.
   a server, and the only one that runs `curl` (for an `https://` Esplora).
 * `crates/bmk-wasm` and `wasm/`: the classification core (bmk-core, bmk-inputs, bmk-scan) as a
   WebAssembly module for a browser page: an address list scanned against a facts document, the
-  report byte for byte the one `bmk scan` writes. `node wasm/build.mjs` checks the pinned tools
+  report byte for byte the one `bmk scan` writes. `wasm/` is also the npm package
+  `@btcmigrationkit/wasm` ([wasm/README.md](wasm/README.md)): an entry for Node.js, TypeScript
+  declarations, and an example for Node.js and one for a page (`wasm/examples/`), held by
+  `node --test wasm/package.test.mjs`. `node wasm/build.mjs` checks the pinned tools
   (rustc 1.92.0 with `wasm32-unknown-unknown`, the wasm-bindgen CLI 0.2.130 and wasm-opt 117 of
   wasm-pack's cache, and for libsecp256k1, built with its small tables, the clang of the official
   LLVM 23.1.2 release, which `wasm/fetch-llvm.sh` fetches and checks by its SHA-256), builds with every source root remapped, refuses a module that names a path of the

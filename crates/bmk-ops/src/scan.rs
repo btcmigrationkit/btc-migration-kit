@@ -17,14 +17,20 @@ use crate::{fail, input_error, Failure, EXIT_FACTS, EXIT_INTERNAL, EXIT_USAGE};
 /// records).
 #[derive(Clone, Debug, Default)]
 pub struct ScanRequest {
+    /// `bitcoin`, `testnet`, `testnet4`, `signet` or `regtest`.
     pub network: String,
+    /// Output descriptors, one per entry (BIP 380 to 386, multipath included).
     pub descriptors: Vec<String>,
     /// Texts of descriptor files (one descriptor per line, or Bitcoin Core's listdescriptors).
     pub descriptor_files: Vec<String>,
+    /// Extended public keys (BIP 32, or the SLIP-132 forms).
     pub xpubs: Vec<String>,
     /// Texts of address lists.
     pub address_lists: Vec<String>,
+    /// Unused consecutive scripts after the last used one, per ranged descriptor: from 1 to
+    /// [`MAX_GAP_LIMIT`] (`bmk` uses 20 unless told otherwise).
     pub gap_limit: u32,
+    /// Extended public keys given to a third party: an off-chain disclosure, reported apart.
     pub disclosed_xpubs: Vec<String>,
     /// Armored BIP 137 signed messages.
     pub signed_messages: Vec<String>,

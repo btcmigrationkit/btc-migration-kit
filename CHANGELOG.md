@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased
+
+### The library, ready for wallet makers
+
+* **Nine crates ready for crates.io** (`bmk-core`, `bmk-inputs`, `bmk-scan`, `bmk-plan`,
+  `bmk-psbt`, `bmk-transport`, `bmk-finalize`, `bmk-custody`, `bmk-ops`), not published yet: each
+  with its description, licence files, repository, documentation link, keywords, categories and
+  README, every public item documented (`missing_docs`), and examples the CI compiles and runs.
+  `bmk-sources`, `bmk-api`, `bmk-cli` and `bmk-wasm` stay in the repository.
+  [docs/PUBLISHING.md](docs/PUBLISHING.md) says why, in what order the nine go out, and with which
+  commands; the CI's `build` step packages them as crates.io would receive them (`cargo package`)
+  and builds their documentation with warnings refused (`cargo doc`), which found an ambiguous link
+  in `bmk-psbt`, now fixed.
+* **The npm package `@btcmigrationkit/wasm`** (`wasm/`), not published yet: the WebAssembly module
+  unchanged, an entry for Node.js that instantiates it at import, TypeScript declarations of the
+  functions and of the JSON they return, a README, and an example for Node.js and one for a page,
+  held by `wasm/package.test.mjs`.
+* **The integration guide** ([docs/INTEGRATING.md](docs/INTEGRATING.md)) shows how a wallet
+  classifies its outputs and prepares a migration with the library, from JavaScript and from Rust;
+  every snippet of the guide and of the READMEs is part of an example the CI runs, and a test holds
+  them to it.
+* `bmk_ops::Failure` implements `std::error::Error`.
+
+### Fixed
+
+* **The custodian's gate is checked against the plan's transactions.** It read the destination,
+  the amounts and the fees in what the plan declares, never in the unsigned transactions: a plan
+  rewritten with its digest recomputed, paying another script, passed the gate with a quorum of
+  one, as did fees declared too low or an input taken out of the list. Each transaction is now held
+  to the plan before the policy is evaluated.
+* **A recovery phrase in a Coldcard file is refused.** A phrase in the multisig configuration or in a
+  member of a generic export was skipped and the file accepted; it is now refused without being
+  repeated.
+* `bmk-custody --help` prints its whole help and exits 0.
+* The README lists exit code 7 (`psbt`, `finalize`, `after`: a check before or after the broadcast
+  failed).
+* `scripts/ci.sh` follows `CARGO_TARGET_DIR` for the steps that run the binaries it built.
+* **A server whose name gives several addresses is read at the first one that can be reached.**
+  The sources tried only the first address the resolver gave: a public Esplora with two of its
+  sixteen addresses down failed whenever one of those came first, and a local server bound to
+  127.0.0.1 and named `localhost` failed where `localhost` gives `::1` first. Each address is now
+  tried in turn when no connection could be made there; a request that reached a server is never
+  sent again to another address. Under the local-only default, a name is refused when any of its
+  addresses is not on this machine.
+
 ## 0.1.0 (2026-12-12)
 
 The first release. It is built from source and not signed; the first signed, reproducible release

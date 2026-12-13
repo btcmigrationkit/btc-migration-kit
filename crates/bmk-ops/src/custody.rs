@@ -1,4 +1,4 @@
-//! The custodian's check (lot M4): a plan held to a policy, with the approvals given, at a time.
+//! The custodian's check: a plan held to a policy, with the approvals given, at a time.
 
 use bmk_custody::engine::Evaluation;
 use bmk_custody::policy::Policy;

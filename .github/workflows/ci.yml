@@ -2,8 +2,8 @@
 # on their own machine (scripts/ci.sh with no argument runs them all): the CI adds nothing of its own
 # but the tools it installs.
 #
-# The actions are named by their major version here; before the repository is opened, each one is
-# to be pinned to the full commit of that version.
+# Each action is pinned to the full commit of the version its comment names: a tag can be moved, a
+# commit cannot (scripts/repo-checks.mjs refuses an action that is not pinned).
 name: ci
 
 on:

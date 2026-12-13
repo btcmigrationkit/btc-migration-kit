@@ -121,7 +121,10 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 * **TLS through `curl`.** The kit holds no TLS code. An `https://` Esplora is read by the system's
   `curl`, started without a shell, with `-q` first (no `.curlrc`), `--proto =https`, no redirect,
   a time limit and a size limit, and the address the kit resolved pinned with `--resolve` (the name
-  is not resolved a second time). Certificates are checked by `curl` against the system's
+  is not resolved a second time). When a name gives several addresses, each is tried in turn only
+  while no connection could be made; a request that reached a server is never sent to another
+  address, and under the local-only default a name with any address off this machine is refused.
+  Certificates are checked by `curl` against the system's
   authorities. The kit trusts that `curl`: a replaced `curl` on the user's machine sees what it
   carries, as any program of that machine could.
 * **Load.** A server that answers HTTP 429 or 503 is asked again four times, waiting 1, 2, 4 and 8

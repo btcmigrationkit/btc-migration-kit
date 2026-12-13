@@ -1,4 +1,4 @@
-//! The audit log (E2): JSON lines, appended only.
+//! The audit log: JSON lines, appended only.
 //!
 //! Each line is one JSON object with sorted members and no spaces:
 //!
@@ -79,6 +79,7 @@ pub fn checkpoint_event(prev: &[u8; 32], secret: &SecretKey) -> Value {
 /// What verifying a log finds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogReport {
+    /// How many entries the log holds.
     pub entries: u64,
     /// The SHA-256 of the last line.
     pub head: [u8; 32],
@@ -91,6 +92,7 @@ pub struct LogReport {
 }
 
 impl LogReport {
+    /// Whether the log holds: no problem found.
     pub fn ok(&self) -> bool {
         self.problems.is_empty()
     }

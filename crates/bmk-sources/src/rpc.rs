@@ -7,7 +7,7 @@
 //! error, a log or the facts. An answer longer than [`MAX_RESPONSE`] is refused.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use bitcoin::base64::engine::general_purpose::STANDARD;
 use bitcoin::base64::Engine as _;
 use serde_json::{json, Value};
 
-use crate::{resolve, Reach};
+use crate::{connect_any, resolve_all, Reach};
 
 /// Longest RPC answer accepted, in bytes.
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -24,11 +24,12 @@ const MAX_COOKIE: u64 = 1024;
 
 pub struct Rpc {
     addr: String,
-    sock: SocketAddr,
+    /// Every address of `addr`, tried in turn at each call.
+    socks: Vec<SocketAddr>,
     auth: String,
     /// Calls made.
     pub calls: u64,
-    /// Whether the address connected to is not a loopback address.
+    /// Whether any address of the node is not a loopback address.
     pub remote: bool,
     /// How long one call may take (a `scantxoutset` reads the whole UTXO set).
     pub timeout: Duration,
@@ -42,7 +43,7 @@ impl Rpc {
         if addr.is_empty() || addr.contains('/') {
             return Err("the RPC URL must be http://host:port".to_string());
         }
-        let sock = resolve(addr, reach)?;
+        let socks = resolve_all(addr, reach)?;
         let mut bytes = Vec::new();
         std::fs::File::open(cookie)
             .and_then(|f| f.take(MAX_COOKIE + 1).read_to_end(&mut bytes))
@@ -54,10 +55,10 @@ impl Rpc {
         }
         Ok(Rpc {
             addr: addr.to_string(),
-            sock,
+            remote: socks.iter().any(|sock| !sock.ip().is_loopback()),
+            socks,
             auth: STANDARD.encode(line),
             calls: 0,
-            remote: !sock.ip().is_loopback(),
             timeout: Duration::from_secs(600),
         })
     }
@@ -82,8 +83,7 @@ impl Rpc {
 
     fn call_at(&mut self, path: &str, method: &str, params: Value) -> Result<Value, String> {
         let body = json!({"jsonrpc": "1.0", "id": self.calls + 1, "method": method, "params": params}).to_string();
-        let mut s = TcpStream::connect_timeout(&self.sock, Duration::from_secs(5))
-            .map_err(|e| format!("connect {}: {e}", self.addr))?;
+        let (_, mut s) = connect_any(&self.addr, &self.socks, Duration::from_secs(5))?;
         s.set_read_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
         s.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
         write!(

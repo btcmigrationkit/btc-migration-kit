@@ -7,8 +7,13 @@
 #   scripts/ci.sh --list          the steps, one per line, nothing run
 #
 # Steps:
-#   build    cargo build of the workspace, release profile, Cargo.lock as it is (--locked)
-#   test     the workspace's tests, release profile (the embedded BIP 362 and reference vectors among them)
+#   build    cargo build of the workspace, release profile, Cargo.lock as it is (--locked); then the
+#            crates whose Cargo.toml says `publish = true` (docs/PUBLISHING.md) packaged as crates.io
+#            would receive them, each built from its package alone (cargo package), and their
+#            documentation as docs.rs builds it, warnings refused (cargo doc)
+#   test     the workspace's tests, release profile (the embedded BIP 362 and reference vectors among
+#            them), then every example of the crates (crates/*/examples/*.rs), run: each checks its
+#            own results
 #   clippy   cargo clippy, every target, warnings refused
 #   fmt      cargo fmt --check
 #   deny     cargo-deny: licences, sources, banned crates, advisories (deny.toml); CARGO_DENY names
@@ -19,9 +24,9 @@
 #            on its vectors and on every report of the migration vectors (vectors/migration/);
 #            without it the step fails: a bench not run is not a bench passed
 #   wasm     the WebAssembly module (crates/bmk-wasm): rebuilt from a copy of the sources and
-#            compared byte for byte with wasm/pkg/manifest.json, then its tests
-#            (wasm/build.mjs --check, wasm/module.test.mjs); needs the tools wasm/build.mjs pins
-#            (WASM_PACK_CACHE and LLVM_BIN name where they are)
+#            compared byte for byte with wasm/pkg/manifest.json, then its tests and those of the npm
+#            package wasm/ is (wasm/build.mjs --check, wasm/module.test.mjs, wasm/package.test.mjs);
+#            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are)
 #   web      the address-check page (web/): built twice and compared byte for byte, then its tests
 #            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/
 #   desktop  the custodian's window (desktop/, lot M4d): its page and development server against the
@@ -30,15 +35,42 @@
 #            needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
+#            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
 #            and docs/API.md's methods as the schema gives them (scripts/api-doc.py --check)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
 
 STEPS=(build test clippy fmt deny vectors wasm web desktop repo)
+# Where cargo writes what it builds: the scripts that run a built binary are told, so that a pass
+# with CARGO_TARGET_DIR set runs the binaries it just built.
+TARGET_DIR=${CARGO_TARGET_DIR:-target}
 
-step_build() { cargo build --locked --release --workspace; }
-step_test() { cargo test --locked --release --workspace --no-fail-fast; }
+step_build() {
+    cargo build --locked --release --workspace || return 1
+    # --allow-dirty: what is checked is the package, not the tree (a publication runs from a clean
+    # checkout, without it).
+    local manifest packages=()
+    for manifest in crates/*/Cargo.toml; do
+        grep -qx 'publish = true' "$manifest" && packages+=(--package "$(basename "$(dirname "$manifest")")")
+    done
+    [ ${#packages[@]} -gt 0 ] || { echo "build: no crate says publish = true" >&2; return 1; }
+    cargo package --locked --allow-dirty "${packages[@]}" || return 1
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps "${packages[@]}"
+}
+step_test() {
+    local failed=0 example crate
+    cargo test --locked --release --workspace --no-fail-fast || failed=1
+    for example in crates/*/examples/*.rs; do
+        [ -e "$example" ] || continue
+        crate=${example#crates/}
+        crate=${crate%%/*}
+        echo "== example $crate $(basename "$example" .rs)"
+        cargo run --locked --release --quiet --package "$crate" --example "$(basename "$example" .rs)" ||
+            { echo "test: the example $example failed" >&2; failed=1; }
+    done
+    return "$failed"
+}
 step_clippy() { cargo clippy --locked --workspace --all-targets -- -D warnings; }
 step_fmt() { cargo fmt --all --check; }
 step_deny() { "${CARGO_DENY:-cargo-deny}" check; }
@@ -48,18 +80,22 @@ step_vectors() {
         echo "vectors: KIT_REFERENCE_DIR is not set: the differential bench needs a checkout of the reference implementation" >&2
         return 1
     fi
-    PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py --reference "$KIT_REFERENCE_DIR" vectors || return 1
-    PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py --reference "$KIT_REFERENCE_DIR" migration \
-        vectors/migration/migration-vectors-1.json
+    BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
+        --reference "$KIT_REFERENCE_DIR" vectors || return 1
+    BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
+        --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json
 }
-step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs; }
+step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wasm/package.test.mjs; }
 step_web() { node web/build.mjs --check && node --test web/page.test.mjs; }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
-    node --test desktop/dev/window.test.mjs || return 1
+    BMK_BIN_DIR="$TARGET_DIR/debug" node --test desktop/dev/window.test.mjs || return 1
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 }
-step_repo() { node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs && python3 -I scripts/api-doc.py --check; }
+step_repo() {
+    node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs &&
+        python3 -I scripts/api-doc.py --check
+}
 
 if [ "${1:-}" = "--list" ]; then
     printf '%s\n' "${STEPS[@]}"

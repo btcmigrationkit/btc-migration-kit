@@ -1,6 +1,12 @@
 //! The documentation held to the tools (lot M5c), five test classes: every command line in a code
 //! block of the README and of docs/ names a subcommand and options the tool itself documents; every
 //! subcommand appears somewhere; the API reference names exactly the schema's methods and parameters.
+//!
+//! And the guides held to the library (lot M2i): every block of code of the README, of docs/, of
+//! the crates' READMEs and of the npm package's README is a run of lines of an example the CI runs
+//! (`<!-- snippet: PATH -->` names which), every example is shown somewhere, the commands of the
+//! guides name crates, examples, packages and scripts that exist, and the examples' data are the
+//! migration vector they copy.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -255,4 +261,324 @@ fn derived_the_api_reference_names_exactly_the_schema_s_methods_and_their_parame
             assert!(section.contains(&format!("| `{param}` |")), "{name}: {param} missing from docs/API.md");
         }
     }
+}
+
+/// Audit of 2026-12-13, the inverse of the case above for `bmk-facts`: every subcommand its help
+/// lists has an example in the docs. RED until the documentation shows `index-sync` and
+/// `electrum-tip`, which the help lists and no document runs.
+#[test]
+fn inverse_every_subcommand_of_bmk_facts_appears_in_the_docs() {
+    let used: BTreeSet<String> = documents()
+        .iter()
+        .flat_map(|(_, t)| commands(t))
+        .filter(|w| w[0] == "bmk-facts")
+        .filter_map(|w| w.get(1).cloned())
+        .collect();
+    let subs: BTreeSet<String> = FACTS_HELP
+        .lines()
+        .filter_map(|l| l.strip_prefix("  bmk-facts ")?.split_whitespace().next().map(str::to_string))
+        .collect();
+    assert!(subs.len() >= 10, "{subs:?}");
+    let missing: Vec<&String> = subs.iter().filter(|s| !used.contains(*s)).collect();
+    assert!(missing.is_empty(), "bmk-facts subcommands with no example in the docs: {missing:?}");
+}
+
+// ---- The guides held to the library's examples.
+
+/// The languages of the blocks of code a reader may copy into a program: each must be part of an example.
+const HELD: [&str; 7] = ["rust", "js", "javascript", "mjs", "ts", "typescript", "html"];
+
+/// The guides: the README and docs/ (as above), and the READMEs of the crates and of the npm package.
+fn guides() -> Vec<(String, String)> {
+    let mut out = documents();
+    let mut more = vec![root().join("wasm/README.md")];
+    for e in std::fs::read_dir(root().join("crates")).expect("crates") {
+        let readme = e.expect("entry").path().join("README.md");
+        if readme.exists() {
+            more.push(readme);
+        }
+    }
+    more.sort();
+    out.extend(more.into_iter().map(|p| (p.display().to_string(), std::fs::read_to_string(&p).expect("readme"))));
+    out
+}
+
+/// A text of the repository, by its path from the root, if it exists.
+fn repo_text(path: &str) -> Option<String> {
+    std::fs::read_to_string(root().join(path)).ok()
+}
+
+/// A block of code: the language of its fence, the source the line before it names
+/// (`<!-- snippet: PATH -->`), and its lines.
+#[derive(Debug, PartialEq)]
+struct Block {
+    lang: String,
+    source: Option<String>,
+    lines: Vec<String>,
+}
+
+fn blocks(text: &str) -> Vec<Block> {
+    let mut out = Vec::new();
+    let mut current: Option<Block> = None;
+    let mut previous = "";
+    for line in text.lines() {
+        let fence = line.trim_start().starts_with("```");
+        match current.take() {
+            Some(block) if fence => out.push(block),
+            Some(mut block) => {
+                block.lines.push(line.to_string());
+                current = Some(block);
+            }
+            None if fence => {
+                let source = previous
+                    .trim()
+                    .strip_prefix("<!-- snippet: ")
+                    .and_then(|s| s.strip_suffix(" -->"))
+                    .map(str::to_string);
+                let lang = line.trim_start().trim_start_matches('`').trim().to_string();
+                current = Some(Block { lang, source, lines: Vec::new() });
+            }
+            None => {}
+        }
+        previous = line;
+    }
+    out
+}
+
+/// Lines without their common indentation and their trailing spaces.
+fn dedent(lines: &[String]) -> Vec<String> {
+    let indent =
+        lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
+    lines.iter().map(|l| if l.trim().is_empty() { String::new() } else { l[indent..].trim_end().to_string() }).collect()
+}
+
+/// Whether `snippet` is a run of consecutive lines of `source`, indentation aside.
+fn is_part_of(snippet: &[String], source: &str) -> bool {
+    let want = dedent(snippet);
+    let lines: Vec<String> = source.lines().map(str::to_string).collect();
+    !want.is_empty() && lines.windows(want.len()).any(|w| dedent(w) == want)
+}
+
+/// The examples the CI runs: `crates/<crate>/examples/<name>.rs` (step test of scripts/ci.sh) and
+/// the files of `wasm/examples/` (step wasm, wasm/package.test.mjs).
+fn is_example(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(parts.as_slice(), ["crates", _, "examples", name] if name.ends_with(".rs"))
+        || matches!(parts.as_slice(), ["wasm", "examples", name]
+            if name.ends_with(".js") || name.ends_with(".mjs") || name.ends_with(".html"))
+}
+
+/// The problems of the blocks of code of one guide: a block with no source, a source that is not an
+/// example the CI runs or does not exist, a block that is not part of its source.
+fn snippet_problems(file: &str, text: &str, read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    for b in blocks(text).into_iter().filter(|b| HELD.contains(&b.lang.as_str())) {
+        let Some(source) = &b.source else {
+            out.push(format!("{file}: a {} block names no source", b.lang));
+            continue;
+        };
+        if !is_example(source) {
+            out.push(format!("{file}: {source} is not an example the CI runs"));
+        } else {
+            match read(source) {
+                None => out.push(format!("{file}: {source} does not exist")),
+                Some(code) if !is_part_of(&b.lines, &code) => {
+                    out.push(format!("{file}: a block is not part of {source}"))
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    out
+}
+
+/// The texts of a guide a reader may type: its inline code, and the lines of its blocks that are not
+/// held as snippets.
+fn typed(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = blocks(text)
+        .into_iter()
+        .filter(|b| !HELD.contains(&b.lang.as_str()))
+        .flat_map(|b| b.lines.into_iter())
+        .map(|l| l.split("  #").next().unwrap_or_default().trim().to_string())
+        .collect();
+    let mut prose = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            inside = !inside;
+        } else if !inside {
+            prose.push_str(line);
+            prose.push(' ');
+        }
+    }
+    out.extend(prose.split('`').skip(1).step_by(2).map(str::to_string));
+    out
+}
+
+/// The kit's version, from `[workspace.package]`.
+fn workspace_version() -> String {
+    let cargo = repo_text("Cargo.toml").expect("Cargo.toml");
+    let section = cargo.split("\n[").find(|s| s.starts_with("workspace.package]")).expect("[workspace.package]");
+    section.lines().find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"')).expect("version").to_string()
+}
+
+/// Whether the crate `name` says `publish = true` in its manifest.
+fn published(name: &str) -> bool {
+    repo_text(&format!("crates/{name}/Cargo.toml")).is_some_and(|m| m.lines().any(|l| l == "publish = true"))
+}
+
+/// The problems of what a guide gives to type: `cargo run -p C --example E` for an example that does
+/// not exist, `npm install` of another package than the kit's, `node F` for a script that is not in
+/// the repository, a dependency on a crate that is not published, at another version, or from
+/// another repository.
+fn command_problems(file: &str, text: &str, read: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let package: serde_json::Value =
+        serde_json::from_str(&read("wasm/package.json").unwrap_or_default()).unwrap_or_default();
+    let version = workspace_version();
+    let mut out = Vec::new();
+    for line in typed(text) {
+        // A dependency line is read as it is written: its quotes matter.
+        if let Some((krate, value)) = line.split_once(" = ").filter(|(k, _)| k.starts_with("bmk-")) {
+            if !published(krate) {
+                out.push(format!("{file}: {line}: {krate} is not published"));
+            }
+            if let Some(v) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+                if !format!("{version}.").starts_with(&format!("{v}.")) {
+                    out.push(format!("{file}: {line}: the kit is version {version}"));
+                }
+            } else if !value.contains("git = \"https://github.com/btcmigrationkit/btc-migration-kit\"") {
+                out.push(format!("{file}: {line}: not the kit's repository"));
+            }
+            continue;
+        }
+        let w = words(&line);
+        let w: Vec<&str> = w.iter().map(String::as_str).collect();
+        match w.as_slice() {
+            ["cargo", "run", .., "-p", krate, "--example", example] => {
+                if read(&format!("crates/{krate}/examples/{example}.rs")).is_none() {
+                    out.push(format!("{file}: {line}: no example {example} in {krate}"));
+                }
+            }
+            ["npm", "install", name] if !name.starts_with('/') => {
+                if Some(*name) != package["name"].as_str() {
+                    out.push(format!("{file}: {line}: the package is {}", package["name"]));
+                }
+            }
+            ["node", rest @ ..] => {
+                if let Some(script) = rest.iter().find(|a| a.ends_with(".mjs") || a.ends_with(".js")) {
+                    if read(script).is_none() {
+                        out.push(format!("{file}: {line}: {script} is not in the repository"));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn passing_every_snippet_of_the_guides_is_part_of_an_example_the_ci_runs() {
+    let mut found = Vec::new();
+    let mut count = 0;
+    for (file, text) in guides() {
+        count += blocks(&text).iter().filter(|b| HELD.contains(&b.lang.as_str())).count();
+        found.extend(snippet_problems(&file, &text, &repo_text));
+        found.extend(command_problems(&file, &text, &repo_text));
+    }
+    assert!(count >= 15, "only {count} snippets found");
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn breaking_a_changed_line_a_block_without_source_or_from_elsewhere_and_a_wrong_command_are_caught() {
+    let code = |path: &str| match path {
+        "crates/bmk-x/examples/a.rs" => Some("fn main() {\n    let a = 1;\n    let b = 2;\n}\n".to_string()),
+        "wasm/package.json" => Some(r#"{ "name": "@btcmigrationkit/wasm" }"#.to_string()),
+        _ => None,
+    };
+    let guide = |source: &str, body: &str| format!("<!-- snippet: {source} -->\n```rust\n{body}\n```\n");
+    assert!(snippet_problems("g", &guide("crates/bmk-x/examples/a.rs", "let a = 1;\nlet b = 2;"), &code).is_empty());
+    assert_eq!(
+        snippet_problems("g", &guide("crates/bmk-x/examples/a.rs", "let a = 1;\nlet b = 3;"), &code),
+        ["g: a block is not part of crates/bmk-x/examples/a.rs"]
+    );
+    assert_eq!(snippet_problems("g", "```rust\nlet a = 1;\n```\n", &code), ["g: a rust block names no source"]);
+    assert_eq!(
+        snippet_problems("g", &guide("crates/bmk-x/src/lib.rs", "let a = 1;"), &code),
+        ["g: crates/bmk-x/src/lib.rs is not an example the CI runs"]
+    );
+    assert_eq!(
+        snippet_problems("g", &guide("crates/bmk-x/examples/b.rs", "let a = 1;"), &code),
+        ["g: crates/bmk-x/examples/b.rs does not exist"]
+    );
+    // Lines of the example, but not consecutive ones.
+    assert_eq!(
+        snippet_problems("g", &guide("crates/bmk-x/examples/a.rs", "fn main() {\n    let b = 2;"), &code).len(),
+        1
+    );
+    let typed = "`cargo run -p bmk-x --example b` and `npm install @someone/wasm` and `node web/nope.mjs`\n";
+    assert_eq!(command_problems("g", typed, &code).len(), 3, "{:?}", command_problems("g", typed, &code));
+    let toml =
+        "```toml\nbmk-sources = \"0.1\"\nbmk-ops = \"9.9\"\nbmk-core = { git = \"https://example.org/fork\" }\n```\n";
+    assert_eq!(command_problems("g", toml, &code).len(), 3, "{:?}", command_problems("g", toml, &code));
+}
+
+#[test]
+fn neutral_indentation_trailing_spaces_and_blocks_of_other_languages_do_not_change_anything() {
+    let code =
+        |_: &str| Some("fn main() {\n    let a = 1;   \n    if a > 0 {\n        let b = a;\n    }\n}\n".to_string());
+    let indented =
+        "<!-- snippet: crates/bmk-x/examples/a.rs -->\n```rust\nlet a = 1;\nif a > 0 {\n    let b = a;\n}\n```\n";
+    let as_is = "<!-- snippet: crates/bmk-x/examples/a.rs -->\n```rust\n    let a = 1;\n    if a > 0 {\n        let b = a;\n    }\n```\n";
+    assert!(snippet_problems("g", indented, &code).is_empty());
+    assert!(snippet_problems("g", as_is, &code).is_empty());
+    for lang in ["", "text", "toml", "json", "sh"] {
+        assert!(snippet_problems("g", &format!("```{lang}\nanything at all\n```\n"), &code).is_empty(), "{lang}");
+    }
+    assert_eq!(blocks("text\n```rust\nlet a = 1;\n```\nmore\n").len(), 1);
+}
+
+#[test]
+fn inverse_every_example_is_shown_in_a_guide_and_every_published_crate_has_a_readme() {
+    let shown: BTreeSet<String> = guides().iter().flat_map(|(_, t)| blocks(t)).filter_map(|b| b.source).collect();
+    let mut examples = Vec::new();
+    for e in std::fs::read_dir(root().join("crates")).expect("crates") {
+        let dir = e.expect("entry").path();
+        let name = dir.file_name().expect("name").to_string_lossy().into_owned();
+        if published(&name) {
+            assert!(dir.join("README.md").exists(), "{name} has no README");
+        }
+        let Ok(files) = std::fs::read_dir(dir.join("examples")) else { continue };
+        for f in files {
+            let f = f.expect("entry").file_name().to_string_lossy().into_owned();
+            if f.ends_with(".rs") {
+                assert!(published(&name), "{name} has examples but is not published");
+                examples.push(format!("crates/{name}/examples/{f}"));
+            }
+        }
+    }
+    examples.extend(["wasm/examples/node.mjs".to_string(), "wasm/examples/browser.js".to_string()]);
+    assert!(examples.len() >= 6, "{examples:?}");
+    let missing: Vec<&String> = examples.iter().filter(|e| !shown.contains(*e)).collect();
+    assert!(missing.is_empty(), "examples no guide shows: {missing:?}");
+}
+
+#[test]
+fn derived_the_examples_data_are_the_migration_vector_they_copy() {
+    let vectors: serde_json::Value =
+        serde_json::from_str(&repo_text("vectors/migration/migration-vectors-1.json").expect("vectors")).expect("JSON");
+    let case = vectors["cases"].as_array().expect("cases").iter().find(|c| c["id"] == "wpkh-at-rest").expect("case");
+    let copy: serde_json::Value =
+        serde_json::from_str(&repo_text("crates/bmk-ops/examples/data/wpkh-at-rest.json").expect("data"))
+            .expect("JSON");
+    assert_eq!(&copy, case, "crates/bmk-ops/examples/data/wpkh-at-rest.json is not the vector's case: copy it again");
+    // The PSBT of the transport's example, joined from its pieces, is the vector's.
+    let example = repo_text("crates/bmk-transport/examples/qr_parts.rs").expect("example");
+    let pieces = example.split("concat!(").nth(1).expect("concat!").split(");").next().expect("end");
+    let psbt: String = pieces.split('"').skip(1).step_by(2).collect();
+    assert_eq!(psbt, case["psbts"][0]["base64"].as_str().expect("PSBT"));
+    // The version a guide asks for is the kit's.
+    assert!(guides().iter().any(|(_, t)| t.contains("bmk-ops = \"0.1\"")));
+    assert!(workspace_version().starts_with("0.1."));
 }
