@@ -72,6 +72,20 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   home page and the download page included, ends its license line with a link named "Code signing
   policy" in each of its 16 languages, to [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) on
   GitHub; `web/page.test.mjs` holds it in five classes.
+* **Every page of the site opens with the same header, then with the figures.** The header of
+  btcmigrationkit.com holds the kit's mark, then Check (the address check of the home page), Learn,
+  Docs (docs.btcmigrationkit.com) and Download, the main action, the page the reader is on marked,
+  then the language button, in the 16 languages; on a phone the four fold into a menu that opens
+  from the keyboard without a script, and in Arabic and Hebrew it runs right to left. Its icons are
+  Lucide's, embedded in the site. Under it, the home page opens with the exposure counters of the
+  whole chain, moved from further down: 7,164,754 BTC behind a key already visible, 35.63% of all
+  bitcoins, large, beside the two other levels, the block and its date above them and the method
+  and source in a disclosure; every other page (download, articles, 404) opens with a band of the
+  same first figure, its share and its block, which leads to that method. Each number is written
+  the way its language writes numbers, from `web/data/exposure-census.json` as before; the download
+  page's own section of the counters gives way to the band. `web/header.test.mjs` (step `web` of
+  `scripts/ci.sh`) holds the header and the figures in five classes; `web/smoke.mjs` lays them out
+  in Chrome (one line at 1280 px, folded on a phone, mirrored in Arabic and Hebrew).
 
 ### Fixed
 
