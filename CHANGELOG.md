@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and
+  their relative links (`../CHANGELOG.md`, `RELEASING.md`, `PUBLISHING.md`, `INTEGRATING.md`,
+  `../THREAT-MODEL.md`) answered 404 on the page of the release 0.1.1. The workflow now writes the
+  text with `scripts/release-body.mjs`, which makes each relative link absolute at the release's tag,
+  its anchor kept, and stops the release on a link to nothing; `scripts/release-body.test.mjs` holds
+  it (step `repo`).
+* **The library is not published yet.** The release notes of 0.1.1 and the npm package's README
+  ([wasm/README.md](wasm/README.md)) gave the nine crates and `@btcmigrationkit/wasm` as if they were
+  on crates.io and npm: they now say that they are ready for crates.io and the npm registry but not
+  published yet ([docs/PUBLISHING.md](docs/PUBLISHING.md)), and the README gives the install from a
+  checkout of the repository until they are.
+* **The download page links `SHA256SUMS` itself**, where it says to download it, before the
+  commands that read it, in its sixteen languages; it linked only the release's page.
+* The audit's proofs of the migration (`crates/bmk-cli/tests/audit_migration.rs`) announced five
+  classes and held two: a plan from the report's own facts made and its PSBT marking the
+  destination's output (passing), the fixes leaving an honest plan and its PSBTs as they were
+  (neutral), each report planning from its own facts only, both ways, and the PSBT's derivation of
+  the destination derived back to the script it pays (inverse).
+
 ## 0.1.1 (2026-12-13)
 
 A person's whole migration in the app, downloadable builds, the library ready for wallet makers,
