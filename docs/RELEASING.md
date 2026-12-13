@@ -331,7 +331,7 @@ For more, build the same version from its tag.
 
 ## The first launch
 
-While the files are not signed (0.1.1, and any release made without the signing settings), each
+While the files are not signed (0.1.1, 0.1.2, and any release made without the signing settings), each
 system warns once:
 
 * **macOS.** Opening the window from the `.dmg` (drag it to Applications first), macOS says that

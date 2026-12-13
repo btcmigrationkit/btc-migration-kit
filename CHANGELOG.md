@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-13)
+
+The answers to the three audits of 0.1.1 made on 2026-12-13: a person without a node gets a plan
+for a real wallet from a public server, the signers' finalized transactions are read, the app
+speaks to an ordinary holder, and the sixteen defects of the second security audit are fixed. Every file of a
+release is attested; the files are not signed yet. Release notes:
+[docs/release-notes-0.1.2.md](docs/release-notes-0.1.2.md).
 
 ### Security
 
@@ -34,7 +40,6 @@ Fixed by the second security audit of 2026-12-13, each with its test (`audit2_*.
   procedural macros of every crate they compile, never see it. The release tag is held to
   `v<digits>.<digits>.<digits>`: a dispatched tag of two lines made a version with quotes, which
   later scripts write into their text.
-
 * **The window's build sees no signing secret** (finding 16 of that audit, left open there). Tauri
   signed and notarized while it built, so `.github/workflows/release.yml` wrote the Developer ID
   certificate, its password and the App Store Connect key for the build step, where the build
