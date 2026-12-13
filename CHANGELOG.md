@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Published
+
+* **The library of 0.1.1 is out.** The nine crates (`bmk-core` to `bmk-ops`) are on crates.io and
+  the WebAssembly module is on npm as `@btcmigrationkit/wasm`, all published on 2026-12-13 from the
+  tag `v0.1.1`. The integration guide, the npm package's README, the release notes and
+  [docs/PUBLISHING.md](docs/PUBLISHING.md) now say so, and the guide gives the dependency by version.
+
 ### Fixed
 
 * **A release's text.** `.github/workflows/release.yml` sent the release notes as they are, and

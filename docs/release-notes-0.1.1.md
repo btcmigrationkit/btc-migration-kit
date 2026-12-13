@@ -29,10 +29,9 @@ These files are not signed yet: macOS and Windows warn the first time they are o
   command line for macOS, Linux and Windows, built by `.github/workflows/release.yml` from this tag,
   with `SHA256SUMS`. https://btcmigrationkit.com/download/
 * **The library.** Nine crates for wallet makers (`bmk-core` to `bmk-ops`) and the WebAssembly
-  module as the npm package `@btcmigrationkit/wasm`, ready for crates.io and the npm registry but not
-  published yet ([PUBLISHING.md](PUBLISHING.md)): until they are, they are used from the repository,
-  as the integration guide shows, whose every snippet is part of an example the CI runs
-  ([INTEGRATING.md](INTEGRATING.md)).
+  module as the npm package `@btcmigrationkit/wasm`, published on crates.io and the npm registry on
+  2026-12-13 ([PUBLISHING.md](PUBLISHING.md)), with an integration guide whose every snippet is
+  part of an example the CI runs ([INTEGRATING.md](INTEGRATING.md)).
 * **The documentation site**, https://docs.btcmigrationkit.com: the app step by step with pictures of
   the testnet4 migration, the command line with every command and option held to its help, and the
   pages for developers.

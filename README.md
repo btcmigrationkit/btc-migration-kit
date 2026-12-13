@@ -566,7 +566,7 @@ and held by a test; after the fix the QR decoders ran 10 minutes with no crash (
 
 ## Layout
 
-* The nine library crates prepared for crates.io (see [docs/PUBLISHING.md](docs/PUBLISHING.md))
+* The nine library crates published on crates.io (see [docs/PUBLISHING.md](docs/PUBLISHING.md))
   each have a README and, for `bmk-core`, `bmk-transport` and `bmk-ops`, examples (`examples/`) that the
   `test` step of `scripts/ci.sh` runs.
 * `crates/bmk-core`: BIP 362 levels, key encodings, script recognition, evidence extraction from

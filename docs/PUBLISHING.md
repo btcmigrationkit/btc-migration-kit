@@ -2,7 +2,8 @@
 
 How the kit's library goes out: nine Rust crates on crates.io, and the WebAssembly module as the npm
 package `@btcmigrationkit/wasm`. Nothing is published until a maintainer runs the commands at the
-end of this page, from a release commit.
+end of this page, from a release commit. Version 0.1.1 went out on 2026-12-13, from its tag: the
+nine crates on crates.io and the package on npm.
 
 ## What is published, and why
 

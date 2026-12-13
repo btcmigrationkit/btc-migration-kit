@@ -14,9 +14,9 @@ The package `@btcmigrationkit/wasm` is `wasm/` of the repository: the classifica
 (`bmk-core`, `bmk-inputs`, `bmk-scan`) built for the web in `wasm/pkg/`, with its manifest of
 SHA-256 sums, a Node.js entry, TypeScript declarations of the functions and of the JSON they return
 (`wasm/index.d.ts`), and its [README](../wasm/README.md). `node wasm/build.mjs --check` rebuilds the
-module from the sources and compares it byte for byte. The package is ready for the npm registry but
-not published yet ([PUBLISHING.md](PUBLISHING.md)): until it is, install it from a checkout you
-checked (`npm install /path/to/btc-migration-kit/wasm`).
+module from the sources and compares it byte for byte. The package is on the npm registry since
+2026-12-13 (`npm install @btcmigrationkit/wasm`); a checkout you checked works as well
+(`npm install /path/to/btc-migration-kit/wasm`).
 
 It exports four functions, each taking and returning JSON text:
 
@@ -87,16 +87,17 @@ Each crate is one concern, without I/O unless its name says otherwise:
 | `bmk-sources` | the chain sources of `bmk-facts` (it opens sockets, and runs `curl` for an `https://` Esplora) | no |
 | `bmk-api` | the local API (its server listens on this machine) | no |
 
-The nine crates marked yes are ready for crates.io but not published yet;
+The nine crates marked yes are on crates.io since 2026-12-13;
 [PUBLISHING.md](PUBLISHING.md) says why the others stay in the repository, and in what order the
-nine go out. Until they are published, depend on the repository at a commit you checked:
+nine go out. Depend on them by version:
 
 ```toml
 [dependencies]
-bmk-ops = { git = "https://github.com/btcmigrationkit/btc-migration-kit", rev = "<the commit you checked>" }
+bmk-ops = "0.1"
 ```
 
-Once they are, by version: `bmk-ops = "0.1"`. What a release may change without breaking you is
+or on the repository at a commit you checked:
+`bmk-ops = { git = "https://github.com/btcmigrationkit/btc-migration-kit", rev = "<the commit you checked>" }`. What a release may change without breaking you is
 written in [API-STABILITY.md](API-STABILITY.md). Every public item is documented (`cargo doc`), and
 each crate has its README.
 
