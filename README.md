@@ -546,7 +546,9 @@ model them.
 Properties over generated inputs (`proptest`) cover the parsers and the classifier; the same entry
 points are libFuzzer targets in `fuzz/` (`cargo +nightly fuzz run facts_json -- -max_total_time=1200`; the
 three ran 20 minutes each on 2026-12-10, with no crash), outside the
-workspace.
+workspace. On 2026-12-13 the PSBT reader ran 10 minutes with no crash (`fuzz run psbt`), and the
+QR decoders found a panic on a pasted text whose tenth byte falls inside a character, now refused
+and held by a test; after the fix the QR decoders ran 10 minutes with no crash (`fuzz run transport`).
 
 ## Layout
 

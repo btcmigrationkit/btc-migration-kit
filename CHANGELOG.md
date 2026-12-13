@@ -34,6 +34,9 @@
   member of a generic export was skipped and the file accepted; it is now refused without being
   repeated.
 * `bmk-custody --help` prints its whole help and exits 0.
+* **A pasted PSBT text whose tenth byte falls inside a character is refused.** `read_psbt` sliced
+  the text at its tenth byte to look for the hex magic and panicked there; it now compares bytes.
+  Found by fuzzing the QR decoders.
 * The README lists exit code 7 (`psbt`, `finalize`, `after`: a check before or after the broadcast
   failed).
 * `scripts/ci.sh` follows `CARGO_TARGET_DIR` for the steps that run the binaries it built.

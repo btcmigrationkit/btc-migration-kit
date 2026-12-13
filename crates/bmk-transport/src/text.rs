@@ -44,7 +44,9 @@ pub fn read_psbt(input: &[u8]) -> Result<Vec<u8>, TransportError> {
         let bytes = STANDARD.decode(text.as_bytes()).map_err(|_| TransportError::InvalidBase64)?;
         return checked(bytes);
     }
-    if text.len() >= HEX_MAGIC.len() && text[..HEX_MAGIC.len()].eq_ignore_ascii_case(HEX_MAGIC) {
+    // Compared as bytes: a text whose tenth byte falls inside a character is not hex, and slicing
+    // it as a string would panic (found by the fuzzing of 2026-12-13).
+    if text.as_bytes().get(..HEX_MAGIC.len()).is_some_and(|p| p.eq_ignore_ascii_case(HEX_MAGIC.as_bytes())) {
         let bytes = Vec::<u8>::from_hex(&text).map_err(|_| TransportError::InvalidHex)?;
         return checked(bytes);
     }
