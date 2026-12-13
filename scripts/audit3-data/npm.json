@@ -1,0 +1,45 @@
+{
+ "recorded": "registry.npmjs.org, 2026-12-13",
+ "name": "@btcmigrationkit/wasm",
+ "version": "0.1.2",
+ "latest": "0.1.2",
+ "versions": [
+  "0.0.0-stage",
+  "0.1.1",
+  "0.1.2"
+ ],
+ "published": "2026-12-13T21:08:03.046Z",
+ "publisher": "lockerprotocol",
+ "maintainers": [
+  "lockerprotocol"
+ ],
+ "dist": {
+  "tarball": "https://registry.npmjs.org/@btcmigrationkit/wasm/-/wasm-0.1.2.tgz",
+  "integrity": "sha512-ScNRmdcCHn9k12ZWkcG3NJyLXsUxVUk2+CXrLD06ym1segeY0rc+xAfqhJhplckaVtR95fBVFjVezp37XkDKQA==",
+  "shasum": "418b4526da855baab19568a16f0b798383422552",
+  "fileCount": 10,
+  "attestations": null,
+  "signatures": [
+   "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+  ]
+ },
+ "scripts": null,
+ "dependencies": null,
+ "archive_sha512_base64": "ScNRmdcCHn9k12ZWkcG3NJyLXsUxVUk2+CXrLD06ym1segeY0rc+xAfqhJhplckaVtR95fBVFjVezp37XkDKQA==",
+ "archive_sha1": "418b4526da855baab19568a16f0b798383422552",
+ "top_level": [
+  "package"
+ ],
+ "files": {
+  "LICENSE-APACHE": "235d96be59e26c4ee956b9bdc1637a02cd5373d23d0d9d1708c384cf5ecc1be0",
+  "LICENSE-MIT": "ad9b9a008e9e027d8c0a290f3c8b311b91cd801b36f9cc549477ef7c0d2d0c1a",
+  "README.md": "29aa163ece7da609e414b1e064b1a2f95c705222f46757cacfff4034713786e6",
+  "index.d.ts": "60091759c8cd622d5451220111d0067a57f4e835777505a52e0eb4be8d20d48d",
+  "node.js": "f75e3edf9f7f6d84b1f4bd6adf5b9ca24c2a0f2b571499c0b9b4babf005ba824",
+  "package.json": "8090b6a75f5eff35c604c3535c605e5cbd107d959d6399debacbcb7c3f5e491a",
+  "pkg/bmk_wasm.d.ts": "8df3a1efd3bb8cc9cfff6fab0a846713214728922c187252816626c3fefc361a",
+  "pkg/bmk_wasm.js": "6337562361f997d6f407dfa012dd3c5b2b881a2a6797f271e401779be9ff076c",
+  "pkg/bmk_wasm_bg.wasm": "d50db03c5390237a4ebe5a8142f700861dd3ee48ff64198f83ec4ff74888f2ba",
+  "pkg/manifest.json": "5566cec1e8a1eb8d3bfd7a75d04c664ad62485281dca3253a0466c44c88a044d"
+ }
+}

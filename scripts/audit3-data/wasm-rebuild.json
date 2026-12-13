@@ -1,0 +1,24 @@
+{
+ "recorded": "2026-12-13",
+ "commit": "ab38b7b2b4790e011dfb01cecd091e40e5b23145",
+ "command": "node wasm/build.mjs --check",
+ "status": 0,
+ "last_line": "Reproduced: every artifact matches the manifest byte for byte.",
+ "manifest": [
+  {
+   "file": "bmk_wasm_bg.wasm",
+   "bytes": 723066,
+   "sha256": "d50db03c5390237a4ebe5a8142f700861dd3ee48ff64198f83ec4ff74888f2ba"
+  },
+  {
+   "file": "bmk_wasm.js",
+   "bytes": 11124,
+   "sha256": "6337562361f997d6f407dfa012dd3c5b2b881a2a6797f271e401779be9ff076c"
+  },
+  {
+   "file": "bmk_wasm.d.ts",
+   "bytes": 2699,
+   "sha256": "8df3a1efd3bb8cc9cfff6fab0a846713214728922c187252816626c3fefc361a"
+  }
+ ]
+}
