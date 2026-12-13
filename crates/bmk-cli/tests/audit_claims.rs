@@ -88,7 +88,10 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
         tm,
         "One request per connection, headers of 16 KiB and bodies of 300 MiB at most, 60 seconds to send the whole request however slowly it comes.",
     );
-    says(tm, "up to 64 KiB is read and dropped, so that the client reads its 401, and a larger one is not read at all.");
+    says(
+        tm,
+        "up to 64 KiB is read and dropped, so that the client reads its 401, and a larger one is not read at all.",
+    );
     let api = include_str!("../../bmk-api/src/bin/bmk-api.rs");
     for line in [
         "const MAX_BODY: usize = 300 << 20;",
