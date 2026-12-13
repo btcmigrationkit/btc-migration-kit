@@ -8,7 +8,8 @@ and nothing else.
 Where things stand: no release is signed with a developer certificate yet (neither 0.1.1 nor 0.1.2 is). The
 release workflow is ready to sign along each route below as soon as that route's settings exist
 ([docs/RELEASING.md](docs/RELEASING.md) names them); until then it signs nothing. From the release
-after 0.1.1, every file of a release carries GitHub's attestation of its provenance.
+after 0.1.1, every file of a release carries GitHub's attestation of its provenance, and from 0.1.2
+its `SHA256SUMS` carries the maintainer's two minisign signatures (below).
 
 ## What is signed
 
@@ -24,11 +25,26 @@ Only the files a release attaches, built by
   Foundation, or Microsoft's Artifact Signing in the name of the maintainer's company;
 * **every file and `SHA256SUMS`**: GitHub's attestation of build provenance (Sigstore), which names
   the repository, the workflow, the commit and the run that built the file;
-* **`SHA256SUMS`**: a minisign signature, `SHA256SUMS.minisig`, made by the maintainer with a key
-  kept offline, whose public half the repository publishes in [keys/](keys/README.md) once it exists.
+* **`SHA256SUMS`**: two minisign signatures made by the maintainer on his own machine, with two keys
+  that never touch GitHub, whose public halves the repository publishes in [keys/](keys/README.md):
+  `SHA256SUMS.minisig`, by the Ed25519 key `9B21A5EE7AD201FF` in minisign's legacy format, which
+  every minisign reads, and `SHA256SUMS.minisig2`, by the SLH-DSA key (hash-based signatures)
+  `3122616FB16070E1`, which minisign 2.0 and later read. The two keys:
+
+  ```
+  untrusted comment: minisign public key 9B21A5EE7AD201FF
+  RWT/AdJ67qUhm0xBYJq26xuaUghOyF8ECdedCD3XwX0YSh6zF8l98h7j
+  ```
+
+  ```
+  untrusted comment: minisign2 public key 3122616FB16070E1
+  U0zhcGCxb2EiMao8mdrKKUKdVSLf979E0eqCZqhwZ52mMeCWRoYLnxb0
+  ```
 
 Never signed: a build made on a person's machine, by a fork, from a pull request or from a branch;
-anything the workflow did not build from the tag; a file of another project. The libraries the
+anything the workflow did not build from the tag; a file of another project. The components of other
+projects each program is built from, all open source, are listed with their licences in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The libraries the
 installers carry from Tauri, NSIS or Microsoft keep the signature of their own makers, or none: they
 are not signed under the project's certificates. The Linux files (`.AppImage`, `.deb`) carry no
 certificate's signature: their attestation and the signed `SHA256SUMS` cover them.
@@ -57,9 +73,10 @@ A person who joins the project is named here, with their role, before they recei
   `scripts/release-signing.test.mjs` (in the CI) holds the workflow to that.
 * **Every signing request through SignPath is approved by hand** by the approver; none is approved
   automatically.
-* **The key that signs `SHA256SUMS` stays offline**: it is used on the maintainer's machine only,
-  by `scripts/sign-sums.mjs`, once the release is made, and the signature is checked against the
-  published public key before it is attached.
+* **The two keys that sign `SHA256SUMS` never touch GitHub**: each secret key is encrypted with its
+  own password and used on the maintainer's machine only, by `scripts/sign-sums.mjs`, once the
+  release is made; each signature is checked against its published public key before the two are
+  attached, together or not at all.
 * **A key or a certificate that may be compromised** is revoked at its issuer as soon as it is
   known; the releases it signed are named in a security advisory of this repository
   ([SECURITY.md](SECURITY.md)), and the next release is signed with a new one.
@@ -89,8 +106,9 @@ A signature does not replace your own check: compare the SHA-256 of what you dow
 
 ## Privacy
 
-The kit's programs transfer no information to other networked systems unless the person using them
-asks for it:
+The full policy is [PRIVACY.md](PRIVACY.md); the Windows installer of the releases after 0.1.2
+shows it, with the licence, before it installs anything. In short, the kit's programs
+transfer no information to other networked systems unless the person using them asks for it:
 
 * `bmk` and `bmk-custody` open no connection;
 * `bmk-api` listens on the machine it runs on (a loopback address or a Unix socket) and connects

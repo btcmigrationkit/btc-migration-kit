@@ -1,0 +1,128 @@
+{
+  "tx": {
+    "txid": "9019c4cac4336dbc1a9e938baed3963ea0e0fc75acc79f6cebcbb996e7324153",
+    "hash": "9019c4cac4336dbc1a9e938baed3963ea0e0fc75acc79f6cebcbb996e7324153",
+    "version": 2,
+    "size": 82,
+    "vsize": 82,
+    "weight": 328,
+    "locktime": 980035,
+    "vin": [
+      {
+        "txid": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e",
+        "vout": 0,
+        "scriptSig": {
+          "asm": "",
+          "hex": ""
+        },
+        "sequence": 4294967293
+      }
+    ],
+    "vout": [
+      {
+        "value": 0.00032435,
+        "n": 0,
+        "scriptPubKey": {
+          "asm": "0 b9db2441e755da264bd5b0869d63ee6859e3cba3",
+          "desc": "addr(bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a)#n860dwf6",
+          "hex": "0014b9db2441e755da264bd5b0869d63ee6859e3cba3",
+          "address": "bc1qh8djgs082hdzvj74kzrf6clwdpv78jarjqty6a",
+          "type": "witness_v0_keyhash"
+        }
+      }
+    ]
+  },
+  "global_xpubs": [
+  ],
+  "psbt_version": 0,
+  "proprietary": [
+  ],
+  "unknown": {
+  },
+  "inputs": [
+    {
+      "witness_utxo": {
+        "amount": 0.00032445,
+        "scriptPubKey": {
+          "asm": "1 d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7",
+          "desc": "rawtr(d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7)#kpewph2d",
+          "hex": "5120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7",
+          "address": "bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820",
+          "type": "witness_v1_taproot"
+        }
+      },
+      "non_witness_utxo": {
+        "txid": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e",
+        "hash": "e87b4dc968cfc357113cafa76a6d12ecbb6b3a69535fa443f5f97555106390e0",
+        "version": 2,
+        "size": 351,
+        "vsize": 189,
+        "weight": 756,
+        "locktime": 0,
+        "vin": [
+          {
+            "txid": "eb5b34d01c3e49542f7785cae4df836aadc5850966ff800f5ca8157049a40e88",
+            "vout": 2,
+            "scriptSig": {
+              "asm": "",
+              "hex": ""
+            },
+            "txinwitness": [
+              "304402201facc253539985ff328213364327ff6369927856c7dc6fba214c5fa45b25e12e022019d7cb7574c14ef0f80c1ccb2415b52ee0cceb22da233ab0e8c333038d86bb0201",
+              "037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e6"
+            ],
+            "sequence": 4294967293
+          },
+          {
+            "txid": "eb5b34d01c3e49542f7785cae4df836aadc5850966ff800f5ca8157049a40e88",
+            "vout": 4,
+            "scriptSig": {
+              "asm": "",
+              "hex": ""
+            },
+            "txinwitness": [
+              "304402206d5cd7fb3b6bb99051e841ecbc66db7b5b62355d6bcf2302a626a7764c51ac9502203e616d2ab619e13dc13b098aaf5fec33fb272832fdd4024698d7724181d6d00801",
+              "037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e6"
+            ],
+            "sequence": 4294967293
+          }
+        ],
+        "vout": [
+          {
+            "value": 0.00032445,
+            "n": 0,
+            "scriptPubKey": {
+              "asm": "1 d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7",
+              "desc": "rawtr(d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7)#kpewph2d",
+              "hex": "5120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d7",
+              "address": "bc1p6c77z94u2gynsmgn8n20nhla9ypa636njncv8y92x327prz5gmtsnkl820",
+              "type": "witness_v1_taproot"
+            }
+          }
+        ]
+      },
+      "taproot_bip32_derivs": [
+        {
+          "pubkey": "d9b1141a44201708adfcb319ecb0eda0e6ffa5066cd143f21eb9bab08a571411",
+          "master_fingerprint": "5a190c70",
+          "path": "m/86h/0h/0h/0/0",
+          "leaf_hashes": [
+          ]
+        }
+      ],
+      "taproot_internal_key": "d9b1141a44201708adfcb319ecb0eda0e6ffa5066cd143f21eb9bab08a571411"
+    }
+  ],
+  "outputs": [
+    {
+      "bip32_derivs": [
+        {
+          "pubkey": "03a7662dfe5cab76aec66d36eeac01d8d99ac3a16edf0678232ed74d8f209301ec",
+          "master_fingerprint": "5a190c70",
+          "path": "m/84h/0h/0h/0/1"
+        }
+      ]
+    }
+  ],
+  "fee": 0.00000010
+}

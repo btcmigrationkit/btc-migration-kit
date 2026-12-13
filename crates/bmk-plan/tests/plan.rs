@@ -332,4 +332,83 @@ mod after {
         let names: Vec<String> = verify(&p, &before, &after, 1).levels.into_iter().map(|l| l.level).collect();
         assert_eq!(names, ["EXPOSED_AT_REST", "UNDETERMINED", "EXPOSED_ON_SPEND", "NOT_EXPOSED"]);
     }
+
+    // While the migration's transaction waits for a block, the outputs it spends are still there, on
+    // the scripts it migrates. They were reported as deposits ("paid to a migrated address ... move it
+    // too", seen in the window during the proof on the main network, 2026-12-13): a false alarm that
+    // could send a person to move the same coins again. The plan's own inputs are now never deposits;
+    // the check "a spent output is gone" says that they are still there.
+
+    /// The report read while the transaction waits: the same outputs as before, at a later tip.
+    fn waiting(before: &Value) -> Value {
+        let mut w = before.clone();
+        w["facts"]["tip"]["height"] = json!(101);
+        w
+    }
+
+    fn inputs(p: &bmk_plan::Plan) -> Vec<String> {
+        p.transactions.iter().flat_map(|t| t.inputs.iter().map(|i| i.candidate.outpoint.to_string())).collect()
+    }
+
+    #[test]
+    fn passing_a_transaction_waiting_for_a_block_is_not_complete_and_no_deposit_is_alerted() {
+        let p = plan(&wallet_candidates(), &destination(), &options()).unwrap();
+        let (before, _) = reports(&p, false);
+        let v = verify(&p, &before, &waiting(&before), 6);
+        assert!(!v.ok());
+        assert!(v.deposits_on_migrated_scripts.is_empty(), "{:?}", v.deposits_on_migrated_scripts);
+        assert!(v.checks.iter().filter(|c| c.name == "a spent output is gone").all(|c| !c.ok));
+    }
+
+    #[test]
+    fn breaking_a_new_payment_to_a_migrated_script_while_the_transaction_waits_is_still_alerted() {
+        let p = plan(&wallet_candidates(), &destination(), &options()).unwrap();
+        let (before, _) = reports(&p, false);
+        let mut w = waiting(&before);
+        let old = &wallet_candidates()[0];
+        let paid = format!("{}:0", Txid::from_byte_array([0x77; 32]));
+        w["outputs"].as_array_mut().unwrap().push(out(
+            paid.clone(),
+            &old.script_pubkey,
+            12_345,
+            101,
+            "EXPOSED_AT_REST",
+        ));
+        assert_eq!(verify(&p, &before, &w, 6).deposits_on_migrated_scripts, [paid]);
+    }
+
+    #[test]
+    fn neutral_a_completed_migration_and_a_deposit_after_it_are_judged_as_before() {
+        let p = plan(&wallet_candidates(), &destination(), &options()).unwrap();
+        let (before, after) = reports(&p, false);
+        let v = verify(&p, &before, &after, 6);
+        assert!(v.ok() && v.deposits_on_migrated_scripts.is_empty());
+        let (before, after) = reports(&p, true);
+        assert_eq!(
+            verify(&p, &before, &after, 6).deposits_on_migrated_scripts,
+            [format!("{}:0", Txid::from_byte_array([0x77; 32]))]
+        );
+    }
+
+    #[test]
+    fn inverse_the_same_plan_waiting_then_mined_fails_then_holds() {
+        let p = plan(&wallet_candidates(), &destination(), &options()).unwrap();
+        let (before, after) = reports(&p, false);
+        assert!(!verify(&p, &before, &waiting(&before), 6).ok());
+        assert!(verify(&p, &before, &after, 6).ok());
+    }
+
+    #[test]
+    fn derived_the_inputs_still_there_are_named_by_the_spent_check_and_by_no_deposit() {
+        let p = plan(&wallet_candidates(), &destination(), &options()).unwrap();
+        let (before, _) = reports(&p, false);
+        let v = verify(&p, &before, &waiting(&before), 6);
+        let mut named: Vec<String> =
+            v.checks.iter().filter(|c| c.name == "a spent output is gone" && !c.ok).map(|c| c.detail.clone()).collect();
+        let mut want = inputs(&p);
+        named.sort();
+        want.sort();
+        assert_eq!(named, want);
+        assert!(want.iter().all(|i| !v.deposits_on_migrated_scripts.contains(i)));
+    }
 }

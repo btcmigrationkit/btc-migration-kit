@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+### Fixed
+
+Both found by the proof on the main network of 2026-12-13, each with its test in the five classes:
+
+* **The app reads mempool.space's fee estimates.** mempool.space answers `GET /api/fee-estimates`,
+  which it calls deprecated, with the status 203 (Non-Authoritative Information) and the estimates in
+  the body. Version 0.1.2 took a 200 only: on mempool.space the Plan step said "No estimate from the
+  server" and proposed its fallback rate. A 203 is now read like a 200 for that path, and for no other
+  (`crates/bmk-sources/tests/fee_estimates.rs`).
+* **No false alarm while the migration's transaction waits.** The check after (`bmk after`, the app's
+  After step) listed the plan's own inputs, still there while the transaction waited for a block, as
+  deposits: "Paid to a migrated address ... move it too", which could send a person to move the same
+  coins again. They are no longer deposits; the check "a spent output is gone" says that they are
+  still there, and a real payment to a migrated address is still alerted
+  (`crates/bmk-plan/tests/plan.rs`). The migration vectors are unchanged.
+
+### Documentation
+
+* **The proof on the main network**
+  ([docs/guide/mainnet-proof.md](docs/guide/mainnet-proof.md)): a real output of 32,445 sats on a
+  Taproot address moved with the app 0.1.2 to a fresh SegWit address of the same wallet, read through
+  mempool.space, signed by an offline Bitcoin Core wallet, the fee raised once; every screen, every
+  transaction, and every file in [examples/mainnet-proof-2026-12](examples/mainnet-proof-2026-12),
+  made again byte for byte by the command line of the release and by
+  `crates/bmk-cli/tests/mainnet_proof.rs`. Its pictures replace the testnet4 ones in "Migrate a
+  wallet".
+
+### Release
+
+* **`SHA256SUMS` signed with two keys.** The maintainer's two minisign keys are in
+  [keys/](keys/README.md): Ed25519 `9B21A5EE7AD201FF` (`keys/minisign.pub`) and SLH-DSA, hash-based
+  signatures, `3122616FB16070E1` (`keys/minisign2.pub`). `scripts/sign-sums.mjs` signs a release's
+  `SHA256SUMS` with both, `SHA256SUMS.minisig` in minisign's legacy format, which every minisign
+  reads, and `SHA256SUMS.minisig2`, which minisign 2.0 and later read; it checks each against its
+  key, the classic one once more as minisign 0.11 does, and attaches both or neither, with the
+  trusted comment `btc-migration-kit X.Y.Z SHA256SUMS, signed by the maintainer`. minisign asks for
+  each password; the script never sees one. 0.1.2 is the first release signed (by hand, in that
+  form). The release workflow takes both signatures off when it writes the sums again.
+* **Ready for SignPath Foundation's conditions** ([docs/RELEASING.md](docs/RELEASING.md), "SignPath
+  Foundation readiness", criterion by criterion, with what remains):
+  * a privacy policy, [PRIVACY.md](PRIVACY.md), each statement checked against the code by
+    `scripts/signpath-readiness.test.mjs`, linked from the README and the code signing policy;
+  * the Windows installer shows the licence and the privacy policy before it installs anything
+    (`desktop/src-tauri/tauri.windows.conf.json`, its text written by `scripts/installer-text.mjs`);
+    the macOS and Linux bundles do not change;
+  * a Windows version resource in `bmk.exe`, `bmk-facts.exe`, `bmk-custody.exe` and `bmk-api.exe`
+    (product name, version, publisher, description), written by each crate's build script for a
+    Windows target linked by link.exe, with no crate and no tool added, byte for byte what LLVM's
+    resource compiler gives; the release reads it back before signing, so SignPath can sign the
+    command line too;
+  * [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), the crates of each program with their
+    licences, written from the lock files by `scripts/third-party.mjs` and checked in the CI;
+  * SignPath's pipeline policy for GitHub
+    ([.signpath/policies/btc-migration-kit/release-signing.yml](.signpath/policies/btc-migration-kit/release-signing.yml),
+    its names to replace with SignPath's), and the two GitHub rulesets to set on `main` and the
+    tags `v*`.
+
 ### The site
 
 * **Every page of the site opens with the same header, then with the figures.** The header of

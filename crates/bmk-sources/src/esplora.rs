@@ -407,8 +407,17 @@ impl Esplora {
     /// the fee rate in sat/vB it expects to confirm within it, in the order of the targets. A target
     /// or a rate that is not a number is left out; an empty list when the server has none (a regtest
     /// server). An estimate is the server's guess, never a fact the kit checks.
+    ///
+    /// mempool.space answers this path, which it calls deprecated, with the status 203
+    /// (Non-Authoritative Information) and the estimates in the body: a 203 is read here as a 200.
+    /// Every other path still takes a 200 only.
     pub fn fee_estimates(&mut self) -> Result<Vec<(u32, f64)>, String> {
-        let v = self.get_json("/fee-estimates")?;
+        const PATH: &str = "/fee-estimates";
+        let body = match self.answer(PATH)? {
+            (200 | 203, body) => body,
+            (status, body) => return Err(refusal(PATH, status, &body)),
+        };
+        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {PATH}: not JSON"))?;
         let map = v.as_object().ok_or("GET /fee-estimates: not an object of targets")?;
         let mut out: Vec<(u32, f64)> = map
             .iter()

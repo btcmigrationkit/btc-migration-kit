@@ -1,0 +1,30 @@
+# SignPath pipeline policy of the kit's release signing (docs/RELEASING.md, "Windows through SignPath
+# Foundation"), for SignPath's GitHub trusted build system: SignPath reads it with each signing
+# request of .github/workflows/release.yml and refuses to sign a build that breaks it.
+#
+# NAMES TO REPLACE once SignPath Foundation has accepted the project: the folder is the project's
+# slug and the file the signing policy's slug, as SignPath gives them
+# (.signpath/policies/<project-slug>/<signing-policy-slug>.yml). btc-migration-kit and
+# release-signing are the names docs/RELEASING.md proposes; rename both if SignPath gives others,
+# and link this file to the signing policy in SignPath (a pipeline policy with an external
+# definition).
+#
+# The build: every job of the release on GitHub's own runners, and no signing of a re-run, so that
+# an old build run again cannot be signed as if it were new (run the workflow anew instead).
+github-build-policies:
+  version: '1.0'
+  disallow_reruns: true
+  runners:
+    require_github_hosted: true
+
+# The source: the branch or tag a release is built from has a ruleset of GitHub that refuses a
+# force push (non_fast_forward) and a deletion, with no one allowed to bypass it. No review rule:
+# the project has one maintainer, and a required review would stop his own pushes
+# (CODE-SIGNING-POLICY.md, Roles).
+github-scm-policies:
+  version: '1.0'
+  ruleset_constraints:
+    - allow_bypass_actors: false
+      rules:
+        - type: non_fast_forward
+        - type: deletion
