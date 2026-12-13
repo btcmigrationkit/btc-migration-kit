@@ -1,4 +1,4 @@
-/* The custodian's window (lot M4d), in the colours and the font of the kit's page (web/style.css).
+/* The kit's window, in the colours and the font of the kit's page (web/style.css).
    Inter (SIL Open Font License, fonts/LICENSE-Inter.txt) is carried by the application: no CDN. */
 
 @font-face {
@@ -59,6 +59,17 @@ button, input, textarea, select { font: inherit; color: inherit; }
   height: 100vh;
   min-width: 1000px;
 }
+
+/* The choice of a way through the window: no steps yet. */
+.app.start {
+  grid-template-columns: 1fr;
+  grid-template-areas: 'bar' 'main';
+}
+.app.start .page { max-width: 1080px; margin: 0 auto; padding-top: 18px; }
+.choice { display: flex; flex-direction: column; padding: 22px 24px; }
+.choice h1 { font-size: 20px; }
+.choice .checks { margin-top: 4px; }
+.choice .actions { margin-top: auto; padding-top: 16px; }
 
 .bar {
   grid-area: bar;

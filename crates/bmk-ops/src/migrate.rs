@@ -5,14 +5,23 @@
 //! Every check of freshness reads the facts the report was computed from: a destination must be one
 //! the same scan derived (so the facts cover its window), the facts must hold the complete history,
 //! and each destination index the plan takes must have no history and no published key.
+//!
+//! A partial history (a server's index of the wallet's scripts, from `bmk-facts` light, esplora or
+//! wallet) proves a destination fresh only as far as that server says, since a server can leave a
+//! transaction out. It is accepted when the caller asks for it ([`PlanRequest::accept_partial_history`])
+//! and only under the conditions of [`partial_freshness`]; the plan then records it
+//! ([`FRESH_PARTIAL`] in its context).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
 
 use bitcoin::consensus::encode::deserialize;
+use bitcoin::hashes::Hash as _;
 use bitcoin::hex::FromHex as _;
 use bitcoin::{Amount, FeeRate, Network, OutPoint, ScriptBuf, Transaction};
 use bmk_core::facts_json::parse_network;
+use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
+use bmk_core::keys::six_encodings;
 use bmk_core::Level;
 use bmk_inputs::descriptors::{parse_descriptor, SingleForm};
 use bmk_plan::{Candidate, Destination, Grouping, Options};
@@ -24,6 +33,20 @@ use crate::{fail, input_error, Failure, EXIT_CHECKS, EXIT_FACTS, EXIT_INPUT, EXI
 
 /// How far the destination's history is searched for its last used index.
 const SEARCH: u32 = 1_000;
+
+/// How the plan's destination was proven fresh: from a complete history (full mode).
+pub const FRESH_COMPLETE: &str = "complete history";
+/// How the plan's destination was proven fresh: from a server's index of a partial history, which the
+/// user accepted (`--accept-partial-history`). The plan's context says so (`freshness`).
+pub const FRESH_PARTIAL: &str = "server index, partial history, accepted by the user";
+
+/// The refusal of a partial history.
+pub const PARTIAL_REFUSED: &str = "facts refused: a fresh destination can only be proven from a complete history";
+/// What the refusal adds when the option could accept the facts (a server asked about the wallet's
+/// scripts and their neighbours): the option, and its risk.
+pub const PARTIAL_OPTION: &str = "; to accept this server's index of a partial history instead, give \
+     --accept-partial-history (accept_partial_history in the API): a server can leave a transaction out, \
+     so the destination is then fresh only as far as that server knows";
 
 fn scanned_checksums(report: &Value) -> BTreeSet<String> {
     report["inputs"]
@@ -59,10 +82,12 @@ fn scanned_singles(
         .collect())
 }
 
-/// Scripts with any history in the facts, and the x-coordinates of the keys they list as published.
+/// Scripts with any history in the facts, the x-coordinates of the keys they list as published, and
+/// those the listed transactions publish (outputs, inputs, revealed scripts and leaves).
 struct Seen {
     scripts: BTreeSet<ScriptBuf>,
     published_x: BTreeSet<[u8; 32]>,
+    in_transactions_x: BTreeSet<[u8; 32]>,
 }
 
 fn seen_in(facts: &Value) -> Result<Seen, Failure> {
@@ -75,14 +100,27 @@ fn seen_in(facts: &Value) -> Result<Seen, Failure> {
                 .insert(ScriptBuf::from_bytes(Vec::<u8>::from_hex(hex).map_err(|_| bad("a script that is not hex"))?));
         }
     }
+    let mut in_transactions_x = BTreeSet::new();
     for t in facts["transactions"].as_array().into_iter().flatten() {
         let raw = Vec::<u8>::from_hex(t["hex"].as_str().unwrap_or_default())
             .map_err(|_| bad("a transaction that is not hex"))?;
         let tx: Transaction = deserialize(&raw).map_err(|_| bad("a transaction that does not decode"))?;
-        scripts.extend(tx.output.into_iter().map(|o| o.script_pubkey));
-        for p in t["prevout_scripts"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            scripts.insert(ScriptBuf::from_bytes(Vec::<u8>::from_hex(p).map_err(|_| bad("a script that is not hex"))?));
+        let mut prevouts = Vec::new();
+        for p in t["prevout_scripts"].as_array().into_iter().flatten() {
+            prevouts.push(match p.as_str() {
+                Some(h) => {
+                    Some(ScriptBuf::from_bytes(Vec::<u8>::from_hex(h).map_err(|_| bad("a script that is not hex"))?))
+                }
+                None => None,
+            });
         }
+        let refs: Vec<Option<&bitcoin::Script>> = prevouts.iter().map(|p| p.as_deref()).collect();
+        // A transaction whose spent scripts the facts do not give publishes what its outputs show.
+        if let Ok(e) = bmk_core::extract::extract(&tx, &refs) {
+            in_transactions_x.extend(e.all_published_keys());
+        }
+        scripts.extend(prevouts.into_iter().flatten());
+        scripts.extend(tx.output.into_iter().map(|o| o.script_pubkey));
     }
     let mut published_x = BTreeSet::new();
     for k in facts["published_keys"].as_array().into_iter().flatten() {
@@ -95,7 +133,7 @@ fn seen_in(facts: &Value) -> Result<Seen, Failure> {
         };
         published_x.insert(x.try_into().expect("32 bytes"));
     }
-    Ok(Seen { scripts, published_x })
+    Ok(Seen { scripts, published_x, in_transactions_x })
 }
 
 /// The x-coordinates of the keys `d` uses at `index`.
@@ -161,6 +199,9 @@ pub struct PlanRequest<'a> {
     pub include_small: bool,
     /// The text of a BIP 329 labels file, for the clusters.
     pub labels: Option<&'a str>,
+    /// Accept facts with a partial history as proof that the destination is fresh, under the
+    /// conditions of [`partial_freshness`]; without it, only a complete history is.
+    pub accept_partial_history: bool,
 }
 
 /// A plan and what `bmk plan` says of it.
@@ -175,6 +216,8 @@ pub struct PlanResult {
     pub kept: usize,
     /// "transaction N links the clusters a, b".
     pub warnings: Vec<String>,
+    /// How the destination was proven fresh: [`FRESH_COMPLETE`] or [`FRESH_PARTIAL`].
+    pub freshness: &'static str,
 }
 
 /// Checks what needs no input file: the network and the fee rate.
@@ -195,8 +238,11 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         return Err(fail(EXIT_INPUT, "report refused: its digest is not the SHA-256 of its content"));
     }
     let facts = r.facts;
-    if facts["history"].as_str() != Some("complete") {
-        return Err(fail(EXIT_FACTS, "facts refused: a fresh destination can only be proven from a complete history"));
+    let complete = facts["history"].as_str() == Some("complete");
+    if !complete && !r.accept_partial_history {
+        // The option is named where it could apply; elsewhere the refusal is the one it always was.
+        let option = if by_script_source(facts) { PARTIAL_OPTION } else { "" };
+        return Err(fail(EXIT_FACTS, format!("{PARTIAL_REFUSED}{option}")));
     }
 
     let scanned = scanned_checksums(report);
@@ -243,10 +289,18 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     }
 
     let seen = seen_in(facts)?;
-    let mut last_used = None;
-    for i in 0..SEARCH {
-        if seen.scripts.contains(&script_at(&destination, i)?) {
-            last_used = Some(i);
+    let partial = if complete {
+        None
+    } else {
+        let destination_checksum =
+            parse_descriptor(r.destination, network, "destination").map_err(input_error)?.checksum;
+        Some(partial_freshness(facts, report, &destination, &destination_checksum)?)
+    };
+    let mut last_used = last_used_index(&destination, &seen)?;
+    if partial.is_some() {
+        // Beyond every index the wallet used: the wallet's own descriptors and the destination's.
+        for d in &wallet {
+            last_used = last_used.max(last_used_index(d, &seen)?);
         }
     }
     let first_fresh_index = last_used.map_or(0, |u| u + 1);
@@ -261,17 +315,21 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
             .map_err(|e| fail(EXIT_INPUT, format!("no plan: {e}")))?;
     for t in &planned.transactions {
         for o in &t.outputs {
-            let published = xcoords_at(&destination, o.index)?.iter().any(|x| seen.published_x.contains(x));
+            let keys = xcoords_at(&destination, o.index)?;
+            let published = keys.iter().any(|x| seen.published_x.contains(x));
             if seen.scripts.contains(&o.script_pubkey) || published {
                 return Err(fail(
                     EXIT_INPUT,
                     format!("destination index {} is not fresh: the facts show it used or its key published", o.index),
                 ));
             }
+            if let Some(window) = partial {
+                partial_index_fresh(&destination, o.index, &keys, window, &seen)?;
+            }
         }
     }
 
-    let context = json!({
+    let mut context = json!({
         "network": network.to_string(),
         "report_digest": report["digest"],
         "destination": destination.to_string(),
@@ -279,6 +337,10 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
         "fee_rate_sat_vb": r.fee_rate,
         "max_fee_sats": r.max_fee,
     });
+    // A plan from a complete history is written as before; one from a partial history says so.
+    if partial.is_some() {
+        context["freshness"] = json!(FRESH_PARTIAL);
+    }
     let value = planned.to_value_with(context);
     let moving: usize = planned.transactions.iter().map(|t| t.inputs.len()).sum();
     let warnings = planned
@@ -289,7 +351,209 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
             format!("transaction {transaction} links the clusters {}", clusters.join(", "))
         })
         .collect();
-    Ok(PlanResult { value, transactions: planned.transactions.len(), moving, kept: planned.kept.len(), warnings })
+    Ok(PlanResult {
+        value,
+        transactions: planned.transactions.len(),
+        moving,
+        kept: planned.kept.len(),
+        warnings,
+        freshness: if partial.is_some() { FRESH_PARTIAL } else { FRESH_COMPLETE },
+    })
+}
+
+/// The last index of the ranged descriptor `d` whose script has history in the facts, searched up
+/// to [`SEARCH`]; none for a descriptor without a wildcard.
+fn last_used_index(d: &Descriptor<DescriptorPublicKey>, seen: &Seen) -> Result<Option<u32>, Failure> {
+    if !d.has_wildcard() {
+        return Ok(None);
+    }
+    let mut last = None;
+    for i in 0..SEARCH {
+        if seen.scripts.contains(&script_at(d, i)?) {
+            last = Some(i);
+        }
+    }
+    Ok(last)
+}
+
+/// The conditions under which a partial history proves a destination fresh, checked before the plan
+/// is made; returns how many of the destination's addresses the server was asked about.
+///
+/// 1. The facts come from a source that asks a server about the wallet's scripts and about their
+///    neighbour scripts (the other encodings and wrappers of their keys): `bmk-facts` light,
+///    esplora or wallet, with the neighbours.
+/// 2. The server was asked about the scripts the report's scan derived, no fewer and no more, and
+///    the destination was scanned as a descriptor of its own: the kit then knows which of its
+///    addresses the server was asked about (the returned window).
+/// 3. The user declared no disclosure of the destination's extended public key (`bmk scan
+///    --disclosed-xpub`): a key given to a third party lets it see, or pay, every address.
+///
+/// Then, for each destination index the plan takes ([`partial_index_fresh`]): the index is beyond
+/// every index the wallet used, and within the window; the address and every other form of its
+/// key have no transaction the server listed, and the key appears in none.
+pub fn partial_freshness(
+    facts: &Value,
+    report: &Value,
+    destination: &Descriptor<DescriptorPublicKey>,
+    destination_checksum: &str,
+) -> Result<u64, Failure> {
+    let refuse = |what: String| fail(EXIT_FACTS, format!("partial history refused: {what}"));
+    let p = &facts["provenance"];
+    if !by_script_source(facts) {
+        return Err(refuse(
+            "it is accepted only from a server asked about the wallet's scripts and their neighbour scripts \
+             (bmk-facts light, esplora or wallet); these facts do not come from one"
+                .to_string(),
+        ));
+    }
+    let asked = p["scripts_asked"].as_u64().unwrap_or(0);
+    let neighbours = p["neighbour_scripts_asked"].as_u64().unwrap_or(0);
+    if neighbours == 0 {
+        return Err(refuse(
+            "the server was asked about no neighbour script (read without them, or no output to move): \
+             read the facts again with the neighbours"
+                .to_string(),
+        ));
+    }
+    let derived: u64 = report["inputs"].as_array().into_iter().flatten().filter_map(|i| i["scripts"].as_u64()).sum();
+    if asked.checked_sub(neighbours) != Some(derived) {
+        return Err(refuse(format!(
+            "the server was asked about {} wallet scripts and the report's scan derived {derived}: read the facts \
+             and scan the wallet with the same descriptors and the same gap limit",
+            asked.saturating_sub(neighbours)
+        )));
+    }
+    let window = report["inputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|i| i["descriptor_checksums"] == json!([destination_checksum]))
+        .and_then(|i| i["scripts"].as_u64())
+        .ok_or_else(|| {
+            refuse(
+                "the destination must be scanned as a descriptor of its own (--descriptor, for bmk-facts and \
+                 bmk scan alike), so that the kit knows which of its addresses the server was asked about"
+                    .to_string(),
+            )
+        })?;
+    let fingerprints = destination_fingerprints(destination);
+    for d in report["declarations"].as_array().into_iter().flatten() {
+        if d["via"] == "extended_public_key" && d["reference"].as_str().is_some_and(|f| fingerprints.contains(f)) {
+            return Err(refuse(format!(
+                "the extended public key {} was declared disclosed, and the destination derives from it: \
+                 whoever holds it can see and pay its addresses",
+                d["reference"].as_str().unwrap_or_default()
+            )));
+        }
+    }
+    Ok(window)
+}
+
+/// Whether the facts say they come from a server asked about the wallet's scripts one by one, with
+/// their neighbour scripts available: `bmk-facts` light, esplora or wallet.
+fn by_script_source(facts: &Value) -> bool {
+    let p = &facts["provenance"];
+    p["mode"] == "light" && matches!(p["server_kind"].as_str(), Some("electrum" | "esplora" | "bitcoin-core-wallet"))
+}
+
+/// The fingerprints of the destination's extended keys, of each key along their unhardened paths,
+/// of their parents, and of their origins: a declared key with one of them may derive the destination.
+fn destination_fingerprints(d: &Descriptor<DescriptorPublicKey>) -> BTreeSet<String> {
+    let secp = bitcoin::secp256k1::Secp256k1::verification_only();
+    let mut out = BTreeSet::new();
+    d.for_each_key(|k| {
+        if let DescriptorPublicKey::XPub(x) = k {
+            out.insert(x.xkey.fingerprint().to_string());
+            out.insert(x.xkey.parent_fingerprint.to_string());
+            if let Some((fp, _)) = &x.origin {
+                out.insert(fp.to_string());
+            }
+            let mut current = x.xkey;
+            for step in x.derivation_path.into_iter().take_while(|s| s.is_normal()) {
+                match current.ckd_pub(&secp, *step) {
+                    Ok(next) => {
+                        out.insert(next.fingerprint().to_string());
+                        current = next;
+                    }
+                    Err(_) => break,
+                }
+            }
+        }
+        true
+    });
+    out
+}
+
+/// The scripts in which the key `x` would be paid or committed to by hash, other than through a
+/// revealed script: P2PK and P2PKH under each of its six SEC encodings, P2WPKH and P2SH-P2WPKH under
+/// the two compressed ones, and a P2TR output whose output key is `x` itself (the neighbour scripts
+/// `bmk-facts` asks a server about).
+fn key_forms(x: &[u8; 32]) -> Vec<ScriptBuf> {
+    let mut out = Vec::new();
+    if let Some(encodings) = six_encodings(x) {
+        for (_, e) in encodings.iter() {
+            let kh = hash160(e);
+            out.push(ScriptBuf::new_p2pkh(&bitcoin::PubkeyHash::from_byte_array(kh)));
+            let mut pk = vec![e.len() as u8];
+            pk.extend_from_slice(e);
+            pk.push(0xac);
+            out.push(ScriptBuf::from_bytes(pk));
+            if e.len() == 33 {
+                out.push(ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array(kh)));
+                out.push(ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wpkh_hash(&kh))));
+            }
+        }
+    }
+    let mut tr = vec![0x51, 0x20];
+    tr.extend_from_slice(x);
+    out.push(ScriptBuf::from_bytes(tr));
+    out
+}
+
+/// The three outputs that commit to the script `s`: P2SH, P2WSH and P2SH-P2WSH.
+fn script_forms(s: &bitcoin::Script) -> Vec<ScriptBuf> {
+    let b = s.as_bytes();
+    vec![
+        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(hash160(b))),
+        ScriptBuf::new_p2wsh(&bitcoin::WScriptHash::from_byte_array(sha256(b))),
+        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wsh_hash(b))),
+    ]
+}
+
+/// One destination index under a partial history: beyond every used index (the plan starts there),
+/// within the addresses the server was asked about, and neither the address, nor any other form of
+/// its keys or script, nor the keys themselves in any transaction the server listed.
+fn partial_index_fresh(
+    destination: &Descriptor<DescriptorPublicKey>,
+    index: u32,
+    keys: &[[u8; 32]],
+    window: u64,
+    seen: &Seen,
+) -> Result<(), Failure> {
+    let refuse = |what: String| fail(EXIT_INPUT, format!("destination index {index} is not fresh: {what}"));
+    if u64::from(index) >= window {
+        return Err(refuse(format!(
+            "the server was asked about the destination's first {window} addresses only: scan with a larger gap limit"
+        )));
+    }
+    let definite =
+        destination.at_derivation_index(index).map_err(|e| fail(EXIT_INPUT, format!("index {index}: {e}")))?;
+    let mut forms: Vec<ScriptBuf> = keys.iter().flat_map(key_forms).collect();
+    if let Ok(inner) = definite.explicit_script() {
+        if inner != definite.script_pubkey() {
+            forms.extend(script_forms(&inner));
+        }
+    }
+    if let Some(s) = forms.iter().find(|s| seen.scripts.contains(*s)) {
+        return Err(refuse(format!(
+            "another form of its key or script ({}) has a transaction the server listed",
+            s.to_hex_string()
+        )));
+    }
+    if keys.iter().any(|x| seen.in_transactions_x.contains(x)) {
+        return Err(refuse("its key appears in a transaction the server listed".to_string()));
+    }
+    Ok(())
 }
 
 /// One transaction of a plan file, as the later commands need it.

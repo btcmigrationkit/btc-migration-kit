@@ -80,7 +80,7 @@ bmk plan: the migration plan from a report and the facts it was computed from.
 | --- | --- | --- | --- |
 | `network` | yes | text |  |
 | `report` | yes | text | The report's text. |
-| `facts` | yes | text | The facts' text; a complete history. |
+| `facts` | yes | text | The facts' text; a complete history, or a partial one with accept_partial_history. |
 | `descriptors` | yes | list of texts | The wallet's public descriptors. |
 | `destination` | yes | text | A ranged hash-committed descriptor the same scan derived. |
 | `fee_rate` | yes | integer | sat/vB. |
@@ -88,8 +88,9 @@ bmk plan: the migration plan from a report and the facts it was computed from.
 | `per_cluster` | no | true or false |  |
 | `include_small` | no | true or false |  |
 | `labels` | no | text | A BIP 329 labels file's text. |
+| `accept_partial_history` | no | true or false | Accept facts with a partial history (a server's index, read with the neighbour scripts) as proof that the destination is fresh, as bmk plan --accept-partial-history does; a server can leave a transaction out. |
 
-Result: an object with `plan`, `digest`, `transactions`, `moving`, `kept`, `warnings`.
+Result: an object with `plan`, `digest`, `transactions`, `moving`, `kept`, `warnings`, `freshness`.
 
 ### `psbt`
 

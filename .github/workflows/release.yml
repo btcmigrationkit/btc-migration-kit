@@ -1,0 +1,178 @@
+# The downloadable builds of a version, attached to its GitHub release (docs/RELEASING.md): the
+# window (BTC Migration Kit) for macOS (universal .dmg), Windows (NSIS -setup.exe) and Linux
+# (.AppImage and .deb), the command-line tools (bmk, bmk-facts, bmk-custody, bmk-api) for four
+# targets, and SHA256SUMS. Not signed yet: the macOS window carries the ad hoc signature Apple
+# Silicon requires, nothing more; see docs/RELEASING.md for what a person sees at first launch.
+#
+# Run by a tag v* (the release is published once every file and SHA256SUMS are attached), or by
+# hand with a tag that exists (the release stays a draft). The tag's version must be the kit's.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing tag, such as v0.1.1 (the release stays a draft)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: never
+  RUST_TOOLCHAIN: 1.92.0
+  TAURI_CLI: 2.13.0
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  release:
+    name: the release, as a draft
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.TAG }}
+      - id: version
+        name: The tag's version is the kit's and the window's
+        run: |
+          case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a version tag: $TAG" >&2; exit 1 ;; esac
+          V="${TAG#v}"
+          grep -qx "version = \"$V\"" Cargo.toml || { echo "Cargo.toml is not version $V" >&2; exit 1; }
+          grep -qx "version = \"$V\"" desktop/src-tauri/Cargo.toml || { echo "desktop/src-tauri/Cargo.toml is not version $V" >&2; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Create the draft release, unless it exists
+        run: |
+          V="${TAG#v}"
+          NOTES="docs/release-notes-$V.md"
+          [ -f "$NOTES" ] || NOTES=CHANGELOG.md
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "btc-migration-kit $V" --notes-file "$NOTES"
+
+  cli:
+    name: command line, ${{ matrix.target }}
+    needs: release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz }
+          - { os: macos-15, target: x86_64-apple-darwin, archive: tar.gz }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, archive: tar.gz }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, archive: zip }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.TAG }}
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Build bmk, bmk-facts, bmk-custody and bmk-api
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
+      - name: Package and attach
+        run: |
+          V="${{ needs.release.outputs.version }}"
+          NAME="bmk-$V-${{ matrix.target }}"
+          EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
+          mkdir -p "dist/$NAME"
+          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$NAME/"; done
+          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$NAME/"
+          cd dist
+          if [ "${{ matrix.archive }}" = zip ]; then
+            pwsh -NoProfile -Command "Compress-Archive -Path '$NAME' -DestinationPath '$NAME.zip'"
+          else
+            tar -czf "$NAME.tar.gz" "$NAME"
+          fi
+          gh release upload "$TAG" "$NAME.${{ matrix.archive }}" --clobber
+
+  window:
+    name: window, ${{ matrix.name }}
+    needs: release
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-15, targets: 'aarch64-apple-darwin x86_64-apple-darwin', build: '--target universal-apple-darwin --bundles dmg' }
+          - { name: windows, os: windows-2022, targets: x86_64-pc-windows-msvc, build: '--bundles nsis' }
+          - { name: linux, os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu, build: '--bundles appimage,deb' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ env.TAG }}
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          for t in ${{ matrix.targets }}; do rustup target add --toolchain "$RUST_TOOLCHAIN" "$t"; done
+          rustup default "$RUST_TOOLCHAIN"
+      - name: The web view's development packages (Tauri on Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev file
+      - name: The AppImage tools Tauri's bundler would fetch, pinned and checked
+        # Tauri's bundler downloads these without checking them: they are fetched here, checked by
+        # their SHA-256, and put where it looks first (~/.cache/tauri).
+        if: matrix.name == 'linux'
+        run: |
+          T="$HOME/.cache/tauri"
+          mkdir -p "$T/linuxdeploy-07333c6-x86_64" "$T/linuxdeploy-plugin-appimage-x86_64"
+          curl -sSfL -o "$T/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          echo "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  $T/AppRun-x86_64" | shasum -a 256 -c -
+          curl -sSfL -o "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
+          echo "36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62  $T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" | shasum -a 256 -c -
+          curl -sSfL -o "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
+          echo "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  $T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" | shasum -a 256 -c -
+          chmod +x "$T/AppRun-x86_64" "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
+      - name: Tauri's command line ${{ env.TAURI_CLI }}
+        run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - name: Build the window
+        working-directory: desktop/src-tauri
+        run: cargo tauri build --ci ${{ matrix.build }} -- --locked
+      - name: Rename to the release's names and attach
+        run: |
+          V="${{ needs.release.outputs.version }}"
+          B=desktop/src-tauri/target
+          mkdir -p dist
+          case "${{ matrix.name }}" in
+            macos) cp "$B/universal-apple-darwin/release/bundle/dmg/"*.dmg "dist/btc-migration-kit_${V}_macos_universal.dmg" ;;
+            windows) cp "$B/release/bundle/nsis/"*-setup.exe "dist/btc-migration-kit_${V}_windows_x64-setup.exe" ;;
+            linux)
+              cp "$B/release/bundle/appimage/"*.AppImage "dist/btc-migration-kit_${V}_linux_amd64.AppImage"
+              cp "$B/release/bundle/deb/"*.deb "dist/btc-migration-kit_${V}_linux_amd64.deb"
+              ;;
+          esac
+          ls -l dist
+          gh release upload "$TAG" dist/* --clobber
+
+  sums:
+    name: SHA256SUMS, then publish
+    needs: [release, cli, window]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Every file of the convention, its SHA-256
+        run: |
+          V="${{ needs.release.outputs.version }}"
+          mkdir dist && cd dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --clobber
+          rm -f SHA256SUMS
+          EXPECTED="btc-migration-kit_${V}_macos_universal.dmg btc-migration-kit_${V}_windows_x64-setup.exe btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb bmk-${V}-aarch64-apple-darwin.tar.gz bmk-${V}-x86_64-apple-darwin.tar.gz bmk-${V}-x86_64-unknown-linux-gnu.tar.gz bmk-${V}-x86_64-pc-windows-msvc.zip"
+          for f in $EXPECTED; do [ -s "$f" ] || { echo "missing: $f" >&2; exit 1; }; done
+          for f in *; do case " $EXPECTED " in *" $f "*) ;; *) echo "not of the convention: $f" >&2; exit 1 ;; esac; done
+          sha256sum $EXPECTED > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Publish, for a tag pushed
+        if: github.event_name == 'push'
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

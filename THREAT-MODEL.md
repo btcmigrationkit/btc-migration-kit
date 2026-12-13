@@ -1,7 +1,7 @@
 # Threat model
 
 Version covered: 0.1.0, the first release: the exposure scanner, the sources of chain facts, the
-migration, the custodian mode, the local API, the custodian's window and the address-check page.
+migration, the custodian mode, the local API, the kit's window and the address-check page.
 This document is revised with every version.
 
 ## What the tool does
@@ -14,8 +14,10 @@ a PDF. `bmk-facts` writes the facts from a source the user names. `bmk plan`, `b
 unsigned PSBTs for the user's own signers, verify what the signers return against the plan, and
 check the result on chain. `bmk-custody` adds a signed policy, approvals and an audit log for a
 custodian; `bmk-api` serves the same operations on this machine; `desktop/` is a window over that
-API; `web/` is a static page that runs the classification in a browser. None of them holds a wallet
-key, signs a transaction or broadcasts one.
+API, for a person's own migration and for a custodian; `web/` is a static page that runs the
+classification in a browser. None of them holds a wallet key or signs a transaction. Only the
+window broadcasts one, in a person's migration, through the server the person chose for the facts,
+once the person confirms it.
 
 ## Assets
 
@@ -40,21 +42,23 @@ key, signs a transaction or broadcasts one.
 | Hostile input files (descriptors, address lists, facts, signed messages) | Crash, memory exhaustion, endless run, wrong parse | Strict parsers: unknown or repeated JSON members refused, nesting limited by `serde_json`, file sizes capped (facts 256 MiB, lists 64 MiB, messages 1 MiB), transactions decoded by rust-bitcoin with its allocation limits. The gap limit is capped at 100,000; derivation stops at the last unhardened index with a warning; only scripts holding unspent outputs are kept in memory. Randomized tests run the script decoder and classifier on tens of thousands of generated scripts. | A facts file that marks ever further scripts as used makes a ranged descriptor derive that far, up to the last unhardened index: a long run, not a wrong level. Coverage-guided fuzzing: the targets of the facts parser, the input parsers (Coldcard files included) and the classifier ran 20 minutes each under AddressSanitizer on 2026-12-10 (39.1, 14.7 and 22.8 million inputs), with no crash; longer and continuous runs are not done yet. |
 | A secret pasted by mistake (private key material, a recovery phrase) | Secret written to a terminal, a log or a report | Extended private keys and WIF keys are detected before parsing and refused, anywhere in an input; so is what looks like a recovery phrase (12 or more words of 3 to 8 letters in a row) where a descriptor, an extended key, an address or a signature is expected. Error messages are fixed texts with at most a position; no parser's own message is shown, since it may quote the input; facts errors name a location, never a value. A command line that cannot be read is shown back only when no argument looks like a secret; a path that does is not shown. | Detection is by form: a phrase of fewer than 12 words, or in a script other than ASCII letters, is not named as a secret, but it is not repeated either. Comment lines and the text of a signed message are prose and are not checked for a phrase. |
 | Supply chain (a dependency or a binary is altered) | Anything | `Cargo.lock` pins the workspace's 102 packages (the WebAssembly module's included), all listed in it; a test fails if a networking crate enters it, another if a source file outside `bmk-sources` uses a socket API or runs another program, if `bmk-sources` runs any program but `curl` or from any file but its Esplora source, or if a library crate performs I/O. No build script of ours. | `cargo-deny` runs in the CI on the workspace (licences, advisories, the banned networking crates), and the WebAssembly module is rebuilt there and compared byte for byte. The window (`desktop/src-tauri`) is a workspace of its own, with Tauri and a web view in its own `Cargo.lock`; `cargo-deny` does not run on it yet. `cargo-vet`, reproducible builds of the command-line tools and signed releases are not done yet: 0.1.0 is not signed. |
-| Network observer | Linking the user's addresses | The scanner (`bmk`) opens no connection. `bmk-facts` connects only to the server named, only on this machine unless `--allow-remote` is given; a remote server is then recorded in the facts, the report warns, and the Esplora source prints a warning before it starts. | A remote server, or an observer of plain `http://` traffic, sees every script asked. Tor or another proxy is the user's choice: `curl` honours its proxy variables for an `https://` Esplora, but the kit resolves the name once itself, to check whether the server is on this machine. |
+| Network observer | Linking the user's addresses | The scanner (`bmk`) opens no connection. `bmk-facts` connects only to the server named, only on this machine unless `--allow-remote` is given; a remote server is then recorded in the facts, the report warns, and the Esplora source prints a warning before it starts. The window, in a person's migration, connects only to the server the person chose, a server on another machine only once the person agreed that it sees the wallet's addresses (the window says so before anything is asked). | A remote server, or an observer of plain `http://` traffic, sees every script asked. Tor or another proxy is the user's choice: `curl` honours its proxy variables for an `https://` Esplora, but the kit resolves the name once itself, to check whether the server is on this machine. |
 | Misreading the report | False assurance | `EXPOSED_ON_SPEND` is described as "no exposure found on chain"; a fixed notice says what levels do not cover; no score; `NOT_EXPOSED` is never assigned; attributes never change a level. Tests check that the tool's prose carries no word of assurance. | `bmk report-pdf` renders the report as a PDF after checking its digest, with the same levels and notice; [docs/GUIDE.md](docs/GUIDE.md) explains each level to the person who checks. |
 | Consensus changes (soft fork, BIP 360 activation, new leaf versions or signature schemes) | Levels that no longer match the rules in force | The rules implemented are stated (BIP 362 0.8.1, BIP 360 0.13.0); the P2MR pre-activation flag is reported; reports carry the tool and standard versions. | Re-release when the rules change; BIP 362 itself notes that an older implementation can report `EXPOSED_AT_REST` where newer rules give another level. |
 
 ## What the tool trusts
 
 * The facts file: that its transactions are confirmed in the best chain up to the stated tip, that
-  its unspent outputs are unspent there, and that `history: complete` is true.
+  its unspent outputs are unspent there, and that `history: complete` is true. With
+  `bmk plan --accept-partial-history`, the server the facts were read from: that no transaction of
+  the destination's address or key is missing from what it listed.
 * Its libraries: `bitcoin` (rust-bitcoin) and the libsecp256k1 C library it wraps, `miniscript`,
   `serde_json`, `clap`; for an `https://` Esplora, the system's `curl` and its TLS library; for the
   window, Tauri and the system's web view.
 * The operating system, the file system and the Rust toolchain that built it; for the custodian's
   hours, the machine's clock.
 * For a migration: the user's signer, to sign only what its owner approves on it, and the user's
-  node, to broadcast.
+  node, or in the window the server chosen for the facts, to broadcast.
 * For the address-check page: the host and the domain that serve it, the visitor's browser, and the
   public server the visitor picks, if any.
 
@@ -143,8 +147,15 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   fresh when it is not; an oversized or malformed PSBT or QR answer; an observer who links the
   outputs moved in one transaction.
 * **What the kit defends.** `bmk plan` refuses facts without a complete history, since only the
-  whole chain proves a destination fresh; each migrated script gets its own destination index, with
-  no history and no published key in the facts; `tr()` and destinations that commit to a key are
+  whole chain proves a destination fresh, unless the user accepts a server's index of a partial
+  history (`--accept-partial-history`, the window's way through a public server): then only when the
+  facts come from a server asked about each script and its neighbour scripts, about exactly the
+  scripts the report's scan derived, the destination scanned as a descriptor of its own, and no
+  extended public key of the destination was declared disclosed; the destination index is then past
+  every index the wallet used, within the addresses the server was asked about, and neither its
+  address, nor another form of its key or script, nor the key itself, is in a transaction the server
+  listed; the plan's context records it (`freshness`), under its digest. Each migrated script gets
+  its own destination index, with no history and no published key in the facts; `tr()` and destinations that commit to a key are
   refused; every output of one script moves together; outputs of 1,000 sats or less stay (they may
   carry an inscription). The fee is computed on an upper bound of the signed weight, under
   `--max-fee`. The plan carries its SHA-256, and every later step refuses a plan whose digest does
@@ -156,15 +167,19 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
   kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,
   a transaction that links several is reported, and `--per-cluster` makes one transaction per label.
-* **What it does not.** It does not sign: the signer does. It does not broadcast: the user's node
-  does. It cannot know that the destination descriptor is the user's: the signer's display of its
+* **What it does not.** It does not sign: the signer does. `bmk` does not broadcast: the user's
+  node does, or, in the window, the server the person chose for the facts. It cannot know that the destination descriptor is the user's: the signer's display of its
   own derivation is the check, on a signer that shows it. The plan's digest is a SHA-256, not a
   signature: it catches an accidental change, not someone who rewrites the plan and its digest
   (in the custodian mode, approvals sign that digest). One transaction shows that the outputs it
   spends belong together.
 * **Residual risks.** From the broadcast to the confirmation, the keys of the spent outputs are in
   the mempool, as for any spend. A destination is fresh as of the facts' tip, on chain: an address
-  of the same descriptor handed out elsewhere can be paid later. The QR formats of Keystone,
+  of the same descriptor handed out elsewhere can be paid later. Under `--accept-partial-history`,
+  the destination is fresh as far as the server knows: a server that leaves out a transaction of the
+  destination's address or key cannot be caught by the kit (a Merkle proof shows that a listed
+  transaction is in a block, never that none is missing); a full history from the user's own node
+  closes that, and `bmk after` reports any payment the plan did not make. The QR formats of Keystone,
   Passport, Jade and SeedSigner follow the vendors' documentation and have not been tried on the
   devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
   signing; `bmk after` then finds the outputs by script and amount.
@@ -220,22 +235,45 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   of the same user, which could stop the server anyway. Without `/dev/urandom` the cookie file must
   be made by the user.
 
-## The custodian's window (`desktop/`)
+## The kit's window (`desktop/`)
 
-* **Assets.** The files the custodian opens and saves, and the audit log the custodian chose.
+* **Assets.** The files the person or the custodian opens and saves, the audit log the custodian
+  chose, the wallet's public descriptors, and, in a person's migration, which addresses belong to
+  the wallet (what the server chosen learns).
 * **Adversaries and failures.** The content of an opened file, read as code; the page reaching the
-  network or another program.
+  network or another program; a secret pasted by mistake; the server chosen for the facts, which
+  sees the addresses, can leave out or invent history, and can refuse or misreport a broadcast.
 * **What the kit defends.** The window holds no key: approvals and checkpoints are signed with
-  `bmk-custody`, transactions on the signers. Its page calls the kit through three commands of its
-  own (`rpc`, `choose_log`, `save_text`), answered in the same process: no socket is opened and no
-  program run (a test checks its sources). Its CSP allows its own files and those commands only, no
-  inline script or style; everything it shows is set as text, never read as HTML. Its rights are
-  Tauri's core defaults and no plugin's. It writes only where the custodian saves, and to the audit
-  log the custodian chose.
+  `bmk-custody`, transactions on the signers. Its page calls the kit through commands of its own
+  (`rpc`, `choose_log`, `save_text`, `save_bytes`, and for a person's migration `wallet`, `facts`,
+  `addresses`, `report_pdf`, `broadcast`), answered in the same process. The wallet is read on this
+  computer by the kit's parsers; what looks like a private key or a recovery phrase is refused
+  before it is read, the field emptied, the text never repeated. The custodian mode connects
+  nowhere. In a person's migration the window connects to one server only, the one the person
+  chose for the facts: a public Esplora (mempool.space by default, blockstream.info as the second
+  choice) once the person agreed, on a screen that says so first, that it sees the wallet's
+  addresses and can link them; or the person's own Esplora or Electrum server, on this computer
+  unless the person agrees to one elsewhere. The reading is the kit's own (`bmk-sources`: the
+  standard library's sockets for `http://`, the system's `curl` for `https://`, every listed
+  transaction checked against its block by a Merkle proof, the genesis block and the tip checked),
+  and the facts record the server. A finalized transaction is sent to that same server and no
+  other (`POST /tx` through the system's `curl`, run without a shell, `-q`, one protocol, no
+  redirect, bounded, the resolved addresses pinned; or the Electrum server's broadcast method),
+  only once the person confirms it in the window, and the txid the server answers must be the
+  transaction's own. One file of the window runs a program, `curl`, and none opens a socket itself
+  (a test checks its sources). Its CSP allows its own files and its commands only, no inline script
+  or style; everything it shows is set as text, never read as HTML. Its rights are Tauri's core
+  defaults and no plugin's. It writes only where the person saves, and to the audit log the
+  custodian chose.
 * **What it does not.** It shows what the kit answers, so what it shows is only as good as the files
-  opened; the policy's approvers must still be known by other means
-  ([docs/CUSTODY.md](docs/CUSTODY.md)), and the log's head published elsewhere.
-* **Residual risks.** Its builds are not signed: the custodian builds it from source. It relies on
+  opened and the server read; the policy's approvers must still be known by other means
+  ([docs/CUSTODY.md](docs/CUSTODY.md)), and the log's head published elsewhere. It does not hide
+  the person's network address from the server chosen (Tor or a VPN is the person's choice).
+* **Residual risks.** A public server sees the wallet's addresses, the transaction broadcast and the
+  address that asks, and can link them; a server can leave a transaction out, so a destination
+  proven fresh by its index is fresh as far as it knows (see the migration above). A server that
+  claims a broadcast it did not make is caught at the check after (the chain read again). The
+  window's builds are not signed yet (see [docs/RELEASING.md](docs/RELEASING.md)). It relies on
   Tauri and the system's web view.
 
 ## The address-check page (`web/`, btcmigrationkit.com)

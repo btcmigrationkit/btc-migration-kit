@@ -1,0 +1,536 @@
+//! "Migrate a wallet", the window's native side, five test classes, on Tauri's mock runtime: the
+//! page's commands as the window sends them, against a fake Esplora server on this machine that
+//! serves a small regtest chain and takes a broadcast (it mines it at once). The whole migration
+//! runs through the window's commands: the wallet read, the facts read from the server, the report,
+//! the plan from that server's index, the PSBT signed by the test key, the finalization, the
+//! broadcast through the same server, and the check after.
+//!
+//! Test keys only, from fixed seeds: anyone can recompute them. The chain is synthetic.
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::TcpListener;
+use std::str::FromStr as _;
+use std::sync::{Arc, Mutex};
+
+use bitcoin::bip32::{Xpriv, Xpub};
+use bitcoin::block::{Header, Version as BlockVersion};
+use bitcoin::hashes::{sha256, Hash as _};
+use bitcoin::hex::DisplayHex as _;
+use bitcoin::secp256k1::Secp256k1;
+use bitcoin::{
+    merkle_tree, Amount, BlockHash, CompactTarget, Network, NetworkKind, OutPoint, ScriptBuf, Transaction, TxIn,
+    TxMerkleNode, TxOut,
+};
+use miniscript::{Descriptor, DescriptorPublicKey};
+use serde_json::{json, Value};
+use tauri::test::{mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY};
+
+const WALLET: u8 = 21;
+const DEST: u8 = 22;
+
+fn xpriv(seed: u8) -> Xpriv {
+    Xpriv::new_master(NetworkKind::Test, &[seed; 32]).expect("master")
+}
+
+fn tr() -> String {
+    format!("tr({}/0/*)", Xpub::from_priv(&Secp256k1::new(), &xpriv(WALLET)))
+}
+
+fn wpkh() -> String {
+    format!("wpkh({}/0/*)", Xpub::from_priv(&Secp256k1::new(), &xpriv(DEST)))
+}
+
+fn script(d: &str, i: u32) -> ScriptBuf {
+    Descriptor::<DescriptorPublicKey>::from_str(d).expect("d").at_derivation_index(i).expect("i").script_pubkey()
+}
+
+fn window() -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
+    let app = bmk_desktop::setup(mock_builder()).build(mock_context(noop_assets())).expect("app");
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().expect("webview");
+    (app, webview)
+}
+
+/// What the page's `invoke(cmd, args)` gets.
+fn invoke(w: &tauri::WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    tauri::test::get_ipc_response(
+        w,
+        tauri::webview::InvokeRequest {
+            cmd: cmd.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }.parse().expect("url"),
+            body: tauri::ipc::InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| body.deserialize::<Value>().expect("JSON"))
+}
+
+/// A personal command, as `native(command, params)` sends it.
+fn native(w: &tauri::WebviewWindow<MockRuntime>, cmd: &str, params: Value) -> Result<Value, Value> {
+    invoke(w, cmd, json!({ "params": params }))
+}
+
+fn rpc(w: &tauri::WebviewWindow<MockRuntime>, method: &str, params: Value) -> Result<Value, Value> {
+    invoke(w, "rpc", json!({ "method": method, "params": params }))
+}
+
+// ---- A fake Esplora server ------------------------------------------------------------------------
+
+struct Chain {
+    blocks: Vec<Vec<Transaction>>,
+}
+
+impl Chain {
+    fn headers(&self) -> Vec<(BlockHash, Header)> {
+        let genesis = bitcoin::constants::genesis_block(Network::Regtest);
+        let mut out = vec![(genesis.block_hash(), genesis.header)];
+        for (h, txs) in self.blocks.iter().enumerate().skip(1) {
+            let root = merkle_tree::calculate_root(
+                txs.iter().map(|t| TxMerkleNode::from_byte_array(t.compute_txid().to_byte_array())),
+            )
+            .expect("non-empty");
+            let header = Header {
+                version: BlockVersion::from_consensus(0x2000_0000),
+                prev_blockhash: out[h - 1].0,
+                merkle_root: root,
+                time: 1_700_000_000 + h as u32,
+                bits: CompactTarget::from_consensus(0x207f_ffff),
+                nonce: h as u32,
+            };
+            out.push((header.block_hash(), header));
+        }
+        out
+    }
+}
+
+/// A transaction paying `outputs` from a coinbase-like input (no parent to fetch).
+fn coinbase(tag: u8, outputs: Vec<(ScriptBuf, u64)>) -> Transaction {
+    Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint::null(),
+            script_sig: ScriptBuf::from_bytes(vec![0x02, tag, 0x01]),
+            ..Default::default()
+        }],
+        output: outputs.into_iter().map(|(s, v)| TxOut { value: Amount::from_sat(v), script_pubkey: s }).collect(),
+    }
+}
+
+/// The chain at the start: block 1 pays the wallet's Taproot index 0 (82,000 sats) and a stranger
+/// (another seed's address).
+fn start_chain() -> Chain {
+    Chain {
+        blocks: vec![
+            vec![],
+            vec![
+                coinbase(1, vec![(script(&tr(), 0), 82_000)]),
+                coinbase(
+                    2,
+                    vec![(script(&format!("wpkh({}/0/*)", Xpub::from_priv(&Secp256k1::new(), &xpriv(9))), 0), 1_000)],
+                ),
+            ],
+        ],
+    }
+}
+
+struct Fake {
+    url: String,
+    chain: Arc<Mutex<Chain>>,
+    log: Arc<Mutex<Vec<String>>>,
+    /// The answer to a broadcast: `None` mines it and answers its txid.
+    refuse: Arc<Mutex<Option<(u16, String)>>>,
+}
+
+fn fake() -> Fake {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/api", listener.local_addr().expect("addr"));
+    let chain = Arc::new(Mutex::new(start_chain()));
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let refuse: Arc<Mutex<Option<(u16, String)>>> = Arc::new(Mutex::new(None));
+    let (c, l, r) = (chain.clone(), log.clone(), refuse.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut body = vec![0u8; length];
+            let _ = reader.read_exact(&mut body);
+            let mut words = first.split_whitespace();
+            let (method, path) = (words.next().unwrap_or("").to_string(), words.next().unwrap_or("").to_string());
+            l.lock().expect("log").push(format!("{method} {path}"));
+            let (status, answer) = if method == "POST" {
+                broadcast(&c, &r, &path, &body)
+            } else {
+                route(&c.lock().expect("chain"), &path)
+            };
+            let mut out =
+                format!("HTTP/1.1 {status} X\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", answer.len())
+                    .into_bytes();
+            out.extend_from_slice(&answer);
+            let _ = stream.write_all(&out);
+        }
+    });
+    Fake { url, chain, log, refuse }
+}
+
+fn broadcast(
+    chain: &Arc<Mutex<Chain>>,
+    refuse: &Arc<Mutex<Option<(u16, String)>>>,
+    path: &str,
+    body: &[u8],
+) -> (u16, Vec<u8>) {
+    if path != "/api/tx" {
+        return (404, b"no".to_vec());
+    }
+    if let Some((status, text)) = refuse.lock().expect("refuse").clone() {
+        return (status, text.into_bytes());
+    }
+    let Ok(tx) = bitcoin::consensus::encode::deserialize_hex::<Transaction>(String::from_utf8_lossy(body).trim())
+    else {
+        return (400, b"sendrawtransaction RPC error: TX decode failed".to_vec());
+    };
+    let txid = tx.compute_txid().to_string();
+    chain.lock().expect("chain").blocks.push(vec![tx]);
+    (200, txid.into_bytes())
+}
+
+fn scripthash(s: &ScriptBuf) -> String {
+    sha256::Hash::hash(s.as_bytes()).to_byte_array().to_lower_hex_string()
+}
+
+fn route(chain: &Chain, path: &str) -> (u16, Vec<u8>) {
+    let ok = |v: Value| (200, v.to_string().into_bytes());
+    let text = |t: String| (200, t.into_bytes());
+    let Some(p) = path.strip_prefix("/api/") else { return (404, b"no".to_vec()) };
+    let parts: Vec<&str> = p.split('/').collect();
+    let headers = chain.headers();
+    let tip = headers.len() - 1;
+    let txs: Vec<(usize, usize, &Transaction)> =
+        chain.blocks.iter().enumerate().flat_map(|(h, b)| b.iter().enumerate().map(move |(i, t)| (h, i, t))).collect();
+    let find = |txid: &str| txs.iter().find(|(_, _, t)| t.compute_txid().to_string() == txid).copied();
+    match parts.as_slice() {
+        ["blocks", "tip", "hash"] => text(headers[tip].0.to_string()),
+        ["block-height", h] => match headers.get(h.parse::<usize>().unwrap_or(usize::MAX)) {
+            Some((hash, _)) => text(hash.to_string()),
+            None => (404, b"no".to_vec()),
+        },
+        ["block", hash] => match headers.iter().position(|(x, _)| x.to_string() == *hash) {
+            Some(h) => ok(json!({ "id": hash, "height": h })),
+            None => (404, b"no".to_vec()),
+        },
+        ["block", hash, "header"] => match headers.iter().find(|(x, _)| x.to_string() == *hash) {
+            Some((_, header)) => text(bitcoin::consensus::encode::serialize_hex(header)),
+            None => (404, b"no".to_vec()),
+        },
+        ["scripthash", sh, "txs", "chain", rest @ ..] => {
+            let touches = |t: &Transaction| {
+                t.output.iter().any(|o| scripthash(&o.script_pubkey) == *sh)
+                    || t.input.iter().any(|i| {
+                        find(&i.previous_output.txid.to_string()).is_some_and(|(_, _, p)| {
+                            p.output
+                                .get(i.previous_output.vout as usize)
+                                .is_some_and(|o| scripthash(&o.script_pubkey) == *sh)
+                        })
+                    })
+            };
+            let mut list: Vec<(usize, usize, &Transaction)> =
+                txs.iter().copied().filter(|(_, _, t)| touches(t)).collect();
+            list.sort_by(|x, y| (y.0, y.1).cmp(&(x.0, x.1)));
+            let start = match rest {
+                [] => 0,
+                [last] => match list.iter().position(|(_, _, t)| t.compute_txid().to_string() == *last) {
+                    Some(i) => i + 1,
+                    None => return (400, b"unknown last txid".to_vec()),
+                },
+                _ => return (404, b"no".to_vec()),
+            };
+            let page: Vec<Value> = list
+                .iter()
+                .skip(start)
+                .take(25)
+                .map(|(h, _, t)| json!({ "txid": t.compute_txid().to_string(), "status": { "confirmed": true, "block_height": h, "block_hash": headers[*h].0.to_string() } }))
+                .collect();
+            ok(Value::Array(page))
+        }
+        ["tx", txid, "raw"] => match find(txid) {
+            Some((_, _, t)) => (200, bitcoin::consensus::serialize(t)),
+            None => (404, b"no".to_vec()),
+        },
+        ["tx", txid, "merkle-proof"] => match find(txid) {
+            Some((h, i, _)) => {
+                let mut level: Vec<[u8; 32]> =
+                    chain.blocks[h].iter().map(|t| t.compute_txid().to_byte_array()).collect();
+                let (mut pos, mut merkle) = (i, Vec::new());
+                while level.len() > 1 {
+                    if level.len() % 2 == 1 {
+                        level.push(*level.last().expect("leaf"));
+                    }
+                    let mut sibling = level[pos ^ 1];
+                    sibling.reverse();
+                    merkle.push(sibling.to_lower_hex_string());
+                    level = level
+                        .chunks(2)
+                        .map(|p| bitcoin::hashes::sha256d::Hash::hash(&[p[0], p[1]].concat()).to_byte_array())
+                        .collect();
+                    pos /= 2;
+                }
+                ok(json!({ "block_height": h, "merkle": merkle, "pos": i }))
+            }
+            None => (404, b"no".to_vec()),
+        },
+        _ => (404, b"no".to_vec()),
+    }
+}
+
+// ---- The steps, as the page calls them ------------------------------------------------------------
+
+fn wallet_of(w: &tauri::WebviewWindow<MockRuntime>) -> Vec<String> {
+    let r =
+        native(w, "wallet", json!({ "network": "regtest", "text": format!("{}\n{}\n", tr(), wpkh()), "files": [] }))
+            .expect("wallet");
+    r["descriptors"]
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|d| d["descriptor"].as_str().expect("text").to_string())
+        .collect()
+}
+
+fn read_facts(
+    w: &tauri::WebviewWindow<MockRuntime>,
+    url: &str,
+    descriptors: &[String],
+    agreed: bool,
+) -> Result<Value, Value> {
+    native(
+        w,
+        "facts",
+        json!({ "network": "regtest", "descriptors": descriptors, "source": { "kind": "esplora", "address": url }, "allow_remote": agreed }),
+    )
+}
+
+fn scan(w: &tauri::WebviewWindow<MockRuntime>, descriptors: &[String], facts: &str) -> String {
+    rpc(w, "scan", json!({ "network": "regtest", "descriptors": descriptors, "facts": facts })).expect("scan")["report"]
+        .as_str()
+        .expect("report")
+        .to_string()
+}
+
+/// Wallet, facts, report, plan, PSBT signed by the test key, finalization: (descriptors, report, plan, finalized).
+fn to_finalized(w: &tauri::WebviewWindow<MockRuntime>, f: &Fake) -> (Vec<String>, String, Value, Value) {
+    let descriptors = wallet_of(w);
+    let facts = read_facts(w, &f.url, &descriptors, false).expect("facts");
+    let facts_text = facts["facts"].as_str().expect("facts").to_string();
+    let report = scan(w, &descriptors, &facts_text);
+    let plan = rpc(
+        w,
+        "plan",
+        json!({ "network": "regtest", "report": report, "facts": facts_text, "descriptors": descriptors,
+                "destination": descriptors[1], "fee_rate": 2, "max_fee": 2000, "accept_partial_history": true }),
+    )
+    .expect("plan");
+    let psbt = rpc(w, "psbt", json!({ "plan": plan["plan"], "signer": "bitcoin-core" })).expect("psbt");
+    let base64 = psbt["psbts"][0]["base64"].as_str().expect("base64").to_string();
+    // The signer: the test key signs, as the person's signer would.
+    let mut signed = bitcoin::psbt::Psbt::from_str(&base64).expect("psbt");
+    signed.sign(&xpriv(WALLET), &Secp256k1::new()).expect("signed");
+    let done = rpc(
+        w,
+        "finalize",
+        json!({ "plan": plan["plan"], "transaction": 0, "psbt": base64, "answers": [signed.to_string()] }),
+    )
+    .expect("finalize");
+    (descriptors, report, plan, done)
+}
+
+#[test]
+fn passing_a_whole_migration_through_the_window_s_commands_from_a_server_s_index_to_the_check_after() {
+    let (_app, w) = window();
+    let f = fake();
+    let (descriptors, report, plan, done) = to_finalized(&w, &f);
+    assert_eq!(descriptors.len(), 2);
+    let r: Value = serde_json::from_str(&report).expect("report");
+    assert_eq!(r["facts"]["provenance"]["server_kind"], "esplora");
+    assert_eq!(r["facts"]["provenance"]["remote"], false, "a server on this machine");
+    assert_eq!(r["summary"]["by_level"]["EXPOSED_AT_REST"]["value_sats"], 82_000);
+    assert_eq!(plan["freshness"], "server index, partial history, accepted by the user");
+    let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
+    assert_eq!(p["transactions"][0]["outputs"][0]["index"], 1, "past the wallet's used Taproot index 0");
+    let sent = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect("broadcast");
+    assert_eq!(sent["txid"], done["txid"]);
+    assert_eq!(sent["server"], f.url, "through the server the facts came from");
+    assert!(f.log.lock().expect("log").iter().any(|l| l == "POST /api/tx"));
+    // The server mined it: the chain read again, the migration checked.
+    let after_facts = read_facts(&w, &f.url, &descriptors, false).expect("facts after");
+    let after = scan(&w, &descriptors, after_facts["facts"].as_str().expect("facts"));
+    let a = rpc(&w, "after", json!({ "plan": plan["plan"], "before": report, "after": after, "min_confirmations": 1 }))
+        .expect("after");
+    assert_eq!(a["ok"], true, "{a}");
+    let levels: Vec<(String, u64, u64)> = a["levels"]
+        .as_array()
+        .expect("levels")
+        .iter()
+        .map(|l| {
+            (
+                l["level"].as_str().expect("level").to_string(),
+                l["before"]["sats"].as_u64().expect("b"),
+                l["after"]["sats"].as_u64().expect("a"),
+            )
+        })
+        .collect();
+    assert!(levels.contains(&("EXPOSED_AT_REST".to_string(), 82_000, 0)), "{levels:?}");
+}
+
+#[test]
+fn breaking_secrets_a_server_not_agreed_to_and_a_broadcast_not_confirmed_or_refused_give_nothing() {
+    let (_app, w) = window();
+    let phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident".to_string();
+    let tprv = xpriv(WALLET).to_string();
+    let wif = bitcoin::PrivateKey::new(xpriv(WALLET).private_key, Network::Regtest).to_wif();
+    for (text, files) in [
+        (phrase.clone(), json!([])),
+        (format!("{}\n{tprv}\n", tr()), json!([])),
+        (String::new(), json!([{ "name": "wallet.txt", "text": format!("{}\n{wif}\n", tr()) }])),
+    ] {
+        let e =
+            native(&w, "wallet", json!({ "network": "regtest", "text": text, "files": files })).expect_err("refused");
+        assert_eq!(e["kind"], "secret", "{e}");
+        let shown = e.to_string();
+        for secret in [&phrase[..12], &tprv[..16], &tprv[tprv.len() - 16..], &wif[..12], &wif[wif.len() - 12..]] {
+            assert!(!shown.contains(secret), "never repeated: {shown}");
+        }
+    }
+    // A server on another machine, not agreed to: refused before any connection (an IP of TEST-NET-1).
+    let descriptors = vec![tr()];
+    let e = read_facts(&w, "http://192.0.2.1:3002/api", &descriptors, false).expect_err("refused");
+    assert!(e["message"].as_str().expect("message").contains("not on this machine"), "{e}");
+    // Nothing read yet: no server to broadcast through; and never without the person's confirmation.
+    let hex = bitcoin::consensus::encode::serialize_hex(&coinbase(9, vec![(script(&wpkh(), 1), 1_000)]));
+    let e = native(&w, "broadcast", json!({ "hex": hex, "confirmed": true })).expect_err("no server");
+    assert!(e["message"].as_str().expect("message").contains("your own node"), "{e}");
+    let f = fake();
+    let (_, _, _, done) = to_finalized(&w, &f);
+    let before = f.log.lock().expect("log").len();
+    let e = native(&w, "broadcast", json!({ "hex": done["hex"] })).expect_err("not confirmed");
+    assert_eq!(e["kind"], "usage");
+    assert_eq!(f.log.lock().expect("log").len(), before, "nothing sent");
+    // The server refuses it: its words, and no txid.
+    *f.refuse.lock().expect("refuse") =
+        Some((400, "sendrawtransaction RPC error: bad-txns-inputs-missingorspent".to_string()));
+    let e = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect_err("refused");
+    assert!(e["message"].as_str().expect("message").contains("bad-txns-inputs-missingorspent"), "{e}");
+    // The server answers another txid: not taken as sent.
+    *f.refuse.lock().expect("refuse") = Some((200, "00".repeat(32)));
+    let e = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect_err("another txid");
+    assert!(e["message"].as_str().expect("message").contains("not the transaction's txid"), "{e}");
+}
+
+#[test]
+fn neutral_reading_the_wallet_asks_no_server_and_the_same_reading_gives_the_same_facts() {
+    let (_app, w) = window();
+    let f = fake();
+    let a = wallet_of(&w);
+    let b = wallet_of(&w);
+    assert_eq!(a, b);
+    assert!(f.log.lock().expect("log").is_empty(), "the wallet is read on this computer only");
+    let x = read_facts(&w, &f.url, &a, false).expect("facts");
+    let y = read_facts(&w, &f.url, &a, false).expect("facts");
+    assert_eq!(x["facts"], y["facts"], "the same chain read twice gives the same facts");
+    assert_eq!(x["remote"], false);
+}
+
+#[test]
+fn inverse_a_broadcast_goes_through_the_server_the_facts_came_from_and_follows_it_when_it_changes() {
+    let (_app, w) = window();
+    let (a, b) = (fake(), fake());
+    let (descriptors, _, _, done) = to_finalized(&w, &a);
+    // Read from b after a: the broadcast follows to b, and a never sees it.
+    read_facts(&w, &b.url, &descriptors, false).expect("facts from b");
+    let sent = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect("sent");
+    assert_eq!(sent["server"], b.url);
+    assert!(b.log.lock().expect("log").iter().any(|l| l == "POST /api/tx"));
+    assert!(!a.log.lock().expect("log").iter().any(|l| l.starts_with("POST")));
+    assert_eq!(b.chain.lock().expect("chain").blocks.len(), 3, "b mined it");
+    // A script and its address, both ways.
+    let s = script(&wpkh(), 1);
+    let addr =
+        native(&w, "addresses", json!({ "network": "regtest", "scripts": [s.to_hex_string()] })).expect("addresses");
+    let back = bitcoin::Address::from_str(addr[0].as_str().expect("address")).expect("parse").assume_checked();
+    assert_eq!(back.script_pubkey(), s);
+}
+
+#[test]
+fn derived_an_extended_key_splits_into_its_paths_the_report_pdf_is_the_kit_s_and_the_sources_hold_to_one_program() {
+    let (_app, w) = window();
+    let x = Xpub::from_priv(&Secp256k1::new(), &xpriv(WALLET)).to_string();
+    let r = native(&w, "wallet", json!({ "network": "regtest", "text": x, "files": [] })).expect("wallet");
+    let list = r["descriptors"].as_array().expect("list");
+    let kinds: Vec<(String, String, bool)> = list
+        .iter()
+        .map(|d| {
+            (
+                d["type"].as_str().expect("t").to_string(),
+                d["path"].as_str().expect("p").to_string(),
+                d["destination"] == true,
+            )
+        })
+        .collect();
+    assert_eq!(list.len(), 8, "four script types, receive and change: {kinds:?}");
+    for (t, _, dest) in &kinds {
+        assert_eq!(*dest, t != "tr", "{t}: a destination commits to its key by a hash");
+    }
+    for d in list {
+        let again =
+            bmk_inputs::descriptors::parse_descriptor(d["descriptor"].as_str().expect("d"), Network::Regtest, "d")
+                .expect("parses");
+        assert_eq!(again.checksum, d["checksum"].as_str().expect("checksum"));
+        assert_eq!(again.singles.len(), 1, "one derivation path each");
+    }
+    // The PDF is the kit's, for the same report.
+    let f = fake();
+    let descriptors = wallet_of(&w);
+    let facts = read_facts(&w, &f.url, &descriptors, false).expect("facts");
+    let report = scan(&w, &descriptors, facts["facts"].as_str().expect("facts"));
+    let pdf = native(&w, "report_pdf", json!({ "report": report })).expect("pdf");
+    let bytes = bitcoin::base64::Engine::decode(
+        &bitcoin::base64::engine::general_purpose::STANDARD,
+        pdf["base64"].as_str().expect("b64"),
+    )
+    .expect("base64");
+    let value: Value = serde_json::from_str(&report).expect("JSON");
+    assert_eq!(bytes, bmk_scan::pdf::report_pdf(&value).expect("pdf"));
+    assert!(bytes.starts_with(b"%PDF"));
+    let mut changed = value.clone();
+    changed["outputs"][0]["value_sats"] = json!(1);
+    assert!(native(&w, "report_pdf", json!({ "report": changed.to_string() })).is_err(), "a report whose digest fails");
+    // The window's sources: only broadcast.rs runs a program, and only curl; none opens a socket itself.
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for file in ["src/lib.rs", "src/main.rs", "src/personal.rs", "src/broadcast.rs", "src/bin/bmk-window-native.rs"] {
+        let text = std::fs::read_to_string(here.join(file)).expect("source");
+        for banned in ["TcpStream", "TcpListener", "UdpSocket", "reqwest", "unsafe "] {
+            assert!(!text.contains(banned), "{file} uses {banned}");
+        }
+        let runs = text.matches("Command::new(").count();
+        if file == "src/broadcast.rs" {
+            assert_eq!((runs, text.matches("Command::new(\"curl\")").count()), (1, 1), "{file}");
+        } else {
+            assert_eq!(runs, 0, "{file} runs a program");
+        }
+    }
+}

@@ -29,10 +29,10 @@
 #            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are)
 #   web      the address-check page (web/): built twice and compared byte for byte, then its tests
 #            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/
-#   desktop  the custodian's window (desktop/, lot M4d): its page and development server against the
-#            kit's bmk-api (desktop/dev/window.test.mjs), then its native side, a Cargo workspace of
-#            its own, on Tauri's mock runtime (desktop/src-tauri, cargo test --locked); on Linux it
-#            needs the WebKitGTK and GTK development packages
+#   desktop  the kit's window (desktop/): its page and development server against the kit's bmk-api
+#            and the window's own commands (desktop/dev/window.test.mjs), then its native side, a
+#            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
+#            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
 #            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
 #            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
@@ -89,8 +89,10 @@ step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wa
 step_web() { node web/build.mjs --check && node --test web/page.test.mjs; }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
-    BMK_BIN_DIR="$TARGET_DIR/debug" node --test desktop/dev/window.test.mjs || return 1
-    (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
+    (cd desktop/src-tauri && cargo build --locked --features dev-native --bin bmk-window-native) || return 1
+    BMK_BIN_DIR="$TARGET_DIR/debug" BMK_NATIVE="${CARGO_TARGET_DIR:-desktop/src-tauri/target}/debug/bmk-window-native" \
+        node --test desktop/dev/window.test.mjs || return 1
+    (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {
     node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs &&
