@@ -396,6 +396,10 @@ h1, h2, h3 { text-wrap: balance; }
 .hub-head p { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
 .foot-learn, .foot-dl { color: var(--muted); text-decoration: none; }
 .foot-learn:hover, .foot-dl:hover { color: var(--ink); }
+/* The code signing policy closes the license line, inside it: the footer keeps its one row on a laptop,
+   and the link, underlined in a sentence, never breaks in two. */
+.foot-signing { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.foot-signing:hover { color: var(--ink); }
 .nf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .nf-list li { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 4px 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 14.5px; }
 .nf-list b { flex-basis: 100%; font-size: 15px; }

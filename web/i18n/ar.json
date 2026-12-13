@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit مفتوح المصدر، بموجب ترخيص MIT أو Apache-2.0.",
-    "follows": "يتبع BIP 362"
+    "follows": "يتبع BIP 362",
+    "signing_policy": "سياسة توقيع الشيفرة"
   },
   "dyn": {
     "addresses_zero": "{n} عنوان",

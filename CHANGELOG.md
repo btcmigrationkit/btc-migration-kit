@@ -35,6 +35,10 @@
 * `scripts/release-signing.mjs` reads the release workflow and holds it to these rules; it and
   `scripts/sign-sums.mjs` are proved in five classes (`scripts/release-signing.test.mjs`,
   `scripts/sign-sums.test.mjs`, step `repo` of `scripts/ci.sh`).
+* **The site links the code signing policy.** The footer of every page of btcmigrationkit.com, the
+  home page and the download page included, ends its license line with a link named "Code signing
+  policy" in each of its 16 languages, to [CODE-SIGNING-POLICY.md](CODE-SIGNING-POLICY.md) on
+  GitHub; `web/page.test.mjs` holds it in five classes.
 
 ### Fixed
 

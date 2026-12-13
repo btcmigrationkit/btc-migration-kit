@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kitはオープンソースで、MITまたはApache-2.0ライセンスで提供されています。",
-    "follows": "BIP 362に準拠"
+    "follows": "BIP 362に準拠",
+    "signing_policy": "コード署名ポリシー"
   },
   "dyn": {
     "addresses_other": "{n}件のアドレス",

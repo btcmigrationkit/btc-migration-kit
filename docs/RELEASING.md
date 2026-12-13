@@ -178,8 +178,8 @@ SignPath Foundation signs open-source projects for free, with its own certificat
 them. Its conditions: an OSI licence (the kit's MIT or Apache-2.0), no proprietary code, a project
 maintained and already released, two-factor authentication on every account, and a published code
 signing policy, named "Code signing policy" on the project's home page and on its download page
-(the README and [CODE-SIGNING-POLICY.md](../CODE-SIGNING-POLICY.md) are ready; the download page
-of btcmigrationkit.com does not link it yet).
+(the README and [CODE-SIGNING-POLICY.md](../CODE-SIGNING-POLICY.md) are ready, and the footer of
+every page of btcmigrationkit.com, the home page and the download page included, links it).
 
 1. Apply on signpath.org (the open-source application), with the repository, its licence, the
    release 0.1.1 and the policy.

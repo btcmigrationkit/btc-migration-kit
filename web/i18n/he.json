@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit הוא קוד פתוח, ברישיון MIT או Apache-2.0.",
-    "follows": "פועל לפי BIP 362"
+    "follows": "פועל לפי BIP 362",
+    "signing_policy": "מדיניות חתימת קוד"
   },
   "dyn": {
     "addresses_one": "{n} כתובת",

@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit là mã nguồn mở, theo giấy phép MIT hoặc Apache-2.0.",
-    "follows": "Tuân theo BIP 362"
+    "follows": "Tuân theo BIP 362",
+    "signing_policy": "Chính sách ký mã"
   },
   "dyn": {
     "addresses_other": "{n} địa chỉ",

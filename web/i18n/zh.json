@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit 是开源软件，采用 MIT 或 Apache-2.0 许可证。",
-    "follows": "遵循 BIP 362"
+    "follows": "遵循 BIP 362",
+    "signing_policy": "代码签名政策"
   },
   "dyn": {
     "addresses_other": "{n} 个地址",

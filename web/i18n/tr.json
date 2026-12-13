@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit, MIT veya Apache-2.0 lisansıyla açık kaynaklıdır.",
-    "follows": "BIP 362'yi izler"
+    "follows": "BIP 362'yi izler",
+    "signing_policy": "Kod imzalama politikası"
   },
   "dyn": {
     "addresses_one": "{n} adres",

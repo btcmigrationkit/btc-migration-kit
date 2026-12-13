@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit распространяется с открытым исходным кодом по лицензии MIT или Apache-2.0.",
-    "follows": "Следует BIP 362"
+    "follows": "Следует BIP 362",
+    "signing_policy": "Политика подписи кода"
   },
   "dyn": {
     "addresses_one": "{n} адрес",

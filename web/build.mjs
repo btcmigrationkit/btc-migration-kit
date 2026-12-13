@@ -11,7 +11,8 @@
 // the logo, the fonts and the kit's WebAssembly module from wasm/pkg/ (checked against its
 // manifest); a sitemap with every alternate, robots.txt, and a manifest of every file's SHA-256. The
 // Content-Security-Policy of every page opens its own files and the servers of web/model.js only.
-// Every page's menu leads to the articles and to the download page. The home page and the download
+// Every page's menu leads to the articles and to the download page; every page's footer links the
+// code signing policy (CODE-SIGNING-POLICY.md, on GitHub). The home page and the download
 // page show the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
 // its levels add up to its total; the file is served too, at /data/exposure-census.json.
 // The same sources give the same bytes: no date is read from a clock.
@@ -37,6 +38,9 @@ export const KIT_DIR = join(WEB_DIR, '..');
 export const SITE = 'https://btcmigrationkit.com';
 /** The public repository: the page links to it from its corner ribbon and its footer. */
 export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
+/** The code signing policy, CODE-SIGNING-POLICY.md at the root of the repository, as GitHub shows it
+ * on main: the footer of every page links it, beside the license. */
+export const SIGNING_POLICY = `${REPO}/blob/main/CODE-SIGNING-POLICY.md`;
 /** The page's own files; og.png is the picture a shared link shows, touch-icon.png the mark a phone
  * puts on its home screen (both drawn by web/og.mjs). */
 export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
@@ -262,6 +266,7 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     canonical: urlOf(lang),
     site: SITE,
     repo: REPO,
+    signing_policy: SIGNING_POLICY,
     root,
     home: './',
     alternates: alternatesOf(urlOf),
@@ -290,6 +295,7 @@ function learnValues(lang, dict, path, pathIn, current = null) {
     csp: csp(),
     site: SITE,
     repo: REPO,
+    signing_policy: SIGNING_POLICY,
     root,
     home: `${root}${pathOf(lang)}`,
     hub: `${root}${learnPath(lang)}`,
@@ -581,6 +587,7 @@ ${rows}
     csp: csp(),
     site: SITE,
     repo: REPO,
+    signing_policy: SIGNING_POLICY,
     root: '/',
     home: '/',
     hub: `/${learnPath('en')}`,

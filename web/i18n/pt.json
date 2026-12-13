@@ -242,7 +242,8 @@
   },
   "footer": {
     "line": "BTC Migration Kit é de código aberto, sob a licença MIT ou Apache-2.0.",
-    "follows": "Segue o BIP 362"
+    "follows": "Segue o BIP 362",
+    "signing_policy": "Política de assinatura de código"
   },
   "dyn": {
     "addresses_one": "{n} endereço",

@@ -85,14 +85,31 @@
 //   INVERSE  the phrase across lines and on one line get the same refusal;
 //   DERIVED   nothing of the paste is repeated: the refusal holds no word of it, and neither does what
 //            the module said.
+//
+// The link to the code signing policy (CODE-SIGNING-POLICY.md, SIGNING_POLICY in web/build.mjs), in
+// the footer every page shares, at the end of its license line:
+//
+//   PASSING  the home page, the download page and the list of articles link it, once, named in their
+//            language, in the sixteen languages; so do every article and the 404 page;
+//   BREAKING  a page without the link, with a link to anything else (the repository, another file,
+//            another branch, a fork, another host, plain HTTP), with it twice, outside the footer or
+//            named in another language, is refused; a language without its text is refused;
+//   NEUTRAL   the link changes the footer only: without it each page is the page as it was, byte for
+//            byte; the eight files' links, the sums' link, the counters and the CSP stay as they were;
+//   INVERSE  from the link back to the file: CODE-SIGNING-POLICY.md, tracked at the root of the
+//            repository the link leads into, titled with the link's words, covering the files the
+//            download page offers; one address from the sixteen languages;
+//   DERIVED   the sixteen languages have the text, each its own, in its own script, with no word the
+//            kit keeps out; no page and no file of the site names SignPath.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { KIT_DIR, ORGANIZATION, REPO, SITE, WEB_DIR, build, csp, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderPage, tree, urlOf } from './build.mjs';
+import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, build, csp, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
 import { CONVENTION, DOCS, DOCS_ON_GITHUB, LATEST, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
 import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, loadCensus } from './census.mjs';
@@ -1044,12 +1061,12 @@ test('INVERSE: the download page names itself in every language, as its alternat
   assert.equal(systemOf({ ...AGENTS.linuxChrome, platform: 'Linux x86_64' }), systemOf(AGENTS.linuxChrome));
 });
 
-test('DERIVED: the version the page offers is not older than the kit\'s; its links out lead to the release, the documentation and the code only; the manifest hashes its pictures; no text of it says a word the kit keeps out', () => {
+test('DERIVED: the version the page offers is not older than the kit\'s; its links out lead to the release, the documentation, the code and its signing policy only; the manifest hashes its pictures; no text of it says a word the kit keeps out', () => {
   const kit = kitVersion(readFileSync(join(KIT_DIR, 'Cargo.toml'), 'utf8'));
   assert.ok(compareVersions(RELEASE.version, kit) >= 0, `the page offers ${RELEASE.version}, the kit is ${kit}`);
   assert.equal(compareVersions('0.1.10', '0.1.9') > 0, true);
   assert.equal(compareVersions('0.1.1', '0.1.1'), 0);
-  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, loadCensus().source.url, ...offeredFiles().map((f) => releaseUrl(f))]);
+  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, SIGNING_POLICY, loadCensus().source.url, ...offeredFiles().map((f) => releaseUrl(f))]);
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
@@ -1404,4 +1421,192 @@ test('DERIVED: nothing of a pasted phrase is repeated: the refusal holds no word
   }
   assert.ok(said.length > 0 && said.every((m) => !/abandon|about/i.test(m) && /recovery phrase|secret|private key/i.test(m)), said.join(' | '));
   for (const lang of LANGUAGES) assert.ok(!/abandon/i.test(load(lang).dyn.secret), lang);
+});
+
+// ---- The link to the code signing policy, in the footer every page shares.
+
+/** The footer of a page, '' when it has none. */
+const footerOf = (html) => html.match(/<footer class="site-foot">[\s\S]*?<\/footer>/)?.[0] ?? '';
+/** The footer's links to the code signing policy, as [address, words]. */
+const signingLinks = (html) => [...footerOf(html).matchAll(/<a class="foot-signing" href="([^"]*)">([^<]*)<\/a>/g)].map((m) => [unescaped(m[1]), unescaped(m[2])]);
+/** What is wrong with a page's link to the code signing policy, in `lang`: none in the footer, several,
+ * one outside it, another address, other words. */
+function signingFaults(html, lang) {
+  const words = load(lang).footer.signing_policy;
+  const links = signingLinks(html);
+  const faults = [];
+  if (links.length === 0) faults.push('no link to the code signing policy');
+  if (links.length > 1) faults.push(`the code signing policy linked ${links.length} times`);
+  for (const [href, text] of links) {
+    if (href !== SIGNING_POLICY) faults.push(`links ${href}, not the code signing policy`);
+    if (text !== words) faults.push(`names it "${text}", not "${words}"`);
+  }
+  const everywhere = attr(html, /<a [^>]*?href="([^"]*)"/g).map(unescaped).filter((h) => h === SIGNING_POLICY).length;
+  const inFooter = links.filter(([href]) => href === SIGNING_POLICY).length;
+  if (everywhere > inFooter) faults.push('the code signing policy linked outside the footer');
+  return faults;
+}
+/** The link as a language's pages write it, the space before it included. */
+const signingLink = (lang) => ` <a class="foot-signing" href="${SIGNING_POLICY}">${escaped(load(lang).footer.signing_policy)}</a>`;
+
+test('PASSING: the home page, the download page and the list of articles link the code signing policy from their footer, once, named in their language, in the sixteen languages; every article and the 404 page too', () => {
+  assert.equal(SIGNING_POLICY, 'https://github.com/btcmigrationkit/btc-migration-kit/blob/main/CODE-SIGNING-POLICY.md');
+  for (const lang of LANGUAGES) {
+    const dict = load(lang);
+    for (const [where, html] of [['home', page(lang)], ['download', downloadPage(lang)], ['learn', learnPage(lang)]]) {
+      assert.deepEqual(signingFaults(html, lang), [], `${lang} ${where}`);
+      assert.deepEqual(signingLinks(html), [[SIGNING_POLICY, dict.footer.signing_policy]], `${lang} ${where}`);
+      // It ends the license line, before the links to the pages and to the code.
+      const foot = footerOf(html);
+      assert.ok(foot.includes(`<span>${shown(dict.footer.line)}${signingLink(lang)}</span>`), `${lang} ${where}: at the end of the license line`);
+      assert.ok(foot.indexOf('class="foot-signing"') < foot.indexOf('class="foot-dl"') && foot.indexOf('class="foot-dl"') < foot.indexOf('class="foot-repo"'), `${lang} ${where}`);
+    }
+  }
+  let pages = 0;
+  for (const [name, bytes] of FILES) {
+    if (!name.endsWith('.html')) continue;
+    const html = bytes.toString('utf8');
+    assert.deepEqual(signingFaults(html, html.match(/<html lang="([a-z]{2})"/)[1]), [], name);
+    pages += 1;
+  }
+  assert.equal(pages, (3 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+});
+
+test('BREAKING: a page without the link to the code signing policy, with a link to anything else, with it twice, outside the footer or in other words, is refused; so is a language without its text', () => {
+  const html = downloadPage('en');
+  const link = signingLink('en');
+  assert.ok(html.includes(link));
+  // The pages as they were before this link: refused, each one.
+  for (const [where, p] of [['download', html], ['home', page('en')], ['learn', learnPage('en')], ['ar home', page('ar')], ['he download', downloadPage('he')]]) {
+    const lang = where.startsWith('ar') ? 'ar' : where.startsWith('he') ? 'he' : 'en';
+    const before = p.replace(signingLink(lang), '');
+    assert.notEqual(before, p, where);
+    assert.deepEqual(signingFaults(before, lang), ['no link to the code signing policy'], where);
+  }
+  // A link to anything else than the policy on main.
+  const others = [
+    REPO,
+    `${REPO}/blob/main/README.md`,
+    `${REPO}/blob/main/docs/RELEASING.md`,
+    `${REPO}/blob/main/docs/CODE-SIGNING-POLICY.md`,
+    `${REPO}/blob/dev/CODE-SIGNING-POLICY.md`,
+    `${REPO}/raw/main/CODE-SIGNING-POLICY.md`,
+    'https://github.com/someone/btc-migration-kit/blob/main/CODE-SIGNING-POLICY.md',
+    SIGNING_POLICY.replace('https://github.com/', 'https://github.com.example/'),
+    SIGNING_POLICY.replace('https:', 'http:'),
+    `${SITE}/CODE-SIGNING-POLICY.md`,
+    LATEST,
+    '',
+  ];
+  for (const wrong of others) {
+    assert.deepEqual(signingFaults(html.replace(`href="${SIGNING_POLICY}"`, `href="${escaped(wrong)}"`), 'en'), [`links ${wrong}, not the code signing policy`], wrong || 'an empty address');
+  }
+  // Twice, outside the footer, or in another language's words.
+  assert.deepEqual(signingFaults(html.replace(link, `${link}${link}`), 'en'), ['the code signing policy linked 2 times']);
+  const moved = html.replace(link, '').replace('</main>', `<p><a href="${SIGNING_POLICY}">Code signing policy</a></p></main>`);
+  assert.deepEqual(signingFaults(moved, 'en'), ['no link to the code signing policy', 'the code signing policy linked outside the footer']);
+  const fr = load('fr').footer.signing_policy;
+  assert.deepEqual(signingFaults(html.replace(`>${load('en').footer.signing_policy}</a>`, `>${fr}</a>`), 'en'), [`names it "${fr}", not "Code signing policy"`]);
+  assert.deepEqual(signingFaults(downloadPage('ar'), 'he'), [`names it "${load('ar').footer.signing_policy}", not "${load('he').footer.signing_policy}"`]);
+  // A language without the text, or with an empty one, is refused by its check; the build asks for it.
+  const has = (faults, re) => assert.ok(faults.some((f) => re.test(f)), `${re}: ${faults.join(' | ')}`);
+  const missing = structuredClone(load('ar'));
+  delete missing.footer.signing_policy;
+  has(check('ar', missing), /ar: footer\.signing_policy is missing/);
+  const empty = structuredClone(load('he'));
+  empty.footer.signing_policy = ' ';
+  has(check('he', empty), /he: footer\.signing_policy is empty/);
+  const promise = structuredClone(load('de'));
+  promise.footer.signing_policy += ' (sicher)';
+  has(check('de', promise), /de: footer\.signing_policy holds/);
+  assert.throws(() => renderPage('en', '<a href="{{signing_policy}}">{{t:footer.signing}}</a>', '00', '0.8.1'), /no text footer\.signing/);
+});
+
+test('NEUTRAL: the link changes the footer only: without it each page is the page as it was, byte for byte; the eight files\' links, the sums\' link, the counters and the CSP stay as they were', () => {
+  const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
+  const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
+  const anchor = ' <a class="foot-signing" href="{{signing_policy}}">{{t:footer.signing_policy}}</a>';
+  assert.ok(template.includes(anchor) && learnTemplate.includes(anchor));
+  const [bareHome, bareLearn] = [template.replace(anchor, ''), learnTemplate.replace(anchor, '')];
+  const v = RELEASE.version;
+  const eight = [`btc-migration-kit_${v}_macos_universal.dmg`, `btc-migration-kit_${v}_windows_x64-setup.exe`, `btc-migration-kit_${v}_linux_amd64.AppImage`, `btc-migration-kit_${v}_linux_amd64.deb`,
+    `bmk-${v}-aarch64-apple-darwin.tar.gz`, `bmk-${v}-x86_64-apple-darwin.tar.gz`, `bmk-${v}-x86_64-unknown-linux-gnu.tar.gz`, `bmk-${v}-x86_64-pc-windows-msvc.zip`];
+  const rel = (f) => `https://github.com/btcmigrationkit/btc-migration-kit/releases/download/v${v}/${f}`;
+  const tally = LEVELS.map((l) => [l.key, CENSUS.levels[l.key].sats]);
+  for (const lang of LANGUAGES) {
+    const link = signingLink(lang);
+    assert.equal(renderPage(lang, template, '00', '0.8.1').replace(link, ''), renderPage(lang, bareHome, '00', '0.8.1'), `${lang} home`);
+    assert.equal(renderDownload(lang, learnTemplate).replace(link, ''), renderDownload(lang, bareLearn), `${lang} download`);
+    assert.equal(renderHub(lang, learnTemplate).replace(link, ''), renderHub(lang, bareLearn), `${lang} learn`);
+    const html = downloadPage(lang);
+    // The eight files, then the sums, at the release's version, and no other file of a release.
+    assert.deepEqual([...attr(html, /<a class="btn btn-secondary os-get" href="([^"]+)">/g), ...attr(html, /<a class="btn btn-secondary btn-sm" href="([^"]+)">/g)], eight.map(rel), lang);
+    assert.deepEqual(sumsLinks(html), [rel('SHA256SUMS')], lang);
+    const downloads = attr(html, /<a [^>]*?href="([^"]+)"/g).map(unescaped).filter((h) => h.includes('/releases/download/'));
+    assert.deepEqual(downloads.sort(), [...eight, 'SHA256SUMS'].map(rel).sort(), lang);
+    // The counters of the census file, on the download page and the home page.
+    for (const p of [html, page(lang)]) assert.deepEqual(shownCensus(p).tiles.map((x) => [x.key, x.sats]), tally, lang);
+    // The page itself holds no link to the policy: only its footer does; the CSP is the site's.
+    assert.ok(!html.match(/<main[^>]*>[\s\S]*?<\/main>/)[0].includes('CODE-SIGNING-POLICY') && !page(lang).match(/<main>[\s\S]*?<\/main>/)[0].includes('CODE-SIGNING-POLICY'), lang);
+    assert.ok(html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`) && page(lang).includes(`content="${csp()}"`), lang);
+  }
+});
+
+test('INVERSE: from the link back to the file: CODE-SIGNING-POLICY.md, tracked at the root of the repository the link leads into, titled with the link\'s words, covering the files the download page offers; one address from the sixteen languages', () => {
+  const prefix = `${REPO}/blob/main/`;
+  assert.ok(SIGNING_POLICY.startsWith(prefix));
+  const path = SIGNING_POLICY.slice(prefix.length);
+  assert.equal(path, 'CODE-SIGNING-POLICY.md');
+  assert.ok(existsSync(join(KIT_DIR, path)), `${path} is not in the repository`);
+  assert.equal(execFileSync('git', ['-C', KIT_DIR, 'ls-files', '--error-unmatch', path], { encoding: 'utf8' }).trim(), path, `${path} is not tracked`);
+  const policy = readFileSync(join(KIT_DIR, path), 'utf8');
+  assert.equal(policy.split('\n')[0], `# ${load('en').footer.signing_policy}`);
+  assert.ok(policy.includes(`(${REPO})`), 'the policy names the repository the link leads into');
+  // The files it says are signed, at the page's version, are files the download page offers.
+  const v = RELEASE.version;
+  const named = [...policy.matchAll(/`(btc-migration-kit_X\.Y\.Z_[^`]+)`/g)].map((m) => m[1].replace('X.Y.Z', v));
+  assert.deepEqual(named, [`btc-migration-kit_${v}_macos_universal.dmg`, `btc-migration-kit_${v}_windows_x64-setup.exe`]);
+  for (const f of named) assert.ok(offeredFiles().includes(f) && downloadPage('en').includes(`href="${releaseUrl(f)}"`), f);
+  for (const kind of ['.AppImage', '.deb', SUMS]) assert.ok(policy.includes(kind) && offeredFiles().some((f) => f.endsWith(kind)), kind);
+  // From every language's pages, the same address.
+  const targets = new Set(LANGUAGES.flatMap((l) => [page(l), downloadPage(l), learnPage(l)].flatMap((h) => signingLinks(h).map(([href]) => href))));
+  assert.deepEqual([...targets], [SIGNING_POLICY]);
+  // And the repository's own way to it: the README links the same file.
+  assert.ok(readFileSync(join(KIT_DIR, 'README.md'), 'utf8').includes(`(${path})`));
+});
+
+test('DERIVED: the sixteen languages have the text, each its own, in its own script, with no word the kit keeps out; no page and no file of the site names SignPath', () => {
+  const en = load('en').footer.signing_policy;
+  const SCRIPT = { ru: /\p{Script=Cyrillic}/u, ja: /\p{Script=Katakana}/u, ko: /\p{Script=Hangul}/u, zh: /\p{Script=Han}/u, ar: /\p{Script=Arabic}/u, he: /\p{Script=Hebrew}/u, hi: /\p{Script=Devanagari}/u };
+  for (const lang of LANGUAGES) {
+    const text = load(lang).footer.signing_policy;
+    assert.equal(typeof text, 'string', `${lang}: footer.signing_policy`);
+    assert.ok(text.trim() === text && text.length > 0, lang);
+    if (lang !== 'en') assert.notEqual(text, en, `${lang}: translated`);
+    assert.ok((SCRIPT[lang] ?? /^[\p{Script=Latin}\s]+$/u).test(text), `${lang}: in its own script`);
+    assert.deepEqual(check(lang), [], lang);
+    for (const re of [...FEAR, ...SAFETY, QUANTUM, ...URGENCY, TYPOGRAPHY, CLAIMS, NAMES]) assert.ok(!re.test(text), `${lang}: ${re}`);
+  }
+  assert.equal(new Set(LANGUAGES.map((l) => load(l).footer.signing_policy)).size, LANGUAGES.length);
+  // Right to left for Arabic and Hebrew: the link sits in a page that says so.
+  for (const lang of LANGUAGES) assert.equal(/^<!doctype html>\n<html lang="[a-z]{2}" dir="rtl">/.test(downloadPage(lang)), RTL.has(lang), lang);
+  // SignPath: on no page and in no file the site serves, nor in its texts, until it accepts the project.
+  const SIGNPATH = /\bsign\s?path\b/i;
+  for (const near of ['SignPath', 'SignPath Foundation', 'signpath.io', 'Sign Path']) assert.ok(SIGNPATH.test(near), near);
+  for (const [name, bytes] of FILES) {
+    if (!/\.(html|js|css|xml|txt|json|svg)$/.test(name) || name.startsWith('pkg/')) continue;
+    assert.ok(!SIGNPATH.test(bytes.toString('utf8')), `${name} names SignPath`);
+  }
+  for (const lang of LANGUAGES) {
+    for (const file of [join(WEB_DIR, 'i18n', `${lang}.json`), join(WEB_DIR, 'i18n', 'learn', `${lang}.json`)]) assert.ok(!SIGNPATH.test(readFileSync(file, 'utf8')), file);
+  }
+  // The policy names it, and stays where the link leads: the check above is not empty.
+  assert.ok(SIGNPATH.test(readFileSync(join(KIT_DIR, 'CODE-SIGNING-POLICY.md'), 'utf8')));
+  // The manifest hashes every page as served, the link included.
+  const manifest = JSON.parse(FILES.get('manifest.json').toString('utf8'));
+  for (const lang of LANGUAGES) {
+    for (const file of [`${pathOf(lang)}index.html`, `${downloadPath(lang)}index.html`, `${learnPath(lang)}index.html`]) {
+      assert.equal(manifest.files.find((f) => f.path === file)?.sha256, createHash('sha256').update(FILES.get(file)).digest('hex'), file);
+    }
+  }
 });
