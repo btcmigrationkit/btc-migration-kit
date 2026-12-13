@@ -154,11 +154,11 @@ fn derived_a_slip39_share_is_refused_as_a_phrase_wherever_a_bip39_phrase_is() {
     }
 }
 
-/// RED on 0.1.0 (bmk-inputs, whose change rebuilds the WebAssembly module of wasm/pkg, held by the
-/// library lot): a phrase is most often written one word per line, numbered. The address list and the
-/// descriptor file look for a phrase within one line, so such a file is refused as "not an address" or
-/// "not a descriptor" at its first line: nothing is repeated, but the person is not told that what they
-/// gave is a recovery phrase.
+/// Red on 0.1.0, fixed (bmk-inputs, `secrets::lines_hold_recovery_phrase`, and the module of wasm/pkg
+/// rebuilt): a phrase is most often written one word per line, numbered. The address list and the
+/// descriptor file looked for a phrase within one line, so such a file was refused as "not an address"
+/// or "not a descriptor" at its first line: nothing was repeated, but the person was not told that what
+/// they gave is a recovery phrase. Both now read the phrase across the lines, before any line.
 #[test]
 fn breaking_a_phrase_written_one_word_per_line_is_named_as_a_recovery_phrase() {
     let b = Network::Bitcoin;

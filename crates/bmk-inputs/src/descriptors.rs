@@ -31,7 +31,7 @@ use miniscript::descriptor::{DescriptorXKey, SinglePub, SinglePubKey, Wildcard};
 use miniscript::{Descriptor, DescriptorPublicKey, ForEachKey};
 use serde_json::Value;
 
-use crate::secrets::{contains_private_key, find_secret, Secret};
+use crate::secrets::{contains_private_key, find_secret, lines_hold_recovery_phrase, Secret};
 use crate::InputError;
 
 /// What one derivation path of a descriptor computes.
@@ -314,6 +314,11 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
 /// generic JSON export (see [`crate::coldcard`]), a Coldcard multisig setup file
 /// (see [`crate::coldcard_multisig`]), or plain text with one descriptor per line
 /// (blank lines and lines starting with `#` are skipped).
+///
+/// Private key material anywhere is refused, and so is a plain text file whose
+/// lines, comment lines aside, hold a recovery phrase written across them (one
+/// word per line, numbered or not): before any line is read, and without
+/// repeating it.
 pub fn parse_descriptor_file(text: &str, network: Network, label: &str) -> Result<Vec<ParsedDescriptor>, InputError> {
     parse_descriptor_file_noting(text, network, label).map(|f| f.descriptors)
 }
@@ -372,6 +377,10 @@ pub fn parse_descriptor_file_noting(text: &str, network: Network, label: &str) -
             out.push(parse_descriptor(desc, network, &item_label)?);
         }
     } else {
+        // A phrase written across the lines (a Coldcard setup file checks its own above).
+        if lines_hold_recovery_phrase(text.lines().map(str::trim).filter(|l| !l.starts_with('#'))) {
+            return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
+        }
         for (i, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {

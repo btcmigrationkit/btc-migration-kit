@@ -7,7 +7,7 @@ use std::str::FromStr;
 use bitcoin::address::NetworkUnchecked;
 use bitcoin::{Address, Network, ScriptBuf};
 
-use crate::secrets::{contains_private_key, contains_recovery_phrase, Secret};
+use crate::secrets::{contains_private_key, contains_recovery_phrase, lines_hold_recovery_phrase, Secret};
 use crate::InputError;
 
 /// Longest address accepted, in characters.
@@ -38,8 +38,14 @@ fn before_comment(line: &str) -> &str {
 ///
 /// A line holding private key material is refused, comment included; a line
 /// whose content before its comment looks like a recovery phrase is refused
-/// too. Comments are never parsed nor repeated.
+/// too, and so is a list whose lines, before their comments, hold a phrase
+/// written across them (one word per line, numbered or not): the whole list,
+/// before any line is read. Comments are never parsed nor repeated.
 pub fn parse_address_list(text: &str, network: Network, label: &str) -> Result<Vec<AddressEntry>, InputError> {
+    let content = text.lines().map(str::trim).filter(|l| !l.starts_with('#')).map(before_comment);
+    if lines_hold_recovery_phrase(content) {
+        return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
+    }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     for (i, raw) in text.lines().enumerate() {

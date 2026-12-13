@@ -219,6 +219,14 @@ fn derived_errors_name_their_cause() {
         PlanError::FeeOverCap { transaction: 1, fee: Amount::from_sat(900), cap: Amount::from_sat(500) }.to_string(),
         "transaction 1: a fee of 900 sats is above the cap of 500 sats"
     );
+    let outpoint = OutPoint { txid: Txid::from_byte_array([1; 32]), vout: 2 };
+    assert_eq!(
+        PlanError::NeedsAbsoluteLockTime(outpoint).to_string(),
+        format!(
+            "{outpoint}: every spending path of its descriptor needs an absolute lock time (after()), which a plan \
+             does not set: its transaction could never be valid"
+        )
+    );
 }
 
 mod after {

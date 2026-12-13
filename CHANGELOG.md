@@ -119,6 +119,19 @@ Release notes: [docs/release-notes-0.1.1.md](docs/release-notes-0.1.1.md).
   confirms it. In the 16 languages, the facts now come from a public server or a node of one's own,
   the transaction goes out through a public server's broadcast page or from a node of one's own, and
   only once the person confirms it.
+* **A wallet whose every spending path needs a relative lock time gets a plan it can sign.** Every
+  planned input had the sequence `0xfffffffd`, which disables relative lock times: a wallet whose
+  only path needs `older(144)` got a plan no signature could make valid, and `bmk finalize` refused
+  it. Such an input now carries, in its sequence, the earliest `older()` that opens a path (BIP 68),
+  still replaceable; an input whose every path needs an absolute lock time (`after()`) is refused by
+  name, since a plan leaves the lock time at 0.
+* **A recovery phrase written one word per line is named as one.** An address list or a descriptor
+  file holding a phrase across its lines (numbered or not, or a few words per line) was refused at
+  its first line as "not a valid Bitcoin address" or "not a descriptor"; it is now refused as a
+  recovery phrase before any line is read, still without repeating it, by the command line and by
+  the WebAssembly module, rebuilt.
+* **`wasm/module.test.mjs` runs the `bmk` cargo built.** With `CARGO_TARGET_DIR` set, it ran the
+  repository's `target/debug/bmk` instead; it now reads `CARGO_TARGET_DIR` as `scripts/ci.sh` does.
 
 ## 0.1.0 (2026-12-12)
 
