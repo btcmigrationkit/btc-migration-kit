@@ -3,8 +3,8 @@
 Open-source tools that tell, for each Bitcoin output, whether its public key is already on the
 chain, following [BIP 362](https://github.com/bitcoin/bips/pull/2294), "Output Public Key Exposure
 Classification" (version 0.8.1), and that move the outputs whose key is visible to fresh addresses,
-with the signer their owner already uses. The kit holds no wallet key, signs no transaction and
-broadcasts nothing.
+with the signer their owner already uses. The kit holds no wallet key and signs no transaction;
+only its window broadcasts one, once the person confirms it, through the server they chose.
 
 Status: version 0.1.0, the first release, built from source ([CHANGELOG.md](CHANGELOG.md)). It is
 not signed; the first signed, reproducible release is planned.
@@ -34,8 +34,13 @@ not signed; the first signed, reproducible release is planned.
   batch as JSON and CSV.
 * **Local API** (`bmk-api`): the same operations as JSON-RPC 2.0, on this machine only (a loopback
   address or a Unix socket, with a cookie, as Bitcoin Core does).
-* **The custodian's window** (`desktop/`): the custodian mode step by step in a desktop window, the
-  PSBTs shown as animated QR codes for nine signers, every step a call of the local API.
+* **The window** (`desktop/`, the app BTC Migration Kit for macOS, Windows and Linux): **Migrate a
+  wallet** takes a person through the whole migration with nothing else to install and no node of
+  their own: the chain read through a public server (the Esplora of mempool.space by default), the
+  plan, the PSBTs for their signer, the signatures checked, the transaction sent through that server
+  once they confirm, and the check after, played end to end on testnet4. **Custodian mode** is the
+  custodian mode step by step, the PSBTs shown as animated QR codes for nine signers, every step a
+  call of the local API.
 * **The site**, [btcmigrationkit.com](https://btcmigrationkit.com/), built from `web/`: an address
   check that runs the kit's WebAssembly module in the browser (nothing is sent unless the person
   picks a public server), and 12 [articles](https://btcmigrationkit.com/learn/) on public keys, the
@@ -246,8 +251,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   the policy and its approvers, the plan opened or made and held to the policy, the PSBTs as files
   or animated QR codes for nine signers, the signers' answers finalized, the check after, the
   export, and the audit log read entry by entry. Every step is a call of the local API, made in
-  the window's own process with the audit log the custodian opens; the window holds no key and
-  connects nowhere. See [desktop/README.md](desktop/README.md).
+  the window's own process with the audit log the custodian opens; in this mode the window holds no
+  key and connects nowhere. See [desktop/README.md](desktop/README.md).
 * Not yet: signed builds of the window; a pilot with a custodian.
 
 ## What it does not do
@@ -290,6 +295,10 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
 
 ## Documentation
 
+The documentation site, [docs.btcmigrationkit.com](https://docs.btcmigrationkit.com), is built from
+`docs/` by `scripts/publish-docs.mjs` ([docs/README.md](docs/README.md)): the app step by step, the
+command line, and the pages for developers.
+
 * [docs/GUIDE.md](docs/GUIDE.md): checking your addresses, from a fresh checkout to a report;
 * [docs/MIGRATING.md](docs/MIGRATING.md): moving the outputs a report shows, with your own signer;
 * [docs/CUSTODY.md](docs/CUSTODY.md): the custodian mode (policy, approvals, audit log, exports);
@@ -298,6 +307,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   and prepares a migration with the library;
 * [docs/PUBLISHING.md](docs/PUBLISHING.md): which crates go to crates.io and the npm package, why,
   in what order, and the commands (nothing is published yet);
+* [docs/RELEASING.md](docs/RELEASING.md): the files of a release (the app and the command line for
+  macOS, Windows and Linux, and their SHA-256), how a release is made, and what they do not have yet;
 * [docs/API.md](docs/API.md): the local API's reference;
 * [docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md) and [docs/API-STABILITY.md](docs/API-STABILITY.md);
   [THREAT-MODEL.md](THREAT-MODEL.md).
@@ -571,7 +582,7 @@ and held by a test; after the fix the QR decoders ran 10 minutes with no crash (
   finalization, the check after, the custodian's check), shared by `bmk` and the local API. No I/O.
 * `crates/bmk-api`: the local API's methods (no I/O but the audit log's module, `local`, which
   reads and appends that one file) and its server, `bmk-api`, which listens on this machine only.
-* `desktop/`: the custodian's window: its page (`desktop/ui`, no framework, no CDN), its
+* `desktop/`: the window (a person's migration and the custodian mode): its page (`desktop/ui`, no framework, no CDN), its
   native side (`desktop/src-tauri`, a Cargo workspace of its own, since Tauri brings an async
   runtime and a web view the kit's workspace refuses), and its development server and proofs
   (`desktop/dev`).
