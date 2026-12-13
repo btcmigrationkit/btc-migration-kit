@@ -25,6 +25,18 @@
 
 ### Fixed
 
+* **The custodian's gate is checked against the plan's transactions.** It read the destination,
+  the amounts and the fees in what the plan declares, never in the unsigned transactions: a plan
+  rewritten with its digest recomputed, paying another script, passed the gate with a quorum of
+  one, as did fees declared too low or an input taken out of the list. Each transaction is now held
+  to the plan before the policy is evaluated.
+* **A recovery phrase in a Coldcard file is refused.** A phrase in the multisig configuration or in a
+  member of a generic export was skipped and the file accepted; it is now refused without being
+  repeated.
+* `bmk-custody --help` prints its whole help and exits 0.
+* The README lists exit code 7 (`psbt`, `finalize`, `after`: a check before or after the broadcast
+  failed).
+* `scripts/ci.sh` follows `CARGO_TARGET_DIR` for the steps that run the binaries it built.
 * **A server whose name gives several addresses is read at the first one that can be reached.**
   The sources tried only the first address the resolver gave: a public Esplora with two of its
   sixteen addresses down failed whenever one of those came first, and a local server bound to

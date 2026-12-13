@@ -152,7 +152,8 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/
 # sign psbt/tx-0.psbt (or its QR parts) on the signer, then:
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
-# bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node; once confirmed:
+# broadcast tx.hex: from the kit's window, which sends it through the server it read once you
+# confirm, from a public server's broadcast page, or from your own node; once confirmed:
 bmk after --plan plan.json --before report.json --after report-after.json
 ```
 
@@ -441,7 +442,8 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
 
 Exit codes: 0 report written; 1 internal error; 2 usage error; 3 an input was refused; 4 the
 facts file was refused or describes another network; 5 the report could not be written; 6
-(`vectors`) a test vector failed.
+(`vectors`) a test vector failed; 7 (`psbt`, `finalize`, `after`) a check before or after the
+broadcast failed.
 
 ## Example
 
