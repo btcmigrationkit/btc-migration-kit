@@ -1,6 +1,6 @@
 [package]
 name = "bmk-api"
-description = "The local API of the migration kit (lot M4c): JSON-RPC 2.0 over HTTP on a loopback address or a Unix socket, authenticated by a cookie file like Bitcoin Core's, with the functions of the command line (bmk-ops). Listens only on this machine, connects nowhere, writes only the audit log it is given."
+description = "The local API of the migration kit: JSON-RPC 2.0 over HTTP on a loopback address or a Unix socket, authenticated by a cookie file like Bitcoin Core's, with the functions of the command line (bmk-ops). Listens only on this machine, connects nowhere, writes only the audit log it is given."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

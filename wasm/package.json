@@ -1,0 +1,55 @@
+{
+  "name": "@btcmigrationkit/wasm",
+  "version": "0.1.0",
+  "description": "The BIP 362 exposure classification of btc-migration-kit as a WebAssembly module: an address list scanned against a chain facts document, the report byte for byte the one the bmk command writes. It opens no connection.",
+  "keywords": [
+    "bitcoin",
+    "bip362",
+    "webassembly",
+    "wallet",
+    "public-key"
+  ],
+  "homepage": "https://btcmigrationkit.com",
+  "bugs": {
+    "url": "https://github.com/btcmigrationkit/btc-migration-kit/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/btcmigrationkit/btc-migration-kit.git",
+    "directory": "wasm"
+  },
+  "license": "MIT OR Apache-2.0",
+  "author": "The btc-migration-kit contributors",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "browser": "./pkg/bmk_wasm.js",
+      "node": "./node.js",
+      "default": "./pkg/bmk_wasm.js"
+    },
+    "./bmk_wasm_bg.wasm": "./pkg/bmk_wasm_bg.wasm",
+    "./manifest.json": "./pkg/manifest.json",
+    "./package.json": "./package.json"
+  },
+  "types": "./index.d.ts",
+  "files": [
+    "index.d.ts",
+    "node.js",
+    "pkg/bmk_wasm.js",
+    "pkg/bmk_wasm.d.ts",
+    "pkg/bmk_wasm_bg.wasm",
+    "pkg/manifest.json",
+    "LICENSE-MIT",
+    "LICENSE-APACHE"
+  ],
+  "sideEffects": [
+    "./node.js"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

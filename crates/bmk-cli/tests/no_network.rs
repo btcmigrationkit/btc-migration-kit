@@ -1,6 +1,7 @@
 //! No network access but the sources crate's, proven two ways, five test classes: no networking crate
-//! in `Cargo.lock`; and in the sources, no socket API and no way to run another program (such as
-//! `curl` or `bitcoin-cli`) in any crate but `bmk-sources`, and no I/O at all in the library crates.
+//! in `Cargo.lock`; and in the sources and the examples, no socket API and no way to run another
+//! program (such as `curl` or `bitcoin-cli`) in any crate but `bmk-sources`, and no I/O at all in the
+//! library crates.
 //! `bmk-sources` opens sockets with the standard library, and runs one program, `curl`, from one
 //! file, for an `https://` Esplora: the kit holds no TLS code. `bmk-api` listens on this machine in
 //! its server only.
@@ -338,6 +339,21 @@ fn derived_package_count_agrees_and_sources_use_no_banned_api() {
         }
     }
     assert!(count >= 15, "sources not found");
+    // The examples of the crates, which the CI runs, open no socket and run no program either.
+    let mut examples = 0;
+    for krate in NO_NETWORK {
+        let mut files = Vec::new();
+        let dir = workspace_root().join("crates").join(krate).join("examples");
+        if dir.is_dir() {
+            rust_sources(&dir, &mut files);
+        }
+        for file in files {
+            examples += 1;
+            let found = banned_uses(&std::fs::read_to_string(&file).expect("example"));
+            assert!(found.is_empty(), "{} uses {found:?}", file.display());
+        }
+    }
+    assert!(examples >= 4, "examples not found");
     // Every crate of the workspace is either checked here or is bmk-sources.
     let mut crates: Vec<String> = std::fs::read_dir(workspace_root().join("crates"))
         .expect("crates")

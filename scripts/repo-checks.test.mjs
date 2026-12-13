@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, ciSteps, findings, headings, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps } from './repo-checks.mjs';
+import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -96,10 +96,11 @@ function repoOf(extra = {}) {
     return [files, (f) => texts[f]];
 }
 
-test('PASSING: the kit is at one release version, stated by the README, the threat model, the API page, the changelog, the release notes and the window', () => {
+test('PASSING: the kit is at one release version, stated by the README, the threat model, the API page, the changelog, the release notes, the window and the npm package', () => {
     assert.match(VERSION, /^\d+\.\d+\.\d+$/);
     assert.deepEqual(versionFindings(...repoOf(), VERSION), []);
-    assert.equal(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8').match(/^## (\S+)/m)[1], VERSION);
+    assert.equal(changelogVersion(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8')), VERSION);
+    assert.equal(JSON.parse(readFileSync(join(ROOT, 'wasm', 'package.json'), 'utf8')).version, VERSION);
     assert.ok(repoFiles().includes(`docs/release-notes-${VERSION}.md`));
 });
 
@@ -131,6 +132,7 @@ test('INVERSE: the version comes from [workspace.package], not from another sect
     texts['THREAT-MODEL.md'] = `Version covered: ${dev}, the next.`;
     texts['CHANGELOG.md'] = `# Changelog\n\n## ${dev} (unreleased)\n`;
     texts[`docs/release-notes-${dev}.md`] = `# btc-migration-kit ${dev}\n`;
+    texts['wasm/package.json'] = `{ "name": "@btcmigrationkit/wasm", "version": "${dev}" }\n`;
     assert.deepEqual(versionFindings(Object.keys(texts), (f) => texts[f], dev), []);
 });
 
@@ -141,4 +143,84 @@ test('DERIVED: the workspace\'s path dependencies and the window carry the versi
     assert.match(readFileSync(join(ROOT, 'README.md'), 'utf8'), /\]\(CHANGELOG\.md\)/);
     assert.match(readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8'), new RegExp(`\\]\\(docs/release-notes-${VERSION.replace(/\./g, '\\.')}\\.md\\)`));
     assert.match(readFileSync(join(ROOT, 'docs', `release-notes-${VERSION}.md`), 'utf8'), /\]\(\.\.\/CHANGELOG\.md\)/);
+});
+
+// ---- The publication: the crates and the npm package docs/PUBLISHING.md describes.
+
+const FILES = repoFiles();
+const readRepo = (f) => readFileSync(join(ROOT, f), 'utf8');
+/** The repository's files and texts, with `changes` applied (a text, or null for a file taken away). */
+function repoWith(changes = {}) {
+    const files = [...new Set([...FILES, ...Object.keys(changes)])].filter((f) => changes[f] !== null);
+    return [files, (f) => (f in changes ? changes[f] : readRepo(f))];
+}
+const PUBLISHED = FILES.filter((f) => /^crates\/[^/]+\/Cargo\.toml$/.test(f)).map((f) => manifestOf(readRepo(f))).filter((m) => m.published).map((m) => m.name);
+
+test('PASSING: nine crates are published, as docs/PUBLISHING.md says, in an order where each comes after the crates it uses; the changelog opens on its Unreleased section', () => {
+    assert.deepEqual(publishFindings(FILES, readRepo), []);
+    assert.equal(PUBLISHED.length, 9);
+    const plan = publishingPlan(readRepo('docs/PUBLISHING.md'));
+    assert.deepEqual(plan.commands, plan.order);
+    assert.equal(plan.order[0], 'bmk-core');
+    assert.equal(plan.order.at(-1), 'bmk-ops');
+    assert.match(readRepo('CHANGELOG.md'), /^# Changelog\n\n## Unreleased\n/);
+    assert.deepEqual(brokenRepositoryLinks(readRepo('crates/bmk-ops/README.md')), []);
+});
+
+test('BREAKING: a crate published out of order, one that uses an internal crate, missing metadata, licence or docs lint, a work unit in its docs, a link into the repository to nothing: each found', () => {
+    const doc = readRepo('docs/PUBLISHING.md');
+    const swapped = doc.replace('1. `bmk-core`\n2. `bmk-inputs`', '1. `bmk-inputs`\n2. `bmk-core`').replace('cargo publish --locked -p bmk-core\ncargo publish --locked -p bmk-inputs', 'cargo publish --locked -p bmk-inputs\ncargo publish --locked -p bmk-core');
+    assert.deepEqual(publishFindings(...repoWith({ 'docs/PUBLISHING.md': swapped })), ['publish: docs/PUBLISHING.md publishes bmk-inputs before bmk-core, which it uses']);
+    const ops = readRepo('crates/bmk-ops/Cargo.toml');
+    const found = publishFindings(...repoWith({
+        'crates/bmk-ops/Cargo.toml': ops.replace('[dependencies]\n', '[dependencies]\nbmk-sources = { workspace = true }\n').replace('readme = "README.md"\n', '').replace('missing_docs = "warn"\n', ''),
+        'crates/bmk-ops/LICENSE-MIT': null,
+        'crates/bmk-ops/src/lib.rs': `${readRepo('crates/bmk-ops/src/lib.rs')}\n/// Made in lot M2i.\npub const X: u8 = 0;\n`,
+    }));
+    assert.deepEqual(found, [
+        'publish: docs/PUBLISHING.md publishes bmk-ops before bmk-sources, which it uses',
+        'publish: bmk-ops uses bmk-sources, which is not published',
+        'publish: crates/bmk-ops/Cargo.toml needs readme = "README.md"',
+        'publish: crates/bmk-ops/LICENSE-MIT is missing',
+        'publish: crates/bmk-ops/Cargo.toml does not warn on missing_docs ([lints.rust])',
+        'publish: crates/bmk-ops/src/lib.rs names an internal work unit in its documentation (lot M2)',
+    ]);
+    const internal = readRepo('crates/bmk-api/Cargo.toml').replace('publish.workspace = true', 'publish = true');
+    assert.ok(publishFindings(...repoWith({ 'crates/bmk-api/Cargo.toml': internal })).includes('publish: crates/bmk-api/Cargo.toml publishes bmk-api, docs/PUBLISHING.md says otherwise'));
+    assert.ok(INTERNAL_REFERENCES.test('B1 to B5 of the study of 2026-12-08') && INTERNAL_REFERENCES.test('the migration of milestone 2'));
+    const exists = (p) => p === 'docs/GUIDE.md';
+    assert.deepEqual(brokenRepositoryLinks(`[a](${REPOSITORY}/blob/main/docs/NOPE.md) [b](${REPOSITORY}/blob/main/docs/GUIDE.md#nowhere)`, exists, () => ['checking-your-addresses']), [`${REPOSITORY}/blob/main/docs/NOPE.md`, `${REPOSITORY}/blob/main/docs/GUIDE.md#nowhere`]);
+    assert.equal(changelogVersion('# Changelog\n\n## 0.1.0 (2026-12-12)\n\n## Unreleased\n'), null, 'an Unreleased section after a release is out of order');
+});
+
+test('NEUTRAL: internal crates need no metadata, the prose of a crate and its comments that are not documentation may name what they like, links elsewhere are not followed', () => {
+    const sources = readRepo('crates/bmk-sources/Cargo.toml');
+    assert.ok(!manifestOf(sources).published && manifestOf(sources).inheritsLints);
+    assert.deepEqual(publishFindings(...repoWith({ 'crates/bmk-ops/src/lib.rs': `${readRepo('crates/bmk-ops/src/lib.rs')}\n// Written in lot M2i (a comment, not documentation).\n` })), []);
+    assert.deepEqual(brokenRepositoryLinks('[x](https://github.com/other/repo/blob/main/NOPE.md) [y](https://docs.rs/bmk-core)\n```\n[z](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/NOPE.md)\n```\n', () => false), []);
+    assert.equal(changelogVersion(`# Changelog\n\n## ${VERSION} (2026-12-12)\n`), VERSION, 'a changelog without an Unreleased section');
+});
+
+test('INVERSE: the internal crates are the ones docs/PUBLISHING.md keeps, and taking a crate out of the publication is caught both ways', () => {
+    const plan = publishingPlan(readRepo('docs/PUBLISHING.md'));
+    assert.deepEqual([...plan.table].filter(([, yes]) => !yes).map(([name]) => name).sort(), ['bmk-api', 'bmk-cli', 'bmk-sources', 'bmk-wasm']);
+    const custody = readRepo('crates/bmk-custody/Cargo.toml').replace('publish = true', 'publish = false');
+    const found = publishFindings(...repoWith({ 'crates/bmk-custody/Cargo.toml': custody }));
+    assert.ok(found.includes('publish: crates/bmk-custody/Cargo.toml does not publish bmk-custody, docs/PUBLISHING.md says otherwise'), found.join('\n'));
+    assert.ok(found.includes('publish: bmk-ops uses bmk-custody, which is not published'), found.join('\n'));
+});
+
+test('DERIVED: what docs/PUBLISHING.md and the manifests say agrees with the dependency graph and the CI; the published crates keep the workspace\'s lints', () => {
+    const manifests = FILES.filter((f) => /^crates\/[^/]+\/Cargo\.toml$/.test(f)).map((f) => manifestOf(readRepo(f)));
+    const order = publishingPlan(readRepo('docs/PUBLISHING.md')).order;
+    for (const m of manifests.filter((x) => x.published)) {
+        for (const dep of m.uses) assert.ok(order.indexOf(dep) < order.indexOf(m.name), `${dep} before ${m.name}`);
+        assert.equal(m.lints.unsafe_code, manifestOf(readRepo('Cargo.toml')).workspaceLints.unsafe_code, m.name);
+    }
+    // Every crate the workspace declares is in crates/, and the CI packages what says publish = true.
+    const members = [...readRepo('Cargo.toml').matchAll(/^\s+"crates\/(bmk-[a-z]+)",$/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(members, manifests.map((m) => m.name).sort());
+    assert.match(readRepo('scripts/ci.sh'), /grep -qx 'publish = true' "\$manifest"/);
+    assert.match(readRepo('scripts/ci.sh'), /cargo package --locked --allow-dirty "\$\{packages\[@\]\}"/);
+    assert.match(readRepo('scripts/ci.sh'), /RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps "\$\{packages\[@\]\}"/);
 });

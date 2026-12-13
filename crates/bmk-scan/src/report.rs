@@ -1,4 +1,4 @@
-//! The JSON report (requirement A4, JSON part), format `exposure-report/1`.
+//! The JSON report, format `exposure-report/1`.
 //! Its schema is `schema/exposure-report-1.schema.json`.
 //!
 //! The report gives, for each unspent output, its level, the Appendix A action
@@ -126,7 +126,7 @@ pub struct ProvenanceReport {
     /// History entries left out because they were not confirmed.
     pub unconfirmed_ignored: u64,
 }
-
+/// One input of the scan, as the report states it: its kind, its label and what identifies it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct InputReport {

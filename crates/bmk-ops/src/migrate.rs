@@ -1,4 +1,4 @@
-//! The migration of milestone 2 on values in memory: the plan (`bmk plan`), the PSBTs for a
+//! The migration on values in memory: the plan (`bmk plan`), the PSBTs for a
 //! signer (`bmk psbt`), a signer's answer read in any of its forms, the finalization held to the
 //! plan (`bmk finalize`) and the check after the migration (`bmk after`).
 //!
@@ -115,10 +115,11 @@ fn script_at(d: &Descriptor<DescriptorPublicKey>, index: u32) -> Result<ScriptBu
     Ok(d.at_derivation_index(index).map_err(|e| fail(EXIT_INPUT, format!("index {index}: {e}")))?.script_pubkey())
 }
 
-/// The clusters of BIP 329 labels: by address and by outpoint.
 /// Labels by address and by outpoint.
 type Labels = (BTreeMap<String, String>, BTreeMap<String, String>);
 
+/// The clusters of a BIP 329 labels file (JSON lines): the labels of addresses and of outputs.
+/// Other kinds of label are not read.
 pub fn clusters(text: &str) -> Result<Labels, Failure> {
     let (mut by_address, mut by_output) = (BTreeMap::new(), BTreeMap::new());
     for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
@@ -140,23 +141,37 @@ pub fn clusters(text: &str) -> Result<Labels, Failure> {
 /// What `bmk plan` reads: the report and the facts it was computed from (as values), the wallet's
 /// descriptors, the destination, the options, and the text of a BIP 329 labels file.
 pub struct PlanRequest<'a> {
+    /// `bitcoin`, `testnet`, `testnet4`, `signet` or `regtest`.
     pub network: &'a str,
+    /// The exposure report (`exposure-report/1`), its digest checked.
     pub report: &'a Value,
+    /// The facts the report was computed from (`chain-facts/1`, with the complete history).
     pub facts: &'a Value,
+    /// The wallet's descriptors, each one the report's scan derived.
     pub descriptors: &'a [String],
+    /// The destination: one ranged descriptor the report's scan derived, never `tr()`.
     pub destination: &'a str,
+    /// The fee rate, in satoshis per virtual byte.
     pub fee_rate: u64,
+    /// The highest fee of a transaction, in satoshis.
     pub max_fee: u64,
+    /// One transaction per cluster of labels, so that no transaction links two of them.
     pub per_cluster: bool,
+    /// Move the small outputs too (they stay by default: one may carry an inscription or a rune).
     pub include_small: bool,
+    /// The text of a BIP 329 labels file, for the clusters.
     pub labels: Option<&'a str>,
 }
 
 /// A plan and what `bmk plan` says of it.
 pub struct PlanResult {
+    /// The plan (`migration-plan/1`), its digest included.
     pub value: Value,
+    /// How many transactions it makes.
     pub transactions: usize,
+    /// How many outputs move.
     pub moving: usize,
+    /// How many outputs stay.
     pub kept: usize,
     /// "transaction N links the clusters a, b".
     pub warnings: Vec<String>,
@@ -279,17 +294,25 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
 
 /// One transaction of a plan file, as the later commands need it.
 pub struct PlannedTx {
+    /// The unsigned transaction.
     pub unsigned: bitcoin::Transaction,
+    /// Each input: the output it spends, that output, and the descriptor that gives its script.
     pub inputs: Vec<(OutPoint, bitcoin::TxOut, Descriptor<miniscript::descriptor::DefiniteDescriptorKey>)>,
+    /// The destination's derivation index of each output.
     pub output_indexes: Vec<u32>,
+    /// The fee.
     pub fee: Amount,
 }
 
 /// A plan file: its JSON, its transactions, its destination and its cap.
 pub struct PlanFile {
+    /// The plan's JSON.
     pub value: Value,
+    /// Its transactions, in order.
     pub txs: Vec<PlannedTx>,
+    /// The destination descriptor.
     pub destination: Descriptor<DescriptorPublicKey>,
+    /// The fee cap of each transaction.
     pub max_fee: Amount,
 }
 
@@ -350,9 +373,11 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
 
 /// One PSBT `bmk psbt` writes: its bytes and the QR parts its signer reads.
 pub struct WrittenPsbt {
+    /// The PSBT, in the version the signer reads.
     pub bytes: Vec<u8>,
     /// `("ur", parts)` or `("bbqr", parts)`; none when the signer reads a file only.
     pub qr: Option<(&'static str, Vec<String>)>,
+    /// How many inputs the transaction spends.
     pub inputs: usize,
 }
 

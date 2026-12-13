@@ -1,4 +1,4 @@
-//! A plan held to a policy (E1), before its PSBTs are written and before its transactions are
+//! A plan held to a policy, before its PSBTs are written and before its transactions are
 //! broadcast. Every check is reported, held or not; the plan passes only when all hold.
 
 use bitcoin::hex::{DisplayHex, FromHex};
@@ -10,22 +10,29 @@ use crate::policy::{in_window, normalize_descriptor, Policy};
 /// One check of a plan against the policy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Check {
+    /// What was checked.
     pub name: &'static str,
+    /// Whether it held.
     pub ok: bool,
+    /// What was found, in words.
     pub detail: String,
 }
 
 /// The evaluation of a plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Evaluation {
+    /// Every check, in order, held or not.
     pub checks: Vec<Check>,
+    /// The approvers of the policy in force.
     pub policy_quorum: Quorum,
+    /// The approvers of the plan.
     pub plan_quorum: Quorum,
     /// The plan's digest, hex.
     pub plan_digest: String,
 }
 
 impl Evaluation {
+    /// Whether the plan passes: every check holds and both quorums are met.
     pub fn ok(&self) -> bool {
         self.checks.iter().all(|c| c.ok) && self.policy_quorum.met() && self.plan_quorum.met()
     }

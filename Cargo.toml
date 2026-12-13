@@ -24,6 +24,10 @@ edition = "2021"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
 authors = ["The btc-migration-kit contributors"]
+repository = "https://github.com/btcmigrationkit/btc-migration-kit"
+homepage = "https://btcmigrationkit.com"
+# Internal by default: a crate is published only when its own Cargo.toml says `publish = true`
+# (docs/PUBLISHING.md says which, why, and in what order).
 publish = false
 
 [workspace.dependencies]

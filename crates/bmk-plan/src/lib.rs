@@ -1,24 +1,24 @@
-//! The migration planner (milestone 2, B1 to B5 of the study of 2026-12-08).
+//! The migration planner.
 //!
 //! It decides, from the classified unspent outputs of a wallet:
 //!
-//! * **what moves, and in what order** (B1): outputs at `EXPOSED_AT_REST` first, then
+//! * **what moves, and in what order**: outputs at `EXPOSED_AT_REST` first, then
 //!   `UNDETERMINED`, scripts by value, largest first. Every output of a selected `scriptPubKey`
 //!   moves in the same transaction, and change never returns to an exposed script (BIP 362,
 //!   Appendix A). Outputs at `EXPOSED_ON_SPEND` stay: moving them to another hash-committed output
 //!   gains nothing against an attacker who recovers keys from public keys, and costs a fee. Small
 //!   outputs (at most [`SMALL_OUTPUT_SATS`]) stay unless asked, since one may carry an inscription
 //!   or a rune that a consolidation would burn into the fee;
-//! * **where to** (B1): fresh, hash-committed destinations derived from a descriptor, one per
+//! * **where to**: fresh, hash-committed destinations derived from a descriptor, one per
 //!   migrated script. A `tr()` destination is refused, since a Taproot output shows its key as soon
 //!   as it is paid. No descriptor of this version expresses a witness version 2 output, which
 //!   anyone could spend on the main network until BIP 360 activates;
-//! * **at what fee** (B2): an upper bound of the weight once signed, from the descriptors (miniscript
+//! * **at what fee**: an upper bound of the weight once signed, from the descriptors (miniscript
 //!   `max_weight_to_satisfy`), at the chosen rate, under a cap;
-//! * **what it links** (B3): an alert when one transaction spends outputs of several clusters (BIP
+//! * **what it links**: an alert when one transaction spends outputs of several clusters (BIP
 //!   329 labels; an output without a label belongs to no known cluster), and a mode with one
 //!   transaction per cluster;
-//! * **what is fixed before signing** (B4, B5): each unsigned transaction, its txid when every input
+//! * **what is fixed before signing**: each unsigned transaction, its txid when every input
 //!   is segwit (a P2SH-wrapped input counted with its scriptSig), its weight, fee and rate, and a
 //!   digest of the whole plan.
 //!

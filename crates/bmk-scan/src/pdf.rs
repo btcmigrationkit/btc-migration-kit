@@ -1,4 +1,4 @@
-//! The report as a PDF (requirement A4, PDF part; lot M1c): the same facts as the JSON report,
+//! The report as a PDF: the same facts as the JSON report,
 //! for a reader who does not read JSON. Deterministic: the same report gives the same bytes, on
 //! any machine. No date, no document id, no compression, no embedded font (Helvetica and Courier,
 //! two of the fourteen standard fonts), objects in a fixed order, cross-reference offsets

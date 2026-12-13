@@ -1,4 +1,4 @@
-//! Coldcard's "generic JSON" wallet export (Advanced/Tools, Export Wallet, Generic JSON; lot M1c),
+//! Coldcard's "generic JSON" wallet export (Advanced/Tools, Export Wallet, Generic JSON),
 //! as the firmware writes it (`export.py`, `generate_generic_export`): one object with the master
 //! fingerprint `xfp`, and one section per account type. Each section has its `deriv` path, its
 //! extended public key `xpub` (BIP 32 form; `_pub` holds the SLIP-132 form), the fingerprint `xfp`
