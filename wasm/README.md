@@ -11,8 +11,18 @@ The module opens no connection: the caller brings the facts (a `chain-facts/1` d
 from the person's own node or from a server they chose. It never needs a private key: an input that
 carries one is refused, and no message repeats an input.
 
+The package is ready for the npm registry. From there, once it is published
+([PUBLISHING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/docs/PUBLISHING.md)
+says what remains before it is):
+
 ```
 npm install @btcmigrationkit/wasm
+```
+
+Until then, install it from a checkout of the repository you checked:
+
+```
+npm install /path/to/btc-migration-kit/wasm
 ```
 
 ## Under Node.js
