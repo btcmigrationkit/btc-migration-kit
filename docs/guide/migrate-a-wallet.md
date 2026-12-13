@@ -10,7 +10,7 @@ The pictures below are a real migration, made with the app on testnet4, Bitcoin'
 network, on 2026-12-13: one output of 82,000 sats whose key the chain showed, moved to a fresh
 address of the same wallet for a fee of 199 sats, in transaction
 [f80b3322...5bb66e](https://mempool.space/testnet4/tx/f80b3322f89f07cc71aaa668ebe5e1249a75e98535933451b69cd2dde45bb66e),
-confirmed in block 166,253. The chain was read through mempool.space; the signer was an offline
+confirmed in block 166,254. The chain was read through mempool.space; the signer was an offline
 Bitcoin Core wallet, which connects to nothing. Where a picture shows a refusal, it comes from the app's own
 test walk, on test data.
 
