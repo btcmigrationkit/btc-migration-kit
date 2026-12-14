@@ -628,13 +628,15 @@ fn derived_the_real_429_page_of_mempool_space_is_not_poured_into_the_window_s_se
 
 #[test]
 fn neutral_a_destination_whose_history_the_server_leaves_out_is_taken_and_the_plan_says_on_whose_word() {
-    // The destination's address of index 1 was paid and spent before (its key is on the chain). An
+    // The destination's address of index 0 was paid and spent before (its key is on the chain). An
     // honest server lists that, and the plan goes past it. A server that leaves it out gets a plan
     // towards that very address: nothing in a server's index can show what the server does not list.
     // What holds: the plan never calls such a destination new on its own authority, it records that
-    // the freshness is a server's word.
+    // the freshness is a server's word. (0.1.3: the first new index follows the destination's own
+    // chain, third audit funds n° 1, so the address a lie leads the plan to is its index 0; it was
+    // index 1, past the wallet's Taproot index 0, under the rule the audit found wrong.)
     let spent_before = |f: &Fake| {
-        let paid = coinbase(30, vec![(script(&wpkh(f.net), 1), 5_000)]);
+        let paid = coinbase(30, vec![(script(&wpkh(f.net), 0), 5_000)]);
         let spend = Transaction {
             version: bitcoin::transaction::Version::TWO,
             lock_time: bitcoin::absolute::LockTime::ZERO,
@@ -653,7 +655,7 @@ fn neutral_a_destination_whose_history_the_server_leaves_out_is_taken_and_the_pl
         let f = fake(REGTEST);
         spent_before(&f);
         if hide {
-            let used = script(&wpkh(f.net), 1);
+            let used = script(&wpkh(f.net), 0);
             f.world
                 .lock()
                 .expect("world")
@@ -669,9 +671,9 @@ fn neutral_a_destination_whose_history_the_server_leaves_out_is_taken_and_the_pl
         (p["transactions"][0]["outputs"][0]["index"].as_u64().expect("index"), plan["freshness"].clone(), p)
     };
     let (honest, _, _) = planned(false);
-    assert_eq!(honest, 2, "past the destination's own used address");
+    assert_eq!(honest, 1, "past the destination's own used address");
     let (lied, freshness, plan) = planned(true);
-    assert_eq!(lied, 1, "the address the server said nothing of: its key is on the chain");
+    assert_eq!(lied, 0, "the address the server said nothing of: its key is on the chain");
     assert_eq!(freshness, "server index, partial history, accepted by the user");
     assert_eq!(plan["context"]["freshness"], "server index, partial history, accepted by the user");
 }
