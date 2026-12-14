@@ -46,6 +46,11 @@ pub(crate) struct PlanArgs {
     /// A public descriptor of the wallet, as given to `bmk scan` (repeatable).
     #[arg(long = "descriptor", value_name = "DESCRIPTOR")]
     descriptors: Vec<String>,
+    /// A file of the wallet's descriptors, as given to `bmk scan` and read as it reads it (repeatable):
+    /// one descriptor per line, Bitcoin Core's listdescriptors export, a Coldcard export, or the parts
+    /// of an account's ur:crypto-account code.
+    #[arg(long = "descriptor-file", value_name = "PATH")]
+    descriptor_files: Vec<PathBuf>,
     /// The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that
     /// the same scan derived. tr() is refused.
     #[arg(long, value_name = "DESCRIPTOR")]
@@ -74,8 +79,9 @@ pub(crate) struct PlanArgs {
 pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
     no_secret_path(&args.out)?;
     let fee_rate = bmk_ops::migrate::fee_rate(&args.fee_rate).map_err(ops)?;
-    bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(ops)?;
+    let network = bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(ops)?;
     let report = json_of(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
+    let descriptors = plan_descriptors(&args, network, &report)?;
     // The facts' exact text: the plan holds it to the SHA-256 the report records.
     let (facts, _) = read_text(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
     let labels = match &args.labels {
@@ -86,7 +92,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         network: &args.network,
         report: &report,
         facts: &facts,
-        descriptors: &args.descriptors,
+        descriptors: &descriptors,
         destination: &args.destination,
         fee_rate,
         max_fee: args.max_fee,
@@ -114,6 +120,42 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         let _ = writeln!(err, "warning: {w}");
     }
     Ok(())
+}
+
+/// The wallet's descriptors for the plan: each `--descriptor` as given, then the descriptors of each
+/// `--descriptor-file`, read by the reader `bmk scan` reads them with, in the public form the kit
+/// writes (the same descriptor, under the same checksum). A descriptor of a file the report's scan was
+/// not given is refused by its file.
+fn plan_descriptors(args: &PlanArgs, network: bitcoin::Network, report: &Value) -> Result<Vec<String>, Failure> {
+    let scanned: std::collections::BTreeSet<&str> = report["inputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|i| i["descriptor_checksums"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    let mut descriptors = args.descriptors.clone();
+    for (k, path) in args.descriptor_files.iter().enumerate() {
+        let (text, _) = read_text(path, MAX_LIST_BYTES, "descriptor file", EXIT_INPUT)?;
+        let label = format!("descriptor file {}", k + 1);
+        let file = bmk_inputs::descriptors::parse_descriptor_file_noting(&text, network, &label)
+            .map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
+        for (i, d) in file.descriptors.into_iter().enumerate() {
+            if !scanned.contains(d.checksum.as_str()) {
+                return Err(fail(
+                    EXIT_INPUT,
+                    format!(
+                        "{label}: its descriptor {} (checksum {}) is not one the report's scan derived: give bmk plan \
+                         the descriptors and the files given to bmk scan",
+                        i + 1,
+                        d.checksum
+                    ),
+                ));
+            }
+            descriptors.push(d.text);
+        }
+    }
+    Ok(descriptors)
 }
 
 fn read_plan(path: &std::path::Path) -> Result<PlanFile, Failure> {

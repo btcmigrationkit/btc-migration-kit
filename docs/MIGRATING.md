@@ -51,6 +51,22 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
   --accept-partial-history --out plan.json
 ```
 
+A wallet given as a file (`--descriptor-file`: one descriptor per line, Bitcoin Core's
+`listdescriptors` export, a Coldcard export, or the parts of an account's `ur:crypto-account` code as
+Locker Vault shows it, one per line) is given the same way to all three commands, the destination as a
+`--descriptor` of its own beside it; `bmk plan` reads the file as `bmk scan` does:
+
+```
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --out facts.json
+bmk scan --network bitcoin --facts facts.json \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --out report.json
+bmk plan --report report.json --facts facts.json --network bitcoin \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 2 --max-fee 2000 \
+  --accept-partial-history --out plan.json
+```
+
 The fee rate is in sat/vB, a whole number or a decimal (`--fee-rate 0.5`), at least 0.1: Bitcoin
 Core relays from 0.1 sat/vB by default since its version 29.1 (`minrelaytxfee`, 100 sat/kvB). A
 node that keeps the older default does not relay a transaction below 1 sat/vB, and a miner may not

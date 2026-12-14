@@ -135,7 +135,9 @@ two descriptors, payment (`wpkh`, BIP 84) and ordinals (`tr`, BIP 86), each with
 code's parts with a QR reader and paste them in the app's Wallet step, one per line, or open a text
 file of them: the app reads them as the account's receive and change addresses. The descriptors
 Locker Vault shows end with `/0/*`, the receive addresses only: if you type them instead, write
-`/<0;1>/*` in place of that ending, so that the change addresses are read too.
+`/<0;1>/*` in place of that ending, so that the change addresses are read too. On the command line,
+give the file of its parts to `bmk-facts`, `bmk scan` and `bmk plan` with `--descriptor-file`, and its
+payment descriptor (`.../0/*`) as the destination ([Migrating your outputs](../MIGRATING.md)).
 
 Locker Vault signs on Bitcoin's main network only. The coins move to a new address of the same
 account (`m/84h/0h/0h/0/5`, for one): Locker Vault signs for it later when the transaction gives that
