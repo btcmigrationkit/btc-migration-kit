@@ -1,6 +1,6 @@
 # API stability of the library crates
 
-The kit is version 0.1.2. Its library crates are linked by the commands of this repository,
+The kit is version 0.1.3. Its library crates are linked by the commands of this repository,
 by the proofs of concept in `pocs/`, and by other code that builds on them (an extension module
 compiled to WebAssembly, an adapter for other chains). This page covers the first three, `bmk-core`,
 `bmk-inputs` and `bmk-scan`; the others (`bmk-sources`, which serves `bmk-facts`, the migration's
