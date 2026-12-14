@@ -304,6 +304,7 @@ name = "bmk-custody"
 version = "0.1.2"
 dependencies = [
  "bitcoin",
+ "bmk-inputs",
  "bmk-plan",
  "bmk-scan",
  "miniscript",

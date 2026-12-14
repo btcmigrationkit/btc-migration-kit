@@ -29,6 +29,9 @@ miniscript = { workspace = true }
 serde_json = { workspace = true }
 bmk-plan = { workspace = true }
 bmk-scan = { workspace = true }
+# The inputs' rule on secrets: no file of the command takes a name that looks like one
+# (src/bin/bmk-custody.rs).
+bmk-inputs = { workspace = true }
 # An approver's key, and its copies, wiped when dropped (src/key.rs).
 zeroize = "1.8.1"
 

@@ -46,7 +46,7 @@ use included:
 5. `bmk-psbt`
 6. `bmk-transport`
 7. `bmk-finalize`
-8. `bmk-custody`, which uses `bmk-plan` and `bmk-scan`, and `bmk-core` in its tests
+8. `bmk-custody`, which uses `bmk-inputs`, `bmk-plan` and `bmk-scan`, and `bmk-core` in its tests
 9. `bmk-ops`, which uses the eight others
 
 The npm package depends on no crate: it carries the compiled module.
