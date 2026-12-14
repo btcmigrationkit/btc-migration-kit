@@ -86,7 +86,7 @@ function makeTar(dir, tarPath, { files = {}, links = {} }, members) {
 // ---- PASSING
 
 test('PASSING: no job of the three workflows compiles with a secret or a token that can write, and the release still receives the nine files of the convention, each attested, with each route or none', () => {
-    for (const name of ['release', 'ci', 'pages']) assert.deepEqual(isolationFindings(parseYaml(read(`.github/workflows/${name}.yml`))), [], name);
+    for (const name of ['release', 'ci', 'desktop', 'pages']) assert.deepEqual(isolationFindings(parseYaml(read(`.github/workflows/${name}.yml`))), [], name);
     for (const [label, settings] of Object.entries(SETTINGS)) {
         const runs = simulate(DOC, settings);
         assert.deepEqual(publishedFiles(runs), CONVENTION_FILES, label);

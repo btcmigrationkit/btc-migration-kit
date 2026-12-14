@@ -47,7 +47,7 @@ test('BREAKING: the release workflow checks out the tag by its full name, so tha
 // (https://docs.github.com/en/actions/concepts/security/compromised-runners, read on 2026-12-13).
 test('BREAKING: no job that compiles holds a token that can write, nor a job where a signing secret is read', () => {
     const found = [];
-    for (const name of ['release', 'ci', 'pages']) {
+    for (const name of ['release', 'ci', 'desktop', 'pages']) {
         const doc = workflow(name);
         for (const [id, job] of Object.entries(doc.jobs)) {
             if (!job.steps.some((step) => COMPILES.test(step.run ?? ''))) continue;
@@ -129,12 +129,14 @@ test('BREAKING: run again on a release that carries both signatures, as v0.1.2 d
 });
 
 test('DERIVED: no workflow runs on an event that gives a fork\'s code a token or a secret, the CI reads no secret and writes nothing, and the site is built by a job that can only read', () => {
-    const triggers = Object.fromEntries(['release', 'ci', 'pages'].map((name) => [name, Object.keys(workflow(name).on).sort()]));
-    assert.deepEqual(triggers, { release: ['push', 'workflow_dispatch'], ci: ['pull_request', 'push'], pages: ['workflow_run'] });
-    for (const name of ['ci', 'pages']) assert.doesNotMatch(workflowText(name), /secrets\./, `${name}.yml reads no secret`);
-    const ci = workflow('ci');
-    assert.deepEqual(ci.permissions, { contents: 'read' });
-    for (const [id, job] of Object.entries(ci.jobs)) assert.equal(job.permissions, undefined, `ci.yml, job ${id}: the workflow's read-only token`);
+    const triggers = Object.fromEntries(['release', 'ci', 'desktop', 'pages'].map((name) => [name, Object.keys(workflow(name).on).sort()]));
+    assert.deepEqual(triggers, { release: ['push', 'workflow_dispatch'], ci: ['pull_request', 'push'], desktop: ['pull_request', 'push'], pages: ['workflow_run'] });
+    for (const name of ['ci', 'desktop', 'pages']) assert.doesNotMatch(workflowText(name), /secrets\./, `${name}.yml reads no secret`);
+    for (const name of ['ci', 'desktop']) {
+        const doc = workflow(name);
+        assert.deepEqual(doc.permissions, { contents: 'read' });
+        for (const [id, job] of Object.entries(doc.jobs)) assert.equal(job.permissions, undefined, `${name}.yml, job ${id}: the workflow's read-only token`);
+    }
     const pages = workflow('pages');
     assert.deepEqual(pages.permissions, {});
     assert.deepEqual(pages.jobs.build.permissions, { contents: 'read' });

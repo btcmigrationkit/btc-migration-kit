@@ -16,8 +16,8 @@
 [![vectors](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=vectors&label=vectors)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
 [![wasm](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=wasm&label=wasm)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
 [![web](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=web&label=web)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
-[![desktop on Linux](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=desktop%20%28ubuntu-24.04%29&label=desktop%20Linux)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
-[![desktop on macOS](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=desktop%20%28macos-15%29&label=desktop%20macOS)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
+[![desktop on Linux](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=desktop%20%28ubuntu-24.04%29&label=desktop%20Linux)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/desktop.yml?query=branch%3Amain)
+[![desktop on macOS](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=desktop%20%28macos-15%29&label=desktop%20macOS)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/desktop.yml?query=branch%3Amain)
 [![repo](https://img.shields.io/github/check-runs/btcmigrationkit/btc-migration-kit/main?nameFilter=repo&label=repo)](https://github.com/btcmigrationkit/btc-migration-kit/actions/workflows/ci.yml?query=branch%3Amain)
 
 [![latest release](https://img.shields.io/github/v/release/btcmigrationkit/btc-migration-kit?label=release)](https://github.com/btcmigrationkit/btc-migration-kit/releases/latest)

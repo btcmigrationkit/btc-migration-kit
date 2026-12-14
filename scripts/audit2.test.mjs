@@ -31,7 +31,7 @@ import { ROOT } from './repo-checks.mjs';
 import { parseYaml } from './release-signing.mjs';
 
 const read = (f) => readFileSync(join(ROOT, f), 'utf8');
-const WORKFLOWS = ['ci.yml', 'pages.yml', 'release.yml'].map((f) => ({ file: f, doc: parseYaml(read(`.github/workflows/${f}`)) }));
+const WORKFLOWS = ['ci.yml', 'desktop.yml', 'pages.yml', 'release.yml'].map((f) => ({ file: f, doc: parseYaml(read(`.github/workflows/${f}`)) }));
 const RELEASE = WORKFLOWS.find((w) => w.file === 'release.yml').doc;
 const steps = (doc) => Object.entries(doc.jobs ?? {}).flatMap(([id, job]) => (job.steps ?? []).map((step, index) => ({ id, job, step, index })));
 const TOKEN = /\$\{\{\s*(github\.token|secrets\.GITHUB_TOKEN)\s*\}\}/;

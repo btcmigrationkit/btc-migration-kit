@@ -76,7 +76,7 @@ test('BREAKING: a checkout by a bare name, by no name, of a branch or of the eve
 
 test('NEUTRAL: the tag the workflow reads is the same as before, and the CI and the site, which build branches, are not held to a tag', () => {
     assert.equal(DOC.env.TAG, '${{ github.event.inputs.tag || github.ref_name }}');
-    for (const name of ['ci', 'pages']) {
+    for (const name of ['ci', 'desktop', 'pages']) {
         const doc = parseYaml(read(`.github/workflows/${name}.yml`));
         for (const { id, step } of checkouts(doc)) assert.ok(!String(step.with?.ref ?? '').startsWith('refs/tags/'), `${name}.yml ${id} checks out what it is run for`);
     }

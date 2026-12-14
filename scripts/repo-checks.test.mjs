@@ -8,6 +8,8 @@ import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+const DESKTOP = readFileSync(join(ROOT, '.github', 'workflows', 'desktop.yml'), 'utf8');
+const BOTH = [WORKFLOW, DESKTOP];
 
 test('PASSING: the repository as it is holds: every link leads somewhere, no product name, no em dash or emoji, the CI runs every step', () => {
     assert.deepEqual(findings(), []);
@@ -49,7 +51,7 @@ test('NEUTRAL: external links, code blocks and the build output are not read; li
 });
 
 test('INVERSE: the workflow runs every step of the script, and the script declares every step the workflow runs; a download checked is not reported', () => {
-    assert.deepEqual(workflowSteps(WORKFLOW), [...ciSteps()].sort());
+    assert.deepEqual([...new Set(BOTH.flatMap(workflowSteps))].sort(), [...ciSteps()].sort());
     const missing = WORKFLOW.replace('- run: scripts/ci.sh deny', '- run: echo no deny');
     assert.ok(!workflowSteps(missing).includes('deny'));
     const extra = `${WORKFLOW}\n      - run: scripts/ci.sh coverage\n`;
@@ -78,8 +80,8 @@ test('DERIVED: the guide names the modes bmk-facts has, its links resolve to hea
     const security = readFileSync(join(ROOT, 'SECURITY.md'), 'utf8');
     assert.match(security, /private vulnerability reporting on this repository/);
     assert.ok(!PLACEHOLDER.test(security));
-    assert.deepEqual(unpinnedActions(WORKFLOW), []);
-    assert.deepEqual(uncheckedDownloads(WORKFLOW), []);
+    for (const w of BOTH) assert.deepEqual(unpinnedActions(w), []);
+    for (const w of BOTH) assert.deepEqual(uncheckedDownloads(w), []);
     assert.ok(/wasm\/fetch-llvm\.sh/.test(WORKFLOW) && !/brew install/.test(WORKFLOW), 'the CI takes its clang from wasm/fetch-llvm.sh, never from Homebrew');
     assert.ok([...WORKFLOW.matchAll(/uses: \S+@[0-9a-f]{40} # (v\d+)/g)].length >= 2);
 });
@@ -290,12 +292,12 @@ test('DERIVED: releases are ordered by number, and the records of this repositor
 const README = readRepo('README.md');
 
 test('PASSING: the README has a badge for each check of the CI, contents for its sections, a way back to the top from each, one command a block, and its pictures exist', () => {
-    assert.deepEqual(readmeFindings(README, WORKFLOW), []);
-    assert.deepEqual(ciCheckNames(WORKFLOW), ['build', 'clippy', 'deny', 'desktop (macos-15)', 'desktop (ubuntu-24.04)', 'fmt', 'repo', 'test', 'vectors', 'wasm', 'web']);
+    assert.deepEqual(readmeFindings(README, BOTH), []);
+    assert.deepEqual(BOTH.flatMap(ciCheckNames).sort(), ['build', 'clippy', 'deny', 'desktop (macos-15)', 'desktop (ubuntu-24.04)', 'fmt', 'repo', 'test', 'vectors', 'wasm', 'web']);
 });
 
 test('BREAKING: a check with no badge, a badge of no check, a section out of the contents, an entry to no section, no way back, two commands in a block, a picture that is not there: each found', () => {
-    const faults = (changed, exists) => readmeFindings(changed, WORKFLOW, exists);
+    const faults = (changed, exists) => readmeFindings(changed, BOTH, exists);
     assert.deepEqual(faults(README.replace(/^\[!\[fmt\].*\n/m, '')), ['readme: no badge for the CI check fmt']);
     assert.deepEqual(faults(README.replace('nameFilter=fmt&', 'nameFilter=coverage&')), ['readme: no badge for the CI check fmt', 'readme: a badge for coverage, which the CI does not run']);
     assert.deepEqual(faults(README.replace('* [Read more](#read-more)\n', '')), ['readme: the contents do not list #read-more']);
@@ -310,16 +312,16 @@ test('NEUTRAL: a command written over several lines is one command, a badge is n
     assert.match(README, / \\\n {4}--facts/);
     const reworded = README.replace('Open-source tools for Bitcoin wallets.', 'Other words.');
     assert.notEqual(reworded, README);
-    assert.deepEqual(readmeFindings(reworded, WORKFLOW), []);
+    assert.deepEqual(readmeFindings(reworded, BOTH), []);
     const asked = [];
-    readmeFindings(README, WORKFLOW, (p) => asked.push(p) > 0);
+    readmeFindings(README, BOTH, (p) => asked.push(p) > 0);
     assert.deepEqual(asked, ['web/logo.svg', 'web/shots/migrate-report.webp']);
 });
 
 test('INVERSE: from the CI to the README: a job added to the workflow asks for its badge, a runner taken away leaves a badge of no check', () => {
-    assert.deepEqual(readmeFindings(README, `${WORKFLOW}\n  coverage:\n    runs-on: ubuntu-24.04\n`), ['readme: no badge for the CI check coverage']);
-    const oneRunner = WORKFLOW.replace('os: [ubuntu-24.04, macos-15]', 'os: [ubuntu-24.04]');
-    assert.deepEqual(readmeFindings(README, oneRunner), ['readme: a badge for desktop (macos-15), which the CI does not run']);
+    assert.deepEqual(readmeFindings(README, [`${WORKFLOW}\n  coverage:\n    runs-on: ubuntu-24.04\n`, DESKTOP]), ['readme: no badge for the CI check coverage']);
+    const oneRunner = DESKTOP.replace('os: [ubuntu-24.04, macos-15]', 'os: [ubuntu-24.04]');
+    assert.deepEqual(readmeFindings(README, [WORKFLOW, oneRunner]), ['readme: a badge for desktop (macos-15), which the CI does not run']);
 });
 
 test('DERIVED: the README is short, names what the repository holds (the four codes of the core, the licence, the crate and the package of its badges) and leads to each page its detail went to', () => {

@@ -354,7 +354,7 @@ test('NEUTRAL: with no signing setting the builds, the archives and the sums run
 });
 
 test('NEUTRAL: the reader of YAML loses nothing of a workflow: every job, every step, every action and every script of the three workflows is read', () => {
-    for (const file of ['.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml']) {
+    for (const file of ['.github/workflows/ci.yml', '.github/workflows/desktop.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml']) {
         const text = read(file);
         const doc = parseYaml(text);
         const jobsBlock = text.slice(text.indexOf('\njobs:\n'));

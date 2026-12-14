@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The kit's continuous integration: one script, run by .github/workflows/ci.yml job by job and by a
+# The kit's continuous integration: one script, run by .github/workflows/ci.yml and desktop.yml job by job and by a
 # person on their own machine, so that a pass on either means the same thing.
 #
 #   scripts/ci.sh                 every step, in order, then a summary (exit 1 if any failed)
@@ -153,7 +153,7 @@ step_repo() {
         python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs &&
         node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
-        node --test scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
+        node --test scripts/ci-split.test.mjs scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
             scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs &&
         node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs
 }

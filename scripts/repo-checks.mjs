@@ -9,7 +9,7 @@
 //             file a reader meets (all but the proofs of concept's notes in pocs/) say what the chain
 //             shows and claim no protection against an attacker of the future; those Markdown files
 //             name none of the authors' internal work units (lot M2g, M4d, POC-K4);
-//   ci        .github/workflows/ci.yml runs exactly the steps of scripts/ci.sh, each one, and no other;
+//   ci        .github/workflows/ci.yml and desktop.yml run exactly the steps of scripts/ci.sh, each one, and no other;
 //   version   the documents that state the kit's version (the README, the threat model, the API
 //             stability page, the changelog's first released entry, after its Unreleased section if
 //             it has one, the release notes, the window's Cargo.toml, the npm package) state the
@@ -225,6 +225,9 @@ export function ciSteps(root = ROOT) {
     return m ? m[1].trim().split(/\s+/) : [];
 }
 
+/** The workflows of the CI: ci, which the site waits for (pages.yml), and desktop, which it does not. */
+export const CI_WORKFLOWS = ['ci.yml', 'desktop.yml'];
+
 /** The steps the workflow runs: each `scripts/ci.sh X`, and the matrix lists of the jobs that run `${{ matrix.step }}`. */
 export function workflowSteps(text) {
     const steps = [...text.matchAll(/^\s*- run: scripts\/ci\.sh ([a-z]+)\s*$/gm)].map((m) => m[1]);
@@ -353,7 +356,7 @@ export function publishFindings(files, read) {
     return out;
 }
 
-/** The checks the CI workflow shows on GitHub, by name: each step of the matrix of scripts/ci.sh,
+/** The checks a CI workflow shows on GitHub, by name: each step of the matrix of scripts/ci.sh,
  * each runner of a job played on several, and every other job by its id. */
 export function ciCheckNames(workflow) {
     const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length).split(/^ {2}(?=[a-z]+:$)/m).filter((block) => /^[a-z]+:\n/.test(block));
@@ -366,11 +369,11 @@ export function ciCheckNames(workflow) {
     }).sort();
 }
 
-/** The faults of the README as a reader meets it, `workflow` the CI's. */
+/** The faults of the README as a reader meets it, `workflow` the CI's: one text, or one for each of CI_WORKFLOWS. */
 export function readmeFindings(text, workflow, exists = (p) => existsSync(join(ROOT, p))) {
     const out = [];
     const badges = [...text.matchAll(/img\.shields\.io\/github\/check-runs\/[^?)]+\?nameFilter=([^&)]+)/g)].map((m) => decodeURIComponent(m[1]));
-    const checks = ciCheckNames(workflow);
+    const checks = [workflow].flat().flatMap(ciCheckNames).sort();
     for (const c of checks) if (!badges.includes(c)) out.push(`readme: no badge for the CI check ${c}`);
     for (const b of badges) if (!checks.includes(b)) out.push(`readme: a badge for ${b}, which the CI does not run`);
     const prose = text.replace(/```[\s\S]*?```/g, '');
@@ -425,12 +428,13 @@ export function findings(root = ROOT) {
         if (file.endsWith('.rs')) for (const name of unnamedTests(text)) out.push(`tests: ${file} has the test ${name}, whose name does not start with its class`);
     }
     const script = ciSteps(root);
-    const workflow = workflowSteps(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'));
+    const workflows = CI_WORKFLOWS.map((f) => readFileSync(join(root, '.github', 'workflows', f), 'utf8'));
+    const workflow = [...new Set(workflows.flatMap(workflowSteps))].sort();
     for (const s of script) if (!workflow.includes(s)) out.push(`ci: the workflow does not run the step ${s} of scripts/ci.sh`);
     for (const s of workflow) if (!script.includes(s)) out.push(`ci: the workflow runs ${s}, which scripts/ci.sh does not declare`);
     out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     out.push(...publishFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
-    out.push(...readmeFindings(readFileSync(join(root, 'README.md'), 'utf8'), readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), (p) => existsSync(join(root, p))));
+    out.push(...readmeFindings(readFileSync(join(root, 'README.md'), 'utf8'), workflows, (p) => existsSync(join(root, p))));
     return out;
 }
 

@@ -8,6 +8,10 @@ a public server on request, the BIP's table of output types and its script vecto
 runs `wasm/pkg-page/`, the module with one more export, `classify_script`; the module of `wasm/pkg/`
 and the npm package are unchanged, byte for byte.
 
+The desktop app's checks run in their own workflow (`.github/workflows/desktop.yml`), on every
+push as before. The site is published once every job of `ci` passed, and no longer waits for them:
+the app is not what the site serves.
+
 ## 0.1.4 (2026-12-14)
 
 The hardware signers on Bitcoin's main network: the Coldcard Q and Mk4, the Keystone 3 Pro, the
