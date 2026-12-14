@@ -396,8 +396,19 @@ fn to_finalized(w: &tauri::WebviewWindow<MockRuntime>, f: &Fake) -> (Vec<String>
     let descriptors = wallet_of(w, f.net);
     let facts = read_facts(w, f, &descriptors).expect("facts");
     let facts_text = facts["facts"].as_str().expect("facts").to_string();
-    let report = scan(w, f, &descriptors, &facts_text);
-    let plan = plan_at(w, f, &descriptors, &report, &facts_text, 2.0, 20_000).expect("plan");
+    let (report, plan, done) = finalized_from(w, f, &descriptors, &facts_text);
+    (descriptors, report, plan, done)
+}
+
+/// Report, plan, PSBT signed by the test key, finalization, from facts already read: (report, plan, done).
+fn finalized_from(
+    w: &tauri::WebviewWindow<MockRuntime>,
+    f: &Fake,
+    descriptors: &[String],
+    facts_text: &str,
+) -> (String, Value, Value) {
+    let report = scan(w, f, descriptors, facts_text);
+    let plan = plan_at(w, f, descriptors, &report, facts_text, 2.0, 20_000).expect("plan");
     let psbt = rpc(w, "psbt", json!({ "plan": plan["plan"], "signer": "bitcoin-core" })).expect("psbt");
     let base64 = psbt["psbts"][0]["base64"].as_str().expect("base64").to_string();
     let mut signed = bitcoin::psbt::Psbt::from_str(&base64).expect("psbt");
@@ -408,7 +419,7 @@ fn to_finalized(w: &tauri::WebviewWindow<MockRuntime>, f: &Fake) -> (Vec<String>
         json!({ "plan": plan["plan"], "transaction": 0, "psbt": base64, "answers": [signed.to_string()] }),
     )
     .expect("finalize");
-    (descriptors, report, plan, done)
+    (report, plan, done)
 }
 
 fn page_source(name: &str) -> String {
@@ -417,32 +428,26 @@ fn page_source(name: &str) -> String {
 
 // ---- The confirmation -----------------------------------------------------------------------------
 
-// RED: a server that keeps the broadcast to itself is not caught at the check after: the window
-// reads the chain again from that same server, and the Esplora source takes blocks no work was done
-// for, so the server answers the txid, relays nothing, makes up six blocks around the transaction
-// it was handed, and the window says "The migration is complete". The coins never left the old
-// address; the person stops watching, and the transaction, signed and never mined, is in the
-// server's hands. THREAT-MODEL.md states the opposite ("A server that claims a broadcast it did not
-// make is caught at the check after (the chain read again)").
-// Severity: HIGH (a migration that did not happen is called complete; a public claim on security is
-// false). No coin is taken: the transaction only pays the person's own new address.
-// Smallest correction: (1) the sources refuse a header without the work the network asks (see
-// `breaking_a_main_network_block_without_proof_of_work_is_refused`, bmk-sources' audit3_serveur.rs)
-// and count confirmations along linked headers; or, short of that, (2) the check after reads the
-// chain from a server other than the one that took the broadcast (the window lists two for Bitcoin),
-// and THREAT-MODEL.md says "caught only when the chain is read again from another server or one's
-// own node".
-// Vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: on the main network the sources refuse a header without the work the network asks
+// (crates/bmk-sources/src/work.rs, script_scan.rs), so the check after cannot read made-up blocks.
+// Since then no server on this machine can be read on the main network (its blocks carry no work, its tip is
+// below the kit's checkpoint): the facts before the migration are read from a regtest twin of the same chain
+// (the same keys and transactions, mined headers) and given the main network's name, and the broadcast goes to
+// that twin, the window's server then; the server under test holds the kept transaction in six made-up blocks.
 #[test]
 fn breaking_a_server_that_keeps_the_broadcast_and_makes_up_its_confirmations_is_not_called_complete() {
     let (_app, w) = window();
     let f = fake(MAIN);
-    let (descriptors, report, plan, done) = to_finalized(&w, &f);
+    let twin = fake(REGTEST);
+    let facts = read_facts(&w, &twin, &wallet_of(&w, REGTEST)).expect("the twin's facts");
+    let facts = facts["facts"].as_str().expect("facts").replace("\"network\": \"regtest\"", "\"network\": \"bitcoin\"");
+    let descriptors = wallet_of(&w, MAIN);
+    let (report, plan, done) = finalized_from(&w, &f, &descriptors, &facts);
     let sent = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect("broadcast");
     assert_eq!(sent["txid"], done["txid"], "the server answers the txid, as an honest one would");
     {
+        let tx = twin.world.lock().expect("twin").kept[0].clone();
         let mut world = f.world.lock().expect("world");
-        let tx = world.kept[0].clone();
         assert_eq!(tx.compute_txid().to_string(), done["txid"].as_str().expect("txid"));
         // Six blocks made up around the transaction it kept: no nonce searched, nothing relayed.
         world.blocks.push(vec![coinbase(10, vec![(stranger(), 1)]), tx]);
@@ -455,7 +460,8 @@ fn breaking_a_server_that_keeps_the_broadcast_and_makes_up_its_confirmations_is_
             "none of the server's blocks carries the work its own bits ask"
         );
     }
-    // The check after, as the page does it: the chain read again from the same server, six confirmations asked.
+    // The check after, as the page does it: the chain read again from the server that holds the kept transaction,
+    // six confirmations asked.
     let after_facts = read_facts(&w, &f, &descriptors);
     let complete = after_facts.as_ref().ok().map(|facts| {
         let after = scan(&w, &f, &descriptors, facts["facts"].as_str().expect("facts"));
@@ -468,23 +474,16 @@ fn breaking_a_server_that_keeps_the_broadcast_and_makes_up_its_confirmations_is_
          proof of work: {}",
         complete.map(|a| a["checks"].to_string()).unwrap_or_default()
     );
+    // The reading itself is refused, for the work the made-up blocks lack.
+    let refused = after_facts.expect_err("the made-up chain is refused").to_string();
+    assert!(refused.contains("work"), "{refused}");
 }
 
 // ---- The tip ---------------------------------------------------------------------------------------
 
-// RED: the height of the tip is the server's word alone (the `height` member of `GET /block/<tip>`),
-// and it becomes the lock time of the plan's transactions. A server that gives a height the chain
-// has not reached gets a plan, a PSBT and a signature for a transaction no node relays or mines
-// before that height (here 2,000,000, about nineteen years away). The window shows the lock time
-// nowhere, so the person learns it at the broadcast, from another server's refusal ("non-final"), if
-// at all: the server that lied can answer the txid, and the check after can be fooled as above.
-// Severity: MEDIUM (a migration that cannot confirm, signed without a warning; no coin is lost, the
-// transaction pays the person's own address).
-// Smallest correction: with the headers' work checked, read the tip's height from its coinbase
-// (BIP 34) under a Merkle proof instead of the server's JSON; short of that, the plan page shows
-// the lock time with what it means, and the plan refuses a tip height above what this computer's
-// clock allows for the network (genesis time plus one block per ten minutes, with a margin).
-// Vectors: unchanged (the lock time stays the facts' tip height). API: unchanged.
+// Fixed in 0.1.3: the tip a server names must be the block its chain holds at that height, and on the main
+// network its height is read from its first transaction under the work the network asks (crates/bmk-sources/src/
+// script_scan.rs, check_tip); the plan refuses a main-network tip beyond the clock (crates/bmk-ops/src/migrate.rs).
 #[test]
 fn derived_the_plan_s_lock_time_is_not_a_height_the_server_made_up() {
     let (_app, w) = window();

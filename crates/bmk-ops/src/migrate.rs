@@ -458,6 +458,25 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
         .as_u64()
         .and_then(|h| u32::try_from(h).ok())
         .and_then(|h| bitcoin::absolute::Height::from_consensus(h).ok());
+    // On the main network, a tip no chain can have reached by this computer's clock is refused: twice
+    // the blocks of ten minutes since the genesis block (the chain has run at about one). No node
+    // would take a transaction locked to it before that block. Read through the kit's own sources,
+    // the tip's height is also read from its first transaction (BIP 34), under the work the network asks.
+    if network == Network::Bitcoin {
+        let genesis = u64::from(bitcoin::constants::genesis_block(network).header.time);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let reach = now.saturating_sub(genesis) / 600 * 2;
+        if let Some(h) = tip_height.filter(|h| u64::from(h.to_consensus_u32()) > reach) {
+            return Err(fail(
+                EXIT_FACTS,
+                format!(
+                    "facts refused: their tip, block {h}, is beyond what the main network can have reached by this \
+                     computer's clock (block {reach} at most), and the plan's lock time would keep its transactions \
+                     out of every block until then: the server overstated it, or this computer's clock is wrong"
+                ),
+            ));
+        }
+    }
     let options = Options {
         fee_rate: r.fee_rate,
         max_fee: Amount::from_sat(r.max_fee),

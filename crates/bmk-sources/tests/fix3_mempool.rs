@@ -168,7 +168,7 @@ fn wallet() -> (Server, Transaction) {
 
 fn read(server: &mut Server) -> Scanned {
     let parsed = vec![parse_descriptor(&receive(), Network::Regtest, "d").expect("descriptor")];
-    scan(server, &parsed, 20, false, 105).expect("scan")
+    scan(server, &parsed, 20, false, 105, Network::Regtest).expect("scan")
 }
 
 /// The pairs of `mempool_pays`, script and txid, in order.
@@ -238,7 +238,7 @@ fn breaking_a_server_that_does_not_answer_the_mempool_question_names_nothing_and
     server.fails = true;
     // The two addresses holding coins are asked first (their answer is an error the reading reports).
     let parsed = vec![parse_descriptor(&receive(), Network::Regtest, "d").expect("descriptor")];
-    let refused = scan(&mut server, &parsed, 20, false, 105).expect_err("as before for coins held");
+    let refused = scan(&mut server, &parsed, 20, false, 105, Network::Regtest).expect_err("as before for coins held");
     assert!(refused.contains("599"), "{refused}");
     // Only the unused addresses' question unanswered: nothing named, the reading complete.
     let (mut quiet, _) = wallet();
@@ -271,7 +271,7 @@ fn breaking_a_server_that_does_not_answer_the_mempool_question_names_nothing_and
         }
     }
     let mut partly = Partly(quiet);
-    let found = scan(&mut partly, &parsed, 20, false, 105).expect("the reading completes");
+    let found = scan(&mut partly, &parsed, 20, false, 105, Network::Regtest).expect("the reading completes");
     assert!(found.mempool_pays.is_empty());
     assert_eq!(partly.0.asked_mempool.len(), 3, "the two held addresses, then the first unused one only");
 }

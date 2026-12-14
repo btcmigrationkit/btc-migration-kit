@@ -544,7 +544,7 @@ pub fn facts(parsed: &[ParsedDescriptor], rpc: Rpc, o: &WalletOptions) -> Result
 fn facts_from(cw: &mut CoreWallet, parsed: &[ParsedDescriptor], o: &WalletOptions) -> Result<(Value, String), String> {
     let tip = cw.tip();
     let software = cw.software()?;
-    let found = scan(&mut *cw, parsed, o.gap_limit, o.neighbours, tip.height)?;
+    let found = scan(&mut *cw, parsed, o.gap_limit, o.neighbours, tip.height, o.network)?;
     if cw.read_tip()? != tip {
         return Err("the node's tip moved during the scan; run again".to_string());
     }

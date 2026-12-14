@@ -4,29 +4,36 @@
 //! The wallet's scripts are derived up to the gap limit, each script's confirmed history is listed
 //! and every transaction in it is fetched, checked against its txid, and checked against the header
 //! of the block the server names for it by a Merkle proof; a 64-byte transaction, which a proof
-//! cannot tell from an inner node, is refused. Unspent outputs are computed from the confirmed
-//! history alone, so a spend waiting in the mempool never hides an output and never counts; a source
-//! that lists its mempool ([`ScriptIndex::mempool_txids`], Esplora) or a script's waiting entries in
-//! its history (Electrum) names the outputs a waiting transaction spends (`mempool_spends`, with its
-//! fee and size when its inputs are all known), for the plan to say so, and the unused scripts of
-//! each chain a waiting transaction pays (`mempool_pays`), which a plan never takes as new. For the
-//! scripts that hold unspent outputs, the "neighbour" scripts are asked too: the other encodings and
-//! wrappers of the same keys (P2PK, P2PKH, P2WPKH, P2SH-P2WPKH, an untweaked P2TR) and of the same
-//! script (P2SH, P2WSH, P2SH-P2WSH). The parents of every listed transaction are fetched for the
-//! scripts their spent outputs carry, unless the server gives those scripts itself (a node, from
-//! its undo data).
+//! cannot tell from an inner node, is refused, and so is a transaction the server puts in a block
+//! its lock time keeps it out of. On the main network every header relied on must carry the work
+//! the network asks ([`crate::work`]), and a block at or above the kit's checkpoint counts only
+//! with the five blocks above it linked to it (or up to the tip); the tip itself is checked by
+//! [`check_tip`]. Unspent outputs are computed from the confirmed history alone, so a spend waiting
+//! in the mempool never hides an output and never counts; a source that lists its mempool
+//! ([`ScriptIndex::mempool_txids`], Esplora) or a script's waiting entries in its history
+//! (Electrum) names the outputs a waiting transaction spends (`mempool_spends`, with its fee and
+//! size when its inputs are all known), for the plan to say so, and the unused scripts of each
+//! chain a waiting transaction pays (`mempool_pays`), which a plan never takes as new. For the
+//! scripts that hold unspent outputs, the "neighbour" scripts are asked too: the other encodings
+//! and wrappers of the same keys (P2PK, P2PKH, P2WPKH, P2SH-P2WPKH, an untweaked P2TR) and of the
+//! same script (P2SH, P2WSH, P2SH-P2WSH). The parents of every listed transaction are fetched for
+//! the scripts their spent outputs carry, unless the server gives those scripts itself (a node,
+//! from its undo data).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bitcoin::absolute::LockTime;
 use bitcoin::block::Header;
 use bitcoin::consensus::encode::serialize_hex;
-use bitcoin::{OutPoint, ScriptBuf, Transaction, Txid};
+use bitcoin::{Network, OutPoint, ScriptBuf, Transaction, Txid};
+use bmk_core::facts::ChainTip;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
 use crate::derive::{derive_wallet, key_neighbours, script_neighbours};
 use crate::merkle::{is_64_byte_transaction, proves_inclusion};
+use crate::work;
 
 /// A script's history as a server lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -62,6 +69,48 @@ pub trait ScriptIndex {
     fn prevout_scripts(&mut self, _tx: &Transaction, _height: u32) -> Result<Option<Vec<Option<ScriptBuf>>>, String> {
         Ok(None)
     }
+    /// The first transaction of the block at `height`, whose header is `header`: checked against its
+    /// txid and, by a Merkle proof, as the first of that block. Asked of the tip on the main network,
+    /// for the height it states (BIP 34, [`check_tip`]); a source that cannot give it refuses.
+    fn coinbase(&mut self, height: u32, _header: &Header) -> Result<Transaction, String> {
+        Err(format!("this source cannot give the first transaction of block {height}"))
+    }
+}
+
+/// Checks the tip a server names against its own chain: the block it holds at that height must be
+/// that tip, so the height is not only a number in an answer. On the main network the tip's header
+/// must also carry the work the network asks there ([`work::check_header`]), the tip must be at or
+/// above the kit's checkpoint, and its first transaction must state its height (BIP 34) under a
+/// Merkle proof: that height becomes the lock time of the plan's transactions.
+pub fn check_tip<I: ScriptIndex>(ix: &mut I, network: Network, tip: &ChainTip) -> Result<(), String> {
+    let header = ix.header(tip.height).map_err(|e| {
+        format!(
+            "the server names block {} ({}) as its tip, and its chain holds no block at that height: {e}",
+            tip.height, tip.hash
+        )
+    })?;
+    if header.block_hash() != tip.hash {
+        return Err(format!(
+            "the server names {} as its tip, at height {}, and its chain holds another block there ({})",
+            tip.hash,
+            tip.height,
+            header.block_hash()
+        ));
+    }
+    if network == Network::Bitcoin {
+        work::check_header(tip.height, &header)?;
+        if tip.height < work::CHECKPOINT_HEIGHT {
+            return Err(format!(
+                "the server's tip, block {}, is below block {}, which the main network has reached: the server is \
+                 behind, or its chain is not the main network's",
+                tip.height,
+                work::CHECKPOINT_HEIGHT
+            ));
+        }
+        let first = ix.coinbase(tip.height, &header)?;
+        work::check_coinbase_height(&first, tip.height)?;
+    }
+    Ok(())
 }
 
 /// Whether the Merkle branch `branch` puts `txid` at `position` under `header`'s Merkle root.
@@ -107,13 +156,15 @@ impl Scanned {
     }
 }
 
-/// Lists the wallet's scripts, their transactions and their unspent outputs at `tip_height`.
+/// Lists the wallet's scripts, their transactions and their unspent outputs at `tip_height`, on
+/// `network` (the main network's headers are checked for work).
 pub fn scan<I: ScriptIndex>(
     ix: &mut I,
     parsed: &[ParsedDescriptor],
     gap_limit: u32,
     neighbours: bool,
     tip_height: u32,
+    network: Network,
 ) -> Result<Scanned, String> {
     let mut hist: BTreeMap<ScriptBuf, History> = BTreeMap::new();
     let mut txs: BTreeMap<Txid, Transaction> = BTreeMap::new();
@@ -310,7 +361,10 @@ pub fn scan<I: ScriptIndex>(
     }
     let mempool_pays =
         pays.iter().map(|(s, t)| json!({ "script_pubkey": s.to_hex_string(), "txid": t.to_string() })).collect();
-    let merkle_checked = check_inclusion(ix, &heights)?;
+    for (t, h) in &heights {
+        check_final(t, &txs[t], *h)?;
+    }
+    let merkle_checked = check_inclusion(ix, &heights, network, tip_height)?;
     Ok(Scanned {
         transactions,
         utxos,
@@ -402,19 +456,72 @@ fn unspent_of(
     v
 }
 
-/// Checks every listed transaction against its block header by a Merkle proof.
-fn check_inclusion<I: ScriptIndex>(ix: &mut I, heights: &BTreeMap<Txid, u32>) -> Result<u64, String> {
+/// Refuses a transaction the server puts in block `height` while its lock time keeps it out of every
+/// block up to that one: a height lock at or above `height`, with an input that does not disable it
+/// (Bitcoin Core, `IsFinalTx`). A lock in time (500,000,000 and above) is left to the server: the kit
+/// does not know the block's median time.
+fn check_final(txid: &Txid, tx: &Transaction, height: u32) -> Result<(), String> {
+    match tx.lock_time {
+        LockTime::Blocks(lock) if tx.is_lock_time_enabled() && lock.to_consensus_u32() >= height => Err(format!(
+            "the server puts {txid} in block {height}, and its lock time keeps it out of every block up to {lock}: \
+             no chain holds it there"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Checks every listed transaction against its block header by a Merkle proof. On the main network
+/// every header relied on must carry the work the network asks ([`work::check_header`]), and each
+/// block at or above the kit's checkpoint must have the five blocks above it linked to it by their
+/// headers, or every block up to the tip ([`work::LINKED`]).
+fn check_inclusion<I: ScriptIndex>(
+    ix: &mut I,
+    heights: &BTreeMap<Txid, u32>,
+    network: Network,
+    tip_height: u32,
+) -> Result<u64, String> {
     let mut headers: BTreeMap<u32, Header> = BTreeMap::new();
     let mut checked = 0u64;
     for (txid, height) in heights {
-        if !headers.contains_key(height) {
-            headers.insert(*height, ix.header(*height)?);
-        }
-        let header = headers[height];
+        let header = header_at(ix, &mut headers, network, *height)?;
         if !ix.proves_inclusion(txid, *height, &header)? {
             return Err(format!("the server's Merkle proof does not put {txid} in the block at height {height}"));
         }
         checked += 1;
     }
+    if network == Network::Bitcoin {
+        let recent: BTreeSet<u32> = heights.values().copied().filter(|h| *h >= work::CHECKPOINT_HEIGHT).collect();
+        for height in recent {
+            let top = height.saturating_add(work::LINKED - 1).min(tip_height);
+            for above in height + 1..=top {
+                let below = header_at(ix, &mut headers, network, above - 1)?.block_hash();
+                if header_at(ix, &mut headers, network, above)?.prev_blockhash != below {
+                    return Err(format!(
+                        "the block the server gives at height {above} does not follow its block {}: the block at \
+                         {height} is not under the work of the chain above it",
+                        above - 1
+                    ));
+                }
+            }
+        }
+    }
     Ok(checked)
+}
+
+/// The header of the block at `height`, asked once; on the main network, checked for its work.
+fn header_at<I: ScriptIndex>(
+    ix: &mut I,
+    headers: &mut BTreeMap<u32, Header>,
+    network: Network,
+    height: u32,
+) -> Result<Header, String> {
+    if let Some(header) = headers.get(&height) {
+        return Ok(*header);
+    }
+    let header = ix.header(height)?;
+    if network == Network::Bitcoin {
+        work::check_header(height, &header)?;
+    }
+    headers.insert(height, header);
+    Ok(header)
 }

@@ -24,7 +24,8 @@ builds, are planned.
   server, a watch-only wallet of Bitcoin Core, Bitcoin Core's UTXO set (`scantxoutset`), the
   published tables of btc-exposure-index, or a compact filter signed by its publisher, for a person
   without a node. Every transaction an Electrum or Esplora server lists is checked against its block
-  header by a Merkle proof.
+  header by a Merkle proof and, on the main network, every header against the work the network asks
+  (a floor pinned in the kit; [THREAT-MODEL.md](THREAT-MODEL.md) says what it does not close).
 * **Migration** (`bmk plan`, `bmk psbt`, `bmk finalize`, `bmk after`): plans which outputs move and
   where (one fresh hash-committed address per script, never a Taproot one), writes unsigned PSBTs as
   files or as the QR parts the signer reads (BBQr or UR), verifies every signature that comes back
@@ -412,16 +413,22 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
   (`/rest/block`, `/rest/spenttxouts`), kept in `--index-dir`; complete history, every confirmed
   spend counted; blocks reorganised away are dropped at each run. The node is never asked about a
   script.
-* `light`: an Electrum server. Partial history. Every listed transaction is checked against its
-  block header by a Merkle proof; a 64-byte transaction is refused; the server's genesis block
-  must be the network's; the neighbour scripts (other encodings and wrappers of the same keys and
+* `light`: an Electrum server (electrs, Fulcrum, ElectrumX). Partial history. Every listed
+  transaction is checked against its block header by a Merkle proof; a 64-byte transaction is
+  refused, and so is a transaction placed in a block its lock time keeps it out of; the server's
+  genesis block must be the network's, and its tip the block its chain holds at that height; on
+  the main network every header must carry the work the network asks (a floor pinned in the kit),
+  a listed block from the kit's checkpoint on counts only with the five blocks above it linked to
+  it, and the tip's height is read from its first transaction (BIP 34); the neighbour scripts (other encodings and wrappers of the same keys and
   scripts) are asked too (`--no-neighbours` to skip them). Unconfirmed history is never a fact.
 * `esplora`: the same light mode from an Esplora server (electrs in its Esplora flavour, the backend
   of a mempool instance: give its API path, such as `http://127.0.0.1:8999/api`). Each script is
   asked by its script hash, so no address is formed; its confirmed history is read page by page
   until a page comes back empty; every listed transaction is fetched raw, checked against its
   txid and against its block header by a Merkle proof (`/tx/<txid>/merkle-proof`, the header read
-  by height and checked against its hash); the tip is read again at the end. An `http://` address
+  by height and checked against its hash), the headers and the tip checked as in `light`; the tip
+  is read again at the end, and a block added on top meanwhile changes nothing, while a chain that
+  changed at or below the first tip fails the reading. An `http://` address
   is read with the standard library's sockets; the kit holds no TLS code, so an `https://` address
   is read by the system's `curl` (run without a shell, `-q` so that no `.curlrc` applies, no
   redirect, every answer bounded, the address the kit checked pinned with `--resolve`). A public

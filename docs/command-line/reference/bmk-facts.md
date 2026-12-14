@@ -12,13 +12,16 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
 
   bmk-facts light  --electrum HOST:PORT --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]
-      An Electrum server (electrs, Fulcrum). Partial history: outputs without evidence come out
-      UNDETERMINED. Every listed transaction is checked by a Merkle proof against its block header.
+      An Electrum server (electrs, Fulcrum, ElectrumX). Partial history: outputs without evidence
+      come out UNDETERMINED. Every listed transaction is checked by a Merkle proof against its block
+      header; on the main network every header must carry the work the network asks (a floor pinned
+      in the kit), and the tip's height is read from its first transaction (BIP 34).
   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--allow-remote]
       An Esplora server (electrs in its Esplora flavour, a mempool backend: give its API path,
       for example http://127.0.0.1:8999/api). The same partial history as light, read page by
-      page to the end, each transaction checked by a Merkle proof against its block header. An
+      page to the end, each transaction checked by a Merkle proof against its block header, the
+      headers and the tip checked as light does. An
       https:// address is read through the system's curl (the kit holds no TLS code). A public
       instance needs --allow-remote: it sees every script asked and can link them.
   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N INPUTS --birthday DATE
@@ -90,7 +93,7 @@ node of your own keeps your addresses to yourself, and `full` alone reads the co
 | Mode | Source | History | What it changes in the report |
 | --- | --- | --- | --- |
 | `esplora` | an Esplora server: mempool.space, blockstream.info, or your own | partial | outputs without evidence come out `UNDETERMINED` |
-| `light` | an Electrum server (electrs, Fulcrum) | partial | the same |
+| `light` | an Electrum server (electrs, Fulcrum, ElectrumX) | partial | the same |
 | `wallet` | your Bitcoin Core, a watch-only wallet rescanned from a birthday | partial | the same |
 | `utxos` | your Bitcoin Core's UTXO set | none | hash-committed outputs come out `UNDETERMINED` |
 | `full` | your Bitcoin Core with `-rest=1`, a local index of every block | complete | every level, `EXPOSED_ON_SPEND` included |

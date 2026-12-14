@@ -1,4 +1,4 @@
-//! Light mode: chain facts from an Electrum server (electrs, Fulcrum), local by default.
+//! Light mode: chain facts from an Electrum server (electrs, Fulcrum, ElectrumX), local by default.
 //!
 //! The server indexes by script, so the facts say `history: partial`: the
 //! kit then gives `EXPOSED_AT_REST` where the evidence shows it and
@@ -18,7 +18,12 @@
 //!
 //! Every listed transaction is checked against the header of the block the server names for it,
 //! by a Merkle proof (`blockchain.transaction.get_merkle`); a 64-byte transaction, which a proof
-//! cannot tell from an inner node, is refused. The server's genesis block must be the network's.
+//! cannot tell from an inner node, is refused. The server's genesis block must be the network's,
+//! and the tip it names the block its chain holds at that height; on the main network every header
+//! relied on must carry the work the network asks, and the tip's height is read from its first
+//! transaction (`blockchain.transaction.id_from_pos`, with its Merkle proof; BIP 34). `server.version`
+//! is sent once per connection, as Fulcrum and ElectrumX require. A block added on top while the
+//! wallet is read changes nothing; a chain that changed at or below the first tip fails the reading.
 //!
 //! The scan itself ([`crate::script_scan`]) is shared with the Esplora source ([`crate::esplora`]).
 
@@ -27,13 +32,14 @@ use std::time::Duration;
 
 use bitcoin::hex::FromHex;
 use bitcoin::{BlockHash, Network, ScriptBuf, Txid};
+use bmk_core::facts::ChainTip;
 use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::electrum::{scripthash, wait_tip, Electrum};
-use crate::script_scan::{branch_proves, scan, History, ScriptIndex};
-use crate::{Provenance, Reach};
+use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
+use crate::{work, Provenance, Reach};
 
 pub struct LightOptions {
     pub electrum: String,
@@ -89,26 +95,56 @@ impl ScriptIndex for Electrum {
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
         let v = self.call("blockchain.transaction.get_merkle", json!([txid.to_string(), height]))?;
         let pos = v.get("pos").and_then(Value::as_u64).ok_or("get_merkle: no pos")?;
-        let branch = v
-            .get("merkle")
-            .and_then(Value::as_array)
-            .ok_or("get_merkle: no merkle")?
-            .iter()
-            .map(|h| {
-                let mut b = <[u8; 32]>::from_hex(h.as_str().unwrap_or_default()).map_err(|_| "get_merkle: bad hash")?;
-                b.reverse(); // hex is in display order
-                Ok(b)
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(branch_proves(txid, pos, &branch, header))
+        Ok(branch_proves(txid, pos, &merkle_branch(&v, "get_merkle")?, header))
     }
+
+    fn coinbase(&mut self, height: u32, header: &bitcoin::block::Header) -> Result<bitcoin::Transaction, String> {
+        let v = self.call("blockchain.transaction.id_from_pos", json!([height, 0, true]))?;
+        let txid = v
+            .get("tx_hash")
+            .and_then(Value::as_str)
+            .and_then(|t| Txid::from_str(t).ok())
+            .ok_or("id_from_pos: no tx_hash")?;
+        if !branch_proves(&txid, 0, &merkle_branch(&v, "id_from_pos")?, header) {
+            return Err(format!("the server's Merkle proof does not put {txid} first in the block at height {height}"));
+        }
+        let raw = self.raw_transactions(&[&txid])?.pop().ok_or("transaction.get: no answer")?;
+        work::first_transaction(&raw, &txid, height)
+    }
+}
+
+/// The Merkle branch of an answer (`merkle`, hex in display order), in internal byte order.
+fn merkle_branch(v: &Value, what: &str) -> Result<Vec<[u8; 32]>, String> {
+    v.get("merkle")
+        .and_then(Value::as_array)
+        .ok_or_else(|| format!("{what}: no merkle"))?
+        .iter()
+        .map(|h| {
+            let mut b =
+                <[u8; 32]>::from_hex(h.as_str().unwrap_or_default()).map_err(|_| format!("{what}: bad hash"))?;
+            b.reverse(); // hex is in display order
+            Ok(b)
+        })
+        .collect()
+}
+
+/// Refuses a reading if the server's chain no longer holds the tip read first. A block added on top
+/// changes nothing: every history entry above the first tip is left out as unconfirmed.
+fn still_at(el: &mut Electrum, tip: &ChainTip) -> Result<(), String> {
+    if el.tip()? != *tip && el.header(tip.height).map(|h| h.block_hash()).ok() != Some(tip.hash) {
+        return Err(format!(
+            "the electrum server's chain changed at or below block {} while it was read (a reorganisation); run again",
+            tip.height
+        ));
+    }
+    Ok(())
 }
 
 /// Writes the facts; returns a one-line summary.
 pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, String), String> {
     let tip = wait_tip(&o.electrum, o.reach, o.wait_tip, Duration::from_secs(90))?;
     let mut el = Electrum::connect(&o.electrum, o.reach)?;
-    let server = el.software()?;
+    let server = el.software().to_string();
     let genesis = el.header(0)?.block_hash();
     if genesis != bitcoin::constants::genesis_block(o.network).block_hash() {
         return Err(format!(
@@ -116,14 +152,11 @@ pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, St
             network_name(o.network)
         ));
     }
-    if el.tip()? != tip {
-        return Err("the electrum server's tip moved; run again".to_string());
-    }
+    still_at(&mut el, &tip)?;
+    check_tip(&mut el, o.network, &tip)?;
 
-    let found = scan(&mut el, parsed, o.gap_limit, o.neighbours, tip.height)?;
-    if el.tip()? != tip {
-        return Err("the electrum server's tip moved during the scan; run again".to_string());
-    }
+    let found = scan(&mut el, parsed, o.gap_limit, o.neighbours, tip.height, o.network)?;
+    still_at(&mut el, &tip)?;
     let provenance = Provenance {
         mode: "light",
         server_kind: "electrum",

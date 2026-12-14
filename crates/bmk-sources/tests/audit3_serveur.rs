@@ -547,24 +547,8 @@ fn derived_the_options_given_to_curl_hold_an_https_reading_to_tls_one_host_no_re
 
 // ---- A server that makes up blocks ----------------------------------------------------------------
 
-// RED: on the main network, the Esplora source takes a block whose header carries no proof of
-// work. Everything it checks about a listed transaction (its txid, the header against the hash the
-// server named, the Merkle proof against that header) comes from the server itself, so a server
-// invents an output, a spend, a height or a confirmation at no cost: here ten bitcoins the wallet
-// never received, "checked by Merkle proof". THREAT-MODEL.md says so in one sentence ("Headers are
-// not checked against proof of work"); the window's consent text says "checks every transaction it
-// lists against its block", and the window's check after rests on it (see
-// `breaking_a_server_that_keeps_the_broadcast_and_makes_up_its_confirmations_is_not_called_complete`
-// in desktop/src-tauri/tests/audit3_serveur.rs).
-// Severity: HIGH (root of the two findings on the window: a migration called complete that never
-// reached the network; a lock time the server chooses).
-// Smallest correction: in `ScriptIndex::header` of the Esplora and Electrum sources, refuse a header
-// whose hash does not meet its own target (`Header::validate_pow`) and, on the main network, whose
-// target is easier than a floor pinned in the kit (the difficulty of a recent retarget period, a
-// constant updated with releases); then count a transaction's confirmations along headers linked by
-// `prev_blockhash` up to the tip. Inventing six confirmations then costs six blocks of real work.
-// Vectors: unchanged (`vectors/migration/` starts from facts files; no vector reads a server). API of
-// bmk-core, bmk-inputs, bmk-scan: unchanged (bmk-sources only).
+// Fixed in 0.1.3: on the main network every header relied on must meet its own target and a floor pinned in
+// the kit (crates/bmk-sources/src/work.rs, called by script_scan.rs check_tip and check_inclusion).
 #[test]
 fn breaking_a_main_network_block_without_proof_of_work_is_refused() {
     let wallet = vec![parse_descriptor(&format!("wpkh({})", pubkey(1)), Network::Bitcoin, "d").expect("descriptor")];
@@ -601,27 +585,8 @@ fn small_chain() -> Chain {
     }
 }
 
-// RED: a block that arrives while the wallet is read fails the whole reading ("the Esplora
-// server's tip moved during the scan; run again"), even when that block holds nothing of the
-// wallet and the chain below it is unchanged. Nothing read is kept: the person starts again from
-// the first request. Measured on 2026-12-14: the proof wallet (one output, 83 scripts) is 116
-// requests; each further output held adds 23 (test below); one request, a new `curl` and a new TLS
-// session each time, took 72 ms from mempool.space and 480 ms from blockstream.info (medians of the
-// recordings in audit3_serveur_data/). With a block every ten minutes on average (arrivals taken
-// as a Poisson process), the proof wallet's reading fails for nothing once in 70 from mempool.space
-// and once in 11 from blockstream.info; a wallet of a hundred outputs, about 2,400 requests, fails
-// one time in four from mempool.space (three minutes, if it is never slowed down: it answered 429
-// to this audit after about sixty requests at one per 1.1 s) and six times in seven from
-// blockstream.info (nineteen minutes), each failure starting the next reading from nothing. Both
-// slow recordings of this audit (five and six minutes) failed that way on their first try.
-// Severity: MEDIUM (LOW for a small wallet; a wallet of a hundred outputs or more may never be
-// read from blockstream.info, and the only advice it gets is "run again").
-// Smallest correction: in `esplora::facts_from` (and `light::facts`), at the end, compare the hash
-// the server gives at the first tip's height with the first tip's hash instead of comparing tips:
-// every entry above the first tip is already left out as unconfirmed, the pages are asked by the
-// last txid seen, not by offset, so a block on top shifts nothing; only a reorganisation at or below
-// the first tip still fails the reading.
-// Vectors: unchanged. API of the three stable crates: unchanged.
+// Fixed in 0.1.3: at the end, the block at the first tip's height is compared, not the tips (esplora.rs
+// facts_from, light.rs still_at).
 #[test]
 fn neutral_a_block_that_arrives_during_the_reading_without_touching_the_wallet_does_not_fail_it() {
     let wallet = vec![parse_descriptor(&format!("wpkh({})", pubkey(1)), Network::Regtest, "d").expect("descriptor")];
@@ -764,22 +729,8 @@ fn published_facts() -> Value {
     .expect("JSON")
 }
 
-// RED: the Electrum source cannot read from a Fulcrum or an ElectrumX server. It sends
-// `server.version` when it connects (`Electrum::connect`) and again for the facts' `software`
-// (`Electrum::software`, called by `light::facts`); both servers refuse the second one on a
-// connection ("server.version already sent": cculianu/Fulcrum, src/Servers.cpp:1241-1242;
-// spesmilo/electrumx, src/electrumx/server/session.py:2211-2212), and the reading stops there, before
-// any script is asked. Seen on 2026-12-14 with `bmk-facts light` against Fulcrum 2.1.3
-// (electrum.bitaroo.net) and ElectrumX 1.20.0 (bitcoin.lu.ke): "error: electrum error for
-// server.version: {"code":1,"message":"server.version already sent"}". Only electrs, which the kit's
-// own bench runs, answers twice. `bmk-facts`' help names Fulcrum as a server it reads; the window's
-// "My own server", Electrum, takes the same road. The records replayed here are those two servers'
-// answers to the whole reading of the proof wallet, taken one call at a time.
-// Severity: HIGH (the reading from one's own server, the private way, fails for whoever runs
-// Fulcrum or ElectrumX; a server the help names does not work).
-// Smallest correction: keep the answer of the first `server.version` in `Electrum` (a `software`
-// field set by `connect`) and have `software()` return it without a second call.
-// Vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged (bmk-sources only).
+// Fixed in 0.1.3: server.version is sent once, at the connection, and its answer kept (electrum.rs
+// Electrum::connect and Electrum::software).
 #[test]
 fn passing_the_proof_wallet_is_read_from_fulcrum_and_from_electrumx_as_they_answered() {
     let published = published_facts();

@@ -481,7 +481,7 @@ function chainPage() {
       const [name, url] = servers[Math.min(p.server, servers.length - 1)];
       body.push(h('div', { class: 'card' },
         servers.length > 1 ? h('div', { class: 'signers' }, servers.map(([n], i) => h('button', { class: p.server === i ? 'on' : '', 'data-server': String(i), onclick: () => { p.server = i; render(); } }, n))) : null,
-        h('div', { class: servers.length > 1 ? 'mt-12' : '' }, banner('warn', `${name} will see the addresses of this wallet`, 'It can link them together. It sees no key and cannot move your coins. Nothing to install: the kit reads the chain through it, and checks every transaction it lists against its block.', 'eye')),
+        h('div', { class: servers.length > 1 ? 'mt-12' : '' }, banner('warn', `${name} will see the addresses of this wallet`, 'It can link them together. It sees no key and cannot move your coins. Nothing to install: the kit reads the chain through it and checks every transaction it lists against its block and, on the main network, each block against the work the network asks. It cannot see what the server leaves out, and a server with mining hardware could still make up a block.', 'eye')),
         h('div', { class: 'row' }, h('span', { class: 'mono dim grow' }, url),
           h('button', { class: 'btn primary', 'data-action': 'read-public', disabled: state.busy, onclick: () => run(() => readFacts({ kind: 'esplora', address: url, label: name, agreed: true })) }, icon('check', 16), 'Agree and read'))));
     }
