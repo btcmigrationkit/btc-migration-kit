@@ -155,7 +155,8 @@ fn passing_the_proof_wallet_is_read_from_each_recording_and_every_answer_the_che
         assert_eq!(facts["transactions"], published["transactions"], "{record}");
         let asked = server.asked();
         let recorded: std::collections::BTreeSet<String> = a.as_object().expect("answers").keys().cloned().collect();
-        assert!(asked.is_subset(&recorded), "{record}: asked and never recorded: {:?}", asked.difference(&recorded));
+        let unrecorded: Vec<&String> = asked.difference(&recorded).collect();
+        assert!(unrecorded.is_empty(), "{record}: asked and never recorded: {unrecorded:?}");
         // The five blocks above each listed block, and the tip's header and first transaction.
         let (tip, height) = recorded_tip(&a);
         for h in (980_033..=980_037).chain(980_039..=980_043).chain([height]) {
