@@ -2,7 +2,9 @@
 # window (BTC Migration Kit) for macOS (universal .dmg), Windows (NSIS -setup.exe) and Linux
 # (.AppImage and .deb), the command-line tools (bmk, bmk-facts, bmk-custody, bmk-api) for four
 # targets, and SHA256SUMS. GitHub attests the provenance of each of these nine files (Sigstore)
-# before the release is published.
+# before the release is published. Each command-line archive and each bundle of the window carries
+# THIRD-PARTY-LICENSES.txt, the licence and notice files of the crates compiled into it, written by
+# scripts/third-party.mjs from the tag's lock files.
 #
 # Code signing is ready here and off until its settings exist (docs/RELEASING.md names each one,
 # CODE-SIGNING-POLICY.md says who signs what): with the Apple secrets, the macOS window and programs
@@ -10,14 +12,22 @@
 # artifact-signing) and its settings, the Windows installer and programs carry an Authenticode
 # signature. Without them, every signing step is skipped and the release is the unsigned one, the
 # same files under the same names; the macOS window then carries only the ad hoc signature Apple
-# Silicon requires. A first step refuses settings given in part. No signing secret reaches a step
-# that compiles: the build scripts and procedural macros of every crate run there, so each secret is
-# given only to steps after the last build of its job (the window is built with no secret, then
-# packaged and signed by Tauri in a step that compiles nothing). scripts/release-signing.test.mjs
-# holds this file to these rules (step `repo` of scripts/ci.sh).
+# Silicon requires. A first step refuses settings given in part.
+#
+# The jobs that compile are not the jobs that sign. A build runs the build scripts and procedural
+# macros of every crate it compiles, and on a runner a step is no boundary: what runs in a job can
+# read the job's token and every secret the job reads. So the three jobs that compile (cli-build,
+# window-build, tauri-cli) have a token that can only read and read no secret, and hand their files
+# on as artifacts of the run; the jobs that read a signing secret or hold the token that writes the
+# release (release, cli, window, sums) compile nothing, and take from an artifact only the plain
+# files they expect. The one program built here that runs beside a signing secret, Tauri's command
+# line, which packages and signs the macOS window, is built by the job tauri-cli alone and run only
+# once its SHA-256 is the one that job wrote. scripts/release-signing.test.mjs holds this file to
+# these rules (step `repo` of scripts/ci.sh).
 #
 # Run by a tag v* (the release is published once every file and SHA256SUMS are attached), or by
-# hand with a tag that exists (the release stays a draft). The tag's version must be the kit's.
+# hand with a tag that exists (the release stays a draft). The tag's version must be the kit's; a
+# release already published is refused before anything is built, its files never replaced.
 name: release
 
 on:
@@ -29,9 +39,10 @@ on:
         description: An existing tag, such as v0.1.1 (the release stays a draft)
         required: true
 
-# Each job says what its token may do: write the release, read this run's artifacts (SignPath's
-# connector fetches the file to sign with the job's token), and, in the job that attests and in no
-# other, ask for an OIDC token and write the attestations.
+# Each job says what its token may do: read the source (the jobs that compile), write the release
+# (the jobs that make it and attach to it), read this run's artifacts (SignPath's connector fetches
+# the file to sign with the job's token), and, in the job that attests and in no other, ask for an
+# OIDC token and write the attestations.
 permissions: {}
 
 env:
@@ -39,9 +50,13 @@ env:
   RUST_TOOLCHAIN: 1.92.0
   TAURI_CLI: 2.13.0
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
-# The job's token, which can write the release, is given to the steps that run gh and to no other:
-# a build runs the build scripts and procedural macros of every crate it compiles, and none of them
-# is given the token, nor finds it in .git/config (every checkout: persist-credentials: false).
+  # The window's third-party notices, a resource of each of its bundles (Contents/Resources in the
+  # macOS app, the installation folder on Windows, the app's folder in the .deb and the AppImage),
+  # given to Tauri's packaging only: the build does not change.
+  NOTICES_CONFIG: '{"bundle":{"resources":{"../../notices/THIRD-PARTY-LICENSES.txt":"THIRD-PARTY-LICENSES.txt"}}}'
+# The job's token is given to the steps that run gh and to no other, and no checkout keeps it in
+# .git/config (persist-credentials: false). Every checkout names the tag in full, refs/tags/...: by
+# a bare name, actions/checkout would take a branch of that name first.
 
 jobs:
   release:
@@ -118,7 +133,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
@@ -131,9 +146,11 @@ jobs:
           grep -qxF "version = \"$V\"" Cargo.toml || { echo "Cargo.toml is not version $V" >&2; exit 1; }
           grep -qxF "version = \"$V\"" desktop/src-tauri/Cargo.toml || { echo "desktop/src-tauri/Cargo.toml is not version $V" >&2; exit 1; }
           echo "version=$V" >> "$GITHUB_OUTPUT"
-      - name: Create the draft release, unless it exists
+      - name: Create the draft release, unless it exists, and refuse one already published
         # The notes' relative links lead nowhere on the release's page: scripts/release-body.mjs makes
-        # each one absolute at the tag, and stops the release on a link to nothing.
+        # each one absolute at the tag, and stops the release on a link to nothing. A published release
+        # keeps its files: a run would replace them under the sums, the attestations and the
+        # signatures people check them with, so it stops here, before anything is built.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -141,16 +158,215 @@ jobs:
           NOTES="docs/release-notes-$V.md"
           [ -f "$NOTES" ] || NOTES=CHANGELOG.md
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "the release $TAG exists: its text is left as it is"
+            if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
+              echo "the release $TAG is published: a run never replaces its files" >&2
+              exit 1
+            fi
+            echo "the release $TAG exists as a draft: its text is left as it is"
           else
             node scripts/release-body.mjs "$NOTES" "$TAG" > "$RUNNER_TEMP/release-body.md"
             gh release create "$TAG" --draft --verify-tag --title "btc-migration-kit $V" --notes-file "$RUNNER_TEMP/release-body.md"
           fi
 
-  cli:
-    name: command line, ${{ matrix.target }}
+  cli-build:
+    name: command line, ${{ matrix.target }}, built
     needs: release
     runs-on: ${{ matrix.os }}
+    # Compiles: a token that can only read, and no secret.
+    permissions:
+      contents: read
+    env:
+      BMK_NAME: bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin, archive: tar.gz }
+          - { os: macos-15, target: x86_64-apple-darwin, archive: tar.gz }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, archive: tar.gz }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc, archive: zip }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Build bmk, bmk-facts, bmk-custody and bmk-api
+        run: cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
+      - name: The four programs, the README, the licences and the third-party notices, in one folder
+        run: |
+          EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
+          mkdir -p "dist/$BMK_NAME"
+          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done
+          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"
+          node scripts/third-party.mjs --licences cli "dist/$BMK_NAME/THIRD-PARTY-LICENSES.txt"
+      - name: Windows, each program's version resource read back
+        # Written by each program's build script (crates/bmk-custody/windows-resource.rs): the product
+        # name and version SignPath holds every file it signs to, the publisher and the file's name.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          foreach ($b in 'bmk', 'bmk-facts', 'bmk-custody', 'bmk-api') {
+            $v = (Get-Item "dist/$env:BMK_NAME/$b.exe").VersionInfo
+            if ($v.ProductName -ne 'BTC Migration Kit' -or $v.ProductVersion -ne $env:VERSION -or $v.FileVersion -ne $env:VERSION -or $v.CompanyName -ne 'The btc-migration-kit contributors' -or $v.OriginalFilename -ne "$b.exe") {
+              Write-Error "${b}.exe: its version resource says $($v.ProductName) $($v.ProductVersion), $($v.CompanyName), $($v.OriginalFilename)"
+              exit 1
+            }
+            "${b}.exe: $($v.ProductName) $($v.ProductVersion), $($v.FileDescription), $($v.CompanyName)"
+          }
+      - name: The folder in one tar, which keeps each program's mode where an artifact of the run would not
+        run: tar -cf "$BMK_NAME.tar" -C dist "$BMK_NAME"
+      - name: The folder, for the job that signs and attaches it
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: ${{ env.BMK_NAME }}.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  window-build:
+    name: window, ${{ matrix.name }}, built and packaged unsigned
+    needs: release
+    runs-on: ${{ matrix.os }}
+    # Compiles: a token that can only read, and no secret.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, os: macos-15, targets: 'aarch64-apple-darwin x86_64-apple-darwin', target: '--target universal-apple-darwin', bundles: '--bundles dmg' }
+          - { name: windows, os: windows-2022, targets: x86_64-pc-windows-msvc, target: '', bundles: '--bundles nsis' }
+          - { name: linux, os: ubuntu-24.04, targets: x86_64-unknown-linux-gnu, target: '', bundles: '--bundles appimage,deb' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ env.TAG }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          for t in ${{ matrix.targets }}; do rustup target add --toolchain "$RUST_TOOLCHAIN" "$t"; done
+          rustup default "$RUST_TOOLCHAIN"
+      - name: The web view's development packages (Tauri on Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev file
+      - name: The AppImage tools Tauri's bundler would fetch, pinned and checked
+        # Tauri's bundler downloads these without checking them: they are fetched here, checked by
+        # their SHA-256, and put where it looks first (~/.cache/tauri).
+        if: matrix.name == 'linux'
+        run: |
+          T="$HOME/.cache/tauri"
+          mkdir -p "$T/linuxdeploy-07333c6-x86_64" "$T/linuxdeploy-plugin-appimage-x86_64"
+          curl -sSfL -o "$T/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          echo "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  $T/AppRun-x86_64" | shasum -a 256 -c -
+          curl -sSfL -o "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
+          echo "36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62  $T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" | shasum -a 256 -c -
+          curl -sSfL -o "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
+          echo "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  $T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" | shasum -a 256 -c -
+          chmod +x "$T/AppRun-x86_64" "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
+      - name: Tauri's command line ${{ env.TAURI_CLI }}
+        run: cargo install tauri-cli --version "$TAURI_CLI" --locked
+      - name: The third-party notices the window carries
+        run: node scripts/third-party.mjs --licences window notices/THIRD-PARTY-LICENSES.txt
+      - name: Build the window
+        # Every crate of the window is compiled here, its build scripts and procedural macros run, in
+        # a job that reads no secret and whose token can only read. --no-bundle: Tauri's packaging is
+        # a step of its own (cargo tauri bundle, Tauri's command line 2.13.0), unsigned below and, with
+        # the Apple secrets, signed in the job window, which compiles nothing.
+        working-directory: desktop/src-tauri
+        run: cargo tauri build --ci --no-bundle ${{ matrix.target }} -- --locked
+      - name: Package the window, unsigned
+        # The third-party notices are a resource of each bundle (NOTICES_CONFIG).
+        working-directory: desktop/src-tauri
+        run: cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$NOTICES_CONFIG"
+      - name: Rename to the release's names
+        run: |
+          V="${{ needs.release.outputs.version }}"
+          B=desktop/src-tauri/target
+          mkdir -p dist
+          case "${{ matrix.name }}" in
+            macos) cp "$B/universal-apple-darwin/release/bundle/dmg/"*.dmg "dist/btc-migration-kit_${V}_macos_universal.dmg" ;;
+            windows) cp "$B/release/bundle/nsis/"*-setup.exe "dist/btc-migration-kit_${V}_windows_x64-setup.exe" ;;
+            linux)
+              cp "$B/release/bundle/appimage/"*.AppImage "dist/btc-migration-kit_${V}_linux_amd64.AppImage"
+              cp "$B/release/bundle/deb/"*.deb "dist/btc-migration-kit_${V}_linux_amd64.deb"
+              ;;
+          esac
+          ls -l dist
+      - name: The window's files, for the job that signs and attaches them
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: macOS, the app's program and its notices in one tar, for the signed packaging
+        if: matrix.name == 'macos'
+        run: tar -cf window-macos-build.tar desktop/src-tauri/target/universal-apple-darwin/release/bmk-desktop notices/THIRD-PARTY-LICENSES.txt
+      - name: macOS, the app's program and its notices, for the signed packaging
+        if: matrix.name == 'macos'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-macos-build
+          path: window-macos-build.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  tauri-cli:
+    name: Tauri's command line, for the signed packaging of the macOS window
+    # Compiles (Tauri's command line, from crates.io, by the checksums of its Cargo.lock): no
+    # permission at all, and no secret. Built whether or not the Apple route is set, so that no job
+    # that compiles reads a setting of the signing. The job window runs it only with the Apple
+    # secrets, and only once its SHA-256 is the one this job wrote: any job of the run can replace an
+    # artifact of the run, none can change another job's outputs.
+    needs: release
+    runs-on: macos-15
+    permissions: {}
+    outputs:
+      sha256: ${{ steps.sum.outputs.sha256 }}
+    steps:
+      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - name: Tauri's command line ${{ env.TAURI_CLI }}
+        run: cargo install tauri-cli --version "$TAURI_CLI" --locked --root "$RUNNER_TEMP/tauri-cli"
+      - id: sum
+        name: Its SHA-256, an output of this job
+        run: echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/tauri-cli/bin/cargo-tauri" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - name: Tauri's command line, for the job window
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tauri-cli-macos
+          path: ${{ runner.temp }}/tauri-cli/bin/cargo-tauri
+          if-no-files-found: error
+          retention-days: 1
+
+  cli:
+    name: command line, ${{ matrix.target }}, signed where its route is set, then attached
+    needs: [release, cli-build]
+    runs-on: ${{ matrix.os }}
+    # Compiles nothing: signs, archives and attaches the folder the job cli-build made.
     permissions:
       contents: write
       actions: read
@@ -171,38 +387,20 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: The folder the job cli-build made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-          ref: ${{ env.TAG }}
-      - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
+          name: cli-${{ matrix.target }}
+          path: artifact
+      - name: Unpacked into dist, the eight files of the build and nothing else, each a plain file
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
-          rustup default "$RUST_TOOLCHAIN"
-      - name: Build bmk, bmk-facts, bmk-custody and bmk-api
-        run: cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
-      - name: The four programs, the README and the licences, in one folder
-        run: |
+          mkdir dist
+          tar -xf "artifact/$BMK_NAME.tar" -C dist "$BMK_NAME"
           EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
-          mkdir -p "dist/$BMK_NAME"
-          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done
-          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"
-      - name: Windows, each program's version resource read back
-        # Written by each program's build script (crates/bmk-custody/windows-resource.rs): the product
-        # name and version SignPath holds every file it signs to, the publisher and the file's name.
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          foreach ($b in 'bmk', 'bmk-facts', 'bmk-custody', 'bmk-api') {
-            $v = (Get-Item "dist/$env:BMK_NAME/$b.exe").VersionInfo
-            if ($v.ProductName -ne 'BTC Migration Kit' -or $v.ProductVersion -ne $env:VERSION -or $v.FileVersion -ne $env:VERSION -or $v.CompanyName -ne 'The btc-migration-kit contributors' -or $v.OriginalFilename -ne "$b.exe") {
-              Write-Error "${b}.exe: its version resource says $($v.ProductName) $($v.ProductVersion), $($v.CompanyName), $($v.OriginalFilename)"
-              exit 1
-            }
-            "${b}.exe: $($v.ProductName) $($v.ProductVersion), $($v.FileDescription), $($v.CompanyName)"
-          }
+          EXPECTED="bmk$EXE bmk-facts$EXE bmk-custody$EXE bmk-api$EXE README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt"
+          for f in $EXPECTED; do [ -f "dist/$BMK_NAME/$f" ] && [ ! -L "dist/$BMK_NAME/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
+          [ "$(ls -A "dist/$BMK_NAME" | wc -l | tr -d ' ')" = 8 ] || { echo "the folder holds more than the build's files: $(ls -A "dist/$BMK_NAME" | tr '\n' ' ')" >&2; exit 1; }
+          ls -l "dist/$BMK_NAME"
       - name: macOS, Developer ID, the four programs signed (only with the Apple secrets)
         # A keychain of this job only, deleted at the end of the step; the hardened runtime and a
         # secure timestamp, as the notarization requires.
@@ -324,9 +522,11 @@ jobs:
           gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}" --clobber
 
   window:
-    name: window, ${{ matrix.name }}
-    needs: release
+    name: window, ${{ matrix.name }}, signed where its route is set, then attached
+    needs: [release, window-build, tauri-cli]
     runs-on: ${{ matrix.os }}
+    # Compiles nothing: signs and attaches the files the job window-build made; on macOS, with the
+    # Apple secrets, Tauri's packaging signs and notarizes the app that job built.
     permissions:
       contents: write
       actions: read
@@ -334,6 +534,8 @@ jobs:
       # Whether the Apple steps run: each needs all of its secrets ('true' or 'false', never a secret's value).
       SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
       NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}
+      # Not a secret: notarization needs the hardened runtime, which the unsigned packaging leaves off.
+      MACOS_SIGNING_CONFIG: '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
     strategy:
       fail-fast: false
       matrix:
@@ -345,52 +547,68 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: macOS, the tag's source, whose configuration Tauri's packaging reads (only with the Apple secrets)
+        # First, as a checkout empties its folder. The configuration comes from the tag, never from an
+        # artifact, which a job that compiles could have written.
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          ref: ${{ env.TAG }}
-      - name: Rust ${{ env.RUST_TOOLCHAIN }}
+          ref: refs/tags/${{ env.TAG }}
+      - name: The window's files, as the job window-build packaged them
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: window-${{ matrix.name }}
+          path: dist
+      - name: The files of the convention and nothing else, each a plain file
+        run: |
+          V="${{ needs.release.outputs.version }}"
+          case "${{ matrix.name }}" in
+            macos) EXPECTED="btc-migration-kit_${V}_macos_universal.dmg" ;;
+            windows) EXPECTED="btc-migration-kit_${V}_windows_x64-setup.exe" ;;
+            linux) EXPECTED="btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb" ;;
+          esac
+          for f in $EXPECTED; do [ -f "dist/$f" ] && [ ! -L "dist/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
+          [ "$(ls -A dist | wc -l | tr -d ' ')" = "$(echo $EXPECTED | wc -w | tr -d ' ')" ] || { echo "dist holds more than the build's files: $(ls -A dist | tr '\n' ' ')" >&2; exit 1; }
+      - name: macOS, Rust ${{ env.RUST_TOOLCHAIN }}, whose cargo tells Tauri's packaging where the build is (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          for t in ${{ matrix.targets }}; do rustup target add --toolchain "$RUST_TOOLCHAIN" "$t"; done
           rustup default "$RUST_TOOLCHAIN"
-      - name: The web view's development packages (Tauri on Linux)
-        if: matrix.name == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev file
-      - name: The AppImage tools Tauri's bundler would fetch, pinned and checked
-        # Tauri's bundler downloads these without checking them: they are fetched here, checked by
-        # their SHA-256, and put where it looks first (~/.cache/tauri).
-        if: matrix.name == 'linux'
-        run: |
-          T="$HOME/.cache/tauri"
-          mkdir -p "$T/linuxdeploy-07333c6-x86_64" "$T/linuxdeploy-plugin-appimage-x86_64"
-          curl -sSfL -o "$T/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
-          echo "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f  $T/AppRun-x86_64" | shasum -a 256 -c -
-          curl -sSfL -o "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" https://github.com/tauri-apps/binary-releases/releases/download/linuxdeploy-07333c6/linuxdeploy-x86_64.AppImage
-          echo "36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62  $T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" | shasum -a 256 -c -
-          curl -sSfL -o "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage
-          echo "992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  $T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage" | shasum -a 256 -c -
-          chmod +x "$T/AppRun-x86_64" "$T/linuxdeploy-07333c6-x86_64/linuxdeploy-07333c6-x86_64.AppImage" "$T/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage"
-      - name: Tauri's command line ${{ env.TAURI_CLI }}
-        run: cargo install tauri-cli --version "$TAURI_CLI" --locked
-      - name: macOS, Developer ID, the hardened runtime of the signed build (only with the Apple secrets)
-        # Not a secret: the configuration the signed build and its packaging both read. Notarization
-        # needs the hardened runtime, which the unsigned build leaves off.
+      - name: macOS, Tauri's command line, as the job tauri-cli built it (only with the Apple secrets)
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
-        run: echo 'MACOS_SIGNING_CONFIG={"bundle":{"macOS":{"hardenedRuntime":true}}}' >> "$GITHUB_ENV"
-      - name: Build the window
-        # Every crate of the window is compiled here, its build scripts and procedural macros run:
-        # no secret is in this step's environment, nor on the disk (the Apple secrets are given to
-        # the packaging steps below, which compile nothing). --no-bundle: Tauri's packaging, which
-        # signs and notarizes, is a step of its own (cargo tauri bundle, Tauri's command line 2.13.0).
-        working-directory: desktop/src-tauri
-        run: cargo tauri build --ci --no-bundle ${{ matrix.target }} ${MACOS_SIGNING_CONFIG:+--config "$MACOS_SIGNING_CONFIG"} -- --locked
-      - name: Package the window, unsigned (without the Apple secrets, and on Windows and Linux)
-        if: matrix.name != 'macos' || env.SIGN_MACOS != 'true'
-        working-directory: desktop/src-tauri
-        run: cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tauri-cli-macos
+          path: ${{ runner.temp }}/tauri-cli
+      - name: macOS, Tauri's command line run only under the SHA-256 the job tauri-cli wrote (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        env:
+          TAURI_CLI_SHA256: ${{ needs.tauri-cli.outputs.sha256 }}
+        run: |
+          [[ "$TAURI_CLI_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "the job tauri-cli wrote no SHA-256" >&2; exit 1; }
+          echo "$TAURI_CLI_SHA256  $RUNNER_TEMP/tauri-cli/cargo-tauri" | shasum -a 256 -c -
+          chmod 755 "$RUNNER_TEMP/tauri-cli/cargo-tauri"
+          echo "$RUNNER_TEMP/tauri-cli" >> "$GITHUB_PATH"
+      - name: macOS, the app's program and its notices, as the job window-build made them (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: window-macos-build
+          path: ${{ runner.temp }}/window-macos
+      - name: macOS, the two files where Tauri's packaging reads them, each a plain file, nothing else of the artifact (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        run: |
+          X="$RUNNER_TEMP/window-macos/files"
+          PROGRAM=desktop/src-tauri/target/universal-apple-darwin/release/bmk-desktop
+          NOTICES=notices/THIRD-PARTY-LICENSES.txt
+          mkdir -p "$X" "$(dirname "$PROGRAM")" "$(dirname "$NOTICES")"
+          tar -xf "$RUNNER_TEMP/window-macos/window-macos-build.tar" -C "$X" "$PROGRAM" "$NOTICES"
+          for f in "$PROGRAM" "$NOTICES"; do
+            [ -f "$X/$f" ] && [ ! -L "$X/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }
+            cp "$X/$f" "$f"
+          done
+          chmod 755 "$PROGRAM"
       - name: macOS, Developer ID, the window packaged and signed, without notarization (only with the signing secrets and not the notary key)
         # Tauri reads these variables (Tauri 2): set at all, even empty, it would try to sign, so they
         # are given to this step only, which compiles nothing.
@@ -403,7 +621,7 @@ jobs:
         run: |
           APPLE_CERTIFICATE="$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
           export APPLE_CERTIFICATE
-          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG"
+          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
       - name: macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)
         # The certificate, its password and the App Store Connect key are given to this step only,
         # which compiles nothing; the key's file lives for this step and is deleted at its end.
@@ -423,21 +641,10 @@ jobs:
           (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH")
           unset APPLE_API_PRIVATE_KEY
           export APPLE_CERTIFICATE APPLE_API_KEY_PATH
-          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG"
-      - name: Rename to the release's names
-        run: |
-          V="${{ needs.release.outputs.version }}"
-          B=desktop/src-tauri/target
-          mkdir -p dist
-          case "${{ matrix.name }}" in
-            macos) cp "$B/universal-apple-darwin/release/bundle/dmg/"*.dmg "dist/btc-migration-kit_${V}_macos_universal.dmg" ;;
-            windows) cp "$B/release/bundle/nsis/"*-setup.exe "dist/btc-migration-kit_${V}_windows_x64-setup.exe" ;;
-            linux)
-              cp "$B/release/bundle/appimage/"*.AppImage "dist/btc-migration-kit_${V}_linux_amd64.AppImage"
-              cp "$B/release/bundle/deb/"*.deb "dist/btc-migration-kit_${V}_linux_amd64.deb"
-              ;;
-          esac
-          ls -l dist
+          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
+      - name: macOS, the signed disk image in place of the unsigned one (only with the Apple secrets)
+        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
+        run: cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
       - name: macOS, Developer ID, the disk image's signature checked (only with the Apple secrets)
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
         run: |

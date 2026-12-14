@@ -14,11 +14,12 @@
 //   INVERSE   the window asks for no right beyond Tauri's core defaults: no updater, no shell, no
 //             opener, no file system or HTTP plugin, and its page opens no address and navigates
 //             nowhere;
-//   DERIVED   the Developer ID certificate and the notary key reach no build: the command line's
-//             builds end before any Apple secret is read, and the window is built with none (cargo
-//             tauri build --no-bundle), then packaged and signed by Tauri in a step that compiles
-//             nothing (cargo tauri bundle). The residual risk of the audit's report (finding 16, the
-//             secrets written for the window's build, Tauri signing while it built), closed.
+//   DERIVED   the Developer ID certificate and the notary key reach no build: the jobs that compile
+//             name no secret, and the window is built with none (cargo tauri build --no-bundle, job
+//             window-build), then packaged and signed by Tauri (cargo tauri bundle) in the job
+//             window, which compiles nothing. The residual risk of the audit's report (finding 16,
+//             the secrets written for the window's build, Tauri signing while it built), closed;
+//             the third audit's (a later step of the building job signing), closed too.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -64,7 +65,7 @@ test('BREAKING: the job token reaches the steps that run gh only, and no checkou
     trapped.env = { ...(trapped.env ?? {}), GH_TOKEN: '${{ github.token }}' };
     assert.ok(tokenFindings('release.yml', trapped).some((f) => /gives the job token to every step/.test(f)));
     const kept = structuredClone(RELEASE);
-    kept.jobs.cli.steps[0].with = { ref: '${{ env.TAG }}' };
+    kept.jobs['cli-build'].steps[0].with = { ref: 'refs/tags/${{ env.TAG }}' };
     assert.ok(tokenFindings('release.yml', kept).some((f) => /keeps the job token/.test(f)));
 });
 
@@ -157,29 +158,34 @@ test('INVERSE: the window asks for no right beyond the core defaults and its pag
     }
 });
 
-test('DERIVED: the Apple secrets reach no build: the command line\'s and the window\'s end before any is read, the window packaged and signed by a step that compiles nothing', () => {
+test('DERIVED: the Apple secrets reach no build: the jobs that compile name none, the jobs that read them compile nothing, the window built by one job and packaged and signed by Tauri in another', () => {
     // A secret's value (not whether it is set, which the jobs' SIGN_MACOS and NOTARIZE_MACOS read).
     const apple = /\$\{\{\s*secrets\.APPLE_(CERTIFICATE|CERTIFICATE_PASSWORD|SIGNING_IDENTITY|API_PRIVATE_KEY)\s*\}\}/;
+    const compiles = (job) => (job.steps ?? []).some((s) => /cargo (tauri build|build|install|test)/.test(s.run ?? ''));
+    const building = Object.entries(RELEASE.jobs).filter(([, job]) => compiles(job));
+    assert.deepEqual(building.map(([id]) => id), ['cli-build', 'window-build', 'tauri-cli']);
+    // Not even whether one is set: the runner of a job receives every secret the job names.
+    for (const [id, job] of building) assert.doesNotMatch(JSON.stringify(job), /secrets\./, `${id} compiles and names a secret`);
+    // The command line: signed by the job cli, after it unpacked the folder cli-build made.
     const cli = RELEASE.jobs.cli.steps;
-    const build = cli.findIndex((s) => /cargo build/.test(s.run ?? ''));
-    assert.ok(build >= 0);
+    const unpacked = cli.findIndex((s) => /tar -xf "artifact\/\$BMK_NAME\.tar"/.test(s.run ?? ''));
     const firstSecret = cli.findIndex((s) => Object.values(s.env ?? {}).some((v) => apple.test(String(v))));
-    assert.ok(firstSecret > build, 'an Apple secret is read before the command line is built');
+    assert.ok(unpacked >= 0 && firstSecret > unpacked, 'an Apple secret is read before the build\'s folder is there');
     assert.ok(!Object.values(RELEASE.jobs.cli.env ?? {}).some((v) => apple.test(String(v))));
-    // The window: built with no secret (cargo tauri build --no-bundle), then packaged by Tauri
-    // (cargo tauri bundle), which compiles nothing, in the steps that receive the certificate, its
-    // password and the notary key. No step writes a secret to $GITHUB_ENV for the steps after it.
+    // The window: built with no secret (cargo tauri build --no-bundle) by window-build, then packaged
+    // by Tauri (cargo tauri bundle), which compiles nothing, in the steps of the job window that
+    // receive the certificate, its password and the notary key. No step writes a secret to
+    // $GITHUB_ENV for the steps after it.
+    const build = RELEASE.jobs['window-build'].steps.find((s) => /cargo tauri build/.test(s.run ?? ''));
+    assert.ok(build && /--no-bundle/.test(build.run), 'the window is built without its packaging');
     const win = RELEASE.jobs.window.steps;
-    const tauri = win.findIndex((s) => /cargo tauri build/.test(s.run ?? ''));
-    assert.ok(tauri >= 0 && /--no-bundle/.test(win[tauri].run), 'the window is built without its packaging');
-    const holders = win.map((s, k) => [s, k]).filter(([s]) => Object.values(s.env ?? {}).some((v) => apple.test(String(v))));
+    const holders = win.filter((s) => Object.values(s.env ?? {}).some((v) => apple.test(String(v))));
     assert.ok(holders.length > 0, 'the window is signed with the Apple secrets');
-    for (const [s, k] of holders) {
-        assert.ok(k > tauri, `${s.name}: after the build`);
+    for (const s of holders) {
         assert.doesNotMatch(s.run ?? '', /cargo (tauri build|build|install|test)/, `${s.name}: compiles nothing`);
         assert.match(s.if, /env\.SIGN_MACOS == 'true'/);
         assert.match(s.if, /matrix\.name == 'macos'/);
     }
-    assert.ok(holders.some(([s]) => /cargo tauri bundle/.test(s.run ?? '')), 'Tauri packages and signs in a step that holds them');
+    assert.ok(holders.some((s) => /cargo tauri bundle/.test(s.run ?? '')), 'Tauri packages and signs in a step that holds them');
     assert.ok(!win.some((s) => /GITHUB_ENV/.test(s.run ?? '') && /APPLE_(CERTIFICATE|API_KEY_PATH|API_PRIVATE_KEY)/.test(s.run ?? '')), 'no secret written for the next steps');
 });

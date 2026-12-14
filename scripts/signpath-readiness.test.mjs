@@ -147,12 +147,17 @@ test('DERIVED: each fact PRIVACY.md states is the code\'s: the servers and their
 });
 
 test('DERIVED: the release reads each program\'s version resource back on Windows, before SignPath or Artifact Signing signs it, as the artifact configuration of RELEASING.md restricts it', () => {
-    const steps = parseYaml(readWorkflow()).jobs.cli.steps;
+    // Read back in the job that builds the programs, which signs nothing; the job cli signs them, and
+    // runs only once that job is done.
+    const doc = parseYaml(readWorkflow());
+    const steps = doc.jobs['cli-build'].steps;
     const readBack = steps.findIndex((s) => s.name === 'Windows, each program\'s version resource read back');
     assert.ok(readBack > 0, 'the step is there');
     assert.equal(steps[readBack].if, "runner.os == 'Windows'");
-    const firstSigning = steps.findIndex((s) => /signpath|artifact-signing/.test(s.uses ?? ''));
-    assert.ok(firstSigning > readBack, 'read back before anything is signed');
+    const signs = (s) => /signpath|artifact-signing/.test(s.uses ?? '');
+    assert.equal(steps.findIndex(signs), -1, 'nothing is signed where the programs are built');
+    assert.ok(doc.jobs.cli.steps.some(signs), 'the job cli signs them');
+    assert.ok([doc.jobs.cli.needs].flat().includes('cli-build'), 'read back before anything is signed');
     const copied = steps.findIndex((s) => /cp "target\/\$\{\{ matrix\.target \}\}\/release\/\$b\$EXE"/.test(s.run ?? ''));
     assert.ok(copied >= 0 && copied < readBack, 'after the programs are copied');
     for (const field of ["$v.ProductName -ne 'BTC Migration Kit'", '$v.ProductVersion -ne $env:VERSION', '$v.FileVersion -ne $env:VERSION', '$v.OriginalFilename -ne "$b.exe"']) {

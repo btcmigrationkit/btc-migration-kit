@@ -3,21 +3,24 @@
 //
 //   PASSING   the workflow as it is: every file attested, every signing step under its settings,
 //             the actions pinned, the permissions as needed; its first step accepts each route
-//             whole and no route at all; no step that compiles sees a signing secret (the window
-//             built by cargo tauri build --no-bundle, then packaged by cargo tauri bundle);
+//             whole and no route at all; no job that compiles reads a secret or holds a token that
+//             can write (the window built by cargo tauri build --no-bundle in one job, packaged by
+//             cargo tauri bundle, and signed by it in another that compiles nothing);
 //   BREAKING  workflows with a trap, each refused: a signing step without its condition or under one
 //             that || opens, a signing secret given to every step, an action on a tag, a file
-//             published without its attestation, a permission wider than needed; a step that
-//             compiles with a secret in reach (the order of 0.1.1, where the certificate was written
-//             for the window's build, Tauri's build in the signing step, a secret before the command
-//             line's build); and the first step refuses a route given in part;
+//             published without its attestation, a permission wider than needed; a job that
+//             compiles with a secret or a token that can write within reach (the layout of 0.1.2,
+//             the window's build or Tauri's command line moved into a job that signs, a secret or a
+//             test of one in a build job, a build job that can write); and the first step refuses
+//             a route given in part;
 //   NEUTRAL   with no signing setting, no signing step runs, the release receives the nine files of
 //             the convention under their names, and the builds run the commands of 0.1.1, the
-//             window's in two steps with its options;
-//   INVERSE   with each route's settings, its steps run on its system and only there, before the
-//             attachment, and the other route's do not; the window is packaged once, after its
-//             build, signed and notarized, signed only, or unsigned, as the secrets say; the
-//             documents give the commands that check a download against what the workflow makes;
+//             window's in two steps with its options, its build the same signed or not;
+//   INVERSE   with each route's settings, its steps run on its system and only there, in the job
+//             that attaches, and the other route's do not; the window is packaged unsigned by the
+//             job that builds it, then signed and notarized, or signed only, by the job window as
+//             the secrets say; the documents give the commands that check a download against what
+//             the workflow makes;
 //   DERIVED   every secret and variable the workflow reads is the table of docs/RELEASING.md and the
 //             first step's; RELEASING.md says how the window is built and packaged, with the version
 //             of Tauri's command line the workflow pins; the code signing policy is linked from the
@@ -26,7 +29,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT, brokenLinks } from './repo-checks.mjs';
@@ -46,6 +49,7 @@ import {
     permissionFindings,
     publishedFiles,
     readWorkflow,
+    secretsRead,
     releaseFindings,
     signingSteps,
     simulate,
@@ -113,33 +117,33 @@ test('PASSING: the first step accepts no signing setting, and each route given w
     assert.match(azure.stdout, /Artifact Signing/);
 });
 
-test('PASSING: no step that compiles sees a signing secret: each secret goes to steps after the last one of its job that compiles, and the window is built by cargo tauri build --no-bundle with none, then packaged by cargo tauri bundle', () => {
+test('PASSING: no job that compiles reads a secret or holds a token that can write: cli-build, window-build and tauri-cli read none and can only read, and the jobs that read a secret or write the release compile nothing; the window is built by cargo tauri build --no-bundle in one job, then packaged by cargo tauri bundle', () => {
     assert.deepEqual(isolationFindings(DOC), []);
-    const secret = /\$\{\{\s*secrets\.(?!GITHUB_TOKEN\b)[A-Z0-9_]+\s*\}\}/;
-    const receives = (s) => [s.run, ...Object.values(s.env ?? {}), ...Object.values(s.with ?? {})].some((v) => typeof v === 'string' && secret.test(v));
-    let checked = 0;
-    for (const [id, job] of Object.entries(DOC.jobs)) {
-        const steps = job.steps ?? [];
-        const lastCompile = steps.findLastIndex((s) => COMPILES.test(s.run ?? ''));
-        const firstSecret = steps.findIndex(receives);
-        if (lastCompile < 0 || firstSecret < 0) continue;
-        assert.ok(firstSecret > lastCompile, `${id}: "${steps[firstSecret].name}" receives a secret before "${steps[lastCompile].name}" compiles`);
-        checked++;
+    const compiles = (job) => (job.steps ?? []).some((s) => COMPILES.test(s.run ?? ''));
+    const writes = (job) => Object.entries(job.permissions ?? DOC.permissions).filter(([, v]) => v === 'write').map(([k]) => k);
+    const jobs = Object.entries(DOC.jobs);
+    assert.deepEqual(jobs.filter(([, j]) => compiles(j)).map(([id]) => id), ['cli-build', 'window-build', 'tauri-cli']);
+    for (const id of ['cli-build', 'window-build', 'tauri-cli']) {
+        assert.deepEqual(secretsRead(DOC.jobs[id]), [], `${id} names no secret, not even to test whether one is set`);
+        assert.deepEqual(writes(DOC.jobs[id]), [], `${id}: a token that can only read`);
     }
-    assert.equal(checked, 2, 'the command line and the window both compile, then sign');
-    const win = DOC.jobs.window.steps;
-    const build = win.find((s) => s.name === 'Build the window');
+    assert.deepEqual(DOC.jobs['tauri-cli'].permissions, {}, 'Tauri\'s command line is built with no permission at all');
+    // The other way: every job that reads a secret or can write compiles nothing.
+    assert.deepEqual(jobs.filter(([, j]) => secretsRead(j).length > 0).map(([id]) => id), ['release', 'cli', 'window']);
+    assert.deepEqual(jobs.filter(([, j]) => writes(j).includes('contents')).map(([id]) => id), ['release', 'cli', 'window', 'sums']);
+    for (const [id, job] of jobs) if (secretsRead(job).length > 0 || writes(job).length > 0) assert.ok(!compiles(job), `${id} compiles nothing`);
+    // The window: built with nothing to read but the source, packaged unsigned in the same job, and
+    // packaged again, signed, only by the job window, which compiles nothing and holds the secrets.
+    const build = DOC.jobs['window-build'].steps.find((s) => s.name === 'Build the window');
     assert.match(build.run, /^cargo tauri build --ci --no-bundle /);
     assert.equal(build.env, undefined, 'the build receives nothing');
+    const win = DOC.jobs.window.steps;
     const packaging = win.filter((s) => /\bcargo tauri bundle\b/.test(s.run ?? ''));
-    assert.equal(packaging.length, 3, 'unsigned, signed, signed and notarized');
-    for (const p of packaging) {
-        assert.doesNotMatch(p.run, COMPILES, `${p.name} compiles nothing`);
-        assert.ok(win.indexOf(p) > win.indexOf(build), `${p.name} comes after the build`);
-    }
-    // The Apple secrets reach the signed packaging and the steps after it, none before.
+    assert.equal(packaging.length, 2, 'signed, signed and notarized');
+    for (const p of packaging) assert.doesNotMatch(p.run, COMPILES, `${p.name} compiles nothing`);
+    // The Apple secrets reach Tauri's packaging and the steps after it in that job, none before.
     const firstApple = win.findIndex((s) => Object.keys(s.env ?? {}).some((k) => k.startsWith('APPLE_')));
-    assert.ok(firstApple > win.indexOf(build) && /cargo tauri bundle/.test(win[firstApple].run), win[firstApple].name);
+    assert.ok(/cargo tauri bundle/.test(win[firstApple].run), win[firstApple].name);
     // Tauri's command line, as the workflow pins it, offers both (read in its sources, tag tauri-cli-v2.13.0).
     assert.equal(DOC.env.TAURI_CLI, '2.13.0');
     assert.ok(!COMPILES.test('cargo tauri bundle --ci --target universal-apple-darwin --bundles dmg'));
@@ -171,7 +175,7 @@ test('BREAKING: a signing secret given to the build or to every step, a route co
     const build = '      - name: Build the window\n';
     const secretToBuild = trap(build, `${build}        env:\n          APPLE_CERTIFICATE: \${{ secrets.APPLE_CERTIFICATE }}\n`);
     assert.ok(findingsMatching(secretToBuild, /"Build the window" signs without a condition/).length === 1, releaseFindings(secretToBuild).join('\n'));
-    const flag = "      SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}\n      NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}\n    strategy:\n      fail-fast: false\n      matrix:\n        include:\n          - { name: macos";
+    const flag = "      SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}\n      NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}\n      # Not a secret: notarization needs the hardened runtime, which the unsigned packaging leaves off.\n      MACOS_SIGNING_CONFIG: '{\"bundle\":{\"macOS\":{\"hardenedRuntime\":true}}}'\n    strategy:\n      fail-fast: false\n      matrix:\n        include:\n          - { name: macos";
     const toEvery = trap(flag, flag.replace('    strategy:', '      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}\n    strategy:'));
     assert.ok(findingsMatching(toEvery, /^gated: the job window gives the secret APPLE_CERTIFICATE to every step/).length === 1, releaseFindings(toEvery).join('\n'));
     const loose = trap(flag, flag.replace("secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD", "secrets.APPLE_CERTIFICATE != '' || secrets.APPLE_CERTIFICATE_PASSWORD"));
@@ -217,7 +221,7 @@ test('BREAKING: permissions wider than needed are refused: write at the top, wri
     assert.deepEqual(findingsMatching(top, /^permissions:/), ['permissions: the workflow grants {"contents":"write","id-token":"write"} to every job']);
     const all = trap('    permissions:\n      contents: write\n    outputs:', '    permissions: write-all\n    outputs:');
     assert.deepEqual(findingsMatching(all, /^permissions:/), ['permissions: release asks write-all']);
-    const cli = '  cli:\n    name: command line, ${{ matrix.target }}\n    needs: release\n    runs-on: ${{ matrix.os }}\n    permissions:\n      contents: write\n      actions: read\n';
+    const cli = '  cli:\n    name: command line, ${{ matrix.target }}, signed where its route is set, then attached\n    needs: [release, cli-build]\n    runs-on: ${{ matrix.os }}\n    # Compiles nothing: signs, archives and attaches the folder the job cli-build made.\n    permissions:\n      contents: write\n      actions: read\n';
     const oidc = trap(cli, `${cli}      id-token: write\n      attestations: write\n`);
     assert.deepEqual(findingsMatching(oidc, /^permissions:/), ['permissions: cli asks id-token: write, which it does not need', 'permissions: cli asks attestations: write, which it does not need']);
     const release = '    permissions:\n      contents: write\n    outputs:';
@@ -229,42 +233,45 @@ test('BREAKING: permissions wider than needed are refused: write at the top, wri
     assert.deepEqual(permissionFindings({ jobs: {} }), ['permissions: the workflow leaves its permissions to the repository default']);
 });
 
-test('BREAKING: a step that compiles with a signing secret in reach is refused: the order of 0.1.1 (the certificate written for the window\'s build), a key written before the build, Tauri\'s build in the signing step, a secret before the command line\'s build or in a build\'s own environment', () => {
+test('BREAKING: a job that compiles with a secret or a token that can write within reach is refused: the layout of 0.1.2 (a later step of the building job signing), a build or Tauri\'s command line moved into a job that signs, a secret or even a test of one in a build job, a build job that can write, a secret given to every job', () => {
     const isolated = (text) => findingsMatching(text, /^isolated:/);
-    // The signed and notarized packaging moved before the build, as 0.1.1 wrote the secrets for it.
-    const start = TEXT.indexOf('      - name: macOS, Developer ID and notarization, the window packaged, signed and notarized');
-    const end = TEXT.indexOf("      - name: Rename to the release's names");
-    const build = TEXT.indexOf('      - name: Build the window\n');
-    assert.ok(build > 0 && start > build && end > start);
-    const order011 = TEXT.slice(0, build) + TEXT.slice(start, end) + TEXT.slice(build, start) + TEXT.slice(end);
-    assert.deepEqual(isolated(order011), [
-        'isolated: window: "Build the window" compiles after "macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)" received APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_PRIVATE_KEY, which a step can leave in $GITHUB_ENV, a file or a keychain',
+    // 0.1.2 built and signed in one job, the token able to write: the rule refuses it as it was tagged.
+    const of012 = execFileSync('git', ['-C', ROOT, 'show', 'v0.1.2:.github/workflows/release.yml'], { encoding: 'utf8' });
+    assert.deepEqual(isolationFindings(parseYaml(of012)), [
+        'isolated: cli compiles ("Build bmk, bmk-facts, bmk-custody and bmk-api") with a token that can write (contents: write)',
+        'isolated: cli compiles ("Build bmk, bmk-facts, bmk-custody and bmk-api") in a job that reads the secrets APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_PRIVATE_KEY, SIGNPATH_API_TOKEN, AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET',
+        'isolated: window compiles ("Tauri\'s command line ${{ env.TAURI_CLI }}") with a token that can write (contents: write)',
+        'isolated: window compiles ("Tauri\'s command line ${{ env.TAURI_CLI }}") in a job that reads the secrets APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_PRIVATE_KEY, SIGNPATH_API_TOKEN, AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET',
     ]);
-    // The step of 0.1.1 itself: the certificate written to $GITHUB_ENV, under its route's condition,
-    // which only the isolation rule refuses.
-    const written = trap('      - name: Build the window\n', `      - name: macOS, Developer ID, the certificate for the next steps (only with the Apple secrets)\n        if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'\n        env:\n          APPLE_CERTIFICATE: \${{ secrets.APPLE_CERTIFICATE }}\n        run: echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE" >> "$GITHUB_ENV"\n      - name: Build the window\n`);
-    assert.deepEqual(releaseFindings(written), [
-        'isolated: window: "Build the window" compiles after "macOS, Developer ID, the certificate for the next steps (only with the Apple secrets)" received APPLE_CERTIFICATE, which a step can leave in $GITHUB_ENV, a file or a keychain',
-    ]);
-    // Tauri's build, which compiles, run by the step that holds the secrets.
-    const builds = trap('          export APPLE_CERTIFICATE APPLE_API_KEY_PATH\n          cargo tauri bundle', '          export APPLE_CERTIFICATE APPLE_API_KEY_PATH\n          cargo tauri build');
-    // The rule reads the steps in order whatever their conditions: the signed packaging without
-    // notarization, which never runs with this one, counts too.
-    assert.deepEqual(isolated(builds), [
-        'isolated: window: "macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)" compiles with the secret APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_PRIVATE_KEY in its environment',
-        'isolated: window: "macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)" compiles after "macOS, Developer ID, the window packaged and signed, without notarization (only with the signing secrets and not the notary key)" received APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, which a step can leave in $GITHUB_ENV, a file or a keychain',
-    ]);
-    // The command line: a signing step moved before its build.
+    // The window's build moved back into the job that signs, before its packaging.
+    const signed = '      - name: macOS, Developer ID, the window packaged and signed, without notarization';
+    const back = trap(signed, `      - name: Build the window\n        working-directory: desktop/src-tauri\n        run: cargo tauri build --ci --no-bundle \${{ matrix.target }} -- --locked\n${signed}`);
+    assert.deepEqual(isolated(back).map((f) => f.replace(/ \(.*$/, '')), ['isolated: window compiles', 'isolated: window compiles']);
+    assert.ok(isolated(back).some((f) => /reads the secrets APPLE_CERTIFICATE, .*AZURE_CLIENT_SECRET$/.test(f)) && isolated(back).some((f) => /can write \(contents: write\)$/.test(f)), isolated(back).join('\n'));
+    // Tauri's command line built where it runs, beside the Apple secrets.
+    const fetched = "        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: tauri-cli-macos\n          path: ${{ runner.temp }}/tauri-cli\n";
+    const built = trap(fetched, '        run: cargo install tauri-cli --version "$TAURI_CLI" --locked --root "$RUNNER_TEMP/tauri-cli"\n');
+    assert.equal(isolated(built).length, 2, isolated(built).join('\n'));
+    // A secret in a build job, given to the build step itself.
     const cliBuild = '      - name: Build bmk, bmk-facts, bmk-custody and bmk-api\n';
-    const early = trap(cliBuild, `      - name: macOS, the notary key early (only with the Apple secrets)\n        if: runner.os == 'macOS' && env.SIGN_MACOS == 'true' && env.NOTARIZE_MACOS == 'true'\n        env:\n          APPLE_API_PRIVATE_KEY: \${{ secrets.APPLE_API_PRIVATE_KEY }}\n        run: printf '%s' "$APPLE_API_PRIVATE_KEY" > "$RUNNER_TEMP/key.p8"\n${cliBuild}`);
-    assert.deepEqual(isolated(early), [
-        'isolated: cli: "Build bmk, bmk-facts, bmk-custody and bmk-api" compiles after "macOS, the notary key early (only with the Apple secrets)" received APPLE_API_PRIVATE_KEY, which a step can leave in $GITHUB_ENV, a file or a keychain',
-    ]);
-    // A Windows secret in a build's own environment is refused the same way.
     const azure = trap(`${cliBuild}        run: cargo build`, `${cliBuild}        env:\n          AZURE_CLIENT_SECRET: \${{ secrets.AZURE_CLIENT_SECRET }}\n        run: cargo build`);
-    assert.ok(isolated(azure).includes('isolated: cli: "Build bmk, bmk-facts, bmk-custody and bmk-api" compiles with the secret AZURE_CLIENT_SECRET in its environment'), releaseFindings(azure).join('\n'));
-    // And the workflow of 0.1.2 before this change (the order of 0.1.1) is the one the rule refuses.
-    assert.ok(isolated(order011).length > 0 && isolated(TEXT).length === 0);
+    assert.ok(isolated(azure).includes('isolated: cli-build compiles ("Build bmk, bmk-facts, bmk-custody and bmk-api") in a job that reads the secret AZURE_CLIENT_SECRET'), releaseFindings(azure).join('\n'));
+    // Even a test of whether a secret is set: the runner of a job receives every secret the job names.
+    const head = '  window-build:\n    name: window, ${{ matrix.name }}, built and packaged unsigned\n';
+    const tested = trap(head, `${head}    env:\n      SIGN_MACOS: \${{ secrets.APPLE_CERTIFICATE != '' }}\n`);
+    assert.deepEqual(isolated(tested), ['isolated: window-build compiles ("Tauri\'s command line ${{ env.TAURI_CLI }}") in a job that reads the secret APPLE_CERTIFICATE']);
+    // A build job whose token can write, by its own permissions or by the workflow's.
+    const read = '    # Compiles: a token that can only read, and no secret.\n    permissions:\n      contents: read\n    env:\n      BMK_NAME';
+    const writable = trap(read, read.replace('contents: read', 'contents: write'));
+    assert.deepEqual(isolated(writable), ['isolated: cli-build compiles ("Build bmk, bmk-facts, bmk-custody and bmk-api") with a token that can write (contents: write)']);
+    const noKey = trap("    needs: release\n    runs-on: macos-15\n    permissions: {}\n", '    needs: release\n    runs-on: macos-15\n');
+    assert.deepEqual(isolated(noKey), [], 'tauri-cli without permissions of its own takes the workflow\'s, which grant nothing');
+    assert.deepEqual(isolated(trap('permissions: {}\n\nenv:', 'permissions: write-all\n\nenv:', noKey)).filter((f) => /tauri-cli/.test(f)), ['isolated: tauri-cli compiles ("Tauri\'s command line ${{ env.TAURI_CLI }}") with a token that can write (write-all)']);
+    // A secret given to the whole workflow reaches every job.
+    const every = trap('  TAURI_CLI: 2.13.0\n', '  TAURI_CLI: 2.13.0\n  APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}\n');
+    assert.ok(isolated(every).includes('isolated: the workflow gives APPLE_CERTIFICATE, read from a secret, to every job'), isolated(every).join('\n'));
+    // And the workflow as it is: none.
+    assert.deepEqual(isolated(TEXT), []);
 });
 
 test('BREAKING: the first step refuses a route given in part, a notarization without the signature, a Windows route it does not know, and names what is missing', () => {
@@ -305,34 +312,42 @@ test('NEUTRAL: with no signing setting, no signing step runs, and the release re
     assert.deepEqual([...table].sort(), CONVENTION_FILES);
 });
 
-test('NEUTRAL: with no signing setting the builds, the archives and the sums run the commands of 0.1.1, the window\'s in two steps with the options of 0.1.1, and the window\'s build differs only by a word that only a signing step sets', () => {
+test('NEUTRAL: with no signing setting the builds, the archives and the sums run the commands of 0.1.1, the window\'s in two steps with the options of 0.1.1, its build the same whether signed or not, its packaging adding only the notices as a resource', () => {
     const runOf = (job, name) => DOC.jobs[job].steps.find((s) => s.name === name)?.run ?? '';
-    const build = runOf('window', 'Build the window');
-    const unset = build.replace(/\$\{MACOS_SIGNING_CONFIG:\+[^}]*\}\s*/, '');
-    assert.equal(unset.trim(), 'cargo tauri build --ci --no-bundle ${{ matrix.target }} -- --locked');
-    assert.equal(runOf('window', 'Package the window, unsigned (without the Apple secrets, and on Windows and Linux)').trim(), 'cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }}');
+    assert.equal(runOf('window-build', 'Build the window').trim(), 'cargo tauri build --ci --no-bundle ${{ matrix.target }} -- --locked');
+    assert.equal(runOf('window-build', 'Package the window, unsigned').trim(), 'cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$NOTICES_CONFIG"');
+    // The configuration given to the packaging adds one resource, the notices, and nothing else.
+    assert.deepEqual(JSON.parse(DOC.env.NOTICES_CONFIG), { bundle: { resources: { '../../notices/THIRD-PARTY-LICENSES.txt': 'THIRD-PARTY-LICENSES.txt' } } });
+    assert.equal(JSON.parse(read('desktop/src-tauri/tauri.conf.json')).bundle.resources, undefined, 'tauri.conf.json names no resource of its own');
     // 0.1.1 ran `cargo tauri build --ci ${{ matrix.build }} -- --locked` with these options: the same,
-    // split between the build (the target) and the packaging (the target and the bundles).
+    // split between the build (the target) and the packaging (the target and the bundles), in both
+    // jobs that know the window's systems.
     const of011 = { macos: '--target universal-apple-darwin --bundles dmg', windows: '--bundles nsis', linux: '--bundles appimage,deb' };
-    for (const e of DOC.jobs.window.strategy.matrix.include) assert.equal([e.target, e.bundles].filter((x) => x).join(' '), of011[e.name], e.name);
-    for (const run of simulate(DOC, SETTINGS.none).filter((r) => r.id === 'window')) {
+    for (const job of ['window-build', 'window']) for (const e of DOC.jobs[job].strategy.matrix.include) assert.equal([e.target, e.bundles].filter((x) => x).join(' '), of011[e.name], `${job} ${e.name}`);
+    assert.deepEqual(DOC.jobs.window.strategy, DOC.jobs['window-build'].strategy);
+    assert.deepEqual(DOC.jobs.cli.strategy, DOC.jobs['cli-build'].strategy);
+    for (const run of simulate(DOC, SETTINGS.none).filter((r) => r.id === 'window-build' || r.id === 'window')) {
         const tauri = run.steps.map(({ step }) => step.run ?? '').filter((r) => /cargo tauri (build|bundle)/.test(r));
-        assert.deepEqual(tauri.map((r) => /cargo tauri (build|bundle)/.exec(r)[1]), ['build', 'bundle'], run.os);
+        assert.deepEqual(tauri.map((r) => /cargo tauri (build|bundle)/.exec(r)[1]), run.id === 'window' ? [] : ['build', 'bundle'], `${run.id} ${run.os}`);
     }
-    const setters = Object.values(DOC.jobs).flatMap((j) => j.steps ?? []).filter((s) => /MACOS_SIGNING_CONFIG=/.test(s.run ?? ''));
-    assert.equal(setters.length, 1);
-    assert.deepEqual(conjuncts(setters[0].if), ["matrix.name == 'macos'", "env.SIGN_MACOS == 'true'"]);
+    // The build is the same with every Apple secret: only the job window's packaging changes.
+    for (const run of simulate(DOC, SETTINGS.apple).filter((r) => r.id === 'window-build')) {
+        assert.deepEqual(run.steps.map(({ step }) => step.run ?? step.uses), simulate(DOC, SETTINGS.none).find((r) => r.id === 'window-build' && r.os === run.os).steps.map(({ step }) => step.run ?? step.uses), run.os);
+    }
+    assert.deepEqual(Object.values(DOC.jobs).flatMap((j) => j.steps ?? []).filter((s) => /MACOS_SIGNING_CONFIG=/.test(s.run ?? '')), [], 'no step sets the hardened runtime for the steps after it');
+    assert.equal(DOC.jobs.window.env.MACOS_SIGNING_CONFIG, '{"bundle":{"macOS":{"hardenedRuntime":true}}}');
+    for (const s of Object.values(DOC.jobs).flatMap((j) => j.steps ?? []).filter((x) => /MACOS_SIGNING_CONFIG/.test(x.run ?? ''))) assert.ok(conjuncts(s.if).includes("env.SIGN_MACOS == 'true'"), s.name);
     for (const [job, line] of [
-        ['cli', 'cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api'],
-        ['cli', 'for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done'],
-        ['cli', 'cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"'],
+        ['cli-build', 'cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api'],
+        ['cli-build', 'for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done'],
+        ['cli-build', 'cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"'],
         ['cli', `pwsh -NoProfile -Command "Compress-Archive -Path '$BMK_NAME' -DestinationPath '$BMK_NAME.zip'"`],
         ['cli', 'tar -czf "$BMK_NAME.tar.gz" "$BMK_NAME"'],
-        ['window', 'cargo install tauri-cli --version "$TAURI_CLI" --locked'],
+        ['window-build', 'cargo install tauri-cli --version "$TAURI_CLI" --locked'],
         ['sums', 'sha256sum $EXPECTED > SHA256SUMS'],
     ]) assert.ok(DOC.jobs[job].steps.some((s) => (s.run ?? '').split('\n').some((l) => l.trim() === line)), `${job}: ${line}`);
-    // The folder of an archive is the name 0.1.1 gave it, now from the job's variable.
-    assert.equal(DOC.jobs.cli.env.BMK_NAME, 'bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}');
+    // The folder of an archive is the name 0.1.1 gave it, from the variable of both jobs.
+    for (const job of ['cli-build', 'cli']) assert.equal(DOC.jobs[job].env.BMK_NAME, 'bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}', job);
     // The sums job leaves a release without the maintainer's signatures as it was.
     assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig --repo "\$GITHUB_REPOSITORY" --yes; fi/);
     assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig2 \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig2 --repo "\$GITHUB_REPOSITORY" --yes; fi/);
@@ -357,7 +372,7 @@ test('NEUTRAL: the reader of YAML loses nothing of a workflow: every job, every 
 
 // ---- INVERSE
 
-test('INVERSE: with each route\'s settings, its steps run on its system and only there, before the attachment (what Tauri reads, before the build; the rest after it), and the other route\'s do not', () => {
+test('INVERSE: with each route\'s settings, its steps run on its system and only there, in the job that attaches, after the build\'s files are there and before the attachment, and the other route\'s do not; the jobs that build run none', () => {
     const order = (run, re) => run.steps.findIndex(({ step }) => re.test(step.name ?? ''));
     for (const route of ['apple', 'signpath', 'artifact-signing']) {
         const runs = simulate(DOC, SETTINGS[route]);
@@ -366,20 +381,19 @@ test('INVERSE: with each route\'s settings, its steps run on its system and only
         for (const run of runs) {
             const signing = new Set(signingSteps(run.job).map((s) => s.index));
             const mine = run.steps.filter((s) => signing.has(s.index));
-            if (run.os !== system) {
-                assert.deepEqual(mine.map((s) => s.step.name), [], `${route}: nothing signs on ${run.id} ${run.os}`);
+            if (run.os !== system || !['cli', 'window'].includes(run.id)) {
+                assert.deepEqual(mine.map((s) => s.step.name), [], `${route}: nothing signs in ${run.id} on ${run.os}`);
                 continue;
             }
-            if (run.id === 'release' || run.id === 'sums') continue;
             assert.ok(mine.length > 0, `${route}: ${run.id} signs on ${run.os}`);
             ran += mine.length;
-            const built = order(run, /^Build /);
+            // The build's files are in place (unpacked, or the window's program put where Tauri reads it), then signed, then attached.
+            const there = order(run, run.id === 'cli' ? /^Unpacked into dist/ : route === 'apple' ? /^macOS, the two files where Tauri's packaging reads them/ : /^The files of the convention and nothing else/);
             const attach = order(run, /^(Attach|Archive and attach)$/);
+            assert.ok(there >= 0 && attach > there, `${route}: ${run.id} ${run.os}`);
             for (const { step } of mine) {
                 const at = run.steps.findIndex((s) => s.step === step);
-                // A step that hands Tauri its configuration comes before the build (never a secret); every other one packages, signs or checks what the build made.
-                if (/>> "\$GITHUB_ENV"/.test(step.run ?? '')) assert.ok(at < built, `${route}: ${step.name} runs before the build`);
-                else assert.ok(at > built && at < attach, `${route}: ${step.name} runs between the build and the attachment`);
+                assert.ok(at > there && at < attach, `${route}: ${step.name} runs between the build's files and the attachment`);
             }
             const names = mine.map((s) => s.step.name).join('\n');
             if (route === 'apple') assert.doesNotMatch(names, /Windows/);
@@ -387,7 +401,7 @@ test('INVERSE: with each route\'s settings, its steps run on its system and only
             if (route === 'signpath') assert.doesNotMatch(names, /Artifact Signing/);
             if (route === 'artifact-signing') assert.doesNotMatch(names, /SignPath/);
         }
-        assert.equal(ran, { apple: 8, signpath: 6, 'artifact-signing': 4 }[route], `${route}: the signing steps that run`);
+        assert.equal(ran, { apple: 7, signpath: 6, 'artifact-signing': 4 }[route], `${route}: the signing steps that run`);
         // Signed or not, the release receives the same nine files, each attested.
         assert.deepEqual(publishedFiles(runs), CONVENTION_FILES, route);
         assert.deepEqual(attestedFiles(runs), CONVENTION_FILES, route);
@@ -399,23 +413,34 @@ test('INVERSE: with each route\'s settings, its steps run on its system and only
     assert.equal(simulate(DOC, installerOnly).find((r) => r.id === 'window' && r.os === 'Windows').steps.filter(({ step }) => /SignPath/.test(step.name ?? '')).length, 3);
 });
 
-test('INVERSE: the window is packaged once, after its build: signed and notarized with every Apple secret, signed only without the notary key, unsigned without them and on Windows and Linux', () => {
+test('INVERSE: the window is packaged unsigned once by the job that builds it, holding nothing, then again by the job window on macOS only, signed and notarized with every Apple secret, signed only without the notary key, never without them', () => {
     const signOnly = { secrets: Object.fromEntries(APPLE_SIGNING.map((n) => [n, `the ${n.toLowerCase()}`])) };
     const expected = {
-        none: { macOS: /^Package the window, unsigned/, Windows: /^Package the window, unsigned/, Linux: /^Package the window, unsigned/ },
-        signOnly: { macOS: /^macOS, Developer ID, the window packaged and signed, without notarization/, Windows: /^Package the window, unsigned/, Linux: /^Package the window, unsigned/ },
-        apple: { macOS: /^macOS, Developer ID and notarization, the window packaged, signed and notarized/, Windows: /^Package the window, unsigned/, Linux: /^Package the window, unsigned/ },
+        none: { macOS: null, Windows: null, Linux: null },
+        signOnly: { macOS: /^macOS, Developer ID, the window packaged and signed, without notarization/, Windows: null, Linux: null },
+        apple: { macOS: /^macOS, Developer ID and notarization, the window packaged, signed and notarized/, Windows: null, Linux: null },
     };
+    const packagingOf = (run) => run.steps.filter(({ step }) => /\bcargo tauri bundle\b/.test(step.run ?? ''));
     for (const [label, settings] of [['none', SETTINGS.none], ['signOnly', signOnly], ['apple', SETTINGS.apple]]) {
-        for (const run of simulate(DOC, settings).filter((r) => r.id === 'window')) {
-            const packaging = run.steps.filter(({ step }) => /\bcargo tauri bundle\b/.test(step.run ?? ''));
-            assert.equal(packaging.length, 1, `${label} ${run.os}: one packaging`);
-            assert.match(packaging[0].step.name, expected[label][run.os], `${label} ${run.os}`);
+        for (const run of simulate(DOC, settings).filter((r) => r.id === 'window-build')) {
+            const packaging = packagingOf(run);
+            assert.deepEqual(packaging.map(({ step }) => step.name), ['Package the window, unsigned'], `${label} ${run.os}`);
             const built = run.steps.findIndex(({ step }) => step.name === 'Build the window');
             assert.ok(built >= 0 && run.steps.indexOf(packaging[0]) > built, `${label} ${run.os}: after the build`);
-            // Only a signed packaging holds the Apple secrets.
-            const holds = Object.keys(packaging[0].step.env ?? {}).filter((k) => k.startsWith('APPLE_'));
-            assert.equal(holds.length > 0, label !== 'none' && run.os === 'macOS', `${label} ${run.os}`);
+            assert.equal(packaging[0].step.env, undefined, `${label} ${run.os}: the unsigned packaging holds nothing`);
+        }
+        for (const run of simulate(DOC, settings).filter((r) => r.id === 'window')) {
+            const packaging = packagingOf(run);
+            const want = expected[label][run.os];
+            assert.equal(packaging.length, want ? 1 : 0, `${label} ${run.os}`);
+            if (!want) continue;
+            assert.match(packaging[0].step.name, want, `${label} ${run.os}`);
+            // After Tauri's command line is checked and the program is in place, before the attachment.
+            const checked = run.steps.findIndex(({ step }) => /^macOS, Tauri's command line run only under the SHA-256/.test(step.name ?? ''));
+            const placed = run.steps.findIndex(({ step }) => /^macOS, the two files where Tauri's packaging reads them/.test(step.name ?? ''));
+            const at = run.steps.indexOf(packaging[0]);
+            assert.ok(checked >= 0 && placed > checked && at > placed, `${label}: the order`);
+            assert.ok(Object.keys(packaging[0].step.env).every((k) => k.startsWith('APPLE_')) && Object.keys(packaging[0].step.env).length > 0, 'only a signed packaging holds the Apple secrets');
         }
     }
 });

@@ -69,8 +69,10 @@ A person who joins the project is named here, with their role, before they recei
   release or sign: GitHub, SignPath, the Apple developer account and Microsoft Azure.
 * **Only the release workflow signs**, from a tag of this repository, on GitHub-hosted runners. The
   signing secrets are stored as the repository's encrypted secrets, and only the workflow's signing
-  steps receive them; each of those steps runs only when its route's settings exist, and
-  `scripts/release-signing.test.mjs` (in the CI) holds the workflow to that.
+  steps receive them, in jobs that compile nothing; the jobs that compile, where the build scripts
+  and procedural macros of every crate run, read no secret and hold a token that can only read.
+  Each signing step runs only when its route's settings exist, and
+  `scripts/release-signing.test.mjs` (in the CI) holds the workflow to all of that.
 * **Every signing request through SignPath is approved by hand** by the approver; none is approved
   automatically.
 * **The two keys that sign `SHA256SUMS` never touch GitHub**: each secret key is encrypted with its

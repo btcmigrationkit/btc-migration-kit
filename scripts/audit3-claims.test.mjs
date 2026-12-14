@@ -3,7 +3,7 @@
 //
 //   node --test scripts/audit3-claims.test.mjs
 //
-// Seven of these tests are RED on b975955: each starts with its RED comment. The claims held elsewhere
+// Seven of these tests were RED on b975955: each starts with its RED comment, or with what 0.1.3 fixed. The claims held elsewhere
 // are not held again here: one version everywhere (scripts/repo-checks.test.mjs), the command
 // reference against each tool's help (crates/bmk-cli/tests/docs.rs), the 145 reference vectors
 // (crates/bmk-core/tests/vectors.rs), the download page's files, links and commands (web/page.test.mjs,
@@ -23,18 +23,10 @@ const record = (name) => JSON.parse(read(`scripts/audit3-data/${name}`));
 const prose = (path) => read(path).replace(/\s+/g, ' ');
 const tracked = (folder) => execFileSync('git', ['-C', ROOT, 'ls-files', folder], { encoding: 'utf8' }).trim().split('\n');
 
-// RED: the release v0.1.2 carries SHA256SUMS.minisig and SHA256SUMS.minisig2, attached by the
-// maintainer on 2026-12-13 at 22:42 UTC, and the repository publishes neither public key: keys/ holds
-// its README only (the two keys exist in the maintainer's checkout, untracked, and on the branch
-// lot/signpath-readiness, not merged, not pushed). Nobody outside can check the signatures, and the
-// one key a person might be handed cannot be compared with the repository's. CODE-SIGNING-POLICY.md
-// states that the public half is published in keys/ and that the signature "is checked against the
-// published public key before it is attached": it was attached with no key published. HIGH (a public
-// statement on the release's security that does not hold; the signatures themselves are right:
-// scripts/audit3-published.test.mjs verifies both with the two keys).
-// Fix: commit keys/minisign.pub and keys/minisign2.pub (merge lot/signpath-readiness, e40fc1f, which
-// also brings the script that signs with both and the documents below).
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: keys/minisign.pub and keys/minisign2.pub are committed (36bd3ee, the merge of
+// lot/signpath-readiness), with the script that signs with both and checks each signature against its
+// published key before the two are attached (scripts/sign-sums.mjs, its five classes in
+// scripts/sign-sums.test.mjs).
 test('BREAKING: the public key of every signature attached to the release is a file the repository tracks in keys/', () => {
     const signatures = record('release.json').assets.filter((a) => /^SHA256SUMS\.minisig/.test(a.name));
     assert.deepEqual(signatures.map((a) => [a.name, a.uploader]), [['SHA256SUMS.minisig', 'mounirrquiba'], ['SHA256SUMS.minisig2', 'mounirrquiba']]);
@@ -43,15 +35,10 @@ test('BREAKING: the public key of every signature attached to the release is a f
     assert.deepEqual(signatures.map((a) => keys[a.name]).filter((key) => !files.includes(key)), [], `signatures are attached and their keys are not in the repository (keys/ tracks: ${files.join(', ')})`);
 });
 
-// RED: three documents of main (keys/README.md, README.md, docs/RELEASING.md, five sentences) still
-// say that the signing key does not exist and that no release is signed with it, while v0.1.2 carries
-// two signatures; neither they nor CODE-SIGNING-POLICY.md say that a second signature
-// (SHA256SUMS.minisig2, SLH-DSA, read by minisign 2.0 or later) exists or how to check it. The
-// documentation site serves the same sentences (developers/releases/releasing). MEDIUM (false on the
-// cautious side, but a person who finds the two files is told by the project that they cannot be its own).
-// Fix: the documents of the branch lot/signpath-readiness (README.md, docs/RELEASING.md,
-// keys/README.md, CODE-SIGNING-POLICY.md), then scripts/publish-docs.mjs to the documentation site.
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: keys/README.md, README.md, docs/RELEASING.md and CODE-SIGNING-POLICY.md say that both
+// keys exist and how to check each signature, SHA256SUMS.minisig2 included (36bd3ee). The documentation
+// site serves the old sentences until scripts/publish-docs.mjs publishes docs/ again (a gesture of the
+// release, not of this fix).
 test('BREAKING: no document says that the key which signed the release does not exist, and the second signature is documented', () => {
     assert.ok(record('release.json').assets.some((a) => a.name === 'SHA256SUMS.minisig'), 'the release is signed');
     const stale = [
@@ -68,19 +55,19 @@ test('BREAKING: no document says that the key which signed the release does not 
     assert.deepEqual(found, []);
 });
 
-// RED: the download page of the site says, in its sixteen languages, "Version 0.1.2 is the first with
-// files to download" (web/i18n/en.json, download.status, with the version of web/download.mjs). The
-// release v0.1.1, published on 2026-12-13 at 08:43 UTC, carries the same nine files. The sentence was
-// true of 0.1.1 and followed the version number. LOW.
-// Fix: drop "is the first with files to download" from download.status (sixteen languages) and from
-// the comment of web/download.mjs, keeping "It is not signed yet and has not been audited yet ...".
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: the sentence "Version {version} is the first with files to download" left the download
+// page with its key download.status, in its sixteen languages (f1d7bff), and the comment of
+// web/download.mjs no longer says it. The test read that key, which no longer exists: it now looks
+// for the claim in every English text of the page and in the comment (scripts/fix3-texts.test.mjs
+// holds the sixteen languages).
 test('BREAKING: the download page does not call its version the first with files to download when an earlier release has them', async () => {
     const { RELEASE } = await import('../web/download.mjs');
-    const status = JSON.parse(read('web/i18n/en.json')).download.status.replace('{version}', RELEASE.version);
+    const said = Object.entries(JSON.parse(read('web/i18n/en.json')).download).map(([key, text]) => [key, String(text).replaceAll('{version}', RELEASE.version)]);
     const earlier = record('github.json').releases.filter((r) => r.tag !== `v${RELEASE.version}` && !r.draft && r.assets.some((name) => name.endsWith('.dmg')));
     assert.deepEqual(earlier.map((r) => r.tag), ['v0.1.1'], 'the record: 0.1.1 has files to download');
-    assert.doesNotMatch(status, /is the first with files to download/, `the page says: "${status.slice(0, 60)}..." and ${earlier[0].tag} was published with ${earlier[0].assets.length} files`);
+    const first = said.filter(([, text]) => /is the first with files to download/.test(text)).map(([key, text]) => `download.${key}: "${text.slice(0, 60)}..."`);
+    assert.deepEqual(first, [], `and ${earlier[0].tag} was published with ${earlier[0].assets.length} files`);
+    assert.doesNotMatch(read('web/download.mjs'), /first with files to download/);
 });
 
 // RED: the three pictures of the app on the download page (web/shots/, "The app") were made before
@@ -92,6 +79,8 @@ test('BREAKING: the download page does not call its version the first with files
 // pictures of an app that no longer reads so. LOW.
 // Fix: take the three pictures again with the app the page offers (those of the proof on the main
 // network exist), and hold web/shots/ to the release as the guide's pictures are.
+// Not fixed in this lot: the window changes again in 0.1.3 (lot fenetre); the pictures are to be
+// taken once it is merged, before the tag (the report of the correction gives the commands).
 // Vectors: unchanged. API: unchanged.
 test('DERIVED: the pictures of the app on the download page are not older than the last change of the window in the version the page offers', async () => {
     const { RELEASE } = await import('../web/download.mjs');
@@ -103,16 +92,9 @@ test('DERIVED: the pictures of the app on the download page are not older than t
     assert.ok(!older, `the pictures are of ${git('log', '-1', '--format=%h %cI', pictures)}; the window of ${offered} last changed at ${git('log', '-1', '--format=%h %cI', window)}`);
 });
 
-// RED: SECURITY.md counts as a vulnerability "the WebAssembly module or a release artifact that
-// cannot be rebuilt to the same bytes". The module can (scripts/audit3-published.test.mjs). A release
-// artifact cannot: docs/RELEASING.md and CODE-SIGNING-POLICY.md say so ("not proven reproducible
-// yet"), the programs of 0.1.2 carry the folder they were built in (/Users/runner, /home/runner,
-// C:\Users\runneradmin), and `bmk` built again from a clean clone of the tag with the same rustc
-// has the same size and another SHA-256 (scripts/audit3-data/rebuild.json). By SECURITY.md's own
-// list, every file of every release is a vulnerability to report. LOW.
-// Fix: in SECURITY.md, keep the module and drop "or a release artifact" until the builds are
-// reproducible (or say "once the releases are reproducible").
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: SECURITY.md keeps the WebAssembly module rebuilt to other bytes as a vulnerability and
+// says the other files of a release are not proven reproducible yet, so that a rebuild that differs
+// from them is not one by itself (scripts/fix3-texts.test.mjs).
 test('BREAKING: SECURITY.md does not count as a vulnerability a release file that cannot be rebuilt to the same bytes while the releases are not reproducible', () => {
     const rebuild = record('rebuild.json');
     assert.equal(rebuild.same_bytes, false, 'the record: bmk rebuilt from the tag is not the released bmk');
@@ -132,6 +114,9 @@ test('BREAKING: SECURITY.md does not count as a vulnerability a release file tha
 // Fix (settings, the maintainer's decision): a ruleset on main (no force push, no deletion) and one on
 // refs/tags/v* (no update, no deletion). Immutable releases would also refuse the signature of the
 // sums, attached after the release is published: sign the draft first, or leave them off.
+// Not fixed in this lot: the rulesets are set on GitHub after the release, as docs/RELEASING.md gives
+// them (no review asked, tags created freely, scripts/fix3-texts.test.mjs), then recorded again
+// (node scripts/audit3-record.mjs github).
 test('DERIVED: main and the release tags are protected on GitHub, as recorded', () => {
     const github = record('github.json');
     const found = [];
@@ -151,6 +136,11 @@ test('DERIVED: main and the release tags are protected on GitHub, as recorded', 
 // Fix: generate the notices of the linked crates at release time (for instance cargo-about, pinned
 // like the other tools) into a THIRD-PARTY-LICENSES file put in each archive, in the .deb, and
 // shown by the window.
+// Fixed in 0.1.3 in the workflow, red until its files are recorded: release.yml writes
+// THIRD-PARTY-LICENSES.txt with scripts/third-party.mjs --licences (no tool to install) into each
+// command-line archive and, as a resource of the app, into each bundle of the window
+// (scripts/fix3-notices.test.mjs). This test reads the files of 0.1.2: record those of 0.1.3
+// (AUDIT3_VERSION=0.1.3 ... node scripts/audit3-record.mjs binaries).
 // Vectors: unchanged. API: unchanged.
 test('DERIVED: each file of the release that links crates under a licence asking for its notice carries those notices', () => {
     assert.match(prose('LICENSE-MIT'), /The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software\./);

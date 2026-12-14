@@ -31,7 +31,10 @@ In particular:
 * a facts file, an input file or a report that makes either program crash, hang or use memory out
   of proportion to its size;
 * a report or a PDF whose digest check can be passed by a report that was changed;
-* the WebAssembly module or a release artifact that cannot be rebuilt to the same bytes.
+* the WebAssembly module, rebuilt from its tag (`node wasm/build.mjs --check`), not giving the bytes
+  that are published. The other files of a release are not proven reproducible yet
+  ([docs/RELEASING.md](docs/RELEASING.md)): a rebuild that differs from them is not a vulnerability by
+  itself.
 
 ## What does not
 

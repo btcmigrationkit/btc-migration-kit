@@ -22,8 +22,13 @@ one is always at `https://github.com/btcmigrationkit/btc-migration-kit/releases/
 | `bmk-X.Y.Z-x86_64-pc-windows-msvc.zip` | The command line, Windows 64-bit |
 | `SHA256SUMS` | The SHA-256 of each file above, one line each (`sha256  name`) |
 
-Each command-line archive holds the four programs, the README and the two licences. The Linux
-builds are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later one.
+Each command-line archive holds the four programs, the README and the two licences, and, from 0.1.3,
+`THIRD-PARTY-LICENSES.txt`: the licence and notice files of every crate compiled into the programs,
+as each package carries them, written when the release is built
+(`node scripts/third-party.mjs --licences cli`). Each bundle of the window carries its own
+(`--licences window`) as a resource of the app: in `Contents/Resources` on macOS, in the
+installation folder on Windows, in the app's folder of the `.deb` and the AppImage. The Linux builds
+are made on Ubuntu 24.04: they need its C library (glibc 2.39) or a later one.
 
 Two more things come with a release:
 
@@ -48,46 +53,59 @@ Two more things come with a release:
      is built;
    * checks that the tag's version is the kit's and the window's, and makes a draft release with the
      release notes, each relative link made absolute at the tag by `scripts/release-body.mjs` (a
-     release's page is not a file of the repository; a link to nothing stops the release);
-   * builds the command line for the four targets (`cargo build --locked --release`), on macOS,
-     Linux and Windows runners; signs and notarizes the macOS programs and signs the Windows ones
-     where their route is set; and attaches each archive;
-   * builds the window with Tauri's command line (version pinned in the workflow) in two steps: the
-     build (`cargo tauri build --no-bundle`), which compiles every crate of the window and runs their
-     build scripts and procedural macros with no secret in its environment or on the disk, then the
-     packaging (`cargo tauri bundle`), which compiles nothing and is the first step to receive the
-     Apple secrets: the universal macOS `.dmg` (with the Apple settings, Tauri signs and notarizes
-     the app and signs the disk image, which the workflow then notarizes too), the Windows NSIS
-     installer (signed where a Windows route is set), the Linux `.AppImage` and `.deb`, renamed to
-     the names above and attached;
+     release's page is not a file of the repository; a link to nothing stops the release); a release
+     of that tag already published stops it there, before anything is built;
+   * compiles in jobs that read no secret and whose token can only read, because a build runs the
+     build scripts and procedural macros of every crate it compiles and, on a runner, a step is no
+     boundary: whatever runs in a job can read the job's token and every secret the job reads.
+     `cli-build` builds the command line for the four targets (`cargo build --locked --release`) on
+     macOS, Linux and Windows runners; `window-build` builds the window with Tauri's command line
+     (version pinned in the workflow), first the build (`cargo tauri build --no-bundle`), which
+     compiles every crate of the window, then the unsigned packaging (`cargo tauri bundle`): the
+     universal macOS `.dmg`, the Windows NSIS installer, the Linux `.AppImage` and `.deb`, renamed to
+     the names above; `tauri-cli` builds Tauri's command line for the signed packaging of the macOS
+     window. Each hands its files on as artifacts of the run;
+   * signs and attaches in jobs that compile nothing and take from an artifact only the plain files
+     they expect: `cli` signs and notarizes the macOS programs and signs the Windows ones where their
+     route is set, and attaches each archive; `window` signs the Windows installer where a Windows
+     route is set and, with the Apple settings, packages the macOS window again with Tauri's
+     packaging (`cargo tauri bundle`), the first step to receive the Apple secrets, which signs and
+     notarizes the app and signs the disk image, which the workflow then notarizes too; Tauri's
+     command line runs there only under the SHA-256 the job `tauri-cli` wrote, as any job of the run
+     can replace an artifact of the run and none can change another job's outputs. It attaches the
+     window's files;
    * downloads every file of the release, refuses a missing one or one of another name, writes
      `SHA256SUMS`, attaches it, has GitHub attest the provenance of the nine files, and publishes
      the release.
 3. Run by hand (`workflow_dispatch`) with an existing tag, the workflow does the same and leaves the
    release a draft, for a maintainer to read before publishing it. Its files replace those already
-   attached to that tag's release: never run it on a version already published.
+   attached to that tag's draft. A release already published is refused, by hand or by a tag pushed
+   again: its files are never replaced under the sums, the attestations and the signatures people
+   check them with.
 4. Once the release is published, the maintainer signs its `SHA256SUMS` with the two keys on his
    own machine: `node scripts/sign-sums.mjs vX.Y.Z` with the two secret keys (see "The signature of
-   SHA256SUMS" below). A later run of the workflow on the same tag writes `SHA256SUMS` again and
-   takes both old signatures off: sign again after it.
+   SHA256SUMS" below). The workflow never runs again on a published release (step 3); on a draft, a
+   run writes `SHA256SUMS` again and takes any signature attached to it off: sign again after it.
 
 Without any signing setting, the release is the unsigned one: the same nine files under the same
 names, every signing step skipped. `scripts/release-signing.test.mjs` (step `repo` of
 `scripts/ci.sh`) holds the workflow to it: every file attested, every signing step under the
-condition of its route and on its system, no signing secret given to a step that compiles or to one
-before it in its job (the build scripts and procedural macros of every crate run where code
-compiles, and a step can leave a secret in `$GITHUB_ENV` or in a file for the next ones), the
+condition of its route and on its system, no job that compiles reading a secret (not even whether
+one is set) or holding a token that can write, every checkout naming the tag in full
+(`refs/tags/...`: by a bare name, `actions/checkout` would take a branch of that name first), the
 release unchanged without them, the actions pinned to a commit, each job's permissions no wider than
 it needs.
 
 What the workflow fetches, and how each is checked: the Rust toolchain by `rustup`; every crate by
-the checksums of `Cargo.lock` (`--locked`), Tauri's command line included; the three AppImage tools
+the checksums of `Cargo.lock` (`--locked`), Tauri's command line included; what a job that compiles
+hands on, by the job that takes it: only the plain files it expects, and Tauri's command line by the
+SHA-256 its job wrote; the three AppImage tools
 Tauri's bundler would otherwise download unchecked (`AppRun`, `linuxdeploy` and its AppImage
 plugin, at fixed versions) by a SHA-256 written in the workflow; on Windows, the NSIS compiler and
 its Tauri plugin are fetched by Tauri's bundler, which checks them against hashes of its own (SHA-1
 for NSIS, SHA-256 for the plugin), not against a SHA-256 of ours. Its actions are pinned to a
 commit, the signing and attestation ones included (`actions/attest-build-provenance`,
-`actions/upload-artifact`, `signpath/github-action-submit-signing-request`,
+`actions/upload-artifact`, `actions/download-artifact`, `signpath/github-action-submit-signing-request`,
 `azure/artifact-signing-action`).
 
 To check the bundles on a machine before tagging (here macOS, for the processor of the machine):
@@ -173,11 +191,12 @@ at its first step and says what is missing. When a release is signed for the fir
        cargo tauri build --bundles dmg --config '{"bundle":{"macOS":{"hardenedRuntime":true}}}'
    ```
 
-In the workflow, the window is first built with no secret (`cargo tauri build --no-bundle`); then
-Tauri's packaging (`cargo tauri bundle`), which compiles nothing, receives the certificate and the
-key, signs the app with the hardened runtime, notarizes it and staples its ticket, then signs the
-disk image; the workflow notarizes the disk image and staples its ticket, and checks it with
-`spctl`. The four programs of each macOS archive are signed in a keychain made
+In the workflow, the window is first built with no secret (`cargo tauri build --no-bundle`) by the
+job `window-build`; then, in the job `window`, which compiles nothing, Tauri's packaging
+(`cargo tauri bundle`) receives the certificate and the key, signs the app with the hardened
+runtime, notarizes it and staples its ticket, then signs the disk image; the workflow notarizes the
+disk image and staples its ticket, and checks it with `spctl`. The four programs of each macOS
+archive are signed in a keychain made
 for the job and deleted after it, with the hardened runtime and a secure timestamp, then
 notarized; a program outside an app cannot carry its ticket, so macOS asks Apple for it at the
 first launch. A signed program differs from the one a rebuild of the tag gives by its signature.

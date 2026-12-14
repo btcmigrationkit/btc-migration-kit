@@ -20,7 +20,8 @@ The window:
 | Linux x86-64, one file to run | `btc-migration-kit_0.1.2_linux_amd64.AppImage` |
 | Linux x86-64, Debian and Ubuntu | `btc-migration-kit_0.1.2_linux_amd64.deb` |
 
-The command-line tools, the four programs in one archive, with the README and the two licences:
+The command-line tools, the four programs in one archive, with the README, the two licences and, from
+0.1.3, `THIRD-PARTY-LICENSES.txt` (the licence and notice files of the crates they are built from):
 
 | System | File |
 | --- | --- |
