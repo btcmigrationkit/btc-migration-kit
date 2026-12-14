@@ -246,8 +246,11 @@ the migration is complete with it.
 
 Once a transaction is sent, the app keeps the migration on this computer until the check after says
 it is complete: close the app and open it again, and its first page offers to check the arrival, or
-to forget the migration. It keeps public data only (the plan, the reports, the transactions sent),
-never a key ([privacy policy](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/PRIVACY.md)).
+to forget the migration. Nothing else erases it: until then the app reads no other wallet, and
+reading the chain again on step 2 is the check after (step 7), which leaves the plan, the
+transactions sent and the chain data read before as they are. It keeps public data only (the plan,
+the reports, the transactions sent), never a key
+([privacy policy](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/PRIVACY.md)).
 
 ![Raise the fee: the plan made again at 1.1 sat/vB, to the same address](images/mainnet-proof/mainnet-20-raise-plan.png)
 
