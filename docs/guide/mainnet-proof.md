@@ -12,7 +12,7 @@ kit's development bench, which runs the window's own page and commands: see the 
 Every file of the migration (the facts read, the report, the plans, the PSBTs, the signer's answers,
 the transactions) is in the repository, in
 [examples/mainnet-proof-2026-12](https://github.com/btcmigrationkit/btc-migration-kit/tree/main/examples/mainnet-proof-2026-12),
-and the command line of the release made each of them again, byte for byte.
+and the command line of the release 0.1.2 made each of them again, byte for byte.
 
 ## What was done
 
@@ -210,9 +210,16 @@ BMK=/path/to/bmk sh examples/mainnet-proof-2026-12/replay.sh
 ```
 
 It runs `bmk scan`, `bmk plan` (at 0.1, then 1.1 sat/vB), `bmk psbt`, `bmk finalize` and `bmk after`
-on the files of the folder, offline, and compares each file written with the one the app wrote. The
-kit's test `cargo test -p bmk-cli --test mainnet_proof` does the same from the source, and checks
-that an altered signature, facts that are not the report's and a rewritten plan are refused.
+on the files of the folder, offline, and compares each file written with the one the app wrote;
+`BMK` is the `bmk` of the release 0.1.2. The kit's test `cargo test -p bmk-cli --test mainnet_proof`
+replays the same steps with the source as it is now, and checks that an altered signature, facts that
+are not the report's and a rewritten plan are refused. A later version takes the same decisions on
+these facts but where a fix changed a rule: from the proof's plans it writes the same PSBTs, and from
+the signer's answers the same transactions, byte for byte; its reports differ only by the version
+they name and the digest over it; its plans only by the new address. From 0.1.3, the first new
+address is the first unused one of the destination's own chain, index 0 of the SegWit receive path,
+where 0.1.2 took index 1, past the Taproot index 0 the wallet had used: the third security audit's
+fix, so that a wallet looking 20 unused addresses past the last one its chain used finds them.
 
 ## What this proof does not show
 
@@ -227,7 +234,7 @@ that an altered signature, facts that are not the report's and a rewritten plan 
   (`desktop/dev`): the window's own page and its native commands, built from the tag `v0.1.2`, in a
   headless Chrome at 1,280 by 800, not in the window of the downloaded app. The page, the kit's API
   and the native commands are the same; the browser around them is not.
-* **Two defects of 0.1.2, found here and fixed since** (not released yet): mempool.space answers its
+* **Two defects of 0.1.2, found here and fixed in 0.1.3**: mempool.space answers its
   fee estimates with the status 203, which version 0.1.2 refused, so the app proposed no rate from the
   server; and while a transaction waited, the check after reported the output being spent as "Paid to
   a migrated address". Neither touched the coins: the rate was typed, and nothing was paid to the old
@@ -239,5 +246,5 @@ that an altered signature, facts that are not the report's and a rewritten plan 
 * The files, in
   [examples/mainnet-proof-2026-12](https://github.com/btcmigrationkit/btc-migration-kit/tree/main/examples/mainnet-proof-2026-12):
   their `README.md` says what each one is and how it was made; `SHA256SUMS` lists them.
-* With the command line of the release, the commands above; with the source, the test
+* With the command line of the release 0.1.2, the commands above; with the source, the test
   `cargo test -p bmk-cli --test mainnet_proof`.
