@@ -13,7 +13,8 @@
 //! - [`fees`]: the fee estimates of that same server (Esplora `GET /fee-estimates`, Electrum
 //!   `blockchain.estimatefee`), asked only once the facts were read from it, as agreed.
 //! - [`broadcast`]: a finalized transaction sent through that same server, and no other, when the
-//!   person confirms it.
+//!   person confirms it, once that server's tip is read again: never one its chain cannot take yet
+//!   (its lock time above that tip).
 //! - [`addresses`] and [`report_pdf`]: what the page shows and saves.
 //!
 //! No key is ever held: the signer signs.
@@ -28,8 +29,9 @@ use bmk_inputs::addresses::parse_address_list;
 use bmk_inputs::descriptors::{
     parse_descriptor, parse_descriptor_file_noting, resolve_cosigner_sections, ParsedDescriptor, SingleForm,
 };
-use bmk_inputs::secrets::{find_secret, is_hex_key, HEX_KEY_REFUSAL};
+use bmk_inputs::secrets::{contains_private_key, contains_recovery_phrase, is_hex_key, Secret, HEX_KEY_REFUSAL};
 use bmk_inputs::xpub::parse_xpub;
+use bmk_inputs::InputError;
 use bmk_sources::Reach;
 use miniscript::descriptor::{DescriptorType, Wildcard};
 use miniscript::DescriptorPublicKey;
@@ -241,7 +243,7 @@ fn source_refused(address: &str, e: String) -> Value {
 }
 
 /// The kit's own words of a source's error, without what the server wrote in it.
-fn kit_words(e: &str) -> String {
+pub(crate) fn kit_words(e: &str) -> String {
     server_words(e).map_or_else(|| e.to_string(), |(kit, _)| kit)
 }
 
@@ -256,20 +258,75 @@ fn network(params: &Value) -> Result<Network, Value> {
 
 /// Refuses a text that holds, or looks like, a private key or a recovery phrase: before anything is
 /// read, and without repeating it.
+///
+/// The rule, the kit's parsers' own (README, "No keys"): private key material is refused wherever it
+/// is written, comment lines included, since its form (a checksum, a prefix and a length, a mini key's
+/// own check) is never prose; a recovery phrase is looked for outside the comments
+/// ([`outside_comments`]), since a comment is prose, and twelve ordinary words of it are no phrase.
+/// 64 hexadecimal digits are looked for before each line's comment.
 fn no_secret(what: &str, t: &str) -> Result<(), Value> {
     if t.len() > MAX_TEXT {
         return Err(refused("input", format!("the {what} is larger than 64 MiB; refused")));
     }
-    match find_secret(t) {
-        Some(s) => {
-            Err(refused("secret", format!("The {what} was not read: it {}. Nothing of it was kept.", s.refusal())))
+    let secret = |refusal: &str| {
+        Err(refused("secret", format!("The {what} was not read: it {refusal}. Nothing of it was kept.")))
+    };
+    if contains_private_key(t) {
+        return secret(Secret::PrivateKey.refusal());
+    }
+    if contains_recovery_phrase(&outside_comments(t)) {
+        return secret(Secret::RecoveryPhrase.refusal());
+    }
+    // 64 hexadecimal digits on a line, before its comment: the form of a private key, which no
+    // wallet's public data has on a line of its own (inside a descriptor they are a key).
+    if t.lines().any(|l| is_hex_key(l.split('#').next().unwrap_or(l))) {
+        return secret(HEX_KEY_REFUSAL);
+    }
+    Ok(())
+}
+
+/// `t` without its comments: where [`no_secret`] looks for a recovery phrase, what the kit's parsers
+/// read as content. A JSON document (a wallet export) has no comment and is kept whole. A text read
+/// line by line (descriptors, extended keys, an address list, a Coldcard setup file) loses the lines
+/// whose first character, white space and a byte order mark aside, is `#`, and on the other lines
+/// what follows a `#` written after a space or a tab (an address list's `# comment`; a descriptor's
+/// checksum, `)#abcdefgh`, follows no space and stays). A `#` followed by a digit numbers what
+/// follows it (`#1 abandon`, as the kit's reader of a Coldcard setup file takes it) and starts no
+/// comment. The lines that stay keep their order, so that a phrase written across them is still one.
+pub fn outside_comments(t: &str) -> String {
+    let lead = |c: char| c.is_whitespace() || c == '\u{feff}';
+    if t.trim_start_matches(lead).starts_with('{') {
+        return t.to_string();
+    }
+    let opens = |rest: &str| rest.starts_with('#') && !rest[1..].starts_with(|c: char| c.is_ascii_digit());
+    let mut out = String::with_capacity(t.len());
+    for line in t.lines() {
+        let line = line.trim_start_matches(lead);
+        if opens(line) {
+            continue;
         }
-        // 64 hexadecimal digits on a line, before its comment: the form of a private key, which no
-        // wallet's public data has on a line of its own (inside a descriptor they are a key).
-        None if t.lines().any(|l| is_hex_key(l.split('#').next().unwrap_or(l))) => {
-            Err(refused("secret", format!("The {what} was not read: it {HEX_KEY_REFUSAL}. Nothing of it was kept.")))
-        }
-        None => Ok(()),
+        let comment = line.char_indices().find(|&(i, _)| opens(&line[i..]) && line[..i].ends_with([' ', '\t']));
+        out.push_str(comment.map_or(line, |(i, _)| &line[..i]));
+        out.push('\n');
+    }
+    out
+}
+
+/// Whether a refusal of one of the kit's parsers is the refusal of a secret: their fixed words for
+/// private key material, a recovery phrase, 64 hexadecimal digits.
+fn refuses_a_secret(e: &InputError) -> bool {
+    [Secret::PrivateKey.refusal(), Secret::RecoveryPhrase.refusal(), HEX_KEY_REFUSAL].contains(&e.message.as_str())
+}
+
+/// A refusal of one of the kit's parsers, as the page shows it. A secret's is of the kind `secret`,
+/// as [`no_secret`]'s are, so that the page empties the field and the files: the parsers look where
+/// `no_secret` leaves them to (every character of a descriptor's line, a Coldcard file read by its own
+/// rules). Any other keeps the kind `input` and the parser's fixed words.
+fn parser_refused(e: InputError) -> Value {
+    if refuses_a_secret(&e) {
+        refused("secret", format!("The {} was not read: it {}. Nothing of it was kept.", e.input, e.message))
+    } else {
+        refused("input", e.to_string())
     }
 }
 
@@ -446,11 +503,12 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     }
     let mut out = Vec::new();
     let mut notes = Vec::new();
-    let input = |e: bmk_inputs::InputError| refused("input", e.to_string());
-    // A refusal of a key or an address of another network names the network to choose.
-    let hinted = |e: bmk_inputs::InputError, text: &str| match other_network(text, network) {
-        Some(hint) => refused("input", hint),
-        None => refused("input", e.to_string()),
+    let input = parser_refused;
+    // A refusal of a key or an address of another network names the network to choose; a secret's
+    // names nothing more.
+    let hinted = |e: InputError, text: &str| match other_network(text, network) {
+        Some(hint) if !refuses_a_secret(&e) => refused("input", hint),
+        _ => parser_refused(e),
     };
 
     let mut addresses = String::new();
@@ -670,7 +728,8 @@ pub fn report_pdf(params: &Value) -> Result<Value, Value> {
 
 /// Sends a finalized transaction (`{ hex, confirmed: true }`) through the server the facts were
 /// read from, and no other; returns its txid as that server gives it, checked against the
-/// transaction's own.
+/// transaction's own. The server's tip is read again first, on the same road: a transaction whose
+/// lock time is above it is not sent ([`crate::broadcast::ready`]).
 pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     if params["confirmed"] != true {
         return Err(refused("usage", "a transaction is broadcast only once the person confirms it"));
@@ -691,10 +750,15 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     // from here or from elsewhere, and the check after finds it.
     let known = json!({ "txid": txid, "server": source.address, "known": "block" });
     let given = match source.kind {
-        SourceKind::Esplora => match crate::broadcast::esplora(&source.address, source.reach, hex) {
-            Err(e) if e["kind"] == "known" => return Ok(known),
-            answer => answer?,
-        },
+        SourceKind::Esplora => {
+            let tip =
+                bmk_sources::esplora::Esplora::new(&source.address, source.reach, None).and_then(|mut es| es.tip());
+            crate::broadcast::ready(&tx, tip, &server_name(&source.address))?;
+            match crate::broadcast::esplora(&source.address, source.reach, hex) {
+                Err(e) if e["kind"] == "known" => return Ok(known),
+                answer => answer?,
+            }
+        }
         SourceKind::Electrum => {
             let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(|e| {
                 if no_answer(&e) {
@@ -708,6 +772,8 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
                     )
                 }
             })?;
+            let tip = el.tip();
+            crate::broadcast::ready(&tx, tip, &source.address)?;
             match el.call("blockchain.transaction.broadcast", json!([hex])) {
                 Ok(v) => v.as_str().unwrap_or_default().to_string(),
                 Err(e) => match server_words(&e) {

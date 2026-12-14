@@ -26,8 +26,8 @@ a transaction is sent only once the person confirms it, and only through that sa
   and the other forms of the same keys), its script hash, which designates the address as surely as
   the address itself; the identifiers (txids) of the transactions to fetch and check; block heights
   and hashes; a request for fee estimates; and, only when the person confirms that a transaction be
-  sent now, the signed transaction. The requests name the software as `btc-migration-kit`. The
-  server also sees the computer's IP address.
+  sent now, a request for the block its chain is at, then the signed transaction. The requests name
+  the software as `btc-migration-kit`. The server also sees the computer's IP address.
 * **Nothing else leaves the window.** Its page loads nothing from another server (its content
   security policy allows no address outside the app), its fonts and icons are part of the app, and
   it has no updater.

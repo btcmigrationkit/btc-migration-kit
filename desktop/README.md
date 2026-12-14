@@ -39,6 +39,8 @@ The facts are read by the kit's own sources (`bmk-sources`, as `bmk-facts esplor
 its block by a Merkle proof. A finalized transaction is sent only to that same server, only once
 the person confirms it in the window (through the system's `curl` for Esplora, the server's
 broadcast method for Electrum), and the txid the server answers must be the transaction's own.
+Just before, the server's tip is read again: a transaction whose lock time, the tip the plan was
+made at and which the plan shows, is above it is not sent, and the window names both blocks.
 The new address of the plan is checked by the server's index (`bmk plan --accept-partial-history`):
 past every address the wallet used, with no transaction the server knows of, its key in none. A
 server can leave a transaction out: the address is new as far as that server knows; see

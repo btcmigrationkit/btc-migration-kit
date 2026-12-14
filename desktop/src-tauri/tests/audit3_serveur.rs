@@ -491,14 +491,14 @@ fn derived_the_plan_s_lock_time_is_not_a_height_the_server_made_up() {
     let f = fake(REGTEST);
     f.world.lock().expect("world").claimed_tip = Some(2_000_000);
     let descriptors = wallet_of(&w, f.net);
-    // The window shows no lock time: neither of its scripts names one.
-    for name in ["personal.js", "app.js", "plain.js"] {
-        let source = page_source(name).to_ascii_lowercase();
-        assert!(
-            !source.contains("lock_time") && !source.contains("lock time") && !source.contains("locktime"),
-            "{name}"
-        );
+    // Corrected in 0.1.3 (lot suite-b): the audit found that the window showed no lock time, which this
+    // asserted; both plan pages now show the plan's (plain.js, lockTimeNote, read from the plan's context),
+    // and the window reads the server's tip again before it sends (broadcast.rs, ready).
+    for name in ["personal.js", "app.js"] {
+        let source = page_source(name);
+        assert!(source.contains("lockTimeNote(v.context?.lock_time)"), "{name} shows the plan's lock time");
     }
+    assert!(page_source("plain.js").contains("their lock time is block"));
     let facts = read_facts(&w, &f, &descriptors);
     let planned = facts.as_ref().ok().and_then(|facts| {
         let text = facts["facts"].as_str().expect("facts");

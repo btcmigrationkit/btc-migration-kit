@@ -9,9 +9,9 @@
 import { ICONS } from './icons.js';
 import {
   PERSONAL_PAGES, PERSONAL_STEPS, keepMigration, keptReason, p as personal, personalDone, personalFrame, personalPills, rateInput, readRate, resumeBanner,
-  resumeKept,
+  resumeKept, typedRate,
 } from './personal.js';
-import { afterCheck, custodyDetail, levelName, plainRefusal } from './plain.js';
+import { SMALL, afterCheck, amount, custodyDetail, formChangedNote, levelName, lockTimeNote, plainRefusal } from './plain.js';
 import qrcode from './vendor/qrcode-generator-2.0.4.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -148,7 +148,8 @@ export function icon(name, size = 18) {
 
 /** `n` and its noun, singular or plural. */
 export const count = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en-US')} ${Number(n) === 1 ? one : many}`;
-export const sats = (n) => (n == null ? '' : `${Number(n).toLocaleString('en-US')} sats`);
+/** An amount in sats, as every amount of the window is written: 50 000 sats, the same under every language (plain.js, amount). */
+export const sats = (n) => (n == null ? '' : `${amount(n)} sats`);
 export const short = (s, n = 10) => (s && s.length > 2 * n + 1 ? `${s.slice(0, n)}…${s.slice(-n)}` : s ?? '');
 
 export function banner(kind, title, text, ico) {
@@ -466,6 +467,7 @@ function txCount() {
 function setPlan(text) {
   state.plan = { text, value: JSON.parse(text) };
   state.made = null;
+  state.madeWith = null; // the custodian's form a plan made here was made with (custodyChanges)
   state.check = null;
   state.psbts = null;
   state.answers = {};
@@ -509,6 +511,9 @@ function planPage() {
   if (!state.plan) return body;
   const v = state.plan.value;
   if (state.made && state.planTab === 'make') body.push(h('div', { class: 'mt-14' }, banner('good', `Plan made: ${short(state.made, 8)}`, 'Save it and have the approvers sign it with bmk-custody approve --plan; it is held to the policy below.')));
+  // A field of the form changed after the plan was made: the plan below is still the one made.
+  const changed = state.made && state.planTab === 'make' && state.madeWith ? formChangedNote(custodyChanges()) : null;
+  if (changed) body.push(h('div', { class: 'mt-12', 'data-banner': 'form-changed' }, banner('warn', ...changed)));
   const moving = v.transactions.reduce((n, t) => n + t.inputs.length, 0);
   const moved = v.transactions.reduce((n, t) => n + t.inputs.reduce((m, i) => m + i.value_sats, 0), 0);
   const fees = v.transactions.reduce((n, t) => n + t.fee_sats, 0);
@@ -517,6 +522,8 @@ function planPage() {
     metric('coins', 'Outputs moving', String(moving), sats(moved)),
     metric('lock', 'Outputs kept', String(v.kept.length)),
     metric('receipt', 'Fees', sats(fees), `at ${v.context?.fee_rate_sat_vb ?? '?'} sat/vB`)));
+  const lock = lockTimeNote(v.context?.lock_time);
+  if (lock) body.push(h('p', { class: 'dim small m-0 mt-8', 'data-lock-time': String(v.context.lock_time) }, lock));
   for (const w of v.warnings) body.push(h('div', { class: 'mt-12' }, banner('warn', ...planWarning(w))));
   body.push(h('div', { class: 'card mt-12' }, h('table', {},
     h('thead', {}, h('tr', {}, h('th', {}, '#'), h('th', {}, 'Txid'), h('th', { class: 'num' }, 'Inputs'), h('th', { class: 'num' }, 'Moving'), h('th', { class: 'num' }, 'Fee'), h('th', {}, 'Destination indexes'))),
@@ -547,6 +554,35 @@ function planPage() {
   return body;
 }
 
+/** The custodian's plan form as the kit is asked with it, the files it reads included: what a plan made from it was made with. */
+export function custodyForm(f = state.form ?? {}) {
+  return {
+    report: state.files.report?.text ?? null,
+    facts: state.files.facts?.text ?? null,
+    descriptors: String(f.descriptors ?? '').split('\n').map((s) => s.trim()).filter(Boolean).join('\n'),
+    destination: String(f.destination ?? '').trim(),
+    fee_rate: typedRate(f.fee_rate),
+    max_fee: Number(f.max_fee),
+    per_cluster: Boolean(f.per_cluster),
+    include_small: Boolean(f.include_small),
+    labels: state.files.labels?.text ?? null,
+  };
+}
+
+/** The names of the custodian's plan form's fields, as the form names them. */
+const CUSTODY_FIELDS = {
+  report: 'the report', facts: 'the facts', descriptors: 'the descriptors', destination: 'the destination', fee_rate: 'the fee rate',
+  max_fee: 'the most fee per transaction', per_cluster: 'One transaction per BIP 329 label', include_small: `Move outputs of ${SMALL} or less too`, labels: 'the labels',
+};
+
+/** The fields of the custodian's form that changed since the plan shown was made from it. */
+export function custodyChanges() {
+  const made = state.madeWith;
+  if (!made) return [];
+  const now = custodyForm();
+  return Object.keys(CUSTODY_FIELDS).filter((k) => now[k] !== made[k]).map((k) => CUSTODY_FIELDS[k]);
+}
+
 function makePlanForm() {
   const f = state.form ?? (state.form = { descriptors: '', destination: '', fee_rate: '4', max_fee: '20000', per_cluster: false, include_small: false });
   const input = (key, attrs = {}) => h('input', { type: 'text', value: f[key], oninput: (e) => { f[key] = e.target.value; }, 'data-input': key, ...attrs });
@@ -561,13 +597,15 @@ function makePlanForm() {
         h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee_rate', oninput: (e) => { f.fee_rate = e.target.value; } })),
         h('label', { class: 'field' }, h('span', {}, 'Most fee per transaction (sats)'), input('max_fee', { type: 'number', min: '1' }))),
       h('div', { class: 'row mt-10' },
-        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; } }), 'One transaction per BIP 329 label'),
-        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
+        // Drawn again at once: a plan made before says what changed (custodyChanges).
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
+        h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; render(); } }), `Move outputs of ${SMALL} or less too`)),
       h('div', { class: 'actions' }, h('button', {
         class: 'btn primary', 'data-action': 'make-plan', disabled: !state.files.report || !state.files.facts,
         onclick: () => run(async () => {
           // The rate as typed, read as the person's own plan reads it: never the web view's number.
           const rate = readRate(f.fee_rate);
+          const madeWith = custodyForm(f);
           const r = await rpc('plan', {
             network: state.policy?.network ?? JSON.parse(state.files.facts.text).network,
             report: state.files.report.text,
@@ -582,6 +620,7 @@ function makePlanForm() {
           });
           setPlan(r.plan);
           state.made = r.digest;
+          state.madeWith = madeWith;
           await checkPlan();
         }),
       }, icon('route', 16), 'Make the plan'))));

@@ -70,7 +70,9 @@ path, `m/44h/...`, read from a plain `xpub`) is read and scanned, but cannot rec
 a restore of your recovery phrase do not look for that type there.
 
 A recovery phrase or a private key is refused at once: the field is emptied, nothing of it is kept,
-and it is never shown back.
+and it is never shown back. A line that starts with `#` is a comment, and so is what follows a `#`
+after an address (a `#` and a digit, `#1`, numbers a line and starts none): a note of yours there is
+read as prose, never taken for a recovery phrase. A private key is refused there too.
 
 ![The Wallet step refusing a recovery phrase](images/migrate/migrate-02-wallet-secret-refused.png)
 
@@ -127,7 +129,9 @@ Each unspent output of the wallet, its level, and what to do: see [What the leve
 The levels are those of the site: **Key already visible** (`EXPOSED_AT_REST`), **Visible when spent**
 (`EXPOSED_ON_SPEND`) and **Not known** (`UNDETERMINED`), the code being the one the report file and
 the command line write. Read through a server, the history is partial, and the report says so. It can
-be saved as JSON and as PDF.
+be saved as JSON and as PDF. On its pages, the app writes every amount with a narrow space between
+its groups of digits, 50 000 sats, whatever the language of the computer: a comma or a point there
+could be read as a decimal one, fifty sats.
 
 Read through a public server, an output whose key was never seen reads **Not known**, even right
 after a migration: that is expected, and the report says so. The app moves the outputs whose key is
@@ -170,6 +174,15 @@ key appears in none.
 A server can leave a transaction out: the address is new as far as that server knows. With a facts
 file of the complete history, it is checked against the whole chain.
 
+Under its figures, the plan shows its lock time: the block of the chain's tip when the chain was read.
+The kit writes it in each transaction, as wallets do, so that they can be mined from the next block on
+and a miner who mines that block again cannot take them with it.
+
+Change a field after the plan is made, and the plan and the Sign step say which: the plan shown stays
+the one made until you make it again. Once a transaction of the plan is sent, its form no longer
+changes, since a plan made again from it would forget what was sent: to pay more, use **Raise the
+fee**.
+
 ![The Plan step: 32,445 sats to a new address, 10 sats of fee](images/mainnet-proof/mainnet-08-plan.png)
 
 *The plan of the proof: one transaction, 32,435 sats to index 1 of the SegWit receive path, 10 sats
@@ -208,7 +221,9 @@ shown.
 
 The transaction finalized: its id, the amount to your new address and the fee. Before anything leaves
 this computer, the app asks whether to send it through the server you chose. Once sent, it cannot be
-called back. You can also save it, and send it some other way.
+called back. You can also save it, and send it some other way. Just before sending, the app reads that
+server's tip again: if its chain is behind the transaction's lock time (the server lags, or a block was
+undone), nothing is sent, and the app says which blocks; wait a few minutes, then send it again.
 
 ![Finalized and held to the plan, and the question before sending](images/mainnet-proof/mainnet-15-send-confirm.png)
 

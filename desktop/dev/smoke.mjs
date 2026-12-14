@@ -426,7 +426,7 @@ await open('[data-open="approvals"]', 'approvals-policy-only.jsonl', 'approvals'
 const policy = await state('policy');
 check('PASSING: the policy is read, approved by Treasury and Risk, its three approvers and its limits shown',
   unapproved.met === false && unmarked && policy.policy_quorum.met && policy.policy_quorum.approved_by.join() === 'Treasury,Risk'
-  && (await evaluate('document.querySelectorAll("tbody tr").length')) === 3 && (await text()).includes('1,000,000 sats'), JSON.stringify(policy.policy_quorum));
+  && (await evaluate('document.querySelectorAll("tbody tr").length')) === 3 && (await text()).includes('1\u202f000\u202f000 sats'), JSON.stringify(policy.policy_quorum));
 await shoot('04-policy');
 
 // The plan, without its approvals: refused, and nothing written.

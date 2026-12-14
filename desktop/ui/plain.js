@@ -25,6 +25,42 @@ export function namedLevels(text) {
 
 const n = (x) => Number(x).toLocaleString('en-US');
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
+ * An amount, its digits in groups of three set apart by a narrow no-break space (U+202F): 50 000, never
+ * 50,000 nor 50.000, which a reader whose language writes a decimal comma, or a decimal point, could
+ * read as fifty. A space is the decimal separator of no language, so the amount reads the same under
+ * every system, and the group never breaks across lines. Counts and block heights keep their commas:
+ * none of them is an amount a reader could take for another.
+ */
+export const amount = (x) => Number(x).toLocaleString('en-US').replace(/,/g, '\u202f');
+
+/** The planner's limit for the small outputs it keeps unless asked (bmk-plan SMALL_OUTPUT_SATS), and how the window writes it. */
+export const SMALL_SATS = 10_000;
+export const SMALL = `${amount(SMALL_SATS)} sats`;
+
+/**
+ * What a plan's lock time means (its context's `lock_time`, the nLockTime of each of its transactions):
+ * the block of the chain's tip when its chain data was read, as wallets set it, so that its
+ * transactions can be mined from the next block on, and a miner who mines that block again cannot take
+ * them with it. Null without one (0).
+ */
+export function lockTimeNote(lockTime) {
+  const h = Number(lockTime);
+  if (!Number.isInteger(h) || h <= 0) return null;
+  return `Its transactions can be mined from block ${n(h + 1)} on: their lock time is block ${n(h)}, the chain's tip when the chain data was read, as wallets set it, so that a miner who mines that block again cannot take them with it.`;
+}
+
+/**
+ * What the window says when the plan's form changed after the plan was made (`changed`: the names of
+ * the fields that changed), as `[title, text]`; null when nothing changed. The plan shown, and given to
+ * the signer, stays the one made: it is made again only when asked.
+ */
+export function formChangedNote(changed) {
+  if (!changed?.length) return null;
+  const list = changed.length === 1 ? changed[0] : `${changed.slice(0, -1).join(', ')} and ${changed.at(-1)}`;
+  return ['The form changed after this plan was made', `${cap(list)}: not what the plan below was made with. Make the plan again for the change to count; until then, it is the plan below that will be signed.`];
+}
 const shortId = (s) => (s && s.length > 21 ? `${s.slice(0, 10)}…${s.slice(-10)}` : s ?? '');
 
 /**
@@ -55,7 +91,7 @@ export function afterCheck(c) {
   const tips = /^(\d+) then (\d+)$/.exec(detail);
   if (tips) detail = `Block ${n(tips[1])}, then block ${n(tips[2])}`;
   const arrived = /^(\S+): (\d+) sats, (\d+) confirmation\(s\), (\d+) asked$/.exec(detail);
-  if (arrived) detail = `${shortId(arrived[1].split(':')[0])}:${arrived[1].split(':')[1] ?? ''}: ${n(arrived[2])} sats, ${n(arrived[3])} of ${n(arrived[4])} confirmations`;
+  if (arrived) detail = `${shortId(arrived[1].split(':')[0])}:${arrived[1].split(':')[1] ?? ''}: ${amount(arrived[2])} sats, ${n(arrived[3])} of ${n(arrived[4])} confirmations`;
   return { ...c, name: names[c.name] ?? cap(namedLevels(c.name)), detail };
 }
 
@@ -74,7 +110,7 @@ export function plainRefusal(method, e, params = {}, where = 'personal') {
   let m;
   // The plan.
   if ((m = /transaction (\d+): a fee of (\d+) sats is above the cap of (\d+) sats/.exec(said))) {
-    return out('No plan', `Transaction ${Number(m[1]) + 1} of the plan would pay ${n(m[2])} sats of fee, more than your most of ${n(m[3])} sats: lower the fee rate, or raise the most fee for one transaction.`);
+    return out('No plan', `Transaction ${Number(m[1]) + 1} of the plan would pay ${amount(m[2])} sats of fee, more than your most of ${amount(m[3])} sats: lower the fee rate, or raise the most fee for one transaction.`);
   }
   if ((m = /fee.rate must be at least ([\d.]+) sat\/vB/.exec(said)) || /^fee_rate is required/.test(said)) {
     return out('No plan', `Give a fee rate of at least ${m?.[1] ?? '0.1'} sat/vB.`);
@@ -83,15 +119,15 @@ export function plainRefusal(method, e, params = {}, where = 'personal') {
   if (/fee.rate is too large/.test(said)) return out('No plan', 'This fee rate is too large: give the rate in sat/vB, such as 2 or 1.5.');
   if (/^max_fee (is required|must be)/.test(said)) return out('No plan', 'Give the most fee for one transaction as a whole number of sats, such as 20000.');
   if ((m = /transaction (\d+): an output of (\d+) sats after the fee is below the dust threshold/.exec(said))) {
-    return out('No plan', `After the fee, transaction ${Number(m[1]) + 1} would leave an output of ${n(m[2])} sats, too small to be relayed: lower the fee rate.`);
+    return out('No plan', `After the fee, transaction ${Number(m[1]) + 1} would leave an output of ${amount(m[2])} sats, too small to be relayed: lower the fee rate.`);
   }
   if ((m = /transaction (\d+): a fee of (\d+) sats is more than its outputs can pay/.exec(said))) {
-    return out('No plan', `Transaction ${Number(m[1]) + 1} would pay ${n(m[2])} sats of fee, more than its coins can pay: lower the fee rate.`);
+    return out('No plan', `Transaction ${Number(m[1]) + 1} would pay ${amount(m[2])} sats of fee, more than its coins can pay: lower the fee rate.`);
   }
   if (/nothing to move: no output is exposed at rest or undetermined/.test(said)) {
     return out('Nothing to move', params.keep_undetermined
       ? 'No output of this wallet has its key visible on chain. To move the Not known ones anyway, tick Also move the Not known outputs.'
-      : 'No output of this wallet has its key visible on chain, and the small ones stay unless you tick Move outputs of 10,000 sats or less too.');
+      : `No output of this wallet has its key visible on chain, and the small ones stay unless you tick Move outputs of ${SMALL} or less too.`);
   }
   if (/the server was asked about the destination's first \d+ addresses only/.test(said)) {
     return out('No plan', 'The new addresses go past those the server was asked about: raise the gap limit on step 2 (Chain data), read the chain again, then make the plan.');
@@ -158,8 +194,8 @@ export function planNote(w) {
 export function custodyDetail(text) {
   return String(text ?? '')
     .replace(/Unix time (\d{9,11})/g, (_, t) => `${new Date(Number(t) * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC`)
-    .replace(/\b(\d{4,})( sats\b)/g, (_, v, s) => `${n(v)}${s}`)
-    .replace(/\bat most (\d{4,})\b/g, (_, v) => `at most ${n(v)}`)
+    .replace(/\b(\d{4,})( sats\b)/g, (_, v, s) => `${amount(v)}${s}`)
+    .replace(/\bat most (\d{4,})\b/g, (_, v) => `at most ${amount(v)}`)
     .replace(/\btransaction (\d+):/g, (_, t) => `transaction ${Number(t) + 1}:`)
     .replace(/\b1 transactions\b/g, '1 transaction')
     .replace(/\b1 outputs\b/g, '1 output');

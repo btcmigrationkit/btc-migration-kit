@@ -51,3 +51,9 @@ miniscript = { version = "13.2.0", default-features = false, features = ["std"] 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
 bmk-custody = { path = "../../crates/bmk-custody" }
+
+# An integer that overflows stops the window, in what is shipped as in its tests: it never wraps in
+# silence, as in the kit's own workspace (its Cargo.toml), whose profile does not reach this one. Every
+# package built here takes it, the kit's crates included.
+[profile.release]
+overflow-checks = true

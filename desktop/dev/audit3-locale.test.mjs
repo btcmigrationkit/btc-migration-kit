@@ -100,7 +100,9 @@ test('DERIVED: each system asked for is the one the macOS web view runs under, a
   for (const lang of webkit) {
     assert.equal(seen.webkit[lang].language, lang);
     assert.deepEqual(seen.webkit[lang].amounts, seen.webkit[webkit[0]].amounts, lang);
-    assert.ok(seen.webkit[lang].amounts.includes('50,000 sats'), `${lang}: ${seen.webkit[lang].amounts.join(' | ')}`);
+    // Corrected in 0.1.3 (lot suite-b): an amount's groups of digits apart by a narrow no-break space, never
+    // a comma a reader of French or German could take for a decimal one (fenetre.md, section 5).
+    assert.ok(seen.webkit[lang].amounts.includes('50\u202f000 sats'), `${lang}: ${seen.webkit[lang].amounts.join(' | ')}`);
   }
   t.diagnostic(seen.chrome.out.map((x) => line(`chrome, this machine (${seen.chrome.language})`, x)).join('\n'));
   t.diagnostic(webkit.flatMap((l) => seen.webkit[l].out.map((x) => line(`webkit ${l}`, x))).join('\n') || 'no WKWebView on this machine');

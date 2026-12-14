@@ -67,19 +67,32 @@ const GENESIS_HEADER = '01000000000000000000000000000000000000000000000000000000
 const sha256 = (b) => createHash('sha256').update(b).digest();
 export const sha256d = (b) => sha256(sha256(b));
 const GENESIS = Buffer.from(sha256d(Buffer.from(GENESIS_HEADER, 'hex'))).reverse().toString('hex');
+// Corrected in 0.1.3 (lot suite-b): the chain's tip is a block at the height of the vectors' chain data
+// (300), no longer the first block. The vectors' transactions are locked to that height (their nLockTime,
+// the tip of their facts), and the window now reads the server's tip again before it sends one: a server
+// whose chain is behind a transaction's lock time is not sent it (personal.rs, broadcast). The tip's
+// header stands alone: on regtest the kit checks the work of no header, and of the tip only that the
+// server's chain holds it at its height.
+const TIP_HEIGHT = 300;
+const le32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; };
+const TIP_HEADER = Buffer.concat([le32(0x20000000), Buffer.alloc(64), le32(1_700_000_300), le32(0x207fffff), le32(TIP_HEIGHT)]).toString('hex');
+const TIP = Buffer.from(sha256d(Buffer.from(TIP_HEADER, 'hex'))).reverse().toString('hex');
 
 function emptyChain(method, path) {
   if (method !== 'GET') return [404, 'no'];
-  if (path === '/blocks/tip/hash' || path === '/block-height/0') return [200, GENESIS];
+  if (path === '/block-height/0') return [200, GENESIS];
+  if (path === '/blocks/tip/hash' || path === `/block-height/${TIP_HEIGHT}`) return [200, TIP];
   if (path === `/block/${GENESIS}`) return [200, JSON.stringify({ id: GENESIS, height: 0 })];
+  if (path === `/block/${TIP}`) return [200, JSON.stringify({ id: TIP, height: TIP_HEIGHT })];
   if (path === `/block/${GENESIS}/header`) return [200, GENESIS_HEADER];
+  if (path === `/block/${TIP}/header`) return [200, TIP_HEADER];
   if (/^\/scripthash\/[0-9a-f]{64}\/txs\/(chain|mempool)$/.test(path)) return [200, '[]'];
   if (path === '/fee-estimates') return [200, '{}'];
   return [404, 'no'];
 }
 
 /**
- * An Esplora server on this machine whose regtest chain holds its first block only. `answer(method,
+ * An Esplora server on this machine whose regtest chain holds no transaction, its tip at block 300. `answer(method,
  * path, body)` gives `[status, text]` for what the test wants answered otherwise (null: the empty
  * chain's answer). `seen` lists every request: `{ method, path, body }`.
  */
@@ -149,7 +162,9 @@ export async function toPlan(page, c) {
     await openFile(page, '[data-open="p-labels"]', 'labels.jsonl', c.plan_args.labels);
     await page.waitForSelector('[data-card="p-labels"].loaded');
   }
-  if (c.plan_args.include_small) await page.getByLabel('Move outputs of 10,000 sats or less too').click();
+  // Corrected in 0.1.3 (lot suite-b): the box found by its own name, its label now writing the amount with a
+  // narrow no-break space between the groups of digits (10 000 sats).
+  if (c.plan_args.include_small) await page.click('[data-input="include-small"]');
   await page.click('[data-action="make-personal-plan"]');
   await page.waitForSelector('[data-plan-outputs]');
 }

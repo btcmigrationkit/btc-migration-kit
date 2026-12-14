@@ -288,7 +288,9 @@ test('BREAKING: a fee above the cap says what to change', async () => {
   assert.ok(r.error, 'refused');
   const said = windowSays('plan', args, r.error);
   assert.match(said.seen, /lower the fee rate|raise/i, said.seen);
-  assert.match(said.seen, /177,500 sats of fee, more than your most of 2,000 sats/, said.seen);
+  // Corrected in 0.1.3 (lot suite-b): amounts written with a narrow no-break space between their groups of digits,
+  // which `visible` makes one space with the rest of the white space.
+  assert.match(said.seen, /177\s500 sats of fee, more than your most of 2\s000 sats/, said.seen);
 });
 
 // Finding (GENANT), fixed. The window showed the kit's refusals as they were, and two named an option of

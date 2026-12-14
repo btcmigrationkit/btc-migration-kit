@@ -4,17 +4,21 @@
 //! source does, since the kit holds no TLS code. It is run without a shell, its configuration files
 //! ignored (`-q`), with no redirect, one protocol, a time and size limit, and the addresses the name
 //! resolves to pinned (`--resolve`), after the same check as the facts' reading: a server on another
-//! machine only when the person agreed to it.
+//! machine only when the person agreed to it. Before it is sent, [`ready`] holds the transaction to
+//! the server's tip, read again: never one whose lock time is above it.
 
 use std::io::{Read as _, Write as _};
 use std::net::{IpAddr, ToSocketAddrs as _};
 use std::process::{Command, Stdio};
 
+use bitcoin::absolute::LockTime;
+use bitcoin::Transaction;
+use bmk_core::facts::ChainTip;
 use bmk_sources::esplora::parse_url;
 use bmk_sources::Reach;
 use serde_json::{json, Value};
 
-use crate::personal::{did_not_answer, refused, server_said};
+use crate::personal::{busy, busy_answer, did_not_answer, kit_words, no_answer, refused, server_said};
 
 /// Longest answer read (a txid, or the server's refusal).
 const MAX_ANSWER: u64 = 64 << 10;
@@ -45,6 +49,54 @@ pub fn refusal(message: String, detail: String, words: &str) -> Value {
         v["said"] = json!(said);
     }
     v
+}
+
+/// The block a transaction's lock time keeps it out of every block up to, when the block after `tip`
+/// is one of them: a lock in blocks above `tip`, with an input that does not disable it. A node takes
+/// into its mempool only what its next block may hold (Bitcoin Core's `IsFinalTx`, the rule the kit's
+/// sources hold a listed transaction to: `bmk-sources`, `script_scan.rs`, `check_final`). A lock in
+/// time (500,000,000 and above) is left to the server: the kit never writes one.
+pub fn locked_past(tx: &Transaction, tip: u32) -> Option<u32> {
+    match tx.lock_time {
+        LockTime::Blocks(lock) if tx.is_lock_time_enabled() && lock.to_consensus_u32() > tip => {
+            Some(lock.to_consensus_u32())
+        }
+        _ => None,
+    }
+}
+
+/// Whether `tx` may be sent to the server `server` now, by the server's tip read again at the moment
+/// of sending (`tip`, as the server answered it). Its lock time is the tip of the chain data its plan
+/// was made from (the plan shows it): above the server's tip, the transaction cannot be in the
+/// server's next block, and its node would refuse it in words of its own; it is not sent, and the
+/// window says why, with both blocks. A server that did not answer, or answered that it is busy, is
+/// said so, nothing sent. Any other answer leaves the decision to the server, as before the tip was
+/// read again.
+pub fn ready(tx: &Transaction, tip: Result<ChainTip, String>, server: &str) -> Result<(), Value> {
+    match tip {
+        Ok(tip) => match locked_past(tx, tip.height) {
+            Some(lock) => Err(json!({
+                "kind": "source",
+                "message": format!(
+                    "{server}'s chain is at block {}, and this transaction can be mined from block {} on: its lock \
+                     time is block {lock}, the chain's tip when the chain data of its plan was read. Nothing was \
+                     sent. The server is behind, or a block was undone since: wait a few minutes, then send it again.",
+                    tip.height,
+                    lock + 1
+                ),
+                "detail": format!(
+                    "the server's tip: block {} ({}); the transaction's lock time: block {lock}",
+                    tip.height, tip.hash
+                ),
+            })),
+            None => Ok(()),
+        },
+        Err(e) if no_answer(&e) => Err(did_not_answer(server, AGAIN, e)),
+        Err(e) => match busy_answer(&e) {
+            Some((status, said)) => Err(busy(server, status, &said, kit_words(&e))),
+            None => Ok(()),
+        },
+    }
 }
 
 /// curl's exits that say the server was not reached or stopped answering (as `no_answer` reads

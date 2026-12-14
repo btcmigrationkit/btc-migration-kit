@@ -321,9 +321,11 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   `bmk-custody`, transactions on the signers. Its page calls the kit through commands of its own
   (`rpc`, `choose_log`, `save_text`, `save_bytes`, and for a person's migration `wallet`, `facts`,
   `addresses`, `report_pdf`, `broadcast`), answered in the same process. The wallet is read on this
-  computer by the kit's parsers; what looks like a private key or a recovery phrase is refused
-  before it is read, the field emptied, the text never repeated. The custodian mode connects
-  nowhere. In a person's migration the window connects to one server only, the one the person
+  computer by the kit's parsers; private key material is refused before it is read wherever it is
+  written, comment lines included, and what looks like a recovery phrase outside the comments, which
+  are prose, as the kit's parsers read them; whatever a parser refuses as a secret is refused as one;
+  the field is emptied and the text never repeated. The custodian mode connects nowhere. In a
+  person's migration the window connects to one server only, the one the person
   chose for the facts: a public Esplora (mempool.space by default, blockstream.info as the second
   choice) once the person agreed, on a screen that says so first, that it sees the wallet's
   addresses and can link them; or the person's own Esplora or Electrum server, on this computer
@@ -335,16 +337,22 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   other (`POST /tx` through the system's `curl`, run without a shell, `-q`, one protocol, no
   redirect, bounded, the resolved addresses pinned; or the Electrum server's broadcast method),
   only once the person confirms it in the window, and the txid the server answers must be the
-  transaction's own. One file of the window runs a program, `curl`, and none opens a socket itself
-  (a test checks its sources). Its CSP allows its own files and its commands only, no inline script
-  or style; everything it shows is set as text, never read as HTML. What a server writes in an
-  error or a refusal is never the window's own sentence: the sentence says the status, and the
-  server's words are folded apart under "What the server said", marked as the server's (markup is
-  not shown at all), since a server that lies can write there what it wants a person to do. A fee
-  rate is read from the text typed, a comma as the decimal separator, never from a web view's
-  number field. Its rights are Tauri's core defaults and no plugin's. It writes files only where
-  the person saves, and to the audit log the custodian chose. A person's migration whose transaction
-  it sent is kept in the web view's storage of the app until its check after says complete, so that
+  transaction's own. Just before, the server's tip is read again: a transaction whose lock time (the
+  tip the chain data of its plan were read at, which the plan shows) is above it is not sent, and
+  the window names both blocks. One file of the window runs a program, `curl`, and none opens a
+  socket itself (a test checks its sources). Its CSP allows its own files and its commands only, no
+  inline script or style; everything it shows is set as text, never read as HTML. What a server
+  writes in an error or a refusal is never the window's own sentence: the sentence says the status,
+  and the server's words are folded apart under "What the server said", marked as the server's
+  (markup is not shown at all), since a server that lies can write there what it wants a person to
+  do. A fee rate is read from the text typed, a comma as the decimal separator, never from a web
+  view's number field; amounts are written 50 000 sats, a narrow space between the groups of digits,
+  never a comma or a point that a reader could take for a decimal one. A field of the plan changed
+  after the plan was made is named on the plan and before the signer; once a transaction of the plan
+  is sent, its form stays as it was made, and only Raise the fee makes it again, keeping what was
+  sent. Its rights are Tauri's core defaults and no plugin's. It writes files only where the person
+  saves, and to the audit log the custodian chose. A person's migration whose transaction it sent is
+  kept in the web view's storage of the app until its check after says complete, so that
   closing the window loses neither the check of the arrival nor a raise of the fee: public data only
   (the wallet's public descriptors, the server and the agreement to it, the chain data, the reports,
   the plans, the transactions sent), never a key nor any other answer of the signer; erased then,
@@ -361,7 +369,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   confirmations (see the sources of facts above); reading the chain again from another server, or
   from one's own node, closes that. While a migration is kept, a program of the same user, or
   whoever reads that user's files, can read in the web view's storage which addresses belong to the
-  wallet and what they hold; never a key. The window's builds are not signed yet (see
+  wallet and what they hold; never a key. A recovery phrase written on comment lines is prose by the
+  rule above, as for the kit's parsers: it is not refused, and stays in the field until the person
+  clears it; it is never kept, sent or repeated. The window's builds are not signed yet (see
   [docs/RELEASING.md](docs/RELEASING.md)). It relies on Tauri and the system's web view.
 
 ## The address-check page (`web/`, btcmigrationkit.com)
