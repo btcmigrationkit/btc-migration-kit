@@ -180,6 +180,60 @@ test('PASSING: npm packs exactly the package\'s files', () => {
   assert.equal(wasm.size, MANIFEST.artifacts.find((a) => a.file === 'bmk_wasm_bg.wasm').bytes);
 });
 
+/**
+ * The page at `url` as a headless Chrome holds it once it says it is done or has failed, and a picture
+ * of it at `shot` if asked. Its own state is waited for through the DevTools protocol: `--dump-dom`
+ * under a virtual time budget read the page still loading on a busy machine, as that clock does not
+ * wait for a module compiled off the main thread.
+ */
+async function settledPage(url, shot) {
+  const profile = mkdtempSync(join(tmpdir(), 'bmk-wasm-page-'));
+  // --use-mock-keychain and --password-store=basic: a fresh profile never asks the system keychain.
+  const flags = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain',
+    '--password-store=basic', `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--window-size=1100,520'];
+  const chrome = spawn(process.env.CHROME_BIN, [...flags, 'about:blank'], { stdio: 'ignore' });
+  const closed = new Promise((r) => chrome.on('close', r));
+  const deadline = Date.now() + 120_000;
+  const pause = async (what) => {
+    assert.ok(Date.now() < deadline, `headless Chrome: ${what} not seen in 120 s`);
+    await new Promise((r) => setTimeout(r, 100));
+  };
+  let socket = null;
+  try {
+    let port = 0;
+    while (!port) {
+      await pause('its DevTools port');
+      const portFile = join(profile, 'DevToolsActivePort');
+      if (existsSync(portFile)) port = Number(readFileSync(portFile, 'utf8').split('\n')[0]) || 0;
+    }
+    let target;
+    while (!target) {
+      await pause('its page');
+      target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find((x) => x.type === 'page');
+    }
+    socket = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((ok, ko) => { socket.addEventListener('open', ok); socket.addEventListener('error', ko); });
+    const waiting = new Map();
+    let id = 0;
+    socket.addEventListener('message', (e) => {
+      const m = JSON.parse(e.data);
+      waiting.get(m.id)?.(m);
+      waiting.delete(m.id);
+    });
+    const send = (method, params = {}) => new Promise((ok) => { const n = ++id; waiting.set(n, ok); socket.send(JSON.stringify({ id: n, method, params })); });
+    const value = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+    await send('Page.navigate', { url });
+    while (!['done', 'failed'].includes(await value("document.getElementById('status')?.dataset.state"))) await pause('the page done or failed');
+    if (shot) writeFileSync(shot, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+    return await value('document.documentElement.outerHTML');
+  } finally {
+    socket?.close();
+    chrome.kill('SIGKILL');
+    await closed;
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
 test('PASSING: in a headless Chrome the page example shows the six outputs', { skip: !process.env.CHROME_BIN && 'CHROME_BIN is not set' }, async () => {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.txt': 'text/plain' };
   const server = createServer((req, res) => {
@@ -189,26 +243,14 @@ test('PASSING: in a headless Chrome the page example shows the six outputs', { s
     res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const profile = mkdtempSync(join(tmpdir(), 'bmk-wasm-page-'));
   try {
-    const url = `http://127.0.0.1:${server.address().port}/wasm/examples/browser.html`;
-    // --use-mock-keychain and --password-store=basic: a fresh profile never asks the system keychain.
-    const flags = ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain',
-      '--password-store=basic', `--user-data-dir=${profile}`, '--virtual-time-budget=15000'];
-    const chrome = spawn(process.env.CHROME_BIN, [...flags, '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
-    let dom = '';
-    chrome.stdout.on('data', (d) => { dom += d; });
-    await new Promise((r) => chrome.on('close', r));
+    const dom = await settledPage(`http://127.0.0.1:${server.address().port}/wasm/examples/browser.html`, process.env.PAGE_SHOT);
     assert.match(dom, /<p id="status" data-state="done">bmk-wasm [0-9.]+: 6 outputs classified in this page\.<\/p>/);
     assert.equal([...dom.matchAll(/<tr><td>/g)].length, 6);
     for (const level of ['EXPOSED_AT_REST', 'EXPOSED_ON_SPEND']) assert.ok(dom.includes(`<td>${level}</td>`), level);
-    if (process.env.PAGE_SHOT) {
-      const shot = spawn(process.env.CHROME_BIN, [...flags, `--screenshot=${process.env.PAGE_SHOT}`, '--window-size=1100,520', url], { stdio: 'ignore' });
-      await new Promise((r) => shot.on('close', r));
-    }
   } finally {
+    server.closeAllConnections();
     server.close();
-    rmSync(profile, { recursive: true, force: true });
   }
 });
 
