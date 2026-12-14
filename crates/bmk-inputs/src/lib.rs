@@ -1,7 +1,7 @@
 //! What a scan reads: output descriptors,
 //! extended public keys, address lists, Bitcoin Core `listdescriptors` exports,
 //! accounts exported as a `ur:crypto-account` code (Locker Vault's watch-only
-//! export), and two kinds of off-chain disclosure the user declares (an extended
+//! export) or as NGRAVE's `ur:detailed-account` and `ur:portfolio` codes, and two kinds of off-chain disclosure the user declares (an extended
 //! public key given to a third party, a published BIP 137 signed message).
 //!
 //! Everything here works on text the caller has already read. Nothing here
