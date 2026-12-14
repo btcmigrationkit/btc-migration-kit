@@ -40,6 +40,13 @@ pub(crate) struct PlanArgs {
     /// A server can leave a transaction out: the destination is then fresh only as far as it knows.
     #[arg(long)]
     accept_partial_history: bool,
+    /// Keep where they are the outputs at UNDETERMINED (every output of a script all of whose outputs
+    /// are at that level), each listed among the kept with the reason undetermined: read from a
+    /// server's partial history, an output whose spend no server showed reads so, those of the
+    /// destination's own chain included. The outputs whose key the facts show (EXPOSED_AT_REST) move
+    /// either way, as in the app by default.
+    #[arg(long)]
+    keep_undetermined: bool,
     /// Network: bitcoin, testnet, testnet4, signet or regtest.
     #[arg(long, value_name = "NETWORK")]
     network: String,
@@ -94,20 +101,23 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         None => None,
     };
     let earlier_plans = earlier_texts(&args.earlier_plans)?;
-    let result = bmk_ops::migrate::plan(&PlanRequest {
-        network: &args.network,
-        report: &report,
-        facts: &facts,
-        descriptors: &descriptors,
-        destination: &args.destination,
-        fee_rate,
-        max_fee: args.max_fee,
-        per_cluster: args.per_cluster,
-        include_small: args.include_small,
-        labels: labels.as_deref(),
-        accept_partial_history: args.accept_partial_history,
-        earlier_plans: &earlier_plans,
-    })
+    let result = bmk_ops::migrate::plan_keeping(
+        &PlanRequest {
+            network: &args.network,
+            report: &report,
+            facts: &facts,
+            descriptors: &descriptors,
+            destination: &args.destination,
+            fee_rate,
+            max_fee: args.max_fee,
+            per_cluster: args.per_cluster,
+            include_small: args.include_small,
+            labels: labels.as_deref(),
+            accept_partial_history: args.accept_partial_history,
+            earlier_plans: &earlier_plans,
+        },
+        args.keep_undetermined,
+    )
     .map_err(ops)?;
     let mut text = serde_json::to_string_pretty(&result.value).expect("a plan always serializes");
     text.push('\n');

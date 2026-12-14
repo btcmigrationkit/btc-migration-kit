@@ -101,6 +101,7 @@ Options:
       --report <PATH>             The JSON report `bmk scan` wrote for the wallet (its digest is checked)
       --facts <PATH>              The chain facts that report was computed from (their SHA-256 is checked against the report's); a complete history proves a destination fresh
       --accept-partial-history    Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour scripts) as proof that the destination is fresh: the server's index says its address and the other forms of its key have no transaction, and its index is past the last one its chain used. A server can leave a transaction out: the destination is then fresh only as far as it knows
+      --keep-undetermined         Keep where they are the outputs at UNDETERMINED (every output of a script all of whose outputs are at that level), each listed among the kept with the reason undetermined: read from a server's partial history, an output whose spend no server showed reads so, those of the destination's own chain included. The outputs whose key the facts show (EXPOSED_AT_REST) move either way, as in the app by default
       --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
       --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)
       --descriptor-file <PATH>    A file of the wallet's descriptors, as given to `bmk scan` and read as it reads it (repeatable): one descriptor per line, Bitcoin Core's listdescriptors export, a Coldcard export, or the parts of an account's ur:crypto-account code
@@ -122,6 +123,13 @@ of the destination. A wallet too large for one transaction a node relays (400,00
 several, and the command says so. Each transaction's lock time is the height of the facts' tip, as
 wallets set it. The plan is a JSON file with its own digest; every later step refuses a plan that
 was changed.
+
+Read through a server, every output whose spend no server showed is `UNDETERMINED`, the coins
+already on the destination's own chain included: `bmk plan` moves them with the others, and with
+`--keep-undetermined` keeps them where they are, each listed among the kept with the reason
+`undetermined`, and moves only the outputs whose key the facts show, as the app does by default (the
+local API's `keep_undetermined`). On a complete history, no output is `UNDETERMINED` for that reason,
+and the option changes nothing.
 
 A plan made again once one of its transactions was sent (a fee bump, or the rest of a plan) takes
 the plans made before with `--earlier-plan` (one each). Read from a server's partial history, the
