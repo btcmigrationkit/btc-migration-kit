@@ -123,7 +123,8 @@ step_wasm() {
 }
 step_web() {
     node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs \
-        web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs
+        web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs \
+        web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs
 }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
