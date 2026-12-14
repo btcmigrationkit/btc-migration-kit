@@ -357,9 +357,12 @@ fn next_broadcast(network: &str) -> String {
                 .to_string()
         }
     };
+    // The file ends with a line break, which the server's decoder refuses ("TX decode failed"): the
+    // hex is posted alone, as "$(cat ...)" gives it (found by the matrix on the main network).
     format!(
-        "next: broadcast it through a public server: paste the hex on {server}/tx/push, or POST it to \
-         {server}/api/tx; or, from a node of your own, bitcoin-cli testmempoolaccept, then sendrawtransaction"
+        "next: broadcast it through a public server: paste the hex on {server}/tx/push, or POST the hex \
+         alone, without the file's line break: curl -s --data \"$(cat tx.hex)\" {server}/api/tx; or, \
+         from a node of your own, bitcoin-cli testmempoolaccept, then sendrawtransaction"
     )
 }
 
