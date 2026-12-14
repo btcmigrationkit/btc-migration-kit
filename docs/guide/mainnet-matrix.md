@@ -16,7 +16,7 @@ and `crates/bmk-cli/tests/mainnet_matrix.rs` replays them offline with the kit a
 
 | What | Detail |
 | --- | --- |
-| The money | 32,335 sats, the coins of the proof of 0.1.2, sent from its wallet to the matrix's wallets in [e9a29cc6...e346](https://mempool.space/tx/e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346) (27 outputs, 2,000 sats of fee) |
+| The money | 32,335 sats, the coins of the proof of 0.1.2, sent from its wallet to the matrix's wallets in [e9a29cc6...e346](https://mempool.space/tx/e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346) (27 outputs, 2,000 sats of fee); for the last migration in the window, 17,328 sats more from the same wallet in [4fb40a77...b212](https://mempool.space/tx/4fb40a77d690581c0c6e2128b6adf332ad12ff0934b58f9e2529d6a6151ab212) (200 sats of fee) |
 | The wallets | Bitcoin Core 32.1 descriptor wallets in a container started with no network: one wallet with legacy (`m/44h`), nested SegWit (`m/49h`), SegWit (`m/84h`, two accounts) and Taproot (`m/86h`) addresses; three wallets holding the keys of a 2-of-3 multisig (`wsh(sortedmulti)`, `m/48h/0h/0h/2h`); and a Locker Vault account |
 | Keys made visible | Each address that would be migrated as "Key already visible" spent once first, so that the chain shows its key: [849537c8...eab2](https://mempool.space/tx/849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2) (legacy, nested SegWit, SegWit) and [76be2ab9...8e00](https://mempool.space/tx/76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00) (the multisig). A Taproot output shows its key as soon as it is paid |
 | Amounts | 500 to 3,000 sats an output: each migration ticked "Move outputs of 10,000 sats or less too" (`--include-small`) |
@@ -30,6 +30,7 @@ and `crates/bmk-cli/tests/mainnet_matrix.rs` replays them offline with the kit a
 | A multisig | the 2-of-3 multisig's output whose keys the chain shows (2,750 sats) | a new address of the same multisig | a public Electrum server (Fulcrum 2.1.3), every transaction it relied on proved by its Merkle path | two Bitcoin Core wallets | the custodian's mode: a policy approved by two approvers, the gate, the signed log, the export | [4e9023a7...105b](https://mempool.space/tx/4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b), 158 sats of fee, block 980,079 |
 | Locker Vault | the Taproot output of a Locker Vault account (3,000 sats) | the account's own SegWit receive chain, index 0 | mempool.space | Locker Vault: the PSBT shown to its camera as 14 animated parts, its answer read back the same way | the command line, the wallet given as the account's watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
 | The local API | the three outputs the first migration left on the account's SegWit chain (7,783 sats), in two groups of BIP 329 labels | new addresses of the same account | mempool.space | Bitcoin Core | the local API (`bmk-api`): the report, the plans, the PSBTs, the finalization and the check after; the second transaction sent at 0.1 sat/vB, then replaced by a plan made again at 1.1 | [51400a3c...9c09](https://mempool.space/tx/51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09) (block 980,108); 81dcf7a0...f603, replaced by [7e8c19af...29c3](https://mempool.space/tx/7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3) (block 980,109); 340 sats of fee |
+| The window, last | a Taproot output of 17,328 sats, its key shown by its address | a new SegWit address of the proof's wallet, index 3 of its receive chain | mempool.space | Bitcoin Core | the window, on the code of this release before its last fixes: the first transaction sent at 0.1 sat/vB, then replaced with **Raise the fee** at 1.1, as in the proof of 0.1.2 | fbe4daf2...84cf, replaced by [7f32af0d...eca6](https://mempool.space/tx/7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6) (block 980,116); 110 sats of fee |
 
 Before each transaction was sent, every output was checked to belong to the wallet it was planned
 for (Bitcoin Core's `getaddressinfo`), the fee to stay under the plan's cap, and the kit's checks at
@@ -108,6 +109,16 @@ Each of these is fixed in 0.1.3, with its tests in the five classes:
   whose inputs another transaction had spent. The check after now says that it will not arrive, and
   which transaction spent its inputs.
 
+* **One refusal slowed the whole reading** (the window, last): after a server refused for load, the
+  source spaced every following request by a second until the reading ended. With three refusals,
+  239 requests took eleven minutes, and a check after 24, while the window said "This can take a
+  minute". The spacing now ends after 30 answers without a refusal, and the window says that a
+  reading through a public server can take several minutes.
+* **Texts** (the window, last): the sources wrote "1 unspent outputs"; the line under "Or a file from
+  your wallet" was cut at 1,280 pixels; a typed rate left the chosen speed lit, and "Below the slow
+  estimate" waited for **Make the plan**; and the plan of a raise asked whether the transaction
+  waiting was "a payment you made", though the window had sent it. Each now says what is so.
+
 ## What the matrix does not show
 
 * **Hardware signers.** No Coldcard, Jade, Keystone, Passport, SeedSigner or Krux took part; their
@@ -115,12 +126,13 @@ Each of these is fixed in 0.1.3, with its tests in the five classes:
 * **A node of one's own** as the chain source (Bitcoin Core's RPC, block files): played on testnet4
   and in the tests, not here.
 * **The window** was the kit's development bench, which runs the window's own page and commands in a
-  browser, as for the proof of 0.1.2.
+  browser, as for the proof of 0.1.2; its pictures in the guide and on the download page come from
+  the last migration in the window, those its last fixes changed taken again from the same files.
 * **Large wallets.** The outputs were small and the transactions few; a plan cut into several
   transactions by weight is held by the migration vectors.
 
 ## Fees
 
-6,194 sats in all for the migrations, the transactions that made keys visible and the funding, and
-830 sats for the return: most of it for the 21 Taproot outputs of 500 sats, each of which keeps
+6,844 sats in all for the migrations, the two fundings and the transactions that made keys visible,
+and 830 sats for the return: most of it for the 21 Taproot outputs of 500 sats, each of which keeps
 its own new output, so that its first sat stays the person's.

@@ -303,6 +303,11 @@ classes:
   outputs, as the local API's `keep_undetermined` and the window by default do, and move only those
   whose key the chain shows; without it, the plan is the same as before
   (`crates/bmk-cli/tests/fix3_keep_undetermined.rs`).
+* **A reading slowed for good by one refusal**: after a refusal for load, the Esplora source spaced
+  every following request by a second until the end of the reading (eleven minutes for 239
+  requests); the spacing now ends after 30 answers without a refusal
+  (`crates/bmk-sources/tests/fix3_m6_reading.rs`). The sources' summaries agree in number ("1
+  unspent output").
 
 ### Added
 
