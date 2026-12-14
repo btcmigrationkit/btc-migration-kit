@@ -138,6 +138,6 @@ test('DERIVED: each name is a section of the guide, in its order, each menu writ
     const name = label.startsWith('Coldcard') ? 'Coldcard' : label;
     assert.ok(names.includes(name), `${label} has a line`);
   }
-  for (const [name, way] of WAYS) assert.doesNotMatch(`${name} ${way}`, /—|–/, name);
-  assert.doesNotMatch(WALLET_FILES_HINT, /—|–/);
+  for (const [name, way] of WAYS) assert.doesNotMatch(`${name} ${way}`, /\u2014|\u2013/, name);
+  assert.doesNotMatch(WALLET_FILES_HINT, /\u2014|\u2013/);
 });
