@@ -4,13 +4,15 @@
 //! an animated code beside the account's two descriptors.
 //!
 //! The text is the code's parts, one per line, as a QR reader gives them, in either case (blank lines
-//! and lines that start with `#` aside): one part (`ur:crypto-account/...`), or the pure parts of an
-//! animated code (`ur:crypto-account/1-3/...` to `3-3`), the parts Locker Vault shows in a loop. A
-//! mixed part of a fountain code (a number above the count) adds nothing to the pure parts and is
-//! passed over; a code whose pure parts are not all given is refused, the missing ones named. Each
-//! part's CRC-32 and the message's length and CRC-32 are checked; the message is read as
-//! deterministic CBOR (definite lengths, each number in its shortest form), its depth and its items
-//! bounded, and every allocation is bounded before it is made.
+//! and lines that start with `#` aside): one part (`ur:crypto-account/...`), or parts of an animated
+//! code, in any order: its pure parts (`ur:crypto-account/1-3/...` to `3-3`, the ones Locker Vault
+//! shows in a loop) and the mixed parts of its fountain code (a number above the count, the ones a
+//! Keystone shows once its pure parts went by). The pure parts, all given, are the message; else the
+//! message is rebuilt from whatever parts suffice, pure or mixed, by the fountain decoder of
+//! BCR-2020-005, as the wallets that read these codes do; parts that do not suffice are refused, with
+//! what to give. Each part's CRC-32 and the message's length and CRC-32 are checked; the message is
+//! read as deterministic CBOR (definite lengths, each number in its shortest form), its depth and its
+//! items bounded, and every allocation is bounded before it is made.
 //!
 //! Each output (behind its tag 308, as BCR-2020-015 writes it, or without it, as Locker Vault's
 //! encoder writes it) is one extended public key (`crypto-hdkey`, BCR-2020-007) under `wpkh`, `tr`,
@@ -18,12 +20,14 @@
 //! key's origin names, else the account's, as BCR-2020-015 resolves it) and the path to the account.
 //! It is read as the account's receive and change chains (`/<0;1>/*`), as an extended public key with
 //! its origin is ([`crate::xpub`]): the children path a key may name is the receive chain's (`0/*`),
-//! the one Locker Vault writes, and any other is refused. A multisig cosigner's key (`cosigner`)
+//! the one Locker Vault and a Keystone write (the Keystone with the path's depth, a `uint8` of
+//! BCR-2020-007), and any other is refused. A multisig cosigner's key (`cosigner`)
 //! derives no script, as BCR-2020-015 says: it is passed over, and an account of such keys only is
 //! refused. Any other output (multisig, a key alone, a script) is refused: the wallet's descriptor
 //! says what it is. A private key is refused as a secret, and no error repeats anything of the code.
 
 use bitcoin::bip32::{ChainCode, ChildNumber, Fingerprint, Xpub};
+use bitcoin::hashes::{sha256, Hash};
 use bitcoin::secp256k1::PublicKey;
 use bitcoin::{Network, NetworkKind};
 
@@ -43,6 +47,12 @@ const MAX_PARTS: usize = 1_000;
 
 /// The largest message a code may announce: an account of a few keys takes a few hundred bytes.
 const MAX_MESSAGE: usize = 65_536;
+
+/// What the mixed parts kept while a code is rebuilt may weigh at least: they weigh at most four
+/// times the message they announce, and never less than this (1 MiB: the parts of [`MAX_PARTS`]
+/// lines of small fragments all fit). A part past it is set aside, as a lost one, and the parts
+/// after it make up for it.
+const MIXED_FLOOR: usize = 1 << 20;
 
 /// The most CBOR items, and the deepest nesting, a message is read with.
 const MAX_ITEMS: usize = 4_096;
@@ -120,6 +130,10 @@ fn message(text: &str, label: &str) -> Result<Vec<u8>, InputError> {
     // The shape every part of one animated code shares: count, length, CRC-32, fragment length.
     let mut shape: Option<(usize, usize, u32, usize)> = None;
     let mut fragments: Vec<Option<Vec<u8>>> = Vec::new();
+    // Every part also goes to the fountain decoder, which rebuilds the message when the pure parts
+    // are not all given.
+    let mut fountain: Option<Fountain> = None;
+    let mut mixed = 0usize;
     for (n, line) in lines(text) {
         let at = |m: &str| InputError::new(format!("{label}, line {}", n + 1), m);
         read += 1;
@@ -146,13 +160,15 @@ fn message(text: &str, label: &str) -> Result<Vec<u8>, InputError> {
                     Some(known) if known != this => return Err(at("a part of another code than the parts before it")),
                     Some(_) => {}
                 }
-                // A pure part fills its fragment; a mixed one (a number above the count) adds nothing.
-                if let Some(slot) = part.number.checked_sub(1).and_then(|i| fragments.get_mut(i)) {
-                    match slot {
+                fountain.get_or_insert_with(|| Fountain::new(part.count, part.length, part.checksum)).receive(&part);
+                // A pure part fills its fragment; a mixed one (a number above the count) is the fountain's.
+                match part.number.checked_sub(1).and_then(|i| fragments.get_mut(i)) {
+                    Some(slot) => match slot {
                         None => *slot = Some(part.data),
                         Some(known) if *known == part.data => {}
                         Some(_) => return Err(at("a part given twice with two different contents")),
-                    }
+                    },
+                    None => mixed += 1,
                 }
             }
         }
@@ -165,12 +181,28 @@ fn message(text: &str, label: &str) -> Result<Vec<u8>, InputError> {
     };
     let missing: Vec<String> =
         fragments.iter().enumerate().filter(|(_, f)| f.is_none()).map(|(i, _)| (i + 1).to_string()).take(10).collect();
-    if !missing.is_empty() {
-        return Err(InputError::new(
-            label,
-            format!("part {} of {count} missing: give every part the code shows, one per line", missing.join(", ")),
-        ));
-    }
+    let fragments = match fountain {
+        // The pure parts, all given, are the message, whatever the mixed parts say.
+        _ if missing.is_empty() => fragments,
+        Some(fountain) if fountain.complete() => fountain.fragments,
+        _ if mixed == 0 => {
+            return Err(InputError::new(
+                label,
+                format!("part {} of {count} missing: give every part the code shows, one per line", missing.join(", ")),
+            ))
+        }
+        Some(fountain) => {
+            return Err(InputError::new(
+                label,
+                format!(
+                    "the parts given rebuild {} of the code's {count} fragments, not the whole message: let the \
+                     animated code run and give more of its parts, one per line",
+                    fountain.known
+                ),
+            ))
+        }
+        None => return Err(InputError::new(label, "no part of a ur:crypto-account code")),
+    };
     let mut message: Vec<u8> = fragments.into_iter().flatten().flatten().collect();
     if message.get(length..).is_some_and(|padding| padding.iter().any(|&b| b != 0)) {
         return Err(InputError::new(label, "the parts do not add up to the message they announce"));
@@ -270,6 +302,258 @@ fn fountain_part(bytes: &[u8]) -> Result<Part, &'static str> {
         return Err("a part whose fragment does not split the message it announces");
     }
     Ok(Part { number, count, length, checksum, data: data.clone() })
+}
+
+// ---- The fountain code (BCR-2020-005) ----------------------------------------------------------------
+
+/// The generator a mixed part's fragments are drawn with: Xoshiro256** seeded with the SHA-256 of the
+/// part's number and the message's CRC-32, both big-endian, the digest read as four big-endian words
+/// (BCR-2020-005, as the `ur` crate 0.5.2 writes it in `xoshiro.rs`).
+struct Xoshiro256([u64; 4]);
+
+impl Xoshiro256 {
+    fn new(number: u32, checksum: u32) -> Self {
+        let mut seed = [0u8; 8];
+        seed[..4].copy_from_slice(&number.to_be_bytes());
+        seed[4..].copy_from_slice(&checksum.to_be_bytes());
+        let digest = sha256::Hash::hash(&seed).to_byte_array();
+        let mut state = [0u64; 4];
+        for (word, bytes) in state.iter_mut().zip(digest.chunks_exact(8)) {
+            *word = u64::from_be_bytes(bytes.try_into().expect("8 bytes"));
+        }
+        Xoshiro256(state)
+    }
+
+    fn next(&mut self) -> u64 {
+        let s = &mut self.0;
+        let result = s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
+        let t = s[1] << 17;
+        s[2] ^= s[0];
+        s[3] ^= s[1];
+        s[1] ^= s[2];
+        s[0] ^= s[3];
+        s[2] ^= t;
+        s[3] = s[3].rotate_left(45);
+        result
+    }
+
+    /// A number in [0, 1): the top 53 bits of the next word.
+    fn next_double(&mut self) -> f64 {
+        const SCALE: f64 = 1.0 / ((1_u64 << 53) as f64);
+        ((self.next() >> 11) as f64) * SCALE
+    }
+
+    /// A whole number from `low` to `high`, both included.
+    fn next_int(&mut self, low: usize, high: usize) -> usize {
+        (self.next_double() * ((high - low + 1) as f64)) as usize + low
+    }
+}
+
+/// How many fragments a mixed part combines, from 1 to the count, drawn with the weights 1, 1/2, ...,
+/// 1/count by the alias method (BCR-2020-005; the `ur` crate's `sampler.rs`): one table per code.
+struct Degrees {
+    probs: Vec<f64>,
+    aliases: Vec<usize>,
+}
+
+impl Degrees {
+    fn new(count: usize) -> Self {
+        let mut weights: Vec<f64> = (1..=count).map(|x| 1.0 / x as f64).collect();
+        let summed = weights.iter().sum::<f64>();
+        for w in &mut weights {
+            *w *= count as f64 / summed;
+        }
+        let (mut small, mut large): (Vec<usize>, Vec<usize>) =
+            (1..=count).map(|j| count - j).partition(|&j| weights[j] < 1.0);
+        let mut probs = vec![0.0; count];
+        let mut aliases = vec![0; count];
+        while let (Some(a), Some(g)) = (small.last().copied(), large.last().copied()) {
+            small.pop();
+            large.pop();
+            probs[a] = weights[a];
+            aliases[a] = g;
+            weights[g] += weights[a] - 1.0;
+            if weights[g] < 1.0 {
+                small.push(g);
+            } else {
+                large.push(g);
+            }
+        }
+        while let Some(g) = large.pop() {
+            probs[g] = 1.0;
+        }
+        while let Some(a) = small.pop() {
+            probs[a] = 1.0;
+        }
+        Degrees { probs, aliases }
+    }
+
+    fn next(&self, rng: &mut Xoshiro256) -> usize {
+        let r1 = rng.next_double();
+        let r2 = rng.next_double();
+        let i = (self.probs.len() as f64 * r1) as usize;
+        1 + if r2 < self.probs[i] { i } else { self.aliases[i] }
+    }
+}
+
+/// The fragments (from 0) part `number` of a code of `count` fragments combines: its own for a pure
+/// part (a number up to the count), else as many as its degree, the first ones of the fragments
+/// shuffled by the same generator.
+fn combined(number: u32, count: usize, checksum: u32, degrees: &Degrees) -> Vec<usize> {
+    let number_index = number as usize;
+    if number_index <= count {
+        return vec![number_index - 1];
+    }
+    let mut rng = Xoshiro256::new(number, checksum);
+    let degree = degrees.next(&mut rng);
+    let mut left: Vec<usize> = (0..count).collect();
+    let mut chosen = Vec::with_capacity(degree);
+    while chosen.len() < degree {
+        let index = rng.next_int(0, left.len() - 1);
+        chosen.push(left.remove(index));
+    }
+    chosen
+}
+
+/// A set of fragments, one bit each.
+type Fragments = Vec<u64>;
+
+fn holds(set: &Fragments, i: usize) -> bool {
+    set[i / 64] >> (i % 64) & 1 == 1
+}
+
+fn size(set: &Fragments) -> u32 {
+    set.iter().map(|w| w.count_ones()).sum()
+}
+
+/// Whether `a` is a part of `b` and not the whole of it.
+fn strictly_within(a: &Fragments, b: &Fragments) -> bool {
+    a != b && a.iter().zip(b).all(|(x, y)| x & !y == 0)
+}
+
+fn without(set: &mut Fragments, other: &Fragments) {
+    for (x, y) in set.iter_mut().zip(other) {
+        *x &= !y;
+    }
+}
+
+fn xor_into(data: &mut [u8], other: &[u8]) {
+    for (d, o) in data.iter_mut().zip(other) {
+        *d ^= o;
+    }
+}
+
+/// What a mixed part kept weighs: its data, its set and its entry.
+fn weight(set: &Fragments, data: &[u8]) -> usize {
+    data.len() + 8 * set.len() + 64
+}
+
+/// The fountain decoder of BCR-2020-005, as the readers of UR codes run it: a pure part gives its
+/// fragment; a mixed part is reduced by the fragments known and by the mixed parts kept that it
+/// holds, and reduces in turn the mixed parts kept that hold it, until fragments come out. What it
+/// keeps of the mixed parts weighs at most four times the message they announce ([`MIXED_FLOOR`] at
+/// least); a part past it is set aside as a lost one. Every part has passed [`fountain_part`] first:
+/// a count, a message and a fragment within the bounds.
+struct Fountain {
+    count: usize,
+    length: usize,
+    checksum: u32,
+    degrees: Option<Degrees>,
+    fragments: Vec<Option<Vec<u8>>>,
+    known: usize,
+    mixed: Vec<(Fragments, Vec<u8>)>,
+    held: usize,
+}
+
+impl Fountain {
+    fn new(count: usize, length: usize, checksum: u32) -> Self {
+        Fountain {
+            count,
+            length,
+            checksum,
+            degrees: None,
+            fragments: vec![None; count],
+            known: 0,
+            mixed: Vec::new(),
+            held: 0,
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.known == self.count
+    }
+
+    fn receive(&mut self, part: &Part) {
+        let Ok(number) = u32::try_from(part.number) else { return };
+        if self.complete() {
+            return;
+        }
+        let count = self.count;
+        let degrees = self.degrees.get_or_insert_with(|| Degrees::new(count));
+        let mut set: Fragments = vec![0; count.div_ceil(64)];
+        for i in combined(number, count, self.checksum, degrees) {
+            set[i / 64] |= 1 << (i % 64);
+        }
+        self.add(set, part.data.clone());
+    }
+
+    fn add(&mut self, set: Fragments, data: Vec<u8>) {
+        let room = (4 * self.length).max(MIXED_FLOOR);
+        let mut queue = vec![(set, data)];
+        while let Some((mut set, mut data)) = queue.pop() {
+            if self.complete() {
+                return;
+            }
+            for (i, fragment) in self.fragments.iter().enumerate() {
+                if let Some(fragment) = fragment.as_ref().filter(|_| holds(&set, i)) {
+                    xor_into(&mut data, fragment);
+                    set[i / 64] &= !(1 << (i % 64));
+                }
+            }
+            for (kept, kept_data) in &self.mixed {
+                if strictly_within(kept, &set) {
+                    xor_into(&mut data, kept_data);
+                    without(&mut set, kept);
+                }
+            }
+            match size(&set) {
+                0 => {}
+                1 => {
+                    let i = (0..self.count).find(|&i| holds(&set, i)).expect("one fragment");
+                    self.fragments[i] = Some(data);
+                    self.known += 1;
+                    // The mixed parts kept that hold it go back through the queue, to be reduced.
+                    for (kept, kept_data) in std::mem::take(&mut self.mixed) {
+                        if holds(&kept, i) {
+                            self.held -= weight(&kept, &kept_data);
+                            queue.push((kept, kept_data));
+                        } else {
+                            self.mixed.push((kept, kept_data));
+                        }
+                    }
+                }
+                _ if self.mixed.iter().any(|(kept, _)| *kept == set) => {}
+                _ => {
+                    // The mixed parts kept that hold this one are reduced by it.
+                    for (mut kept, mut kept_data) in std::mem::take(&mut self.mixed) {
+                        if strictly_within(&set, &kept) {
+                            self.held -= weight(&kept, &kept_data);
+                            without(&mut kept, &set);
+                            xor_into(&mut kept_data, &data);
+                            queue.push((kept, kept_data));
+                        } else {
+                            self.mixed.push((kept, kept_data));
+                        }
+                    }
+                    let w = weight(&set, &data);
+                    if self.held + w <= room {
+                        self.held += w;
+                        self.mixed.push((set, data));
+                    }
+                }
+            }
+        }
+    }
 }
 
 // ---- CBOR (RFC 8949), as these codes write it ------------------------------------------------------
@@ -618,11 +902,15 @@ fn keypath(item: &Cbor) -> Option<(Option<u32>, Vec<ChildNumber>)> {
 }
 
 /// Whether a key's children (crypto-keypath) are the receive chain of an account, `0/*`: the step 0,
-/// then a wildcard, both unhardened.
+/// then a wildcard, both unhardened, with or without the path's depth (BCR-2020-007: a `uint8`; a
+/// Keystone writes 0).
 fn receive_chain(item: &Cbor) -> bool {
     let Cbor::Tag(TAG_KEYPATH, inner) = item else { return false };
     let Some(fields) = members(inner) else { return false };
-    if fields.len() != 1 {
+    if fields.iter().any(|(key, _)| *key != 1 && *key != 3) {
+        return false;
+    }
+    if member(&fields, 3).is_some_and(|depth| !matches!(depth, Cbor::Uint(0..=255))) {
         return false;
     }
     let Some(Cbor::Array(components)) = member(&fields, 1) else { return false };
