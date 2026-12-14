@@ -88,7 +88,7 @@ chain, without changing the level.
 ## Data at rest
 
 The report contains addresses, amounts and key fingerprints; so do the plan, the PSBTs, the audit
-log and the exports. They are the user's files: the tool does not encrypt them and keeps no copy. Labels in the report are generic (`descriptor 1`, `address list
+log and the exports. They are the user's files: the tool does not encrypt them and keeps no copy, but for one: the window keeps a person's migration whose transaction it sent, until its check after says complete (see the window below). Labels in the report are generic (`descriptor 1`, `address list
 1`); file paths are not recorded, so that a report can be shared without them.
 
 ## Sources of facts (`bmk-facts`)
@@ -273,7 +273,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 
 * **Assets.** The files the person or the custodian opens and saves, the audit log the custodian
   chose, the wallet's public descriptors, and, in a person's migration, which addresses belong to
-  the wallet (what the server chosen learns).
+  the wallet (what the server chosen learns, and what the migration kept until it is complete
+  holds).
 * **Adversaries and failures.** The content of an opened file, read as code; the page reaching the
   network or another program; a secret pasted by mistake; the server chosen for the facts, which
   sees the addresses, can leave out or invent history, and can refuse or misreport a broadcast.
@@ -296,9 +297,18 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   only once the person confirms it in the window, and the txid the server answers must be the
   transaction's own. One file of the window runs a program, `curl`, and none opens a socket itself
   (a test checks its sources). Its CSP allows its own files and its commands only, no inline script
-  or style; everything it shows is set as text, never read as HTML. Its rights are Tauri's core
-  defaults and no plugin's. It writes only where the person saves, and to the audit log the
-  custodian chose.
+  or style; everything it shows is set as text, never read as HTML. What a server writes in an
+  error or a refusal is never the window's own sentence: the sentence says the status, and the
+  server's words are folded apart under "What the server said", marked as the server's (markup is
+  not shown at all), since a server that lies can write there what it wants a person to do. A fee
+  rate is read from the text typed, a comma as the decimal separator, never from a web view's
+  number field. Its rights are Tauri's core defaults and no plugin's. It writes files only where
+  the person saves, and to the audit log the custodian chose. A person's migration whose transaction
+  it sent is kept in the web view's storage of the app until its check after says complete, so that
+  closing the window loses neither the check of the arrival nor a raise of the fee: public data only
+  (the wallet's public descriptors, the server and the agreement to it, the chain data, the reports,
+  the plans, the transactions sent), never a key nor any other answer of the signer; erased then,
+  when another wallet or other chain data are read, or by "Forget it".
 * **What it does not.** It shows what the kit answers, so what it shows is only as good as the files
   opened and the server read; the policy's approvers must still be known by other means
   ([docs/CUSTODY.md](docs/CUSTODY.md)), and the log's head published elsewhere. It does not hide
@@ -306,7 +316,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 * **Residual risks.** A public server sees the wallet's addresses, the transaction broadcast and the
   address that asks, and can link them; a server can leave a transaction out, so a destination
   proven fresh by its index is fresh as far as it knows (see the migration above). A server that
-  claims a broadcast it did not make is caught at the check after (the chain read again). The
+  claims a broadcast it did not make is caught at the check after (the chain read again). While a
+  migration is kept, a program of the same user, or whoever reads that user's files, can read in the
+  web view's storage which addresses belong to the wallet and what they hold; never a key. The
   window's builds are not signed yet (see [docs/RELEASING.md](docs/RELEASING.md)). It relies on
   Tauri and the system's web view.
 

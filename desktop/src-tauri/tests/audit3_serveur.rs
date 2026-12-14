@@ -581,18 +581,9 @@ fn inverse_a_broadcast_is_never_redirected_and_an_answer_that_is_not_the_txid_is
     assert_eq!(sent["txid"], done["txid"]);
 }
 
-// RED: the window tells the person that sending the same transaction twice does no harm, and to try
-// again when the server did not answer. When the first sending did arrive and a block took the
-// transaction meanwhile, the second gets Bitcoin Core's "Transaction outputs already in utxo set"
-// (bitcoin/bitcoin v32.1, src/node/transaction.cpp:57-60 and src/common/messages.cpp:125-126), which
-// an Esplora server passes on as HTTP 400 "sendrawtransaction RPC error -27: ..." (Blockstream/electrs,
-// new-index, src/errors.rs:16-18, src/rest.rs:2201-2206). The window shows it as a refusal, in the
-// server's words: a person reads that the migration failed when it is done.
-// Severity: LOW (the check after says the truth; the wording misleads for a moment).
-// Smallest correction: in `broadcast::esplora`, an answer that carries "already in utxo set",
-// "already in block chain" or "txn-already-known" is not a refusal: say that the network already
-// has the transaction and lead to the check after.
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: an answer that says a block already holds the transaction (Bitcoin Core's "already in
+// utxo set", "already in block chain", "txn-already-known") is no refusal: the window says the network
+// has it and leads to the check after (broadcast.rs, in_chain; personal.rs, broadcast).
 #[test]
 fn neutral_sending_again_a_transaction_a_block_already_took_is_not_shown_as_a_refusal() {
     let (_app, w) = window();
@@ -616,13 +607,9 @@ fn neutral_sending_again_a_transaction_a_block_already_took_is_not_shown_as_a_re
 
 // ---- A real refusal for load -----------------------------------------------------------------------
 
-// RED: mempool.space's 429 is an HTML page, and the window pours its first 80 characters, tags and
-// all, into the sentence it shows the person. The error below is the kit's own, as `bmk-facts
+// Fixed in 0.1.3: a busy server's sentence says its status alone; its words are kept apart, and markup is
+// not kept at all (personal.rs, busy and server_said). The error below is the kit's own, as `bmk-facts
 // esplora` printed it on 2026-12-14 when mempool.space refused this audit's reading for load.
-// Severity: LOW (the sentence still says the server is busy and what to do).
-// Smallest correction: in `personal::busy_answer`, keep what the server said only when it holds no
-// markup (no '<'); else say the status alone.
-// Vectors: unchanged. API: unchanged.
 #[test]
 fn derived_the_real_429_page_of_mempool_space_is_not_poured_into_the_window_s_sentence() {
     let e = "GET /scripthash/f91251a2b6cc09e32644202580a651632d7287210946f615111590e162ed7deb/txs/chain: HTTP 429: \
@@ -692,17 +679,9 @@ fn neutral_a_destination_whose_history_the_server_leaves_out_is_taken_and_the_pl
 
 // ---- The server's own words in the window ----------------------------------------------------------
 
-// RED: what a server writes in an error answer is shown in the window's own alert, in the sentence
-// under "Not read", up to 200 characters, links and instructions as they came. A server that lies
-// writes there what it wants the person to do: here, to type the recovery phrase on a site. The
-// window refuses a secret pasted into it; nothing marks these words as a stranger's.
-// Severity: MEDIUM (it takes a hostile or taken-over server, the adversary of this reading; the
-// people the window is made for are the ones such a sentence is written for).
-// Smallest correction: in `personal::source_refused` (and the refusals of `fees` and `broadcast`),
-// say the status alone in `message` ("the server answered an error (HTTP 500)") and put the
-// server's words in `detail`, which the page folds under Details, as it already does for a busy or
-// silent server; the page labels them "what the server said".
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: a server's refusal says the status in the window's own sentence and keeps the server's
+// words apart (`said`), which the page folds under "What the server said", marked as the server's
+// (personal.rs, server_refused, for the facts, the fee estimates and the broadcast; app.js, folded).
 #[test]
 fn breaking_a_server_s_error_text_is_not_shown_as_the_window_s_own_sentence() {
     let (_app, w) = window();

@@ -161,20 +161,17 @@ fn breaking_a_server_s_refusal_comes_back_bounded_and_without_control_characters
     let refused = bmk_desktop::broadcast::esplora(&url, Reach::LocalOnly, &hex).expect_err("refused");
     let message = refused["message"].as_str().expect("message");
     assert_eq!(refused["kind"], "source");
-    assert!(message.starts_with("the server refused the transaction (HTTP 400): bad-txns[31m"), "{message}");
-    assert!(message.chars().all(|c| !c.is_control()), "{message:?}");
-    assert!(message.chars().count() <= 360, "{} characters", message.chars().count());
+    // Corrected in 0.1.3: the server's words are kept apart from the window's sentence (`said`, folded by
+    // the page under "What the server said": serveur.md n° 6); bounded and clean there, as they were here.
+    assert_eq!(message, "the server refused the transaction (HTTP 400)");
+    let said = refused["said"].as_str().expect("the server's words, apart");
+    assert!(said.starts_with("bad-txns[31m"), "{said}");
+    assert!(said.chars().all(|c| !c.is_control()), "{said:?}");
+    assert!(said.chars().count() <= 300, "{} characters", said.chars().count());
 }
 
-// RED: the broadcast takes HTTP 200 only. A server (or the proxy in front of it) that takes the
-// transaction and answers its txid with another 2xx status is said to have refused it: "the server
-// refused the transaction (HTTP 203): <txid>", while the transaction is on the network. The reading
-// of the fee estimates met exactly this on mempool.space (203 on GET /fee-estimates, fixed after
-// 0.1.2: crates/bmk-sources/src/esplora.rs, fee_estimates); no real server was seen to answer a
-// broadcast so (NOT VERIFIED: the main network is read-only here). Severity: LOW.
-// Smallest fix: in broadcast.rs, take any 2xx whose body is the transaction's txid (the caller
-// already checks the txid against the transaction's own). Changes neither the published vectors nor
-// the API of bmk-core, bmk-inputs or bmk-scan.
+// Fixed in 0.1.3: the broadcast takes any 2xx whose body is the txid, which the caller compares with the
+// transaction's own (broadcast.rs, esplora).
 #[test]
 fn breaking_a_transaction_a_server_took_with_another_2xx_than_200_is_not_said_refused() {
     let (hex, txid) = transaction();

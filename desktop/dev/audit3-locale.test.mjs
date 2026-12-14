@@ -107,24 +107,16 @@ test('DERIVED: each system asked for is the one the macOS web view runs under, a
   t.diagnostic(webkit.flatMap((l) => seen.webkit[l].custody.map((x) => line(`webkit ${l}, custodian`, x))).join('\n'));
 });
 
-// RED: on the macOS application under an English system (the language, whatever the region: a French
-// or German person who keeps macOS in English is the case), the web view drops the comma of a rate
-// typed "1,5" and the field holds "15": the window's check takes it (a whole number) and the plan is
-// made at 15 sat/vB, ten times the rate meant ("0,15" gives 15, a hundred times; "0,1" gives "01",
-// read 1). Nothing says the comma was dropped; only the most fee for one transaction bounds the loss.
-// Severity: HIGH (a rate read wrong that makes the person overpay).
-// Smallest fix that holds: the fee rate fields (personal.js feeChoice, app.js the custodian's plan
-// form) as <input type="text" inputmode="decimal"> so that the page reads the text as typed, a single
-// comma read as the decimal separator (or refused by name), and makePlan's check refusing a whole
-// number written with a leading zero. Changes neither the published vectors nor the crates' API.
+// Fixed in 0.1.3: the fee rate is a text field the page reads as typed, a comma read as the decimal
+// separator and a whole number with a leading zero refused by name (personal.js rateInput, readRate,
+// makePlan).
 test('BREAKING: on the macOS web view, a rate typed with a decimal comma is never planned at another rate', (t) => {
   if (!webkit.length) return t.skip('no WKWebView on this machine (macOS and swiftc needed)');
   assert.deepEqual(webkit.flatMap((l) => misread(`webkit ${l}`, seen.webkit[l].out)), []);
 });
 
-// RED: the custodian's plan form has the same field and no check of its own: under an English system
-// the macOS web view gives "15" for "1,5" and the plan is made at 15 sat/vB. Severity: MEDIUM (the
-// policy's fee limits bound it). Same fix as above; no change of the vectors nor of the crates' API.
+// Fixed in 0.1.3: the custodian's plan form has the same text field, read by the same readRate before
+// the kit is asked (app.js makePlanForm).
 test('BREAKING: on the macOS web view, the custodian\'s plan form never plans a rate typed with a comma at another rate', (t) => {
   if (!webkit.length) return t.skip('no WKWebView on this machine (macOS and swiftc needed)');
   assert.deepEqual(webkit.flatMap((l) => misread(`webkit ${l}, custodian`, seen.webkit[l].custody)), []);

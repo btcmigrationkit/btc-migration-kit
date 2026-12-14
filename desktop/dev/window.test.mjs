@@ -304,8 +304,12 @@ test('NEUTRAL: what a server answered and the kit refuses keeps the server\'s wo
   try {
     const r = await native(server.origin, 'facts', { network: 'regtest', descriptors: [vector.descriptors[0]], source: { kind: 'esplora', address: `http://127.0.0.1:${http500.address().port}/api` }, allow_remote: false });
     assert.equal(r.error.kind, 'source', JSON.stringify(r));
-    assert.match(r.error.message, /HTTP 500: the index is rebuilding/);
-    assert.equal(r.error.detail, undefined);
+    // Corrected in 0.1.3: the server's words are kept, apart from the window's sentence (said, which the
+    // page folds under "What the server said": serveur.md n° 6 of the third audit); the status in it.
+    assert.match(r.error.message, /answered with an error \(HTTP 500\)/);
+    assert.doesNotMatch(r.error.message, /the index is rebuilding/);
+    assert.equal(r.error.said, 'the index is rebuilding');
+    assert.match(r.error.detail, /^GET \/\S+: HTTP 500$/);
   } finally {
     http500.close();
   }

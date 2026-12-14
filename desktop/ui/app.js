@@ -7,7 +7,10 @@
 // which passes them to a bmk-api and to the window's own commands. The window holds no key.
 
 import { ICONS } from './icons.js';
-import { PERSONAL_PAGES, PERSONAL_STEPS, keptReason, p as personal, personalDone, personalFrame, personalPills } from './personal.js';
+import {
+  PERSONAL_PAGES, PERSONAL_STEPS, keepMigration, keptReason, p as personal, personalDone, personalFrame, personalPills, rateInput, readRate, resumeBanner,
+  resumeKept,
+} from './personal.js';
 import { afterCheck, custodyDetail, levelName, plainRefusal } from './plain.js';
 import qrcode from './vendor/qrcode-generator-2.0.4.mjs';
 
@@ -180,11 +183,13 @@ export const readAnswerFile = async (f) => answerText(new Uint8Array(await f.arr
 
 /** Opens a file chosen by the user and keeps its text under `key` (`read` makes it the text). */
 export function openFile(key, accept, then, read = (f) => f.text()) {
+  // Not while a call runs (run()): the file would be kept and never read.
+  if (state.busy) return;
   const input = h('input', { type: 'file', accept, hidden: true, 'data-file': key });
   input.addEventListener('change', async () => {
     const f = input.files?.[0];
     input.remove();
-    if (!f) return;
+    if (!f || state.busy) return;
     state.files[key] = { name: f.name, text: await read(f) };
     state.error = null;
     if (then) state.justOpened = key; // read at once: a refusal is this file's
@@ -204,8 +209,12 @@ export function fileCard(key, title, hint, accept, then) {
     h('button', { class: 'btn', onclick: () => openFile(key, accept, then), 'data-open': key }, icon('folder', 16), f ? 'Change' : 'Open'));
 }
 
-// Runs a call of the kit; a refusal is shown, and the file just opened, if it caused it, marked.
+// Runs a call of the kit; a refusal is shown, and the file just opened, if it caused it, marked. One
+// call at a time: a click that comes while one runs (the second of a double click on "Yes, send it",
+// a file opened while a server answers) is not run, so that nothing is sent twice and no answer is
+// mixed with another's.
 export async function run(fn) {
+  if (state.busy) return;
   const opened = state.justOpened;
   state.justOpened = null;
   state.busy = true;
@@ -287,6 +296,7 @@ function startPage() {
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-mode': mode, onclick: () => { state.mode = mode; state.error = null; render(); } }, action, icon('arrow-right', 16))));
   return [
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Move your bitcoin away from addresses whose key is visible'), h('p', { class: 'lede' }, 'The window holds no key: your signer signs, and the window checks what it signed against the plan.'))),
+    resumeBanner(() => { state.mode = 'personal'; state.error = null; render(); }),
     h('div', { class: 'grid two' },
       choice('personal', 'key-round', 'Migrate a wallet', 'For a person: your wallet\'s public descriptors, a public server to read the chain, your own signer.',
         ['Reads the chain through mempool.space, with nothing to install', 'Says which coins have their key visible, following BIP 362, a Bitcoin proposal', 'Plans the move to a new address of your wallet, signs on your signer, sends'],
@@ -342,7 +352,7 @@ export function errorBanner(other) {
       h('div', { class: 'grow' },
         h('b', {}, state.error.kind === 'busy' ? 'The server is busy' : 'No answer from the server'),
         h('p', {}, state.error.message),
-        state.error.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, state.error.detail)) : null,
+        folded(state.error, true),
         h('div', { class: 'actions' },
           state.retry ? h('button', { class: 'btn', 'data-action': 'retry', onclick: () => run(state.retry) }, icon('refresh-cw', 16), 'Try again') : null,
           other ? h('button', { class: 'btn', 'data-action': 'other-server', onclick: () => { state.error = null; other(); render(); } }, icon('link', 16), 'Choose another server') : null)));
@@ -357,7 +367,22 @@ export function errorBanner(other) {
     h('div', { class: 'grow' },
       h('b', {}, title),
       h('p', {}, e.message),
-      e.plain && e.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, e.detail)) : null));
+      folded(e, e.plain)));
+}
+
+/**
+ * What a refusal keeps folded. A server's own words (`said`, given by the window's commands apart
+ * from their message) under "What the server said", marked as its words and not the kit's: a
+ * server can write there what it wants a person to do. Else the details of the kit's words, when
+ * `details` asks for them.
+ */
+function folded(e, details) {
+  if (e.said) {
+    return h('details', { class: 'fold', 'data-said': '' }, h('summary', {}, 'What the server said'),
+      h('p', { class: 'dim small' }, 'Its own words, as it sent them, not the kit\'s. The kit never asks for a recovery phrase or a key.'),
+      h('p', { class: 'mono' }, e.said));
+  }
+  return details && e.detail ? h('details', { class: 'fold' }, h('summary', {}, 'Details'), h('p', { class: 'mono' }, e.detail)) : null;
 }
 
 // The broadcast page of a public server, by network: the normal path, as for the facts. Regtest has
@@ -533,7 +558,7 @@ function makePlanForm() {
       h('label', { class: 'field' }, h('span', {}, 'Wallet descriptors, one per line'), h('textarea', { oninput: (e) => { f.descriptors = e.target.value; }, 'data-input': 'descriptors' }, f.descriptors)),
       h('label', { class: 'field mt-10' }, h('span', {}, 'Destination: a ranged hash-committed descriptor the same scan derived'), input('destination')),
       h('div', { class: 'grid two mt-10' },
-        h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), input('fee_rate', { type: 'number', min: '0.1', step: 'any' })),
+        h('label', { class: 'field' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee_rate', oninput: (e) => { f.fee_rate = e.target.value; } })),
         h('label', { class: 'field' }, h('span', {}, 'Most fee per transaction (sats)'), input('max_fee', { type: 'number', min: '1' }))),
       h('div', { class: 'row mt-10' },
         h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; } }), 'One transaction per BIP 329 label'),
@@ -541,13 +566,15 @@ function makePlanForm() {
       h('div', { class: 'actions' }, h('button', {
         class: 'btn primary', 'data-action': 'make-plan', disabled: !state.files.report || !state.files.facts,
         onclick: () => run(async () => {
+          // The rate as typed, read as the person's own plan reads it: never the web view's number.
+          const rate = readRate(f.fee_rate);
           const r = await rpc('plan', {
             network: state.policy?.network ?? JSON.parse(state.files.facts.text).network,
             report: state.files.report.text,
             facts: state.files.facts.text,
             descriptors: f.descriptors.split('\n').map((s) => s.trim()).filter(Boolean),
             destination: f.destination.trim(),
-            fee_rate: Number(f.fee_rate),
+            fee_rate: rate,
             max_fee: Number(f.max_fee),
             per_cluster: f.per_cluster,
             include_small: f.include_small,
@@ -762,6 +789,8 @@ function logPage() {
 const PAGES = { policy: policyPage, plan: planPage, sign: signPage, finalize: finalizePage, after: afterPage, export: exportPage, log: logPage };
 
 export function render() {
+  // A migration that sent a transaction is kept until it is complete (personal.js, keepMigration).
+  keepMigration();
   const app = document.getElementById('app');
   const scroll = app.querySelector('main')?.scrollTop ?? 0;
   if (!state.mode) {
@@ -801,6 +830,8 @@ export function nextFrame() {
 if (globalThis.document) {
   setInterval(nextFrame, 400);
   globalThis.kitWindow = { state, personal, render, rpc, nextFrame };
+  // A migration this window kept, its transaction sent and its check not yet complete: taken back.
+  resumeKept();
   render();
   rpc('getinfo').then((info) => {
     state.info = info;
