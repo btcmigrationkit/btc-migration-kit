@@ -78,6 +78,64 @@ pub fn http(handler: impl Fn(&str, usize) -> Answer + Send + 'static) -> Http {
     Http { url, log }
 }
 
+/// A server on this machine whose answers may carry header lines, and when each request came.
+pub struct Timed {
+    pub url: String,
+    pub log: Arc<Mutex<Vec<(String, std::time::Instant)>>>,
+}
+
+impl Timed {
+    pub fn paths(&self) -> Vec<String> {
+        self.log.lock().expect("log").iter().map(|(p, _)| p.clone()).collect()
+    }
+
+    /// The time between each request and the one before it.
+    pub fn gaps(&self) -> Vec<Duration> {
+        let log = self.log.lock().expect("log");
+        log.windows(2).map(|w| w[1].1.duration_since(w[0].1)).collect()
+    }
+}
+
+/// An HTTP server answering `handler(path, n)` with a status, header lines (`Name: value`) and a body;
+/// `n` the number of the request, from 1.
+pub fn timed(handler: impl Fn(&str, usize) -> (u16, Vec<String>, Vec<u8>) + Send + 'static) -> Timed {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = log.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() || line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let path = first.split_whitespace().nth(1).unwrap_or("").to_string();
+            let n = {
+                let mut l = seen.lock().expect("log");
+                l.push((path.clone(), std::time::Instant::now()));
+                l.len()
+            };
+            let (status, headers, body) = handler(&path, n);
+            let mut out = format!("HTTP/1.1 {status} X\r\nConnection: close\r\n").into_bytes();
+            for h in headers {
+                out.extend_from_slice(format!("{h}\r\n").as_bytes());
+            }
+            out.extend_from_slice(format!("Content-Length: {}\r\n\r\n", body.len()).as_bytes());
+            out.extend_from_slice(&body);
+            let _ = stream.write_all(&out);
+        }
+    });
+    Timed { url, log }
+}
+
 pub fn client(url: &str) -> Esplora {
     let mut es = Esplora::new(url, Reach::LocalOnly, None).expect("client");
     es.retry_delay = Duration::from_millis(5);

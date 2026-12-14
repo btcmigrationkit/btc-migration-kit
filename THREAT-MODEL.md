@@ -161,7 +161,11 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   authorities. The kit trusts that `curl`: a replaced `curl` on the user's machine sees what it
   carries, as any program of that machine could.
 * **Load.** A server that answers HTTP 429 or 503 is asked again four times, waiting 1, 2, 4 and 8
-  seconds; then the reading fails and nothing is written.
+  seconds, or the wait its `Retry-After` asks when that is a minute or less; then the reading fails
+  and nothing is written. A `Retry-After` of more than a minute ends the reading at once, its error
+  saying the wait in minutes. After such a refusal the reading spaces its next requests to that
+  server by a second at least. An Esplora server that names a tip and then does not find it (its
+  machines at different heights) is asked again the same way.
 * **Bounds.** A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a
   script with more than 100,000 transactions in its history fails an Esplora reading (full mode
   reads it).

@@ -182,8 +182,9 @@ pub fn server_refused(name: &str, then: &str, e: String) -> Value {
 }
 
 /// The HTTP status of a server's answer that says it is busy or behind a gateway that is (429, 502,
-/// 503, 504: the load of a public server for a large wallet), with what the server said; none for any
-/// other answer, which keeps its words as a refusal.
+/// 503, 504: the load of a public server for a large wallet), with what the server said: at most
+/// [`MAX_SAID`] characters, cut at a space and followed by "…" when it said more (blockstream.info
+/// gives its hourly limit past the 80th). None for any other answer, which keeps its words as a refusal.
 pub fn busy_answer(e: &str) -> Option<(u16, String)> {
     let at = e.find("HTTP ")?;
     let rest = &e[at + 5..];
@@ -191,26 +192,65 @@ pub fn busy_answer(e: &str) -> Option<(u16, String)> {
     if !matches!(status, 429 | 502 | 503 | 504) {
         return None;
     }
-    let said: String = rest[3..].trim_start_matches(':').trim().chars().filter(|c| !c.is_control()).take(80).collect();
-    Some((status, said))
+    let said: String = rest[3..].trim_start_matches(':').trim().chars().filter(|c| !c.is_control()).collect();
+    Some((status, cut_at_space(&said, MAX_SAID)))
 }
 
-/// A server that answered it is busy, as the page shows it: the status, what it means, and to try
-/// again or choose another server. What the server said is kept apart (`said`, see [`server_said`]),
-/// never in the sentence; the source's own words in `detail`.
+/// `words` when they hold `max` characters or fewer; else their start cut at the last space that
+/// leaves room for "…", then "…": `max` characters at most.
+pub fn cut_at_space(words: &str, max: usize) -> String {
+    if words.chars().count() <= max {
+        return words.to_string();
+    }
+    let head: String = words.chars().take(max.saturating_sub(1)).collect();
+    let kept = head.rfind(' ').map_or(head.as_str(), |i| &head[..i]).trim_end();
+    format!("{kept}…")
+}
+
+/// The wait, in minutes, a source's error says the server asked for when it stopped asking ("the
+/// server asks to wait 58 minutes", `bmk_sources::esplora`, a `Retry-After` of more than a minute).
+pub fn asked_wait(e: &str) -> Option<u64> {
+    let (number, after) = e.split("the server asks to wait ").nth(1)?.split_once(' ')?;
+    after.starts_with("minute").then_some(number.parse::<u64>().ok()?)
+}
+
+/// A server that answered it is busy, as the page shows it: the status, what it means, the wait the
+/// server asked for when the source reported one, and to try again later or choose another server.
+/// What the server said is kept apart (`said`, see [`server_said`]), never in the sentence; the
+/// source's own words in `detail`.
 pub fn busy(server: &str, status: u16, said: &str, detail: impl Into<String>) -> Value {
+    let detail = detail.into();
+    let wait = match asked_wait(&detail) {
+        Some(1) => " It asks to wait 1 minute.".to_string(),
+        Some(n) => format!(" It asks to wait {n} minutes."),
+        None => String::new(),
+    };
     let mut v = json!({
         "kind": "busy",
         "message": format!(
-            "{server} answered with an error (HTTP {status}): it is busy, or limits how much one computer asks. Try \
-             again in a minute, or choose another server."
+            "{server} answered with an error (HTTP {status}): it is busy, or limits how much one computer \
+             asks.{wait} Try again later, or choose another server."
         ),
-        "detail": detail.into(),
+        "detail": detail,
     });
     if let Some(said) = server_said(said) {
         v["said"] = json!(said);
     }
     v
+}
+
+/// A server that named a block as its tip and then did not find it (`bmk_sources::esplora::TIP_NOT_FOUND`:
+/// its machines are not all at the same height yet), as the page shows it: a server busy, to try again
+/// or to change, never a final refusal.
+pub fn tip_not_found(server: &str, detail: impl Into<String>) -> Value {
+    json!({
+        "kind": "busy",
+        "message": format!(
+            "{server} named a block as its tip, then did not find it: its machines are not all at the same \
+             height yet. Try again later, or choose another server."
+        ),
+        "detail": detail.into(),
+    })
 }
 
 /// The name of a server, as the page names it: its host for an Esplora address, else as given.
@@ -238,6 +278,9 @@ fn source_refused(address: &str, e: String) -> Value {
     }
     if let Some((status, said)) = busy_answer(&e) {
         return busy(&name, status, &said, kit_words(&e));
+    }
+    if e.contains(bmk_sources::esplora::TIP_NOT_FOUND) {
+        return tip_not_found(&name, e);
     }
     server_refused(&name, "the chain was not read. Try again later, or choose another server.", e)
 }

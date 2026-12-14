@@ -44,7 +44,7 @@ use std::io::Read;
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::process::{Command, ExitStatus, Stdio};
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bitcoin::hashes::{sha256, Hash};
 use bitcoin::hex::{DisplayHex, FromHex};
@@ -63,8 +63,18 @@ pub const MAX_RESPONSE: u64 = 64 << 20;
 pub const MAX_HISTORY: usize = 100_000;
 /// Times a request refused for load (HTTP 429 or 503) is tried again, waiting twice as long each time.
 pub const MAX_RETRIES: u32 = 4;
+/// The longest wait a server's `Retry-After` gets, in seconds: a refusal for load that asks more ends
+/// the reading at once, and its error says how long the server asks to wait, in minutes.
+pub const MAX_RETRY_AFTER: u64 = 60;
+/// What the error says when a server named a block as its tip and then did not find it (HTTP 404 on
+/// `/block/<hash>` after `/blocks/tip/hash`, tried again as a refusal for load): its machines are not
+/// all at the same height. The window takes it as a server busy, to try again.
+pub const TIP_NOT_FOUND: &str = "as its tip, then did not find it";
 /// Longest address accepted (the facts' `provenance.server` holds at most 256 bytes).
 pub const MAX_URL: usize = 200;
+
+/// One answer: its status, its body, and its `Retry-After` header's value when it has one.
+type Answer = (u16, Vec<u8>, Option<String>);
 
 /// How the requests travel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -196,10 +206,18 @@ pub struct Esplora {
     pub requests: u64,
     /// Body bytes received.
     pub bytes_in: u64,
-    /// Requests tried again after HTTP 429 or 503.
+    /// Requests tried again after HTTP 429 or 503 (or a tip not found, see [`TIP_NOT_FOUND`]).
     pub retries: u64,
     /// Whether any request went to an address that is not a loopback address.
     pub remote: bool,
+    /// Whether the server refused a request for load during this reading: the next requests are
+    /// then spaced by [`Esplora::retry_delay`] at least, until the reading ends.
+    paced: bool,
+    /// When the last request started.
+    last_start: Option<Instant>,
+    /// The wait, in seconds, a refusal for load asked for when it ended the reading (more than
+    /// [`MAX_RETRY_AFTER`]): its error says it.
+    asked_wait: Option<u64>,
 }
 
 impl Esplora {
@@ -221,7 +239,17 @@ impl Esplora {
             bytes_in: 0,
             retries: 0,
             remote: false,
+            paced: false,
+            last_start: None,
+            asked_wait: None,
         })
+    }
+
+    /// Starts a reading: no spacing and no asked wait carried over from an earlier one.
+    fn start_reading(&mut self) {
+        self.paced = false;
+        self.last_start = None;
+        self.asked_wait = None;
     }
 
     pub fn url(&self) -> &EsploraUrl {
@@ -237,32 +265,64 @@ impl Esplora {
     fn get(&mut self, path: &str) -> Result<Vec<u8>, String> {
         match self.answer(path)? {
             (200, body) => Ok(body),
-            (status, body) => Err(refusal(path, status, &body)),
+            (status, body) => Err(self.refusal(path, status, &body)),
+        }
+    }
+
+    /// The error of an answer other than 200 ([`refusal`]), led by the wait the server asked for when
+    /// that ended the reading: "the server asks to wait 58 minutes: GET /x: HTTP 429: ...".
+    fn refusal(&self, path: &str, status: u16, body: &[u8]) -> String {
+        let r = refusal(path, status, body);
+        match self.asked_wait {
+            Some(secs) if status == 429 || status == 503 => format!("{}: {r}", wait_words(secs)),
+            _ => r,
         }
     }
 
     /// The status and body of `GET <prefix><path>`, a body of status 200 counted in
     /// [`Esplora::bytes_in`]; a refusal for load is tried again up to [`MAX_RETRIES`] times.
+    ///
+    /// After a refusal for load (429 or 503) the requests that follow, to this server and until the
+    /// reading ends, start [`Esplora::retry_delay`] apart at least (1 s by default). A refusal that
+    /// carries `Retry-After` (seconds, or an HTTP date) is tried again after that wait instead of the
+    /// doubled one when it is [`MAX_RETRY_AFTER`] seconds or less; when it is more, nothing is tried
+    /// again and the error says how long the server asks to wait. Without the header, the waits
+    /// double from [`Esplora::retry_delay`].
     fn answer(&mut self, path: &str) -> Result<(u16, Vec<u8>), String> {
         let mut wait = self.retry_delay;
         let mut tries = 0;
+        self.asked_wait = None;
         loop {
+            if let (true, Some(last)) = (self.paced, self.last_start) {
+                if let Some(rest) = self.retry_delay.checked_sub(last.elapsed()) {
+                    std::thread::sleep(rest);
+                }
+            }
             let authority = self.url.authority();
             let socks = resolve_all(&authority, self.reach)?;
             // Any address of the name may be the one that answers: the facts say remote when one is.
             self.remote |= socks.iter().any(|sock| !sock.ip().is_loopback());
             let full = format!("{}{path}", self.url.prefix);
-            let (_, (status, body)) = first_reached(&authority, &socks, |sock| match self.transport {
+            self.last_start = Some(Instant::now());
+            let (_, (status, body, retry_after)) = first_reached(&authority, &socks, |sock| match self.transport {
                 Transport::Socket => self.get_socket(sock, &full),
                 Transport::Curl => self.get_curl(sock, &full),
             })?;
             self.requests += 1;
-            if (status == 429 || status == 503) && tries < MAX_RETRIES {
-                tries += 1;
-                self.retries += 1;
-                std::thread::sleep(wait);
-                wait *= 2;
-                continue;
+            if status == 429 || status == 503 {
+                self.paced = true;
+                let asked = retry_after.as_deref().and_then(retry_after_secs);
+                if let Some(secs) = asked.filter(|s| *s > MAX_RETRY_AFTER) {
+                    self.asked_wait = Some(secs);
+                    return Ok((status, body));
+                }
+                if tries < MAX_RETRIES {
+                    tries += 1;
+                    self.retries += 1;
+                    std::thread::sleep(asked.map_or(wait, Duration::from_secs));
+                    wait *= 2;
+                    continue;
+                }
             }
             if status == 200 {
                 self.bytes_in += body.len() as u64;
@@ -272,13 +332,13 @@ impl Esplora {
     }
 
     /// One request at `sock`: [`Attempt::Unreached`] when no connection could be made.
-    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), Attempt> {
+    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<Answer, Attempt> {
         let s = TcpStream::connect_timeout(&sock, Duration::from_secs(10))
             .map_err(|e| Attempt::Unreached(e.to_string()))?;
         self.read_socket(s, path).map_err(Attempt::Failed)
     }
 
-    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<(u16, Vec<u8>), String> {
+    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<Answer, String> {
         s.set_read_timeout(Some(Duration::from_secs(120))).map_err(|e| e.to_string())?;
         use std::io::Write;
         write!(
@@ -305,6 +365,7 @@ impl Esplora {
             .ok_or_else(|| format!("GET {path}: no HTTP status"))?;
         let mut length = None;
         let mut chunked = false;
+        let mut retry_after = None;
         for line in head.lines().skip(1) {
             if let Some((k, v)) = line.split_once(':') {
                 let (k, v) = (k.trim(), v.trim());
@@ -312,6 +373,8 @@ impl Esplora {
                     length = Some(v.parse::<usize>().map_err(|_| format!("GET {path}: bad Content-Length"))?);
                 } else if k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked") {
                     chunked = true;
+                } else if k.eq_ignore_ascii_case("retry-after") {
+                    retry_after = Some(v.to_string());
                 }
             }
         }
@@ -325,12 +388,12 @@ impl Esplora {
         if body.len() as u64 > self.max_response {
             return Err(format!("GET {path}: the answer is longer than {} bytes; refused", self.max_response));
         }
-        Ok((status, body))
+        Ok((status, body, retry_after))
     }
 
     /// One request at `sock` through `curl`: [`Attempt::Unreached`] when curl could connect to no
     /// address ([`curl_unreached`]).
-    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<(u16, Vec<u8>), Attempt> {
+    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<Answer, Attempt> {
         let (exit, err, mut out) = self.run_curl(sock, path).map_err(Attempt::Failed)?;
         if !exit.success() {
             let code = exit.code().unwrap_or(-1);
@@ -347,16 +410,23 @@ impl Esplora {
                 Attempt::Failed(message)
             });
         }
-        let cut = out
-            .iter()
-            .rposition(|b| *b == b'\n')
-            .ok_or_else(|| Attempt::Failed(format!("GET {path}: curl gave no status")))?;
-        let status: u16 = std::str::from_utf8(&out[cut + 1..])
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .ok_or_else(|| Attempt::Failed(format!("GET {path}: curl gave no status")))?;
+        // The body, then the Retry-After header's value (empty without it; the format itself from a
+        // curl older than 7.84, which does not know it), then the status: two lines `-w` adds.
+        let no_status = || Attempt::Failed(format!("GET {path}: curl gave no status"));
+        let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(no_status)?;
+        let status: u16 =
+            std::str::from_utf8(&out[cut + 1..]).ok().and_then(|s| s.trim().parse().ok()).ok_or_else(no_status)?;
         out.truncate(cut);
-        Ok((status, out))
+        let mut retry_after = None;
+        if let Some(cut) = out.iter().rposition(|b| *b == b'\n') {
+            retry_after = std::str::from_utf8(&out[cut + 1..])
+                .ok()
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && !v.contains('%'))
+                .map(str::to_string);
+            out.truncate(cut);
+        }
+        Ok((status, out, retry_after))
     }
 
     /// Runs curl for one request: its exit, the start of its error output, and its output.
@@ -367,7 +437,7 @@ impl Esplora {
         cmd.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", "10", "--max-time", "120"])
             .args(["--proto", if self.url.https { "=https" } else { "=http" }])
             .args(["--max-filesize", &self.max_response.to_string()])
-            .args(["-A", "btc-migration-kit", "-o", "-", "-w", "\n%{http_code}"]);
+            .args(["-A", "btc-migration-kit", "-o", "-", "-w", "\n%header{retry-after}\n%{http_code}"]);
         if self.url.host.parse::<IpAddr>().is_err() && !self.url.host.starts_with('[') {
             // The address checked by `resolve_all`, so curl does not resolve the name again.
             let ip = match sock.ip() {
@@ -424,7 +494,7 @@ impl Esplora {
         const PATH: &str = "/fee-estimates";
         let body = match self.answer(PATH)? {
             (200 | 203, body) => body,
-            (status, body) => return Err(refusal(PATH, status, &body)),
+            (status, body) => return Err(self.refusal(PATH, status, &body)),
         };
         let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {PATH}: not JSON"))?;
         let map = v.as_object().ok_or("GET /fee-estimates: not an object of targets")?;
@@ -442,11 +512,34 @@ impl Esplora {
         BlockHash::from_str(&text).map_err(|_| format!("block-height {height}: not a block hash"))
     }
 
-    /// The server's tip: its hash, then the height of the block of that hash.
+    /// The server's tip: its hash, then the height of the block of that hash. A server whose machines
+    /// are not all at the same height may name a tip one of them has not seen yet: a 404 for that
+    /// block is tried again as a refusal for load, up to [`MAX_RETRIES`] times ([`TIP_NOT_FOUND`]).
     pub fn tip(&mut self) -> Result<ChainTip, String> {
         let text = self.get_text("/blocks/tip/hash")?;
         let hash = BlockHash::from_str(&text).map_err(|_| "tip: not a block hash")?;
-        let v = self.get_json(&format!("/block/{hash}"))?;
+        let path = format!("/block/{hash}");
+        let (mut wait, mut tries) = (self.retry_delay, 0);
+        let body = loop {
+            match self.answer(&path)? {
+                (200, body) => break body,
+                (404, _) if tries < MAX_RETRIES => {
+                    tries += 1;
+                    self.retries += 1;
+                    std::thread::sleep(wait);
+                    wait *= 2;
+                }
+                (404, _) => {
+                    return Err(format!(
+                        "the Esplora server named block {hash} {TIP_NOT_FOUND}, {} times (404): its machines are \
+                         not all at the same height; run again",
+                        MAX_RETRIES + 1
+                    ))
+                }
+                (status, body) => return Err(self.refusal(&path, status, &body)),
+            }
+        };
+        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
         if v.get("id").and_then(Value::as_str) != Some(text.as_str()) {
             return Err("tip: the block the server describes is not the tip it named".to_string());
         }
@@ -463,7 +556,7 @@ impl Esplora {
         let body = match self.answer(&path)? {
             (200, body) => body,
             (404, _) => return Ok(Vec::new()),
-            (status, body) => return Err(refusal(&path, status, &body)),
+            (status, body) => return Err(self.refusal(&path, status, &body)),
         };
         let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
         let list = v.as_array().ok_or("mempool: not a list")?;
@@ -519,14 +612,59 @@ impl Esplora {
     }
 }
 
-/// The error of an answer other than 200: its status and the start of its body, control characters
-/// blanked.
+/// The error of an answer other than 200: its status and the start of its body (400 bytes, room for
+/// the 300 characters of a server's words the window keeps), control characters blanked.
 fn refusal(path: &str, status: u16, body: &[u8]) -> String {
-    let text: String = String::from_utf8_lossy(&body[..body.len().min(200)])
+    let text: String = String::from_utf8_lossy(&body[..body.len().min(400)])
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     format!("GET {path}: HTTP {status}: {}", text.trim())
+}
+
+/// The wait a `Retry-After` value asks for, in seconds from now: a number of seconds, or an HTTP date
+/// (`Sun, 06 Nov 1994 08:49:37 GMT`, RFC 9110's IMF-fixdate), a date already past being no wait.
+/// None for anything else: the refusal is then taken as one without the header.
+pub fn retry_after_secs(value: &str) -> Option<u64> {
+    let value = value.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(value.parse::<u64>().unwrap_or(u64::MAX));
+    }
+    let at = http_date(value)?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Some(at.saturating_sub(now))
+}
+
+/// The Unix time of an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`).
+fn http_date(value: &str) -> Option<u64> {
+    let parts: Vec<&str> = value.split_whitespace().collect();
+    let [weekday, day, month, year, time, "GMT"] = parts.as_slice() else { return None };
+    if !weekday.ends_with(',') || day.len() != 2 || year.len() != 4 {
+        return None;
+    }
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let month = MONTHS.iter().position(|m| m == month)? as u64 + 1;
+    let (day, year): (u64, u64) = (day.parse().ok()?, year.parse().ok()?);
+    let hms: Vec<u64> = time.split(':').map(|x| x.parse().ok().filter(|_| x.len() == 2)).collect::<Option<_>>()?;
+    let [h, m, sec] = hms.as_slice() else { return None };
+    if !(1..=31).contains(&day) || year < 1970 || *h > 23 || *m > 59 || *sec > 60 {
+        return None;
+    }
+    // Days since 1970-01-01 of a date of the Gregorian calendar (H. Hinnant's days_from_civil).
+    let (y, mp) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let (era, yoe) = (y / 400, y % 400);
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = (era * 146_097 + doe).checked_sub(719_468)?;
+    Some(days * 86_400 + h * 3_600 + m * 60 + sec)
+}
+
+/// "the server asks to wait N minutes", `secs` rounded up to whole minutes.
+fn wait_words(secs: u64) -> String {
+    match secs.div_ceil(60) {
+        1 => "the server asks to wait 1 minute".to_string(),
+        n => format!("the server asks to wait {n} minutes"),
+    }
 }
 
 /// Whether curl's exit `code` and error output `err` say that no connection could be made, so
@@ -651,6 +789,7 @@ pub fn facts_from(
     gap_limit: u32,
     neighbours: bool,
 ) -> Result<(Value, String), String> {
+    es.start_reading();
     let genesis = es.hash_at(0)?;
     if genesis != bitcoin::constants::genesis_block(network).block_hash() {
         return Err(format!(
