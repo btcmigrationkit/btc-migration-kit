@@ -116,37 +116,27 @@ fn passing_a_phrase_of_the_portuguese_or_czech_list_is_repeated_nowhere_on_the_c
     assert_eq!(leaks(&secrets), Vec::<String>::new());
 }
 
-// RED: a recovery phrase the kit does not name (French, Spanish, Italian, Japanese, Korean, Chinese:
-// see bmk-inputs/tests/audit3_secrets.rs) is written back to the terminal by the command line: in
-// full when it stands where a path is expected ("cannot open the address list <phrase>: No such
-// file or directory"), one word when it is typed without quotes ("unexpected argument '<word>'
-// found"), in full as a refused value ("invalid value '<phrase>' for '--gap-limit <N>'").
-// THREAT-MODEL.md promises the contrary: "not named as a secret, but it is not repeated either".
-// Severity: CRITIQUE (a secret repeated: on the terminal, and in whatever keeps the standard error
-// of the command: a script's log, a CI job, a support ticket).
-// Proposed fix, without any detection: (1) `shown()` never prints a path that could not be opened
-// or read: it names the option and its rank ("cannot open the address list given with --addresses
-// (1)"); (2) when `Cli::try_parse_from` fails, `main` never prints the parser's own rendering: it
-// prints the kind of the error and the usage, whatever the arguments look like.
-// Vectors (`vectors/migration/`): unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged (the
-// change is in bmk-cli's `main.rs` alone; tests that read a path in an error follow).
+// Fixed in 0.1.3: the command line repeats no text it could not use, whether or not the kit names
+// it: `shown()` (bmk-cli/src/main.rs) names a path by its option and its rank ("cannot open the
+// address list (path of --addresses no. 1)"), and `usage_error()` answers a command line the parser
+// refused with the kind of the fault, the option, the position of the argument and the usage,
+// never with the parser's own message. The phrases of these lists are now named too (bmk-inputs,
+// secrets.rs): the test takes a phrase the kit does not name when there is one, else the first.
 #[test]
 fn breaking_a_phrase_of_another_language_is_repeated_nowhere_on_the_command_line() {
     let mut secrets = Vec::new();
     for list in ["french", "spanish", "italian", "japanese", "korean", "simplified-chinese", "traditional-chinese"] {
-        let unnamed =
-            phrases(list).into_iter().find(|p| find_secret(p).is_none()).expect("a phrase the kit does not name");
-        secrets.push((format!("{list} phrase"), unnamed));
+        let all = phrases(list);
+        let phrase = all.iter().find(|p| find_secret(p).is_none()).unwrap_or(&all[0]).clone();
+        secrets.push((format!("{list} phrase"), phrase));
     }
     let leaks = leaks(&secrets);
     assert!(leaks.is_empty(), "{} leak(s):\n{}", leaks.len(), leaks.join("\n"));
 }
 
-// RED: a private key written as 64 hexadecimal digits, a Casascius mini key and a seed of Electrum
-// before 2.0 holding one long word are written back in full by the command line, in the same three
-// places as the phrases of the test above. Severity: CRITIQUE (a private key repeated).
-// Proposed fix: the one of the test above (no value of the command line is ever printed back).
-// Vectors: unchanged. API of the three crates: unchanged.
+// Fixed in 0.1.3: the fix of the test above (no text the command line could not use is printed
+// back); the 64 hexadecimal digits stay unnamed by `find_secret` (a descriptor reads them as a key)
+// and are repeated nowhere all the same.
 #[test]
 fn breaking_a_hex_private_key_a_mini_key_and_an_old_electrum_seed_are_repeated_nowhere_on_the_command_line() {
     let secrets = vec![

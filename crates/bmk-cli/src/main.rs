@@ -12,15 +12,19 @@
 //! * 6: `vectors`: a test vector failed;
 //! * 7: `finalize` or `after`: a check before or after the broadcast failed.
 //!
-//! No message repeats a secret: a command line that cannot be read is shown
-//! back only when no argument looks like private key material or a recovery
-//! phrase, and a file path that does is not shown in errors.
+//! No message repeats what the command could not use, whether or not it looks
+//! like a secret: a path that cannot be opened, read or written is named by
+//! its option and its rank among that option's values (`path of --addresses
+//! no. 2`), and
+//! a command line that cannot be read is answered with the kind of the fault,
+//! the option and the position of the argument at fault, and the usage, never
+//! with the text of an argument.
 
 #![forbid(unsafe_code)]
 
 mod migrate;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -28,9 +32,10 @@ use std::process::ExitCode;
 
 use bitcoin::hex::DisplayHex;
 use bmk_core::vectors::{run_reference_vectors, run_text_vectors};
-use bmk_inputs::secrets::{arguments_hold_secret, find_secret};
+use bmk_inputs::secrets::find_secret;
 use bmk_scan::report::Report;
-use clap::{Args, Parser, Subcommand};
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::{Args, CommandFactory, Parser, Subcommand};
 
 const EXIT_INTERNAL: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -139,14 +144,175 @@ fn fail(code: u8, message: impl Into<String>) -> Failure {
     Failure { code, message: message.into() }
 }
 
-/// A path as error messages show it: not at all when it looks like a secret.
+/// A path as error messages name it: by the option that gave it and its rank among that option's
+/// values ("(path of --addresses no. 2)"), never by its text. A path that cannot be opened may be a
+/// secret typed where a path is expected: whether or not it looks like one, it is not repeated.
 fn shown(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    if find_secret(&text).is_some() {
-        "(path not shown: it looks like private key material or a recovery phrase)".to_string()
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    path_given(path, &arguments)
+}
+
+/// [`shown`] for the command line `arguments` (without the program's name). A path the command made
+/// in a folder it was given is named by its file name, which the command chose, and by the folder's
+/// option.
+fn path_given(path: &Path, arguments: &[OsString]) -> String {
+    if let Some(given) = given_with(path.as_os_str(), arguments) {
+        return format!("(path of {given})");
+    }
+    if let (Some(folder), Some(name)) = (path.parent(), path.file_name()) {
+        if let Some(given) = given_with(folder.as_os_str(), arguments) {
+            return format!("({} in the folder of {given})", name.to_string_lossy());
+        }
+    }
+    "(a path of the command line)".to_string()
+}
+
+/// "--addresses no. 2": the option whose value `value` is, as `--option VALUE` or `--option=VALUE`,
+/// and which of that option's values it is, from 1. The option's name is one the command line
+/// accepted, since it was parsed.
+fn given_with(value: &OsStr, arguments: &[OsString]) -> Option<String> {
+    let mut uses: Vec<(&[u8], usize)> = Vec::new();
+    for (i, argument) in arguments.iter().enumerate() {
+        let bytes = argument.as_encoded_bytes();
+        let Some(option) = bytes.strip_prefix(b"--").filter(|o| !o.is_empty()) else { continue };
+        let (name, inline) = match option.iter().position(|&b| b == b'=') {
+            Some(at) => (&option[..at], Some(&option[at + 1..])),
+            None => (option, None),
+        };
+        let rank = match uses.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, count)) => {
+                *count += 1;
+                *count
+            }
+            None => {
+                uses.push((name, 1));
+                1
+            }
+        };
+        let holds = match inline {
+            Some(v) => v == value.as_encoded_bytes(),
+            None => arguments.get(i + 1).is_some_and(|next| next.as_os_str() == value),
+        };
+        if holds {
+            return Some(format!("--{} no. {rank}", String::from_utf8_lossy(name)));
+        }
+    }
+    None
+}
+
+/// A path the command wrote, as its summary names it: its text, unless it looks like private key
+/// material or a recovery phrase.
+fn written(path: &Path) -> String {
+    if find_secret(&path.to_string_lossy()).is_some() {
+        format!("the file {}, whose path looks like a secret and is not shown", shown(path))
     } else {
         path.display().to_string()
     }
+}
+
+/// The answer to a command line the parser refused: the kind of the fault, the option it concerns
+/// and the position of the argument at fault, then the usage. Never the parser's own message,
+/// which quotes the argument it could not use: that may be a secret typed in the wrong place,
+/// whether or not it looks like one. Only the names of the command's own options, subcommands and
+/// values are written.
+fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
+    let texts: Vec<String> = arguments.iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let mut command = Cli::command();
+    command.build();
+    // The command named, if any: its usage, and which of its options take a value.
+    let named = texts.first().and_then(|first| command.find_subcommand(first)).map(|c| c.get_name().to_string());
+    let command = match named.as_deref() {
+        Some(name) => command.find_subcommand_mut(name).expect("found above").clone(),
+        None => command,
+    };
+    let takes_value = |argument: &str| {
+        argument.strip_prefix("--").filter(|o| !o.contains('=')).is_some_and(|long| {
+            command.get_arguments().any(|a| a.get_long() == Some(long) && a.get_action().takes_values())
+        })
+    };
+    let ours = |kind: ContextKind| match e.get(kind) {
+        Some(ContextValue::String(s)) => Some(s.clone()),
+        Some(ContextValue::Strings(v)) => Some(v.join(", ")),
+        _ => None,
+    };
+    let theirs = |kind: ContextKind| match e.get(kind) {
+        Some(ContextValue::String(s)) => Some(s.clone()),
+        _ => None,
+    };
+    let at = |i: Option<usize>| match i {
+        Some(i) => format!("argument {} of the command line, not repeated here", i + 1),
+        None => "not repeated here".to_string(),
+    };
+    // An argument that stands alone where the parser found the text at fault: not the value of an
+    // option before it.
+    let alone = |text: Option<String>| {
+        let text = text?;
+        (0..texts.len()).find(|&i| texts[i] == text && !(i > 0 && takes_value(&texts[i - 1])))
+    };
+    // The value of `option` ("--gap-limit <N>" names "--gap-limit"), given after it or after `=`.
+    let value_of = |option: &str, value: &str| {
+        let long = option.split(' ').next().unwrap_or(option);
+        (0..texts.len())
+            .find(|&i| (i > 0 && texts[i - 1] == long && texts[i] == value) || texts[i] == format!("{long}={value}"))
+    };
+    let option = ours(ContextKind::InvalidArg);
+    let mut lines = Vec::new();
+    match e.kind() {
+        ErrorKind::UnknownArgument => {
+            lines.push(format!("unexpected argument: {}", at(alone(theirs(ContextKind::InvalidArg)))));
+            if let Some(similar) = ours(ContextKind::SuggestedArg) {
+                lines.push(format!("  tip: an option of this command is {similar}"));
+            }
+        }
+        ErrorKind::InvalidSubcommand => {
+            lines.push(format!("unknown command: {}", at(alone(theirs(ContextKind::InvalidSubcommand)))));
+            if let Some(similar) = ours(ContextKind::SuggestedSubcommand) {
+                lines.push(format!("  tip: a command of the kit is {similar}"));
+            }
+        }
+        ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
+            let option = option.unwrap_or_else(|| "an option".to_string());
+            match theirs(ContextKind::InvalidValue).filter(|v| !v.is_empty()) {
+                Some(value) => lines.push(format!("invalid value for {option}: {}", at(value_of(&option, &value)))),
+                None => lines.push(format!("a value is required for {option}")),
+            }
+            if let Some(values) = ours(ContextKind::ValidValue) {
+                lines.push(format!("  possible values: {values}"));
+            }
+        }
+        ErrorKind::TooManyValues => {
+            let option = option.unwrap_or_else(|| "an option".to_string());
+            let value = theirs(ContextKind::InvalidValue).unwrap_or_default();
+            lines.push(format!("too many values for {option}: {}", at(alone(Some(value)))));
+        }
+        ErrorKind::TooFewValues | ErrorKind::WrongNumberOfValues | ErrorKind::NoEquals => {
+            lines.push(format!("wrong number of values for {}", option.unwrap_or_else(|| "an option".to_string())));
+        }
+        ErrorKind::ArgumentConflict => {
+            let option = option.unwrap_or_else(|| "an option".to_string());
+            match ours(ContextKind::PriorArg) {
+                Some(prior) if prior != option => lines.push(format!("{option} cannot be used with {prior}")),
+                _ => lines.push(format!("{option} cannot be given more than once")),
+            }
+        }
+        ErrorKind::MissingRequiredArgument => {
+            lines.push(format!("required arguments were not given: {}", option.unwrap_or_default()));
+        }
+        ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            let names: Vec<&str> = command.get_subcommands().map(|c| c.get_name()).collect();
+            lines.push(format!("a command is required: {}", names.join(", ")));
+        }
+        ErrorKind::InvalidUtf8 => lines.push("an argument is not valid UTF-8 text".to_string()),
+        _ => lines.push("the command line cannot be read".to_string()),
+    }
+    // The usage, built from the command's definition alone.
+    let mut command = command;
+    let usage = command.render_usage().to_string();
+    let help = match named {
+        Some(name) => format!("bmk {name} --help"),
+        None => "bmk --help".to_string(),
+    };
+    format!("error: {}\n\n{}\n\nFor more information, try '{help}'.", lines.join("\n"), usage.trim_end())
 }
 
 fn read_limited(path: &Path, limit: u64, what: &str, code: u8) -> Result<Vec<u8>, Failure> {
@@ -234,7 +400,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
         Some(path) if path != Path::new("-") => {
             std::fs::write(path, json.as_bytes())
                 .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the report to {}: {e}", shown(path))))?;
-            shown(path)
+            written(path)
         }
         _ => {
             let mut stdout = std::io::stdout().lock();
@@ -307,7 +473,7 @@ fn run_report_pdf(args: ReportPdfArgs) -> Result<(), Failure> {
     let pdf = bmk_scan::pdf::report_pdf(&value).map_err(|e| fail(EXIT_INPUT, format!("report refused: {e}")))?;
     std::fs::write(&args.out, &pdf)
         .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the PDF to {}: {e}", shown(&args.out))))?;
-    let _ = writeln!(std::io::stderr(), "PDF: {} ({} bytes)", shown(&args.out), pdf.len());
+    let _ = writeln!(std::io::stderr(), "PDF: {} ({} bytes)", written(&args.out), pdf.len());
     Ok(())
 }
 
@@ -321,17 +487,8 @@ fn main() -> ExitCode {
                 let _ = e.print();
                 return ExitCode::SUCCESS;
             }
-            // The parser's message quotes the argument it could not use.
-            let texts: Vec<String> = arguments.iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
-            if arguments_hold_secret(&texts) {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "error: the command line cannot be read, and an argument looks like private key material or a \
-                     recovery phrase, so it is not repeated here; see bmk --help"
-                );
-            } else {
-                let _ = e.print();
-            }
+            // The parser's own message quotes the argument it could not use: never shown.
+            let _ = writeln!(std::io::stderr(), "{}", usage_error(&e, &arguments));
             return ExitCode::from(EXIT_USAGE);
         }
     };
