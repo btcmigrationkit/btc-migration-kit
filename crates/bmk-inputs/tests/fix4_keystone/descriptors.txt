@@ -1,0 +1,4 @@
+wpkh([225f6be8/84h/0h/0h]xpub6CycLydhrpPKaQBw3RMvxNvP8tptCECXSuh7kCs7xWBtA9Uk5ejvZu1xfEJeTaPv9WQ38YEKh3vYWomUacuEBhiL8a4xGUWaGxiN2mC4L2F/<0;1>/*)
+sh(wpkh([225f6be8/49h/0h/0h]xpub6CAu31ANvwkbLXAZxKMGKFcFv3G1JhCxMFBT9YBNsJ27icPFc3VVLD56drWaiY6yESxiLGfwPZYX73thKBkFnMzhjU4EUWdXSSS1KvGXnyR/<0;1>/*))
+pkh([225f6be8/44h/0h/0h]xpub6CnjzzwjjtMowvJHAjQYQecgYiACgk4rjn4AaJNffayn7q96h98BkQ77z1ebd62uv5BL38quCdwAddttCis9m6QGFbRcc6CoBeE2YbtGUbp/<0;1>/*)
+tr([225f6be8/86h/0h/0h]xpub6CjQK46cV7WpEUGNjHo19YT5s29suFmVyEyimxcaZ286Pqus7hkB6Np7f2Vkw6i1DQnHqZ1r1oqMY6uis4FcQSctfBnUiBaPFbRmUNWM9e2/<0;1>/*)
