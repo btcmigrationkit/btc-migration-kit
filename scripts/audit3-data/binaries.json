@@ -1,79 +1,82 @@
 {
- "recorded": "2026-12-13",
+ "recorded": "2026-12-14",
+ "version": "0.1.3",
  "programs": {
   "aarch64-apple-darwin": {
    "files": [
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "README.md",
+    "THIRD-PARTY-LICENSES.txt",
     "bmk",
     "bmk-api",
     "bmk-custody",
     "bmk-facts"
    ],
    "bmk": {
-    "sha256": "a91230781e929575d83f789b983f1df3efef491010fd9834915bbbaf8902ef8e",
+    "sha256": "26406e90d664eb43a05af06ae4281a9d715973cada6b665469716de57cc6e6b5",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-facts": {
-    "sha256": "cd8fe729c102e9b58f108920d75da239f228b29d818a381bbef5564199deb39d",
+    "sha256": "bc8534b01cba801e48e052467e05b670400df0faf1de3443a14411dea46b26bb",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-custody": {
-    "sha256": "0c5e0a504ccf2db2b760003bfdb53c060192734d92f1ec632a23f028d0c3b5ce",
+    "sha256": "9d5d6613eb4b9bcd38d345a80bd554c9738bb50fb6f0cff735e5c5b5b367c6a7",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-api": {
-    "sha256": "1978e8a08f99f8bd9eb0f7596ec5c1b723a4d26b1fb07e8be3c18be1c7b4204b",
+    "sha256": "ad0164fd28167940795b257ffa72fc95dd9d29853b584388186edfa818a2f1ca",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
-   "version_line": "bmk 0.1.2"
+   "version_line": "bmk 0.1.3"
   },
   "x86_64-apple-darwin": {
    "files": [
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "README.md",
+    "THIRD-PARTY-LICENSES.txt",
     "bmk",
     "bmk-api",
     "bmk-custody",
     "bmk-facts"
    ],
    "bmk": {
-    "sha256": "84cf2fa62a282a52481803fc323990187390eeb8fdfd50f9ff2b10009a94773d",
+    "sha256": "b69530acfd87db8773d97a707148507691028d28f3f859fcf1e5dcfb37bff00a",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-facts": {
-    "sha256": "4afed5559fbdc6a5eeb98e77ed7eff21241f4e10aaec2a91340ba81cc837371a",
+    "sha256": "da03978c33c85a0ecd60b5b6ef474b6aea621eca81e38a08de73d17bbfc66f9c",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-custody": {
-    "sha256": "e6c06d4fdc1fc6d36c6be3a829080879f4d9f584c6d87d22149ca8b0b13b3012",
+    "sha256": "dbf72643d323dc2f8aced3d3bac0d17689a22a88a44138f11c06540b79e0bcf5",
     "homes": [
      "/Users/runner"
     ],
     "personal": 0
    },
    "bmk-api": {
-    "sha256": "51b57b01ae6316374cbdb8b024c8b8b69249069f2a149c7e1b5397742411aca9",
+    "sha256": "512718aafed9d20892fd0c0e583dd2e6fc63e621176c038460de26283fb96c96",
     "homes": [
      "/Users/runner"
     ],
@@ -85,34 +88,35 @@
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "README.md",
+    "THIRD-PARTY-LICENSES.txt",
     "bmk",
     "bmk-api",
     "bmk-custody",
     "bmk-facts"
    ],
    "bmk": {
-    "sha256": "cea1c8df50701b77edf2b8c150cdbffaa77907195c2dd0253802ca498c4e17ac",
+    "sha256": "9ccac862d95095b381db9f3bf51df0e29fc51560ebe1810eea703e791e04ad03",
     "homes": [
      "/home/runner"
     ],
     "personal": 0
    },
    "bmk-facts": {
-    "sha256": "2caab16396000a2fa6b11dc9b0ce48b38b142d68686cd0e2331c4e4103a449e8",
+    "sha256": "15d408ef84e4930873111687d5ec258229a26d918d420f2e2db2fb14f1318a2a",
     "homes": [
      "/home/runner"
     ],
     "personal": 0
    },
    "bmk-custody": {
-    "sha256": "0eee5aa36a0edd6fa5c95c7b85464a384ba04d943a6864e5a6b289a028cc1be4",
+    "sha256": "b99983e8943eba4cfe4f3fa8b08b3ea9cc39cc59d285920cd2d4795f4a8f83f4",
     "homes": [
      "/home/runner"
     ],
     "personal": 0
    },
    "bmk-api": {
-    "sha256": "d0fb251320a9ed7a3995870b3252c226010fb0153cc24a60c9270c812d1097a6",
+    "sha256": "96ef91d74ad00dd029ffced73f42820139eda54be3ab492ff866a369e66c118a",
     "homes": [
      "/home/runner"
     ],
@@ -124,13 +128,14 @@
     "LICENSE-APACHE",
     "LICENSE-MIT",
     "README.md",
+    "THIRD-PARTY-LICENSES.txt",
     "bmk-api.exe",
     "bmk-custody.exe",
     "bmk-facts.exe",
     "bmk.exe"
    ],
    "bmk": {
-    "sha256": "b91bf3d307363ba4066edb54d319d2a4367f72853090865b2dfcbe4d8d7f8ae4",
+    "sha256": "23b4dac3aea4f8c28ff5bb2b0fdac0cd73b7244f2a729e0ba65a7755bfdfbabb",
     "homes": [
      "C:\\Users\\runneradmin"
     ],
@@ -138,7 +143,7 @@
     "authenticode_bytes": 0
    },
    "bmk-facts": {
-    "sha256": "ff5f4eedce34ee1857571616b0b81c73f1d1c6229aacb72e3b52b10ea53013f7",
+    "sha256": "4ad4f35bcecace0a69ad3ecdbfa5f9946e34fe0aea70943beb7486d4aaf34516",
     "homes": [
      "C:\\Users\\runneradmin"
     ],
@@ -146,7 +151,7 @@
     "authenticode_bytes": 0
    },
    "bmk-custody": {
-    "sha256": "1ba07338732a3add77d08de35df420f6b5bdd5c8b3dc8b3d094ff284d3db51e6",
+    "sha256": "9de89c5917b818ee5a506c1f1f2de06c08b74eec0742f0c1f76991dbe3d15cf8",
     "homes": [
      "C:\\Users\\runneradmin"
     ],
@@ -154,7 +159,7 @@
     "authenticode_bytes": 0
    },
    "bmk-api": {
-    "sha256": "d9cb8e3c0d2e7164f653661d613fc4bca6754d5235246e8b1272aa0b874ce45b",
+    "sha256": "ec77428581ed4ee00afd049c5a77c74a6d21b50bda534699de64c091d4a8a692",
     "homes": [
      "C:\\Users\\runneradmin"
     ],
@@ -165,7 +170,7 @@
  },
  "windows": {
   "setup": {
-   "sha256": "4f84f6a959d9c6b0cd28a6a915322d41e33f6e18ce5c5256c4e0182a4e8916ce",
+   "sha256": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
    "homes": [],
    "personal": 0,
    "authenticode_bytes": 0
@@ -182,7 +187,7 @@
    "CFBundleIdentifier": "com.btcmigrationkit.kit",
    "CFBundleInfoDictionaryVersion": "6.0",
    "LSApplicationCategoryType": "public.app-category.finance",
-   "CFBundleVersion": "0.1.2",
+   "CFBundleVersion": "0.1.3",
    "CFBundleExecutable": "bmk-desktop",
    "CFBundleDisplayName": "BTC Migration Kit",
    "LSRequiresCarbon": true,
@@ -193,11 +198,12 @@
    "LSMinimumSystemVersion": "11.0",
    "CFBundleDevelopmentRegion": "English",
    "NSHumanReadableCopyright": "The btc-migration-kit contributors, MIT or Apache-2.0",
-   "CFBundleShortVersionString": "0.1.2"
+   "CFBundleShortVersionString": "0.1.3"
   },
   "contents": [
    "Info.plist",
    "MacOS/bmk-desktop",
+   "Resources/THIRD-PARTY-LICENSES.txt",
    "Resources/icon.icns",
    "_CodeSignature/CodeResources"
   ],
@@ -207,7 +213,7 @@
   "entitlements": false,
   "architectures": "x86_64 arm64",
   "program": {
-   "sha256": "388cc962872c9fa0ad366821a6a3c6cb4ebb8474a596e28f273df95d2811208a",
+   "sha256": "e2a09d544269ac93094ca512e6856772da54172b8c62d4d511a536b1ffcab783",
    "homes": [
     "/Users/runner"
    ],
@@ -215,13 +221,14 @@
   }
  },
  "linux": {
-  "deb_control": "Package: btc-migration-kit\nVersion: 0.1.2\nArchitecture: amd64\nInstalled-Size: 21112\nMaintainer: The btc-migration-kit contributors\nPriority: optional\nHomepage: https://btcmigrationkit.com\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nDescription: Move bitcoin away from addresses whose key is visible on chain\n BTC Migration Kit: reads a wallet's public descriptors, reports each output's exposure under BIP 362, plans the move to a new address of the same wallet, writes the unsigned transaction for the person's signer, checks what the signer returns, sends it and checks the arrival. Holds no key.\n",
+  "deb_control": "Package: btc-migration-kit\nVersion: 0.1.3\nArchitecture: amd64\nInstalled-Size: 22331\nMaintainer: The btc-migration-kit contributors\nPriority: optional\nHomepage: https://btcmigrationkit.com\nDepends: libwebkit2gtk-4.1-0, libgtk-3-0\nDescription: Move bitcoin away from addresses whose key is visible on chain\n BTC Migration Kit: reads a wallet's public descriptors, reports each output's exposure under BIP 362, plans the move to a new address of the same wallet, writes the unsigned transaction for the person's signer, checks what the signer returns, sends it and checks the arrival. Holds no key.\n",
   "deb_scripts": [
    "control",
    "md5sums"
   ],
   "deb_files": [
    "usr/bin/bmk-desktop",
+   "usr/lib/BTC Migration Kit/THIRD-PARTY-LICENSES.txt",
    "usr/lib/BTC Migration Kit/gstreamer-1.0/libgsttauriasset.so",
    "usr/share/applications/BTC Migration Kit.desktop",
    "usr/share/icons/hicolor/128x128/apps/bmk-desktop.png",
@@ -230,7 +237,7 @@
    "usr/share/icons/hicolor/512x512/apps/bmk-desktop.png"
   ],
   "appimage": {
-   "sha256": "eaccfda2ff97c0818c4827b69421a8f56efc4a30244be4e8ff62a6dbdcd819da",
+   "sha256": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
    "homes": [
     "/home/sam"
    ],

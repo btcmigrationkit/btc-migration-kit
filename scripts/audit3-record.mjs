@@ -2,7 +2,7 @@
 // Audit 3, perimeter "publication": records what the public is served, so that the tests of
 // scripts/audit3-*.test.mjs can hold it against the repository without the network.
 //
-//   AUDIT3_SCRATCH=/some/empty/dir node scripts/audit3-record.mjs crates npm release site docs github
+//   AUDIT3_SCRATCH=/some/empty/dir node scripts/audit3-record.mjs crates npm release site docs docs-online github
 //   AUDIT3_SCRATCH=... node scripts/audit3-record.mjs repackage wasm rebuild   (a clone of the tag: cargo package, wasm/build.mjs --check, bmk built again)
 //   AUDIT3_SCRATCH=... AUDIT3_RELEASE_DIR=... node scripts/audit3-record.mjs binaries   (macOS: strings, codesign, hdiutil)
 //   CARGO_DENY=/path/to/cargo-deny node scripts/audit3-record.mjs deps
@@ -168,7 +168,7 @@ async function site() {
     for (const path of paths) {
         const response = await fetch(`${manifest.site}/${path}`, { headers: { 'user-agent': UA }, redirect: 'manual' });
         served[path] = response.status === 200 ? sha256(Buffer.from(await response.arrayBuffer())) : `HTTP ${response.status}`;
-        await sleep(120);
+        await sleep(1000);
     }
     const root = await fetch(`${manifest.site}/`, { headers: { 'user-agent': UA } });
     const deployments = gh('api', `repos/${REPO}/deployments?environment=github-pages&per_page=1`);
@@ -187,7 +187,43 @@ function docs() {
     run('git', ['clone', '-q', '--depth', '1', 'https://github.com/btcmigrationkit/docs.git', dir]);
     const head = run('git', ['-C', dir, 'rev-parse', 'HEAD']).toString().trim();
     rmSync(join(dir, '.git'), { recursive: true, force: true });
-    save('docs.json', { recorded: 'github.com/btcmigrationkit/docs, ' + new Date().toISOString().slice(0, 10), head, files: walk(dir) });
+    // The kit's commit whose docs/ the repository was written from: recorded right after a publication from it.
+    const from = run('git', ['-C', ROOT, 'rev-parse', 'HEAD']).toString().trim();
+    save('docs.json', { recorded: 'github.com/btcmigrationkit/docs, ' + new Date().toISOString().slice(0, 10), head, from, files: walk(dir) });
+}
+
+/** A text as the comparison of a page with its rendering reads it: links and pictures by their text, no Markdown marks, one space. */
+const plain = (text) => text.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>|]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * docs.btcmigrationkit.com as GitBook serves each page of the tree scripts/publish-docs.mjs writes
+ * from docs/ (its Markdown, the page's address with .md): each paragraph of the page (a block between
+ * blank lines, the front matter aside) is held when its first 60 characters, read plainly, are in the
+ * rendering read plainly. Tables and code are rendered otherwise: a page holds when half its
+ * paragraphs or more are found. One request a second.
+ */
+async function docsOnline() {
+    const out = freshDir('docs-tree');
+    run('node', [join(ROOT, 'scripts', 'publish-docs.mjs'), '--out', out]);
+    const pages = {};
+    for (const space of ['guide', 'command-line', 'developers']) {
+        let group = '';
+        for (const line of readFileSync(join(out, space, 'SUMMARY.md'), 'utf8').split('\n')) {
+            const g = /^## (.+)$/.exec(line);
+            if (g) group = g[1].trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            const m = /^\* \[[^\]]*\]\(([^)]+\.md)\)$/.exec(line.trim());
+            if (!m) continue;
+            const file = m[1];
+            const url = `https://docs.btcmigrationkit.com${space === 'guide' ? '' : `/${space}`}${group ? `/${group}` : ''}/${file.split('/').pop().replace(/^README\.md$/, 'readme.md')}`;
+            const text = readFileSync(join(out, space, file), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
+            const paragraphs = text.split(/\n\s*\n/).map(plain).filter(Boolean);
+            const response = await fetch(url, { headers: { 'user-agent': UA } });
+            const online = response.status === 200 ? plain(await response.text()) : '';
+            pages[`${space}/${file}`] = { url, status: response.status, paragraphs: paragraphs.length, held: paragraphs.filter((p) => online.includes(p.slice(0, 60))).length };
+            await sleep(1000);
+        }
+    }
+    save('docs-online.json', pages);
 }
 
 function github() {
@@ -346,7 +382,7 @@ function binaries() {
 /** The two lock files of code the kit ships: what runs at build time, and cargo-deny with its advisory base fetched now. */
 function deps() {
     const deny = process.env.CARGO_DENY ?? 'cargo-deny';
-    const out = { recorded: new Date().toISOString().slice(0, 10), cargo_deny: run(deny, ['--version']).toString().trim(), locks: {} };
+    const out = { recorded: new Date().toISOString().slice(0, 10), commit: run('git', ['-C', ROOT, 'rev-parse', 'HEAD']).toString().trim(), cargo_deny: run(deny, ['--version']).toString().trim(), locks: {} };
     for (const [name, manifest, config] of [['workspace', 'Cargo.toml', 'deny.toml'], ['window', 'desktop/src-tauri/Cargo.toml', 'desktop/src-tauri/deny.toml']]) {
         const meta = JSON.parse(run('cargo', ['metadata', '--format-version', '1', '--locked', '--manifest-path', manifest], { cwd: ROOT }).toString());
         const external = meta.packages.filter((p) => p.source !== null);
@@ -378,7 +414,7 @@ function deps() {
     save('deps.json', out);
 }
 
-const steps = { crates, npm, release, site, docs, github, repackage, wasm, rebuild, binaries, deps };
+const steps = { crates, npm, release, site, docs, 'docs-online': docsOnline, github, repackage, wasm, rebuild, binaries, deps };
 for (const word of process.argv.slice(2)) {
     if (!steps[word]) throw new Error(`unknown: ${word} (${Object.keys(steps).join(', ')})`);
     await steps[word]();

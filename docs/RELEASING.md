@@ -328,10 +328,10 @@ Microsoft's.
 
 ## GitHub: main and the release tags
 
-To set by the repository's administrator, in Settings, Rules, Rulesets (nothing of it is set yet:
-the repository has no ruleset and no branch protection). Rulesets, not the older branch protection
-rules: SignPath's pipeline policy reads rulesets. Two of them, each **Active**, with an empty bypass
-list, so that the administrator is held to them too:
+Set by the repository's administrator on 2026-12-14, in Settings, Rules, Rulesets: `main` (ruleset
+29478315) and `release tags` (ruleset 29478316). Rulesets, not the older branch protection rules:
+SignPath's pipeline policy reads rulesets. Two of them, each **Active**, with an empty bypass list,
+so that the administrator is held to them too:
 
 | Ruleset | Target | Rules |
 | --- | --- | --- |
@@ -386,7 +386,7 @@ of the project's reputation included.
 | Code signing policy on the home and download pages | [CODE-SIGNING-POLICY.md](../CODE-SIGNING-POLICY.md), linked from the README and the footer of every page of btcmigrationkit.com | Met |
 | Team roles, approver | The [Code signing policy](../CODE-SIGNING-POLICY.md), Roles: one maintainer, author, reviewer and approver | Met |
 | Two-factor authentication | Required by the GitHub organisation; to turn on in SignPath for every account | Met on GitHub; SignPath's once the account exists |
-| Main and tags protected | The two rulesets of "GitHub: main and the release tags" above | To set on GitHub |
+| Main and tags protected | The two rulesets of "GitHub: main and the release tags" above | Met: set on 2026-12-14 |
 | SignPath's names for the project | The slugs, the organisation's ID, the artifact configurations and the pipeline policy above | To receive once accepted; then rename the policy file if needed |
 | Reputation | A young project (first release 2026-12-12): its history, its releases, the people who use it and the places that name it | SignPath Foundation's judgment, outside the repository |
 

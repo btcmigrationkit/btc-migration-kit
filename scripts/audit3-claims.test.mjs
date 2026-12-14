@@ -64,7 +64,7 @@ test('BREAKING: the download page does not call its version the first with files
     const { RELEASE } = await import('../web/download.mjs');
     const said = Object.entries(JSON.parse(read('web/i18n/en.json')).download).map(([key, text]) => [key, String(text).replaceAll('{version}', RELEASE.version)]);
     const earlier = record('github.json').releases.filter((r) => r.tag !== `v${RELEASE.version}` && !r.draft && r.assets.some((name) => name.endsWith('.dmg')));
-    assert.deepEqual(earlier.map((r) => r.tag), ['v0.1.1'], 'the record: 0.1.1 has files to download');
+    assert.ok(earlier.some((r) => r.tag === 'v0.1.1'), 'the record: 0.1.1 had files to download');
     const first = said.filter(([, text]) => /is the first with files to download/.test(text)).map(([key, text]) => `download.${key}: "${text.slice(0, 60)}..."`);
     assert.deepEqual(first, [], `and ${earlier[0].tag} was published with ${earlier[0].assets.length} files`);
     assert.doesNotMatch(read('web/download.mjs'), /first with files to download/);
@@ -99,19 +99,12 @@ test('BREAKING: SECURITY.md does not count as a vulnerability a release file tha
     assert.doesNotMatch(prose('SECURITY.md'), /or a release artifact that cannot be rebuilt to the same bytes/);
 });
 
-// RED (a statement of the repository's settings on GitHub, recorded on 2026-12-13; nothing was
-// changed there): main is not protected and no ruleset covers the tags v*, while a push to main
-// deploys the site and a push of a tag v* builds, attests and publishes a release; a tag pushed again
-// replaces the files of its published release (`gh release upload --clobber`), which GitHub does not
-// hold immutable here. One account can push today, with two-factor authentication required by the
-// organisation, so: LOW. It weighs more with finding "no job that compiles holds a token that can
-// write" of scripts/audit3-workflows.test.mjs, since that token can push to main and move a tag.
-// Fix (settings, the maintainer's decision): a ruleset on main (no force push, no deletion) and one on
-// refs/tags/v* (no update, no deletion). Immutable releases would also refuse the signature of the
-// sums, attached after the release is published: sign the draft first, or leave them off.
-// Not fixed in this lot: the rulesets are set on GitHub after the release, as docs/RELEASING.md gives
-// them (no review asked, tags created freely, scripts/fix3-texts.test.mjs), then recorded again
-// (node scripts/audit3-record.mjs github).
+// Fixed once 0.1.3 was published: the two rulesets of docs/RELEASING.md, `main` (no deletion, no
+// force push) and `release tags` on refs/tags/v* (no deletion, no force push, no update), set on
+// 2026-12-14, active, with no one to bypass them, and recorded again (node scripts/audit3-record.mjs
+// github). Found on 2026-12-13: main not protected and no ruleset, while a push to main deploys the
+// site and a tag pushed again would have replaced the files of its release. No review is asked and
+// tags are created freely: the one maintainer's pushes still go through (scripts/fix3-texts.test.mjs).
 test('DERIVED: main and the release tags are protected on GitHub, as recorded', () => {
     const github = record('github.json');
     const found = [];
@@ -131,10 +124,9 @@ test('DERIVED: main and the release tags are protected on GitHub, as recorded', 
 // Fix: generate the notices of the linked crates at release time (for instance cargo-about, pinned
 // like the other tools) into a THIRD-PARTY-LICENSES file put in each archive, in the .deb, and
 // shown by the window.
-// Fixed in 0.1.3 in the workflow, red until its files are recorded: release.yml writes
-// THIRD-PARTY-LICENSES.txt with scripts/third-party.mjs --licences (no tool to install) into each
-// command-line archive and, as a resource of the app, into each bundle of the window
-// (scripts/fix3-notices.test.mjs). This test reads the files of 0.1.2: record those of 0.1.3
+// Fixed in 0.1.3: release.yml writes THIRD-PARTY-LICENSES.txt with scripts/third-party.mjs --licences
+// (no tool to install) into each command-line archive and, as a resource of the app, into each bundle
+// of the window (scripts/fix3-notices.test.mjs); the files of 0.1.3 are recorded with it
 // (AUDIT3_VERSION=0.1.3 ... node scripts/audit3-record.mjs binaries).
 // Vectors: unchanged. API: unchanged.
 test('DERIVED: each file of the release that links crates under a licence asking for its notice carries those notices', () => {
@@ -145,18 +137,20 @@ test('DERIVED: each file of the release that links crates under a licence asking
     assert.equal(deps.locks.window.linked_needing_notice.length, 58, 'the window links fifty-eight');
     const notices = (files) => files.filter((name) => /third|notice|licenses|copyright/i.test(name));
     const without = [];
-    for (const [target, programs] of Object.entries(b.programs)) if (notices(programs.files).length === 0) without.push(`bmk-0.1.2-${target}: ${programs.files.filter((f) => /LICENSE/.test(f)).join(', ')} only`);
+    for (const [target, programs] of Object.entries(b.programs)) if (notices(programs.files).length === 0) without.push(`bmk-${b.version}-${target}: ${programs.files.filter((f) => /LICENSE/.test(f)).join(', ')} only`);
     if (notices(b.macos_app.contents).length === 0) without.push('the macOS window: no notice in the app');
     if (notices(b.linux.deb_files).length === 0) without.push('the .deb: no notice among its files');
     assert.deepEqual(without, []);
 });
 
-test('PASSING: the programs of 0.1.2 state their version, name no machine but GitHub\'s runners, and carry no developer certificate, as the documents say', () => {
+test('PASSING: the programs of the release last published state their version, name no machine but GitHub\'s runners, carry their notices and no developer certificate, as the documents say', () => {
     const b = record('binaries.json');
-    assert.equal(b.programs['aarch64-apple-darwin'].version_line, 'bmk 0.1.2');
+    const v = JSON.parse(read('wasm/package.json')).version;
+    assert.equal(b.version, v, 'the files of the repository\'s version are recorded');
+    assert.equal(b.programs['aarch64-apple-darwin'].version_line, `bmk ${v}`);
     const runners = { 'aarch64-apple-darwin': ['/Users/runner'], 'x86_64-apple-darwin': ['/Users/runner'], 'x86_64-unknown-linux-gnu': ['/home/runner'], 'x86_64-pc-windows-msvc': ['C:\\Users\\runneradmin'] };
     for (const [target, homes] of Object.entries(runners)) {
-        assert.deepEqual(b.programs[target].files.map((f) => f.replace(/\.exe$/, '')).sort(), ['LICENSE-APACHE', 'LICENSE-MIT', 'README.md', 'bmk', 'bmk-api', 'bmk-custody', 'bmk-facts']);
+        assert.deepEqual(b.programs[target].files.map((f) => f.replace(/\.exe$/, '')).sort(), ['LICENSE-APACHE', 'LICENSE-MIT', 'README.md', 'THIRD-PARTY-LICENSES.txt', 'bmk', 'bmk-api', 'bmk-custody', 'bmk-facts']);
         for (const name of ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api']) {
             assert.deepEqual(b.programs[target][name].homes, homes, `${target} ${name}: the only home folder named is the runner's`);
             assert.equal(b.programs[target][name].personal, 0, `${target} ${name}: nothing of the maintainer or his machine`);
@@ -174,13 +168,13 @@ test('PASSING: the programs of 0.1.2 state their version, name no machine but Gi
     assert.equal(app.team, 'not set');
     assert.equal(app.entitlements, false, 'no entitlement');
     assert.equal(app.architectures, 'x86_64 arm64');
-    assert.deepEqual(app.contents, ['Info.plist', 'MacOS/bmk-desktop', 'Resources/icon.icns', '_CodeSignature/CodeResources']);
-    assert.equal(app.info_plist.CFBundleShortVersionString, '0.1.2');
+    assert.deepEqual(app.contents, ['Info.plist', 'MacOS/bmk-desktop', 'Resources/THIRD-PARTY-LICENSES.txt', 'Resources/icon.icns', '_CodeSignature/CodeResources']);
+    assert.equal(app.info_plist.CFBundleShortVersionString, v);
     assert.equal(app.info_plist.CFBundleIdentifier, 'com.btcmigrationkit.kit');
     assert.deepEqual(Object.keys(app.info_plist).filter((key) => /UsageDescription|URLTypes|DocumentTypes|AppTransportSecurity/.test(key)), [], 'the app asks for no device, registers no address scheme and no file type');
     assert.deepEqual(app.program.homes, ['/Users/runner']);
     assert.equal(app.program.personal, 0);
-    assert.match(b.linux.deb_control, /^Version: 0\.1\.2$/m);
+    assert.ok(b.linux.deb_control.split('\n').includes(`Version: ${v}`), b.linux.deb_control);
     assert.match(b.linux.deb_control, /^Maintainer: The btc-migration-kit contributors$/m);
     assert.deepEqual(b.linux.deb_scripts, ['control', 'md5sums'], 'the .deb runs no script at install or removal');
     assert.equal(b.linux.appimage.personal, 0);
@@ -189,14 +183,17 @@ test('PASSING: the programs of 0.1.2 state their version, name no machine but Gi
     assert.deepEqual([github.secrets, github.variables], [[], []]);
 });
 
-test('NEUTRAL: the two lock files of 0.1.2 are those of main, hold crates of crates.io only, pass cargo-deny with its advisories fetched the day of the record, and the workspace has no build script of its own', () => {
+test('NEUTRAL: the two lock files of the release last published are those of main, hold crates of crates.io only, pass cargo-deny with its advisories fetched the day of the record, and the kit\'s own build scripts are those THREAT-MODEL.md names', () => {
     const deps = record('deps.json');
-    assert.equal(execFileSync('git', ['-C', ROOT, 'diff', '--stat', 'v0.1.2', 'HEAD', '--', 'Cargo.lock', 'desktop/src-tauri/Cargo.lock'], { encoding: 'utf8' }), '', 'the lock files have not moved since the tag');
-    // "Cargo.lock pins the workspace's 103 packages ... No build script of ours" (THREAT-MODEL.md).
+    const tag = record('release.json').tag;
+    assert.equal(execFileSync('git', ['-C', ROOT, 'diff', '--stat', tag, deps.commit, '--', 'Cargo.lock', 'desktop/src-tauri/Cargo.lock'], { encoding: 'utf8' }), '', 'the lock files recorded are those of the release\'s tag');
+    // "Cargo.lock pins the workspace's 103 packages ... The kit's own build scripts (bmk-cli, bmk-sources,
+    // bmk-custody, bmk-api) write each program's Windows version resource" (THREAT-MODEL.md); 0.1.2 had none.
     assert.match(prose('THREAT-MODEL.md'), /pins the workspace's 103 packages/);
     assert.equal(deps.locks.workspace.packages, 103);
-    assert.deepEqual(deps.locks.workspace.local_build_scripts, []);
-    assert.deepEqual(deps.locks.window.local_build_scripts, ['bmk-desktop'], 'the window has Tauri\'s build script, in its own workspace');
+    assert.match(prose('THREAT-MODEL.md'), /The kit's own build scripts \(`bmk-cli`, `bmk-sources`, `bmk-custody`, `bmk-api`\) write each program's Windows version resource/);
+    assert.deepEqual(deps.locks.workspace.local_build_scripts, ['bmk-api', 'bmk-cli', 'bmk-custody', 'bmk-sources']);
+    assert.deepEqual(deps.locks.window.local_build_scripts, ['bmk-api', 'bmk-custody', 'bmk-desktop', 'bmk-sources'], 'the window has Tauri\'s build script and the kit\'s, in its own workspace');
     for (const [name, lock] of Object.entries(deps.locks)) {
         assert.deepEqual(lock.sources, ['registry+https://github.com/rust-lang/crates.io-index'], `${name}: every crate from crates.io`);
         assert.deepEqual([lock.deny.status, lock.deny.summary, lock.deny.errors], [0, 'advisories ok, bans ok, licenses ok, sources ok', []], `${name}: cargo-deny (advisories, yanked crates, licences, sources)`);
@@ -223,10 +220,12 @@ test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts h
     assert.deepEqual([...new Set(Object.values(crates).map((c) => c.registry.published_by))], ['mounirrquiba'], 'the nine crates were published by the maintainer\'s account');
 });
 
-test('DERIVED: every published artifact states the one version 0.1.2, and the counts the README gives are those of what is served', () => {
-    assert.equal(record('npm.json').version, '0.1.2');
-    assert.deepEqual(Object.values(record('crates.json').crates).map((c) => c.top_level[0].replace(/^.*-/, '')), Array(9).fill('0.1.2'));
-    assert.equal(record('release.json').tag, 'v0.1.2');
+test('DERIVED: the library states one version on crates.io and npm, the release the repository\'s, and the counts the README gives are those of what is served', () => {
+    // The library was not published again with 0.1.3: crates.io and npm keep 0.1.2, the same on both.
+    const library = record('npm.json').version;
+    assert.equal(record('crates.json').version, library);
+    assert.deepEqual(Object.values(record('crates.json').crates).map((c) => c.top_level[0].replace(/^.*-/, '')), Array(9).fill(library));
+    assert.equal(record('release.json').tag, `v${JSON.parse(read('wasm/package.json')).version}`);
     const served = Object.keys(record('site.json').served);
     // "The page exists in 16 languages", "12 articles in the same 16 languages" (README.md).
     const languages = readdirSync(join(ROOT, 'web', 'i18n')).filter((name) => name.endsWith('.json')).map((name) => name.replace('.json', ''));

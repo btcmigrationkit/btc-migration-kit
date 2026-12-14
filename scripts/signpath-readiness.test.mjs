@@ -176,7 +176,7 @@ test('DERIVED: the readiness table covers SignPath\'s conditions and says honest
     for (const r of rows) assert.ok(r.evidence && r.status, r.criterion);
     const status = (c) => rows.find((r) => r.criterion === c).status;
     assert.match(status('Reputation'), /SignPath Foundation's judgment/);
-    assert.match(status('Main and tags protected'), /^To set on GitHub$/);
+    assert.match(status('Main and tags protected'), /^Met: set on 2026-12-14$/);
     assert.match(status('SignPath\'s names for the project'), /^To receive once accepted/);
     assert.match(status('An OSI licence, for every component'), /^To confirm with SignPath: .*CC0-1\.0.*MITNFA/);
     // The policy's names are marked as SignPath's to give, as the table says.

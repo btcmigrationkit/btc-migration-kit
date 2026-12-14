@@ -1,5 +1,6 @@
 {
- "recorded": "2026-12-13",
+ "recorded": "2026-12-14",
+ "commit": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
  "cargo_deny": "cargo-deny 0.22.3",
  "locks": {
   "workspace": {
@@ -14,7 +15,7 @@
     "ur v0.5.2 | MIT",
     "zmij v1.0.23 | MIT"
    ],
-   "lock_sha256": "d57c7cc8b530875edad4b3d29f0f190a665cedb356526bfeabd1463da7ecc822",
+   "lock_sha256": "3b6ebc87451833f5158baa102773c1800c0ea12f579b8c9b38c5f3361db6e23b",
    "packages": 103,
    "local": [
     "bmk-api",
@@ -50,7 +51,12 @@
     "Unlicense OR MIT",
     "Zlib"
    ],
-   "local_build_scripts": [],
+   "local_build_scripts": [
+    "bmk-api",
+    "bmk-cli",
+    "bmk-custody",
+    "bmk-sources"
+   ],
    "build_scripts": [
     "bitcoin 0.32.102",
     "bitcoin-internals 0.6.0",
@@ -158,7 +164,7 @@
     "zerovec v0.11.9 | Unicode-3.0",
     "zmij v1.0.23 | MIT"
    ],
-   "lock_sha256": "f595b1840bbf5c51a41147266e8cad7333bf222ec2482bf3f649789c1d1f265c",
+   "lock_sha256": "0a9f96c0f5c7020b1f48118ebed5c66bd9386c9af722f16b868c05e54f613d89",
    "packages": 486,
    "local": [
     "bmk-api",
@@ -211,7 +217,10 @@
     "Zlib OR Apache-2.0 OR MIT"
    ],
    "local_build_scripts": [
-    "bmk-desktop"
+    "bmk-api",
+    "bmk-custody",
+    "bmk-desktop",
+    "bmk-sources"
    ],
    "build_scripts": [
     "anyhow 1.0.105",
@@ -358,8 +367,8 @@
  },
  "advisory_db": [
   {
-   "head": "9af89d8dc6de67777f9d58b78106c8add835ea2b 2026-12-11T09:57:40+01:00",
-   "fetched": "2026-12-13T23:26:51.131Z"
+   "head": "2aa72f01d9f4cb3f1a61fc63604a78a6c08caee1 2026-12-14T12:51:05+01:00",
+   "fetched": "2026-12-14T13:19:47.227Z"
   }
  ]
 }
