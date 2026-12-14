@@ -1,6 +1,6 @@
 // The third audit's correction (0.1.3), Locker Vault among the signers. The kit names none of its
 // authors' products but this one, and only as one of its signers (the owner's decision of 2026-12-14;
-// scripts/repo-checks.mjs SIGNER_NAMES); and the ten signers are listed alike by the command line, the
+// scripts/repo-checks.mjs SIGNER_NAMES); and the eleven signers (0.1.4: the NGRAVE ZERO) are listed alike by the command line, the
 // API, the documents and the site. The names that stay refused are built here from their parts, so
 // that this file does not carry them.
 //
@@ -56,9 +56,9 @@ test('NEUTRAL: the rule is as it was elsewhere: the site\'s file keeps its three
 
 // ---- INVERSE --------------------------------------------------------------------------------------
 
-test('INVERSE: the command line, the API, its schema and the reference list the kit\'s ten signers, in its order', () => {
+test('INVERSE: the command line, the API, its schema and the reference list the kit\'s eleven signers, in its order', () => {
   const kit = kitNames();
-  assert.equal(kit.length, 10);
+  assert.equal(kit.length, 11);
   assert.equal(kit.at(-1), 'locker-vault');
   const help = flat(read('crates/bmk-cli/src/migrate.rs').split('/// The signer: ')[1].split(' It decides')[0].replace(/\/\/\//g, ''));
   const reference = read('docs/command-line/reference/bmk.md').split('The signer: ')[1].split(' It decides')[0];
@@ -74,30 +74,30 @@ test('INVERSE: the command line, the API, its schema and the reference list the 
 
 // ---- DERIVED --------------------------------------------------------------------------------------
 
-test('DERIVED: every count of the signers says ten, in the documents and in the site\'s sixteen languages', () => {
-  assert.equal(kitNames().length, 10);
-  assert.equal(read('README.md').split('for ten signers').length - 1, 2);
-  assert.ok(flat(read('docs/README.md')).includes('ten signers are known by name'));
-  assert.ok(flat(read('docs/guide/questions.md')).includes('Ten are known by name'));
+test('DERIVED: every count of the signers says eleven, in the documents and in the site\'s sixteen languages', () => {
+  assert.equal(kitNames().length, 11);
+  assert.equal(read('README.md').split('for eleven signers').length - 1, 2);
+  assert.ok(flat(read('docs/README.md')).includes('eleven signers are known by name'));
+  assert.ok(flat(read('docs/guide/questions.md')).includes('Eleven are known by name'));
   assert.ok(flat(read('docs/guide/questions.md')).includes('Sparrow and Locker Vault (UR)'));
   // The words of each language, before and after: the count of signers, in its sentence.
   const counts = {
-    en: ['for nine signers', 'for ten signers'],
-    fr: ['pour neuf signataires', 'pour dix signataires'],
-    de: ['für neun Signiergeräte', 'für zehn Signiergeräte'],
-    es: ['para nueve firmantes', 'para diez firmantes'],
-    it: ['per nove dispositivi', 'per dieci dispositivi'],
-    pt: ['para nove signatários', 'para dez signatários'],
-    ru: ['для девяти подписантов', 'для десяти подписантов'],
-    tr: ['dokuz imzalayıcı için', 'on imzalayıcı için'],
-    vi: ['cho chín thiết bị ký', 'cho mười thiết bị ký'],
-    id: ['untuk sembilan penanda tangan', 'untuk sepuluh penanda tangan'],
-    hi: ['नौ साइनर के लिए', 'दस साइनर के लिए'],
-    ja: ['9種類の署名デバイス', '10種類の署名デバイス'],
-    ko: ['아홉 가지 서명 기기용', '열 가지 서명 기기용'],
-    zh: ['适用于九款签名设备', '适用于十款签名设备'],
-    ar: ['لتسعة أجهزة توقيع', 'لعشرة أجهزة توقيع'],
-    he: ['לתשעה התקני חתימה', 'לעשרה התקני חתימה'],
+    en: ['for ten signers', 'for eleven signers'],
+    fr: ['pour dix signataires', 'pour onze signataires'],
+    de: ['für zehn Signiergeräte', 'für elf Signiergeräte'],
+    es: ['para diez firmantes', 'para once firmantes'],
+    it: ['per dieci dispositivi', 'per undici dispositivi'],
+    pt: ['para dez signatários', 'para onze signatários'],
+    ru: ['для десяти подписантов', 'для одиннадцати подписантов'],
+    tr: ['on imzalayıcı için', 'on bir imzalayıcı için'],
+    vi: ['cho mười thiết bị ký', 'cho mười một thiết bị ký'],
+    id: ['untuk sepuluh penanda tangan', 'untuk sebelas penanda tangan'],
+    hi: ['दस साइनर के लिए', 'ग्यारह साइनर के लिए'],
+    ja: ['10種類の署名デバイス', '11種類の署名デバイス'],
+    ko: ['열 가지 서명 기기용', '열한 가지 서명 기기용'],
+    zh: ['适用于十款签名设备', '适用于十一款签名设备'],
+    ar: ['لعشرة أجهزة توقيع', 'لأحد عشر جهاز توقيع'],
+    he: ['לעשרה התקני חתימה', 'לאחד עשר התקני חתימה'],
   };
   assert.equal(Object.keys(counts).length, 16);
   for (const [lang, [before, after]] of Object.entries(counts)) {

@@ -23,12 +23,15 @@ export const SIGNERS = [
   ['jade', 'Jade'],
   ['seedsigner', 'SeedSigner'],
   ['krux', 'Krux'],
+  ['ngrave-zero', 'NGRAVE ZERO'],
   ['sparrow', 'Sparrow'],
   ['bitcoin-core', 'Bitcoin Core'],
   ['locker-vault', 'Locker Vault'],
 ];
 /** What to do with Locker Vault, which reads a code and no file: its Sign tab reads the code (Start QR Scanner), and it answers with a code. */
 export const VAULT_HOW = 'In Locker Vault, open Sign, then Start QR Scanner, and show it the code until it has read every part: it reads no file, and it answers with a code too.';
+/** What to do with the NGRAVE ZERO, which reads codes and no file: the code is NGRAVE's signing request, and it answers with a code (its signing response). */
+export const NGRAVE_HOW = 'Show the code to the NGRAVE ZERO until it has read every part: it reads no file, and it answers with a code too.';
 const STEPS = [
   ['policy', 'Policy', 'shield-check'],
   ['plan', 'Plan', 'route'],
@@ -664,7 +667,7 @@ function signPage() {
       frame ? h('div', { class: 'code', 'data-qr': String(n) }, qrSvg(frame)) : h('div', { class: 'empty' }, h('div', { class: 'ico' }, icon('file', 28)), 'This signer reads the file'),
       h('div', {},
         h('div', { class: 'row' }, h('span', { class: 'tag' }, count(p.inputs, 'input')), p.qr ? h('span', { class: 'tag' }, `${p.qr.kind.toUpperCase()}, ${count(parts.length, 'part')}`) : null, parts.length > 1 ? h('span', { class: 'tag', 'data-frame': String(n) }, `part ${(state.frame % parts.length) + 1} of ${parts.length}`) : null),
-        h('p', { class: 'muted' }, state.signer === 'locker-vault' ? VAULT_HOW : !p.qr ? 'Save the file and carry it to the signer.' : parts.length > 1 ? 'Show the code to the signer until it has read every part, or save the file and carry it.' : 'Show the code to the signer, or save the file and carry it.'),
+        h('p', { class: 'muted' }, state.signer === 'locker-vault' ? VAULT_HOW : state.signer === 'ngrave-zero' ? NGRAVE_HOW : !p.qr ? 'Save the file and carry it to the signer.' : parts.length > 1 ? 'Show the code to the signer until it has read every part, or save the file and carry it.' : 'Show the code to the signer, or save the file and carry it.'),
         h('div', { class: 'actions' },
           h('button', { class: 'btn', 'data-action': `save-psbt-${n}`, onclick: () => saveText(`tx-${n + 1}.psbt.txt`, `${p.base64}\n`) }, icon('download', 16), 'Save the PSBT (base64)'),
           p.qr ? h('button', { class: 'btn', 'data-action': `save-qr-${n}`, onclick: () => saveText(`tx-${n + 1}.${p.qr.kind}.txt`, `${parts.join('\n')}\n`) }, icon('download', 16), 'Save the QR parts') : null))));

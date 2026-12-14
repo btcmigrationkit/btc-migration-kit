@@ -199,6 +199,7 @@ signer that reads QR codes, the parts to show it:
 | --- | --- |
 | `coldcard-q`, `krux` | BBQr parts (`tx-N.bbqr.txt`) |
 | `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow`, `locker-vault` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
+| `ngrave-zero` | UR `sign-request` parts (`tx-N.ur.txt`), the PSBT in NGRAVE's signing request |
 | `coldcard-mk4`, `bitcoin-core` | the file |
 
 Every PSBT is version 0 (Bitcoin Core writes version 2, which part of the signers do not read), with
@@ -208,8 +209,10 @@ given without its origin `[fingerprint/path]` (a `zpub` pasted alone) is refused
 written, since a signer that holds the seed would find no key of its own and sign nothing. Give the
 descriptor your wallet exports, which carries the origin, then scan and plan again (the facts stay
 valid). For Keystone, Passport, Jade and SeedSigner the QR format is the vendors' documented one,
-and for Locker Vault the one its code reads (not published); none has yet been tried on the devices
-themselves.
+for the NGRAVE ZERO the one NGRAVE publishes (NBCR-2023-003: the PSBT in a `sign-request`, the coin
+identity secp256k1 and SLIP-44 type 0, or 1 on a test network, a request-id made of the PSBT's
+SHA-256, no derivation path, since the PSBT carries each input's), and for Locker Vault the one its
+code reads (not published); none has yet been tried on the devices themselves.
 
 Locker Vault signs on Bitcoin's main network only, for the accounts `m/84h/0h/0h` (P2WPKH) and
 `m/86h/0h/0h` (P2TR) of its recovery phrase: the first address of each by its address alone, and any
@@ -225,7 +228,8 @@ finalizes unless asked not to (`walletprocesspsbt` with `finalize=false`); the k
 signatures out of the final witness and verifies each one like the others. A signer that completes
 the signatures may give back the transaction itself rather than a PSBT: a Coldcard does, by QR code
 and as `-final.txn` on its card. That is an answer too, in hex or binary, as one QR code of hex, or
-as BBQr parts of type `T` or UR parts of type `bytes`. Then:
+as BBQr parts of type `T` or UR parts of type `bytes`, or NGRAVE's `sign-response`, whose signature
+is the PSBT or the transaction. Then:
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
@@ -245,6 +249,7 @@ devices themselves):
 | `krux` | The signed PSBT in the form it read (BBQr `P`, UR `crypto-psbt`, base64); on SD, `-signed.psbt` | [Krux v26.11.0](https://github.com/selfcustody/krux/blob/v26.11.0/src/krux/psbt.py), `src/krux/psbt.py` (`sign`, `psbt_qr`) |
 | `sparrow` | Once the signatures are complete, the transaction: by QR, UR `bytes` (its default), BBQr `T` or hex; as a file, `.txn` in hex. Before, the PSBT, UR `crypto-psbt` | [Sparrow 2.5.7](https://github.com/sparrowwallet/sparrow/blob/2.5.7/src/main/java/com/sparrowwallet/sparrow/transaction/HeadersController.java), `HeadersController.java` (`showTransaction`, `saveFinalTransaction`) |
 | `bitcoin-core` | `walletprocesspsbt`: the PSBT, finalized unless `finalize=false`, and from version 26 the transaction's `hex` once complete | [Bitcoin Core 26.0 release notes](https://github.com/bitcoin/bitcoin/blob/master/doc/release-notes/release-notes-26.0.md), `src/wallet/rpc/spend.cpp` |
+| `ngrave-zero` | A UR `sign-response`, its signature the signed PSBT; NGRAVE's own example of a Bitcoin answer carries the finalized transaction there instead | [NBCR-2023-003](https://github.com/ngraveio/Research/blob/main/papers/nbcr-2023-003-sign.md), section III-1, and [ur-registry](https://github.com/ngraveio/ur-registry/tree/main/ur-packages/sign-request-response) (`SignResponse.ts`), read on 2026-12-14; the device's firmware is not published |
 | `locker-vault` | The signed PSBT, every field of the request kept and its signatures added, never finalized: UR `crypto-psbt`, its parts shown in a loop | Locker Vault's code (not published), read on 2026-12-14 |
 
 The kit reads every one of these forms. A transaction is decoded only as one whole transaction of at

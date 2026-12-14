@@ -63,11 +63,12 @@ an inscription by default). Every output kept is listed in the plan with its rea
 
 ## Which signers can sign?
 
-Any signer that reads a PSBT. Ten are known by name, with the QR format each one reads: Coldcard Q
-and Krux (BBQr); Keystone 3 Pro, Passport, Jade, SeedSigner, Sparrow and Locker Vault (UR); Coldcard
-Mk4 and Bitcoin Core (a file). For Keystone, Passport, Jade and SeedSigner the QR format is the one
-their makers document, and for Locker Vault the one its code reads (not published); none has yet
-been tried on the devices themselves.
+Any signer that reads a PSBT. Eleven are known by name, with the QR format each one reads: Coldcard
+Q and Krux (BBQr); Keystone 3 Pro, Passport, Jade, SeedSigner, Sparrow and Locker Vault (UR); the
+NGRAVE ZERO (UR, the PSBT in NGRAVE's signing request); Coldcard Mk4 and Bitcoin Core (a file). For
+Keystone, Passport, Jade, SeedSigner and the NGRAVE ZERO the QR format is the one their makers
+document, and for Locker Vault the one its code reads (not published); none has yet been tried on
+the devices themselves.
 
 Once the signatures are complete, a Coldcard gives back the signed transaction itself rather than a
 PSBT (its QR code, or `-final.txn` on its card), and so can Passport and Sparrow: the app takes it,

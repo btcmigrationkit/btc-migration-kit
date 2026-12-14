@@ -70,7 +70,7 @@ and the refusal is logged.
 
 ![The PSBT for a Coldcard Q, as a BBQr code](images/custodian/08-signers.png)
 
-*The PSBT for the signer chosen among ten, Locker Vault among them: a Coldcard Q reads a BBQr code, here of one part; Bitcoin Core gets a file.*
+*The PSBT for the signer chosen among eleven, Locker Vault among them: a Coldcard Q reads a BBQr code, here of one part; Bitcoin Core gets a file.*
 
 ## 4. Finalize
 

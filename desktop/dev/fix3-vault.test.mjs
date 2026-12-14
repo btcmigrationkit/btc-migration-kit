@@ -69,7 +69,7 @@ function rustNames() {
   return [...names.matchAll(/=> "([a-z0-9-]+)"/g)].map((m) => m[1]);
 }
 
-const NINE = [
+const OTHERS = [
   ['coldcard-q', 'Coldcard Q'],
   ['coldcard-mk4', 'Coldcard Mk4'],
   ['keystone-3-pro', 'Keystone 3 Pro'],
@@ -77,6 +77,7 @@ const NINE = [
   ['jade', 'Jade'],
   ['seedsigner', 'SeedSigner'],
   ['krux', 'Krux'],
+  ['ngrave-zero', 'NGRAVE ZERO'],
   ['sparrow', 'Sparrow'],
   ['bitcoin-core', 'Bitcoin Core'],
 ];
@@ -108,8 +109,9 @@ test('BREAKING: the window never offers Locker Vault a file, and never writes th
 
 // ---- NEUTRAL --------------------------------------------------------------------------------------
 
-test('NEUTRAL: the nine other signers keep their names, their order and their words on the Sign step', () => {
-  assert.deepEqual(SIGNERS.slice(0, 9), NINE);
+test('NEUTRAL: the other signers keep their names, their order and their words on the Sign step', () => {
+  // 0.1.4: the NGRAVE ZERO among them, after Krux.
+  assert.deepEqual(SIGNERS.slice(0, 10), OTHERS);
   const jade = textOf(signStep('jade'));
   assert.ok(jade.includes('Show the code to Jade until it has read every part, or save the file and carry it.'), jade);
   assert.ok(!jade.includes(VAULT_HOW), jade);
@@ -122,7 +124,7 @@ test('NEUTRAL: the nine other signers keep their names, their order and their wo
 test('INVERSE: the window\'s signers are the kit\'s, name for name, both ways', () => {
   const window = SIGNERS.map(([id]) => id);
   const kit = rustNames();
-  assert.equal(kit.length, 10, kit.join(' '));
+  assert.equal(kit.length, 11, kit.join(' '));
   assert.deepEqual(window, kit);
   for (const name of kit) assert.ok(window.includes(name), name);
   for (const id of window) assert.ok(kit.includes(id), id);

@@ -316,7 +316,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow, bitcoin-core or locker-vault."
+          "description": "coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, ngrave-zero, sparrow, bitcoin-core or locker-vault."
         },
         {
           "name": "policy",
