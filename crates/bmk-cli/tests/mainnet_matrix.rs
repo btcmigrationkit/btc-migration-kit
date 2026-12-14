@@ -32,9 +32,9 @@
 //!               folder's files. Each plan is made as it was, without the plan before it: the second
 //!               and the third each hold a second transaction that moves the first one's output again,
 //!               never signed, and so the check after of any of the three says not complete; since
-//!               the funds lot's correction of the gaps this migration found (GAP3_FIX), the check after
-//!               says that a transaction whose inputs another one spent will not arrive, where the kit
-//!               of the migration counted its outputs' confirmations, 0 of 6, as if it waited;
+//!               ee9ef91 the check after says that a transaction whose inputs another one spent will
+//!               not arrive, where the kit of the migration counted its outputs' confirmations, 0 of 6,
+//!               as if it waited;
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
 //!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
 //!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
@@ -388,9 +388,9 @@ fn report_at_this_version(report: &str) -> String {
     text.replace(old, &digest)
 }
 
-/// The commit of the funds lot that changed what the check after says of a planned output that will not
-/// arrive (the third gap the migration through the local API found).
-const GAP3_FIX: &str = "the funds lot's correction of the local API's gaps";
+/// The commit that changed what the check after says of a planned output that will not arrive (the
+/// third gap the migration through the local API found).
+const GAP3_FIX: &str = "ee9ef91";
 
 /// An answer of the local API's check after, as this version gives it: since `GAP3_FIX`, a planned output
 /// whose transaction's spent outputs are all gone while none of its own is at the tip read says it will
