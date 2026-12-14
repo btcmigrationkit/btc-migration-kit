@@ -8,7 +8,7 @@
 #
 # BMK is the `bmk` of a release (bmk on the PATH by default); `bmk-custody`, which verifies the
 # custodian's log, is the one beside it (BMK_CUSTODY names another). Exit 0 when every file is the
-# same and every migration complete; 1 at the first difference.
+# same and every check after says what it said then; 1 at the first difference.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -176,4 +176,55 @@ run "$BMK" plan --report "$D/recheck/report.json" --facts "$D/recheck/facts.json
     --fee-rate 1 --max-fee 200 --include-small --out "$O/recheck/plan.json"
 same "$O/recheck/plan.json" "$D/recheck/plan.json" "Locker Vault, read again: the plan from its code"
 
-echo "replay: every file the same, every migration complete"
+# The local API: each file below is its answer to a call (api/), made again here by the command line,
+# which gives the same. One transaction per label; the rest sent at 0.1 sat/vB, then raised.
+D=$HERE/local-api
+O=$OUT/local-api
+set --
+while IFS= read -r line; do
+    if [ -n "$line" ]; then set -- "$@" --descriptor "$line"; fi
+done < "$D/descriptors.txt"
+DESTINATION=$(sed -n 1p "$D/descriptors.txt")
+# Each step: its folder, its rate, its ceiling, and the transaction of its plan that was sent.
+for step in 1-first:1:250:1 2-rest:0.1:40:0 3-raised:1.1:260:0; do
+    dir=${step%%:*}
+    rest=${step#*:}
+    rate=${rest%%:*}
+    rest=${rest#*:}
+    ceiling=${rest%%:*}
+    sent=${rest#*:}
+    mkdir -p "$O/$dir"
+    run "$BMK" scan --facts "$D/$dir/facts.json" --network bitcoin "$@" --out "$O/$dir/report.json"
+    same "$O/$dir/report.json" "$D/$dir/report.json" "the local API, $dir: the report"
+    run "$BMK" plan --report "$D/$dir/report.json" --facts "$D/$dir/facts.json" --accept-partial-history \
+        --network bitcoin "$@" --destination "$DESTINATION" --fee-rate "$rate" --max-fee "$ceiling" --per-cluster \
+        --include-small --labels "$D/labels.jsonl" --out "$O/$dir/plan.json"
+    same "$O/$dir/plan.json" "$D/$dir/plan.json" "the local API, $dir: the plan at $rate sat/vB"
+    run "$BMK" psbt --plan "$D/$dir/plan.json" --facts "$D/$dir/facts.json" --signer bitcoin-core --out-dir "$O/$dir"
+    for n in 0 1; do
+        same "$O/$dir/tx-$n.psbt.txt" "$D/$dir/tx-$n.psbt.txt" "the local API, $dir: the PSBT of transaction $n"
+    done
+    run "$BMK" finalize --plan "$D/$dir/plan.json" --transaction "$sent" --psbt "$D/$dir/tx-$sent.psbt.txt" \
+        --answer "$D/$dir/tx-$sent.signed.psbt.txt" --out "$O/$dir/tx.hex"
+    same "$O/$dir/tx.hex" "$D/$dir/tx-$sent.hex" "the local API, $dir: the finalized transaction $sent"
+done
+mkdir -p "$O/after"
+run "$BMK" scan --facts "$D/after/facts-after.json" --network bitcoin "$@" --out "$O/after/report-after.json"
+same "$O/after/report-after.json" "$D/after/report-after.json" "the local API: the report after"
+# Each plan holds a transaction that was never sent: the check after says the migration is not
+# complete (exit 7), as it did then.
+for dir in 1-first 2-rest 3-raised; do
+    set +e
+    "$BMK" after --plan "$D/$dir/plan.json" --before "$D/$dir/report.json" --after "$D/after/report-after.json" \
+        >"$OUT/messages" 2>&1
+    code=$?
+    set -e
+    if [ "$code" != 7 ]; then
+        cat "$OUT/messages" >&2
+        echo "DIFFERENT: the local API, $dir: the check after gave $code, where it said not complete (7)" >&2
+        exit 1
+    fi
+    echo "same: the local API, $dir: the check after says not complete, as it did then"
+done
+
+echo "replay: every file the same, every check after as it was"

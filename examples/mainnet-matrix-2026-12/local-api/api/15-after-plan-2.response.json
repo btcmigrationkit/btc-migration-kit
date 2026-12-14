@@ -1,0 +1,91 @@
+{
+ "id": "15-after-plan-2",
+ "jsonrpc": "2.0",
+ "result": {
+  "checks": [
+   {
+    "detail": "980108 then 980114",
+    "name": "the second report was read at a later tip",
+    "ok": true
+   },
+   {
+    "detail": "ce374f91b2f5e005e398c8bf9fa51be862f7ad28f7009a2dba1cfeb1dd0d5832:1",
+    "name": "a spent output is gone",
+    "ok": true
+   },
+   {
+    "detail": "ce374f91b2f5e005e398c8bf9fa51be862f7ad28f7009a2dba1cfeb1dd0d5832:0",
+    "name": "a spent output is gone",
+    "ok": true
+   },
+   {
+    "detail": "81dcf7a0121ec46afb2594179ee449d457308890f1a26206ad35374a3102f603:0: 2800 sats, 0 confirmation(s), 6 asked",
+    "name": "a planned output arrived, script and amount, confirmed enough",
+    "ok": false
+   },
+   {
+    "detail": "81dcf7a0121ec46afb2594179ee449d457308890f1a26206ad35374a3102f603:1: 2779 sats, 0 confirmation(s), 6 asked",
+    "name": "a planned output arrived, script and amount, confirmed enough",
+    "ok": false
+   },
+   {
+    "detail": "51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09:0",
+    "name": "a spent output is gone",
+    "ok": false
+   },
+   {
+    "detail": "2cefcb33776e997375e6743c1855f11f2fcae4e371bb7b5c44d24b87e1a30b41:0: 2062 sats, 0 confirmation(s), 6 asked",
+    "name": "a planned output arrived, script and amount, confirmed enough",
+    "ok": false
+   }
+  ],
+  "deposits_on_migrated_scripts": [],
+  "levels": [
+   {
+    "after": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "before": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "level": "EXPOSED_AT_REST"
+   },
+   {
+    "after": {
+     "outputs": 3,
+     "sats": 7443
+    },
+    "before": {
+     "outputs": 3,
+     "sats": 7673
+    },
+    "level": "UNDETERMINED"
+   },
+   {
+    "after": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "before": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "level": "EXPOSED_ON_SPEND"
+   },
+   {
+    "after": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "before": {
+     "outputs": 0,
+     "sats": 0
+    },
+    "level": "NOT_EXPOSED"
+   }
+  ],
+  "ok": false
+ }
+}

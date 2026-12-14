@@ -3,8 +3,9 @@
 The files of the migrations version 0.1.3 of the kit made on Bitcoin's main network before its
 release, each by a path [the proof of 0.1.2](../mainnet-proof-2026-12/README.md) had not taken: other
 address types, a 2-of-3 multisig in the custodian's mode, a Locker Vault account, three chain
-sources, the local API, the command line and the window. The guide tells what each migration found
-and what 0.1.3 fixed: [The matrix on the main network](../../docs/guide/mainnet-matrix.md).
+sources, the local API, the command line and the window, and a raise of the fee through the local
+API alone. The guide tells what each migration found and what 0.1.3 fixed:
+[The matrix on the main network](../../docs/guide/mainnet-matrix.md).
 
 Public data only: the wallets' public descriptors and Locker Vault's watch-only code (they give
 addresses, never a key), chain data read from public servers, the reports, the plans, the PSBTs,
@@ -20,7 +21,8 @@ Version 0.1.3 of the kit, from the commits that made it: the command line, the l
 `three-address-types` ran on the same tools rebuilt from `3959cc0`); the window of `small-taproot`
 was built from `420fa58` and called the local API of the same commits; the second plan of
 `vault-account` (`vault-account/recheck/`) was made with `af0db70`, which taught `bmk plan` to read
-the account's code. Every report names version 0.1.3.
+the account's code; the tools of `local-api` were built from `f1eaabf`. Every report names version
+0.1.3.
 
 ## The migrations
 
@@ -30,9 +32,11 @@ the account's code. Every report names version 0.1.3.
 | `small-taproot` | 21 Taproot outputs of 500 sats | a new SegWit account (`m/84h/0h/1h`), indexes 0 to 20 | blockstream.info | Bitcoin Core | the window: one transaction per BIP 329 label; the second sent at 0.1 sat/vB, then replaced with **Raise the fee** | [42eaa305...9d03](https://mempool.space/tx/42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03), 1,481 sats of fee, block 980,086; `37693d9f...3dac`, 90 sats of fee, replaced by [632d087d...968c](https://mempool.space/tx/632d087dc518ff75d13d9fe97b050ac651d8b0b0910d1396be7fb06b78e6968c), 988 sats of fee, block 980,100 |
 | `multisig` | the output of a 2-of-3 multisig whose keys the chain shows (2,750 sats) | index 1 of the multisig's own receive chain | a public Electrum server (Fulcrum 2.1.3) | two Bitcoin Core wallets, one after the other | the custodian's mode: a policy and its approvals, the gate of `bmk psbt` and `bmk finalize`, the log, the exports | [4e9023a7...105b](https://mempool.space/tx/4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b), 158 sats of fee, block 980,079 |
 | `vault-account` | the Taproot output of a Locker Vault account (3,000 sats) | index 0 of the account's own SegWit receive chain | mempool.space | Locker Vault, through its camera: the PSBT shown as 14 parts, its answer read as 9 | the command line, the account given as its watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
+| `local-api` | the 3 outputs `three-address-types` had paid, their level undetermined by a partial history (7,783 sats), under two BIP 329 labels | indexes 6 to 8 of the same SegWit receive chain | mempool.space | Bitcoin Core | the local API alone, every call and every answer kept: one transaction per label, the second sent at 0.1 sat/vB, then raised to 1.1 sat/vB | [51400a3c...9c09](https://mempool.space/tx/51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09), 110 sats of fee, block 980,108; `81dcf7a0...f603`, 21 sats of fee, replaced by [7e8c19af...29c3](https://mempool.space/tx/7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3), 230 sats of fee, block 980,109 |
 
 A replaced transaction leaves mempool.space's mempool, and its page there may no longer show it: the
-hex of `37693d9f...3dac` is `small-taproot/2-second/tx-1.hex`. `txids.json` holds every txid, its
+hex of `37693d9f...3dac` is `small-taproot/2-second/tx-1.hex`, that of `81dcf7a0...f603`
+`local-api/2-rest/tx-0.hex`. `txids.json` holds every txid, the plan and the file of each, its
 outcome and its block, for programs.
 
 The coins came from the proof's wallet, in [e9a29cc6...e346](https://mempool.space/tx/e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346)
@@ -85,6 +89,13 @@ report only).
 | `vault-account/psbt/` | The PSBT for Locker Vault (`tx-0.psbt.txt`) and the 14 parts of its animated code (`tx-0.ur.txt`) |
 | `vault-account/answer.ur.txt` | Locker Vault's answer: the signed PSBT in 9 parts (`ur:crypto-psbt`), which `bmk finalize` read |
 | `vault-account/recheck/` | Read again once the transaction had confirmed: the facts, the report and the plan made from the account's code itself (`--descriptor-file`), with the destination given beside it (`destination.txt`); never signed |
+| `local-api/descriptors.txt` | The receive and change chains of the SegWit account, given to `bmk-facts` and to the local API; the destination is the receive chain |
+| `local-api/labels.jsonl` | Two BIP 329 labels: `A` for index 1, `B` for indexes 2 and 3 |
+| `local-api/1-first/` | The facts, and the report and the plan the local API made (one transaction per label), the PSBT of each transaction, Bitcoin Core's answer for the second (label `A`) and that transaction, sent first |
+| `local-api/2-rest/` | Once it had confirmed: the facts read then, the report, the plan at 0.1 sat/vB, its PSBTs, Bitcoin Core's answer for its first transaction (label `B`) and that transaction, sent and then replaced. Its second transaction moves again the output the first one paid: the plan was made without the plan before it, and that transaction was never signed |
+| `local-api/3-raised/` | While it waited: the facts that list it, the report, the plan that raises its fee to 1.1 sat/vB (the same inputs, the same addresses), its PSBTs, the answer and the transaction; its second transaction is the plan before's again, never signed |
+| `local-api/after/` | The facts and the report read once the raise had six confirmations |
+| `local-api/api/` | Every call to the local API in its order (`NN-method.request.json`, the JSON-RPC request its caller sent) and its answer (`NN-method.response.json`): the reports, plans, PSBTs and transactions above are their results |
 | `return/tx.hex` | The return |
 | `txids.json` | The txids, their outcome and their block |
 | `replay.sh` | Every file made again with the command line, and compared |
@@ -94,10 +105,13 @@ The window does not keep the facts it reads after a transaction, only the report
 the second and the third plan of `small-taproot` cannot be made again, but their reports hold their
 digests and each plan names its report, and their PSBTs and transactions are made again from them.
 
+With any one of its three plans, the check after of `local-api` says the migration is not complete
+(`api/14-after-plan-1` to `api/16-after-plan-3`, and `bmk after`): each plan holds a transaction that
+was never sent, though every output arrived.
+
 ## Still to come
 
-Two more migrations will join this folder: one through the local API, in progress, and one with the
-app of the release, once it is out.
+One more migration will join this folder: one with the app of the release, once it is out.
 
 ## Check it yourself
 
@@ -105,9 +119,11 @@ app of the release, once it is out.
 * With the command line of the release 0.1.3:
   `BMK=/path/to/bmk sh examples/mainnet-matrix-2026-12/replay.sh`. It writes every report, plan,
   PSBT and transaction again, offline, compares each with the file here, runs `bmk after` on each
-  migration, and verifies the custodian's log with `bmk-custody`, taken beside `bmk`.
+  migration (for `local-api`, it says not complete, as it did then), and verifies the custodian's
+  log with `bmk-custody`, taken beside `bmk`.
 * From the source as it is now: `cargo test -p bmk-cli --test mainnet_matrix` replays the same
-  steps, `three-address-types` through the local API too, makes the custodian's log and exports
-  again from the replayed steps, and checks that an altered signature, facts that are not the
-  report's, a rewritten fee, one cosigner of two and one approval of two are refused.
+  steps, `three-address-types` and `local-api` through the local API too (each call of `local-api`
+  answered as it was), makes the custodian's log and exports again from the replayed steps, and
+  checks that an altered signature, facts that are not the report's, a rewritten fee, one cosigner
+  of two and one approval of two are refused.
 * `shasum -a 256 -c SHA256SUMS`, in this folder.
