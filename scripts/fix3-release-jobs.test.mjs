@@ -237,7 +237,7 @@ test('INVERSE: every artifact a job that signs takes is uploaded by a job it wai
     // The eight files the job cli expects are those cli-build puts in the folder.
     const folder = DOC.jobs['cli-build'].steps.find((s) => /for b in /.test(s.run ?? '')).run;
     const built = [...(/for b in ([^;]+);/.exec(folder)[1].split(' ')), ...(/cp ([^"]+) "dist\/\$BMK_NAME\/"\n/.exec(folder)[1].split(' ')), /--licences cli "dist\/\$BMK_NAME\/([^"]+)"/.exec(folder)[1]];
-    const expected = /EXPECTED="([^"]+)"/.exec(stepOf('cli', 'Unpacked into dist').run)[1].replaceAll('$EXE', '').split(' ');
+    const expected = /BUILT="([^"]+)"/.exec(stepOf('cli', 'Unpacked into dist').run)[1].replaceAll('$EXE', '').split(' ');
     assert.deepEqual([...expected].sort(), [...built].sort());
     // The two files the job window takes are those window-build packs.
     const packed = DOC.jobs['window-build'].steps.find((s) => /tar -cf window-macos-build\.tar/.test(s.run ?? '')).run.trim().split(' ').slice(3);
