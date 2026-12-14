@@ -8,7 +8,11 @@
 //      of the plan was sent its form stays as the plan was made (Raise the fee makes it again);
 //   C. amounts written 50 000 sats, a narrow no-break space between the groups of digits, never a comma
 //      a reader whose language writes a decimal comma could take for one;
-//   D. the plan shows its lock time, the block of the chain's tip its transactions are locked to.
+//   D. the plan shows its lock time, the block of the chain's tip its transactions are locked to;
+//   E. a migration that sent a transaction is erased only by complete or by Forget it (decision of 14/12);
+//   F. a key the window's command refuses as a secret (since lot suite-a, a BIP 38 key and an extended
+//      private key cut by a line break too: desktop/src-tauri/tests/fix3_suite_keys.rs) leaves nothing in
+//      the field or the files.
 //
 // The kit's answers are written here as the kit gives them; the vectors' plans and transactions are read
 // for D. A small document stands for the browser's, its listeners kept so that a click can be made.
@@ -581,5 +585,31 @@ test('DERIVED: what the window keeps on this computer follows the server last re
     assert.equal(calls.filter(([n]) => n === 'facts').at(-1)[1].gap_limit, 30, 'the reading asked with the gap limit set');
   } finally {
     delete globalThis.window;
+  }
+});
+
+// ---- F. A key the window refuses as a secret leaves nothing in the field or the files -------------------
+
+test('DERIVED: a BIP 38 key or an extended private key cut by a line break, refused as a secret by the window\'s command, leaves nothing in the field or the files', async () => {
+  // The window's command's refusal, as desktop/src-tauri/tests/fix3_suite_keys.rs holds it: kind and fixed words.
+  const refusal = { kind: 'secret', message: 'The pasted text was not read: it contains private key material; only public data are accepted, nothing was parsed, and the text is not repeated here. Nothing of it was kept.' };
+  const answered = answers.wallet;
+  answers.wallet = () => { throw refusal; };
+  try {
+    // Of their form only: the page never reads a key itself, the window's command does.
+    for (const text of [`6PR${'f'.repeat(55)}`, `xprv9s21ZrQH143K${'g'.repeat(50)}\n${'h'.repeat(45)}`]) {
+      atPlan();
+      p.step = 'wallet';
+      p.text = text;
+      state.files['wallet-file-0'] = file('keys.txt', text);
+      await find(page('wallet'), 'data-action', 'read-wallet').on.click();
+      assert.equal(state.error?.kind, 'secret');
+      assert.equal(p.text, '', 'the field emptied');
+      assert.deepEqual(Object.keys(state.files), [], 'the files emptied');
+      const shown = raw(page('wallet'));
+      for (const piece of text.split('\n')) assert.ok(!shown.includes(piece.slice(0, 12)), 'nothing of it shown again');
+    }
+  } finally {
+    answers.wallet = answered;
   }
 });
