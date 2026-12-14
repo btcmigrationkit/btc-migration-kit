@@ -122,6 +122,63 @@ pub fn did_not_answer(server: &str, then: &str, detail: impl Into<String>) -> Va
     })
 }
 
+/// The longest of a server's own words a refusal carries apart from its message (`said`), in characters.
+pub const MAX_SAID: usize = 300;
+
+/// What a server wrote in an answer, as a refusal carries it apart from its message (`said`), for the
+/// page to fold under "What the server said" and mark as the server's: without control characters, at
+/// most [`MAX_SAID`] characters. None when it says nothing, or when it is markup (an HTML page, as the
+/// 429 of mempool.space is): the status alone then stands for it. A `<` before a space or a digit is
+/// a server's words ("mempool min fee not met, 100 < 141"), not markup.
+pub fn server_said(words: &str) -> Option<String> {
+    let said: String = words.chars().filter(|c| !c.is_control()).take(MAX_SAID).collect();
+    let said = said.trim();
+    let markup = said
+        .as_bytes()
+        .windows(2)
+        .any(|w| w[0] == b'<' && (w[1].is_ascii_alphabetic() || w[1] == b'/' || w[1] == b'!'));
+    (!said.is_empty() && !markup).then(|| said.to_string())
+}
+
+/// A source's error parted into the kit's own words and what the server wrote in its answer: the body
+/// after an Esplora answer's status (`GET /x: HTTP 500: <the server's words>`), an Electrum server's
+/// error (`electrum error for <method>: <its error>`, the error's `message` when it has one). None when
+/// the error holds no word of a server.
+pub fn server_words(e: &str) -> Option<(String, String)> {
+    if let Some(rest) = e.strip_prefix("electrum error for ") {
+        let (method, error) = rest.split_once(": ")?;
+        let words = serde_json::from_str::<Value>(error)
+            .ok()
+            .and_then(|v| v["message"].as_str().map(str::to_string))
+            .unwrap_or_else(|| error.to_string());
+        return Some((format!("electrum error for {method}"), words));
+    }
+    let at = e.find("HTTP ")?;
+    let end = at + 8;
+    if !e.get(at + 5..end)?.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some((e[..end].to_string(), e[end..].trim_start_matches(':').trim().to_string()))
+}
+
+/// A server's answer the kit refuses, as the page shows it: the status in the window's own sentence,
+/// followed by `then` (what was not done, what to do), the server's words apart (`said`), the kit's own
+/// words of the error in `detail`. A server's words are never the window's sentence: a server that
+/// lies writes there what it wants a person to do (type a recovery phrase on a site, for one). An error
+/// that holds no word of a server keeps its words.
+pub fn server_refused(name: &str, then: &str, e: String) -> Value {
+    let Some((kit, words)) = server_words(&e) else {
+        return refused("source", e);
+    };
+    let status = kit.rsplit_once("HTTP ").map(|(_, s)| format!(" (HTTP {s})")).unwrap_or_default();
+    let mut v =
+        json!({ "kind": "source", "message": format!("{name} answered with an error{status}: {then}"), "detail": kit });
+    if let Some(said) = server_said(&words) {
+        v["said"] = json!(said);
+    }
+    v
+}
+
 /// The HTTP status of a server's answer that says it is busy or behind a gateway that is (429, 502,
 /// 503, 504: the load of a public server for a large wallet), with what the server said; none for any
 /// other answer, which keeps its words as a refusal.
@@ -136,18 +193,22 @@ pub fn busy_answer(e: &str) -> Option<(u16, String)> {
     Some((status, said))
 }
 
-/// A server that answered it is busy, as the page shows it: what happened, and to try again or
-/// choose another server; the source's own words kept apart.
+/// A server that answered it is busy, as the page shows it: the status, what it means, and to try
+/// again or choose another server. What the server said is kept apart (`said`, see [`server_said`]),
+/// never in the sentence; the source's own words in `detail`.
 pub fn busy(server: &str, status: u16, said: &str, detail: impl Into<String>) -> Value {
-    let said = if said.is_empty() { String::new() } else { format!(": {said}") };
-    json!({
+    let mut v = json!({
         "kind": "busy",
         "message": format!(
-            "{server} answered with an error ({status}{said}): it is busy, or limits how much one computer asks. Try \
+            "{server} answered with an error (HTTP {status}): it is busy, or limits how much one computer asks. Try \
              again in a minute, or choose another server."
         ),
         "detail": detail.into(),
-    })
+    });
+    if let Some(said) = server_said(said) {
+        v["said"] = json!(said);
+    }
+    v
 }
 
 /// The name of a server, as the page names it: its host for an Esplora address, else as given.
@@ -174,9 +235,14 @@ fn source_refused(address: &str, e: String) -> Value {
         return did_not_answer(&name, "try again, or choose another server.", e);
     }
     if let Some((status, said)) = busy_answer(&e) {
-        return busy(&name, status, &said, e);
+        return busy(&name, status, &said, kit_words(&e));
     }
-    refused("source", e)
+    server_refused(&name, "the chain was not read. Try again later, or choose another server.", e)
+}
+
+/// The kit's own words of a source's error, without what the server wrote in it.
+fn kit_words(e: &str) -> String {
+    server_words(e).map_or_else(|| e.to_string(), |(kit, _)| kit)
 }
 
 fn text<'a>(params: &'a Value, k: &str) -> Result<&'a str, Value> {
@@ -545,9 +611,9 @@ pub fn fees(personal: &Personal) -> Result<Value, Value> {
         if no_answer(&e) {
             did_not_answer(&name, "try again.", e)
         } else if let Some((status, said)) = busy_answer(&e) {
-            busy(&name, status, &said, e)
+            busy(&name, status, &said, kit_words(&e))
         } else {
-            refused("source", e)
+            server_refused(&name, "its fee estimates were not read.", e)
         }
     };
     let estimates: Vec<(u32, f64)> = match source.kind {
@@ -616,20 +682,41 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
              sendrawtransaction).",
         )
     })?;
+    // A server that says a block already holds the transaction did not refuse it: it was sent before,
+    // from here or from elsewhere, and the check after finds it.
+    let known = json!({ "txid": txid, "server": source.address, "known": "block" });
     let given = match source.kind {
-        SourceKind::Esplora => crate::broadcast::esplora(&source.address, source.reach, hex)?,
+        SourceKind::Esplora => match crate::broadcast::esplora(&source.address, source.reach, hex) {
+            Err(e) if e["kind"] == "known" => return Ok(known),
+            answer => answer?,
+        },
         SourceKind::Electrum => {
             let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(|e| {
                 if no_answer(&e) {
                     did_not_answer(&source.address, crate::broadcast::AGAIN, e)
                 } else {
-                    refused("source", e)
+                    server_refused(
+                        &source.address,
+                        "the transaction was not sent. Try again later, or save it and paste it on another server's \
+                         broadcast page.",
+                        e,
+                    )
                 }
             })?;
-            let v = el
-                .call("blockchain.transaction.broadcast", json!([hex]))
-                .map_err(|e| refused("source", format!("the server refused the transaction: {e}")))?;
-            v.as_str().unwrap_or_default().to_string()
+            match el.call("blockchain.transaction.broadcast", json!([hex])) {
+                Ok(v) => v.as_str().unwrap_or_default().to_string(),
+                Err(e) => match server_words(&e) {
+                    Some((_, words)) if crate::broadcast::in_chain(&words) => return Ok(known),
+                    Some((kit, words)) => {
+                        return Err(crate::broadcast::refusal(
+                            "the server refused the transaction".to_string(),
+                            kit,
+                            &words,
+                        ));
+                    }
+                    None => return Err(refused("source", format!("the server refused the transaction: {e}"))),
+                },
+            }
         }
     };
     if given.trim() != txid {

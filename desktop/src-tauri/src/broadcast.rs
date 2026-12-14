@@ -12,9 +12,9 @@ use std::process::{Command, Stdio};
 
 use bmk_sources::esplora::parse_url;
 use bmk_sources::Reach;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use crate::personal::{did_not_answer, refused};
+use crate::personal::{did_not_answer, refused, server_said};
 
 /// Longest answer read (a txid, or the server's refusal).
 const MAX_ANSWER: u64 = 64 << 10;
@@ -24,13 +24,39 @@ const MAX_ANSWER: u64 = 64 << 10;
 pub const AGAIN: &str = "try again: sending the same transaction twice does no harm. Or save it and paste it on \
                          another server's broadcast page.";
 
+/// Whether a server's refusal of a transaction says that a block already holds it. Bitcoin Core says
+/// "Transaction outputs already in utxo set" when an output of the transaction is in its UTXO set
+/// (v32.1: `src/node/transaction.cpp:60`, `src/common/messages.cpp:125-126`), "Transaction already in
+/// block chain" before (v27.0: `src/util/error.cpp:20-21`), and "txn-already-known" when its inputs are
+/// spent and its own outputs exist (v32.1: `src/validation.cpp:859`). An Esplora server passes them on
+/// in an HTTP 400 (Blockstream/electrs `src/errors.rs`, `src/rest.rs`, as the third audit read them), an
+/// Electrum server in its error. Then the transaction was sent before, from here or from elsewhere: no
+/// refusal, which `AGAIN` promises.
+pub fn in_chain(said: &str) -> bool {
+    let s = said.to_ascii_lowercase();
+    ["already in utxo set", "already in block chain", "txn-already-known"].iter().any(|w| s.contains(w))
+}
+
+/// A server's refusal of a transaction, as the page shows it: `message` in the window's words, the
+/// server's own words apart (`said`, see [`server_said`]), the kit's own words in `detail`.
+pub fn refusal(message: String, detail: String, words: &str) -> Value {
+    let mut v = json!({ "kind": "source", "message": message, "detail": detail });
+    if let Some(said) = server_said(words) {
+        v["said"] = json!(said);
+    }
+    v
+}
+
 /// curl's exits that say the server was not reached or stopped answering (as `no_answer` reads
 /// them in a source's error).
 fn no_answer_exit(code: Option<i32>) -> bool {
     matches!(code, Some(5 | 6 | 7 | 28 | 35 | 52 | 55 | 56))
 }
 
-/// Sends `hex` to the Esplora server at `url`; returns what the server answers (its txid).
+/// Sends `hex` to the Esplora server at `url`; returns what the server answers (its txid) with any
+/// status of success (2xx: a proxy may answer another than 200), which the caller compares with the
+/// transaction's own. A refusal says the status, the server's words kept apart; a server that says a
+/// block already holds the transaction answers the kind `known`, which is not a refusal.
 pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
     let u = parse_url(url).map_err(|e| refused("source", e))?;
     let mut ips: Vec<IpAddr> = Vec::new();
@@ -98,9 +124,19 @@ pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
         .and_then(|s| s.trim().parse().ok())
         .ok_or_else(|| refused("source", "curl gave no status"))?;
     let body = String::from_utf8_lossy(&out[..cut]).trim().to_string();
-    if code != 200 {
-        let said: String = body.chars().filter(|c| !c.is_control()).take(300).collect();
-        return Err(refused("source", format!("the server refused the transaction (HTTP {code}): {said}")));
+    if (200..300).contains(&code) {
+        return Ok(body);
     }
-    Ok(body)
+    if in_chain(&body) {
+        return Err(json!({
+            "kind": "known",
+            "message": "the network already holds this transaction: a block took it",
+            "detail": format!("POST {target}: HTTP {code}"),
+        }));
+    }
+    Err(refusal(
+        format!("the server refused the transaction (HTTP {code})"),
+        format!("POST {target}: HTTP {code}"),
+        &body,
+    ))
 }

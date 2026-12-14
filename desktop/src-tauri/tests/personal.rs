@@ -436,11 +436,13 @@ fn breaking_secrets_a_server_not_agreed_to_and_a_broadcast_not_confirmed_or_refu
     let e = native(&w, "broadcast", json!({ "hex": done["hex"] })).expect_err("not confirmed");
     assert_eq!(e["kind"], "usage");
     assert_eq!(f.log.lock().expect("log").len(), before, "nothing sent");
-    // The server refuses it: its words, and no txid.
+    // The server refuses it: its words, and no txid. Corrected in 0.1.3: its words are kept apart from
+    // the window's sentence (`said`, serveur.md n° 6 of the third audit), the status in the sentence.
     *f.refuse.lock().expect("refuse") =
         Some((400, "sendrawtransaction RPC error: bad-txns-inputs-missingorspent".to_string()));
     let e = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect_err("refused");
-    assert!(e["message"].as_str().expect("message").contains("bad-txns-inputs-missingorspent"), "{e}");
+    assert_eq!(e["message"], "the server refused the transaction (HTTP 400)", "{e}");
+    assert!(e["said"].as_str().expect("said").contains("bad-txns-inputs-missingorspent"), "{e}");
     // The server answers another txid: not taken as sent.
     *f.refuse.lock().expect("refuse") = Some((200, "00".repeat(32)));
     let e = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect_err("another txid");
@@ -904,10 +906,13 @@ fn breaking_a_server_s_429_or_503_is_busy_and_a_500_stays_a_refusal_with_its_wor
     }
     let b = busy("mempool.space", 429, "Too Many Requests", "GET /x: HTTP 429: Too Many Requests");
     assert_eq!(b["kind"], "busy");
+    // Corrected in 0.1.3: the server's words are kept apart from the window's sentence (`said`, serveur.md
+    // n° 6 and 8 of the third audit): the sentence says the status.
     assert_eq!(
         b["message"],
-        "mempool.space answered with an error (429: Too Many Requests): it is busy, or limits how much one computer asks. Try again in a minute, or choose another server."
+        "mempool.space answered with an error (HTTP 429): it is busy, or limits how much one computer asks. Try again in a minute, or choose another server."
     );
+    assert_eq!(b["said"], "Too Many Requests");
     assert_eq!(b["detail"], "GET /x: HTTP 429: Too Many Requests");
 }
 

@@ -53,7 +53,9 @@ test('BREAKING: a file name, a server\'s words, a facts file\'s text and a signe
   await stage('a wallet file\'s name', true);
   await page.click('[data-action="read-wallet"]');
   await page.waitForSelector('[data-descriptors]');
-  // 2. A server that answers markup: as a refusal (500), then as a busy server (429).
+  // 2. A server that answers markup: as a refusal (500), then as a busy server (429). Corrected in
+  // 0.1.3: a server's words are kept out of the window's sentence and its markup is not shown at all
+  // (serveur.md n° 6 and 8): the status stands for it, and nothing of it is read as HTML.
   let status = 500;
   const server = await fakeEsplora(() => [status, EVIL]);
   await page.click('[data-next="chain"]');
@@ -61,11 +63,15 @@ test('BREAKING: a file name, a server\'s words, a facts file\'s text and a signe
   await page.fill('[data-input="own-address"]', server.url);
   await page.click('[data-action="read-own"]');
   await page.waitForSelector('[data-error]');
-  await stage('a server\'s refusal', true);
+  await stage('a server\'s refusal', false);
+  assert.match(await textOf(page, '[data-error]'), /answered with an error \(HTTP 500\)/);
+  assert.ok(!(await page.locator('#app').first().textContent()).includes(EVIL), 'a server\'s markup is not poured into the window');
   status = 429;
   await page.click('[data-action="read-own"]');
   await page.waitForSelector('[data-error="busy"]');
-  await stage('a busy server\'s words', true);
+  await stage('a busy server\'s words', false);
+  assert.match(await textOf(page, '[data-error]'), /answered with an error \(HTTP 429\)/);
+  assert.ok(!(await page.locator('#app').first().textContent()).includes(EVIL), 'a busy server\'s markup is not poured into the window');
   server.close();
   // 3. A facts file whose name and whose own text ("source") are markup: the chain step shows both.
   const facts = JSON.parse(c.facts);
@@ -185,16 +191,8 @@ test('DERIVED: whatever rate a server estimates, the plan pays no more than the 
   server.close();
 });
 
-// RED: the fee rate is an <input type="number">: in Chrome (the engine of the Windows web view), once
-// the field has the focus, the mouse wheel over it no longer scrolls the page, it changes the rate, one
-// sat/vB for each notch or each step of a two-finger scroll. A person who clicks in the field and
-// then scrolls to "Make the plan" makes the plan at another rate than the one typed, up (overpaying,
-// bounded by the most fee) or down to the lowest rate (a transaction that waits). The field and the
-// plan's card show the new rate; nothing says it changed. On the macOS web view the wheel was not
-// driven (NOT VERIFIED). Severity: MEDIUM.
-// Smallest fix: the same as for the decimal comma (audit3-locale.test.mjs): the rate as a text field
-// (inputmode="decimal"), which the wheel and the arrow keys leave alone. No change of the vectors nor
-// of the crates' API.
+// Fixed in 0.1.3: the fee rate is a text field read as typed (personal.js rateInput and readRate), which
+// the wheel and the arrow keys leave alone; so is the custodian's (app.js makePlanForm).
 test('BREAKING: scrolling with the pointer over the fee rate field leaves the rate as typed', async () => {
   const page = await browser.newPage();
   await toReport(page, win.origin, c);
@@ -244,13 +242,8 @@ test('PASSING: what is sent is the plan\'s finalized transaction, to the byte, o
   server.close();
 });
 
-// RED: "Yes, send it" stays live while the transaction is being sent (run() takes no notice of a call
-// already running, and the button is not disabled): a double click sends it twice. The two sendings
-// carry the same bytes, which the kit itself says does no harm (broadcast.rs, AGAIN); what a server
-// answers to the second was not read from a real one (NOT VERIFIED): an error there would leave a
-// refusal on the screen beside "Sent". Severity: LOW.
-// Smallest fix: disable the button while state.busy (as "Agree and read" is), or have run() ignore a
-// call while one runs. Changes neither the vectors nor the crates' API.
+// Fixed in 0.1.3: run() runs one call at a time and ignores a click while one runs (app.js run), and
+// "Yes, send it" is disabled while it sends (personal.js finalizePage).
 test('BREAKING: a double click on "Yes, send it" sends the transaction once', async () => {
   const server = await fakeEsplora(async (method, path) => {
     if (method !== 'POST' || path !== '/tx') return null;
@@ -278,7 +271,10 @@ test('BREAKING: a server\'s refusal of the transaction is shown as text, the tra
   await page.click('[data-action="p-broadcast-yes-0"]');
   await page.waitForSelector('[data-error]');
   const text = await textOf(page, '#app');
-  assert.ok(text.includes(`the server refused the transaction (HTTP 400): ${EVIL}`), text.slice(0, 300));
+  // Corrected in 0.1.3: the server's words are kept out of the window's sentence, and markup is not
+  // shown at all (serveur.md n° 6 and 8); the status says the refusal.
+  assert.ok(text.includes('the server refused the transaction (HTTP 400)'), text.slice(0, 300));
+  assert.ok(!(await page.locator('#app').first().textContent()).includes(EVIL), 'the server\'s markup is not poured into the window');
   assert.deepEqual(await injected(page), CLEAN);
   assert.deepEqual(await personalState(page, (p) => p.sent), {});
   assert.ok(!text.includes('Sent through'));
@@ -290,16 +286,9 @@ test('BREAKING: a server\'s refusal of the transaction is shown as text, the tra
   server.close();
 });
 
-// RED: nothing of a migration outlives the window. Closed (or its page loaded again) once the
-// transaction is sent, the window opens on its first screen: the plan, the report before and what was
-// sent are gone, step 7 says "No plan yet", and "Migrate a wallet" has no way to open a saved plan:
-// the arrival can no longer be checked against the plan, nor the fee raised from it, during the hour
-// six confirmations take. Nothing warns before the window closes. Severity: MEDIUM (no coin at risk:
-// the transaction is on its way and the report read again shows where the coins are).
-// Smallest fix: keep the plan, the report before and the txids sent in a file of the application's
-// data directory (public data only) and offer to resume; or let step 7 open a saved plan and report;
-// and ask before closing while a transaction sent is not confirmed. No change of the vectors nor of
-// the crates' API.
+// Fixed in 0.1.3: once a transaction is sent and until the check after says complete, the window keeps
+// the migration's public data in the web view's storage and takes it back when it opens, on step 7
+// (personal.js keepMigration, resumeKept; the first page offers to check it or forget it).
 test('INVERSE: closed and opened again while its transaction waits, the window can still check the arrival of what it sent', async () => {
   const server = await fakeEsplora((method, path) => (method === 'POST' && path === '/tx' ? [200, txid] : null));
   const page = await browser.newPage();

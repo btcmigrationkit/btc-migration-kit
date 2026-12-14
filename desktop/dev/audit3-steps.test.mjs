@@ -193,18 +193,10 @@ function factsAfter(c, height, utxos) {
   return JSON.stringify(f);
 }
 
-// RED: "Raise the fee" makes the whole plan again from the chain data read before the migration. On a
-// plan of two transactions whose first confirmed while the second waits, the plan made again holds
-// the first transaction a second time (its coins are spent: it can never be sent) beside the
-// replacement of the second. Once that replacement confirms, every coin is at its new address, yet
-// step 7 holds the result to one plan at a time: the new plan misses its first transaction, the
-// earlier one its second, and the window says "Not complete yet [...] its transaction waits for a
-// block", with "Raise the fee", for good. Severity: MEDIUM (no coin at risk; the person is told to
-// wait or pay again for a migration that is done, and signs a transaction that cannot be sent).
-// Smallest fix: in checkAfter, hold each transaction of the plan to the one of its versions that
-// arrived (this plan's or an earlier one's) and say complete when every one has; and have raiseFee
-// make again only the transactions that still wait (the chain read again first). Changes neither the
-// published vectors nor the crates' API (the check after of the kit already tells each output).
+// Fixed in 0.1.3: Raise the fee makes the plan again from the newest chain data the window holds (here
+// the facts read after), so that only the transaction still waiting is made again; and the check after
+// holds each transaction to whichever of its versions arrived (personal.js raiseFee, holdVersions,
+// checkAfter).
 test('BREAKING: on a plan of two transactions, a fee raised after the first confirmed still ends on "The migration is complete"', async () => {
   const page = await browser.newPage();
   await toReport(page, win.origin, two);
@@ -220,16 +212,21 @@ test('BREAKING: on a plan of two transactions, a fee raised after the first conf
   await page.click('[data-action="p-check-after"]');
   await page.waitForSelector('[data-action="raise-fee-after"]');
   assert.match(await textOf(page, 'main'), /Not complete yet/);
-  // The fee raised: the plan made again, from the same chain data.
+  // The fee raised: the plan made again. Corrected in 0.1.3: this test asserted that the plan made again
+  // spends the first transaction's coins too, which its own RED comment called the fault (those coins are
+  // spent: that transaction can never be sent). The plan is now made again from the chain as read after,
+  // and spends only the coin whose transaction still waits.
   await page.click('[data-action="raise-fee-after"]');
   await page.click('[data-action="make-personal-plan"]');
   await page.waitForSelector('[data-plan-outputs]');
   const second = await personalState(page, (p) => p.plan.value);
   assert.equal(second.context.fee_rate_sat_vb, 3);
-  assert.deepEqual(second.transactions.map((x) => x.inputs.map((y) => y.outpoint)), first.transactions.map((x) => x.inputs.map((y) => y.outpoint)), 'the plan made again spends the first transaction\'s coins too');
-  // The replacement of the second transaction confirmed (block 306): every coin planned is at its new address.
+  const spends = (plan) => plan.transactions.map((x) => x.inputs.map((y) => y.outpoint));
+  assert.deepEqual(spends(second), spends(first).filter((x) => x.some((o) => o.endsWith(':3'))), 'the plan made again spends only the coin still waiting');
+  // The replacement of the second transaction (the last of the plan made again) confirmed (block 306):
+  // every coin planned is at its new address.
   await page.click('[data-step="migrate-after"]');
-  await openFile(page, '[data-open="p-facts-after"]', 'after-2.json', factsAfter(two, 311, [kept, arrived(first, 0, 305), arrived(second, 1, 306)]));
+  await openFile(page, '[data-open="p-facts-after"]', 'after-2.json', factsAfter(two, 311, [kept, arrived(first, 0, 305), arrived(second, second.transactions.length - 1, 306)]));
   await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after'].name === 'after-2.json');
   await page.click('[data-action="p-check-after"]');
   await page.waitForFunction(() => window.kitWindow.personal.after);
@@ -264,13 +261,8 @@ test('INVERSE: when a reorganisation undoes the transaction after "complete", ch
   await page.close();
 });
 
-// RED: the last screen writes the number of confirmations of the field as it stands when the page is
-// drawn, not the number the check was made with. Checked with 1 (the transaction has 2), then the
-// field set back to 6 and the step shown again without "Check now": "The migration is complete: every
-// planned output arrived with at least 6 confirmations", beside an arrival table that says "2 of 6".
-// Severity: LOW (the person changed the number; the sentence is false all the same).
-// Smallest fix: keep the number the check was made with in p.after and write that one, or clear
-// p.after when the field changes. Changes neither the vectors nor the crates' API.
+// Fixed in 0.1.3: the check keeps the number it was made with (p.after.min), and the last screen writes
+// that one (personal.js checkAfter, afterPage).
 test('DERIVED: "complete [...] with at least N confirmations" names the number the check was made with', async () => {
   const page = await browser.newPage();
   await toReport(page, win.origin, one);
