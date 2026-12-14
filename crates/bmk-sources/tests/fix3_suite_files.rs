@@ -1,7 +1,8 @@
 //! Correction of audit 3, lot "suite-a", n° 6: `bmk-facts filter-build` wrote its filter through
 //! `out.with_extension("tmp")`, a file two outputs of one stem shared (`a.bmkbf`, `a.bin`), and one
 //! a file of the user's could bear. The file beside is now made new for each write
-//! (`.NAME.<process>.<time>.<n>.tmp`, `create_new`), and removed when the write fails.
+//! (`.NAME.<time>.<n>.tmp`, `create_new`, the next `n` when a name is taken), and removed when the
+//! write fails.
 //!
 //!   PASSING   the filter is written and a file of the user's named as the old file beside was
 //!             (`<stem>.tmp`) is left as it was
