@@ -390,7 +390,7 @@ function walletPage() {
   const opened = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file'));
   body.push(h('div', { class: 'card file mt-12', 'data-card': 'wallet-files' },
     h('span', { class: 'ico' }, icon('file', 20)),
-    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), h('span', {}, opened.length ? opened.map(([, f]) => f.name).join(', ') : 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, the parts of a Locker Vault code or an address list')),
+    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), h('span', {}, opened.length ? opened.map(([, f]) => f.name).join(', ') : 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, an extended public key with its origin, the parts of a Locker Vault code or an address list')),
     h('div', { class: 'actions' },
       opened.length ? h('button', { class: 'btn', 'data-action': 'clear-wallet-files', onclick: () => { for (const [k] of opened) delete state.files[k]; render(); } }, icon('x', 16), 'Remove') : null,
       h('button', { class: 'btn', 'data-open': 'wallet-file', onclick: () => openFile(`wallet-file-${opened.length}`, '.json,.txt,.csv') }, icon('folder', 16), 'Open'))));

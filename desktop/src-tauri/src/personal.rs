@@ -523,7 +523,8 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
         documents.push(("pasted text".to_string(), pasted.to_string()));
     } else {
         for (n, line) in pasted.lines().enumerate() {
-            let line = line.trim();
+            // A byte order mark is white space, as the kit's parsers read it (a text copied from a file).
+            let line = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
@@ -549,8 +550,22 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
             && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start())
             && !bmk_inputs::ur_account::is_crypto_account(t);
         if looks_like_list {
-            addresses.push_str(t);
-            addresses.push('\n');
+            // A file of lines without a descriptor: an extended public key with its origin is read on its
+            // line as a pasted one is (the guide says to paste or open it, find-your-public-data.md); the
+            // other lines are an address list.
+            for (n, line) in t.lines().enumerate() {
+                let key = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+                if is_extended_key(key) {
+                    let label = format!("file {}, line {}", i + 1, n + 1);
+                    let x = parse_xpub(key, network, &label).map_err(|e| hinted(e, key))?;
+                    for (_, p) in &x.descriptors {
+                        singles_of(p, network, &label, &mut out)?;
+                    }
+                } else {
+                    addresses.push_str(line);
+                    addresses.push('\n');
+                }
+            }
         } else {
             documents.push((format!("file {}", i + 1), t.to_string()));
         }
