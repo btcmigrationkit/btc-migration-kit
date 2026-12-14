@@ -304,7 +304,7 @@
       "4. Trasmetti tramite un server pubblico, incollando la transazione nella sua pagina di trasmissione, o da un tuo nodo, con `bitcoin-cli testmempoolaccept` e poi `sendrawtransaction`.",
       "5. Una volta confermate le transazioni, `bmk after` verifica che ogni output previsto sia arrivato e che gli output mantenuti non si siano mossi, e ti avvisa di ogni pagamento successivo a uno script migrato.",
       "## Cosa fa lo spostamento, e cosa no",
-      "Lo spostamento mette i fondi dietro una chiave che la blockchain non ha mai mostrato: finché non vengono spesi, la blockchain mostra solo un hash. Non nasconde la vecchia chiave, che resta sulla blockchain per sempre, e il nuovo indirizzo mostrerà la sua chiave il giorno in cui spenderai da esso. Le commissioni si applicano come per ogni transazione. Il kit è a una prima versione e non è ancora stato sottoposto ad audit: provalo prima su testnet o con un piccolo importo. Alcuni dei suoi formati QR non sono ancora stati provati sui dispositivi stessi; per uno o pochi indirizzi basta la schermata di invio del tuo wallet."
+      "Lo spostamento mette i fondi dietro una chiave che la blockchain non ha mai mostrato: finché non vengono spesi, la blockchain mostra solo un hash. Non nasconde la vecchia chiave, che resta sulla blockchain per sempre, e il nuovo indirizzo mostrerà la sua chiave il giorno in cui spenderai da esso. Le commissioni si applicano come per ogni transazione. Il kit è a una prima versione: provalo prima su testnet o con un piccolo importo. Alcuni dei suoi formati QR non sono ancora stati provati sui dispositivi stessi; per uno o pochi indirizzi basta la schermata di invio del tuo wallet."
     ]
   },
   "why-bc1q-not-bc1p": {

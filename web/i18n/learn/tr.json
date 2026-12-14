@@ -304,7 +304,7 @@
       "4. İşlemi herkese açık bir sunucunun yayın sayfasına yapıştırarak o sunucu üzerinden ya da kendi düğümünüzden, önce `bitcoin-cli testmempoolaccept`, sonra `sendrawtransaction` ile yayınlarsınız.",
       "5. İşlemler onaylandığında `bmk after`, planlanan her çıktının ulaştığını ve tutulan çıktıların hareket etmediğini kontrol eder ve taşınmış bir script'e sonradan yapılan her ödeme için sizi uyarır.",
       "## Taşımanın yaptığı ve yapmadığı",
-      "Taşıma, bitcoinleri blok zincirinin hiç göstermediği bir anahtarın arkasına koyar: harcanana kadar blok zinciri yalnızca bir hash gösterir. Eski anahtarı gizlemez, o kalıcı olarak blok zincirinde kalır; yeni adres de ondan harcama yaptığınız gün kendi anahtarını gösterecektir. Her işlemde olduğu gibi ücret ödenir. Kit erken bir sürümdedir ve henüz denetlenmemiştir: önce testnet'te ya da küçük bir tutarla deneyin. Bazı QR biçimleri henüz cihazların kendisinde denenmedi; bir ya da birkaç adres için cüzdanınızın kendi gönderme ekranı yeterlidir."
+      "Taşıma, bitcoinleri blok zincirinin hiç göstermediği bir anahtarın arkasına koyar: harcanana kadar blok zinciri yalnızca bir hash gösterir. Eski anahtarı gizlemez, o kalıcı olarak blok zincirinde kalır; yeni adres de ondan harcama yaptığınız gün kendi anahtarını gösterecektir. Her işlemde olduğu gibi ücret ödenir. Kit erken bir sürümdedir: önce testnet'te ya da küçük bir tutarla deneyin. Bazı QR biçimleri henüz cihazların kendisinde denenmedi; bir ya da birkaç adres için cüzdanınızın kendi gönderme ekranı yeterlidir."
     ]
   },
   "why-bc1q-not-bc1p": {

@@ -304,7 +304,7 @@
       "4. Anda menyiarkan melalui server publik, dengan menempelkan transaksi di halaman siarannya, atau dari node Anda sendiri, dengan `bitcoin-cli testmempoolaccept`, lalu `sendrawtransaction`.",
       "5. Setelah transaksi terkonfirmasi, `bmk after` memeriksa bahwa setiap output yang direncanakan sudah sampai dan output yang dipertahankan tidak berpindah, dan memperingatkan Anda tentang pembayaran apa pun di kemudian hari ke script yang sudah dimigrasikan.",
       "## Apa yang dilakukan pemindahan, dan apa yang tidak",
-      "Pemindahan menempatkan koin di balik kunci yang belum pernah ditampilkan blockchain: sampai koin dibelanjakan, blockchain hanya menampilkan hash. Pemindahan tidak menyembunyikan kunci lama, yang tetap ada di blockchain untuk selamanya, dan alamat baru akan menampilkan kuncinya sendiri pada hari Anda membelanjakan darinya. Biaya berlaku seperti untuk transaksi apa pun. Kit ini masih versi awal dan belum diaudit: coba dulu di testnet atau dengan jumlah kecil. Sebagian format QR-nya belum dicoba di perangkatnya sendiri; untuk satu atau beberapa alamat, layar kirim dompet Anda sudah cukup."
+      "Pemindahan menempatkan koin di balik kunci yang belum pernah ditampilkan blockchain: sampai koin dibelanjakan, blockchain hanya menampilkan hash. Pemindahan tidak menyembunyikan kunci lama, yang tetap ada di blockchain untuk selamanya, dan alamat baru akan menampilkan kuncinya sendiri pada hari Anda membelanjakan darinya. Biaya berlaku seperti untuk transaksi apa pun. Kit ini masih versi awal: coba dulu di testnet atau dengan jumlah kecil. Sebagian format QR-nya belum dicoba di perangkatnya sendiri; untuk satu atau beberapa alamat, layar kirim dompet Anda sudah cukup."
     ]
   },
   "why-bc1q-not-bc1p": {

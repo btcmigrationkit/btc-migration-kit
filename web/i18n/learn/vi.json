@@ -304,7 +304,7 @@
       "4. Bạn phát sóng qua một máy chủ công khai, bằng cách dán giao dịch vào trang phát sóng của nó, hoặc từ node của riêng mình, với `bitcoin-cli testmempoolaccept`, rồi `sendrawtransaction`.",
       "5. Khi các giao dịch đã được xác nhận, `bmk after` kiểm tra rằng mọi đầu ra theo kế hoạch đã tới và các đầu ra được giữ lại không di chuyển, và cảnh báo bạn về mọi khoản thanh toán sau này tới một script đã chuyển dịch.",
       "## Việc chuyển làm được gì, và không làm được gì",
-      "Việc chuyển đặt coin sau một khóa mà blockchain chưa từng cho thấy: cho đến khi chúng được chi tiêu, blockchain chỉ cho thấy một mã băm. Nó không che giấu khóa cũ, khóa này vẫn nằm trên blockchain vĩnh viễn, và địa chỉ mới sẽ cho thấy khóa của chính nó vào ngày bạn chi tiêu từ đó. Phí được áp dụng như với mọi giao dịch. Bộ công cụ mới ở phiên bản đầu và chưa được kiểm toán: hãy thử trước trên testnet hoặc với một số tiền nhỏ. Một số định dạng QR của nó chưa được thử trên chính các thiết bị; với một hoặc vài địa chỉ, màn hình gửi của ví bạn là đủ."
+      "Việc chuyển đặt coin sau một khóa mà blockchain chưa từng cho thấy: cho đến khi chúng được chi tiêu, blockchain chỉ cho thấy một mã băm. Nó không che giấu khóa cũ, khóa này vẫn nằm trên blockchain vĩnh viễn, và địa chỉ mới sẽ cho thấy khóa của chính nó vào ngày bạn chi tiêu từ đó. Phí được áp dụng như với mọi giao dịch. Bộ công cụ mới ở phiên bản đầu: hãy thử trước trên testnet hoặc với một số tiền nhỏ. Một số định dạng QR của nó chưa được thử trên chính các thiết bị; với một hoặc vài địa chỉ, màn hình gửi của ví bạn là đủ."
     ]
   },
   "why-bc1q-not-bc1p": {

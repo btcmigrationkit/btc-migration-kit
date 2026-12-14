@@ -304,7 +304,7 @@
       "4. Você transmite por um servidor público, colando a transação na sua página de transmissão, ou a partir de um nó seu, com `bitcoin-cli testmempoolaccept` e depois `sendrawtransaction`.",
       "5. Depois que as transações forem confirmadas, `bmk after` confere que cada saída planejada chegou e que as saídas mantidas não se moveram, e avisa você de qualquer pagamento posterior a um script migrado.",
       "## O que mover faz, e o que não faz",
-      "Mover coloca as moedas atrás de uma chave que a blockchain nunca mostrou: até que sejam gastas, a blockchain mostra só um hash. Isso não esconde a chave antiga, que continua na blockchain para sempre, e o novo endereço vai mostrar a sua própria chave no dia em que você gastar a partir dele. Há taxas, como em qualquer transação. O kit está numa versão inicial e ainda não foi auditado: teste-o primeiro na testnet ou com um valor pequeno. Alguns dos seus formatos de QR ainda não foram testados nos próprios dispositivos; para um ou poucos endereços, a tela de envio da sua carteira basta."
+      "Mover coloca as moedas atrás de uma chave que a blockchain nunca mostrou: até que sejam gastas, a blockchain mostra só um hash. Isso não esconde a chave antiga, que continua na blockchain para sempre, e o novo endereço vai mostrar a sua própria chave no dia em que você gastar a partir dele. Há taxas, como em qualquer transação. O kit está numa versão inicial: teste-o primeiro na testnet ou com um valor pequeno. Alguns dos seus formatos de QR ainda não foram testados nos próprios dispositivos; para um ou poucos endereços, a tela de envio da sua carteira basta."
     ]
   },
   "why-bc1q-not-bc1p": {

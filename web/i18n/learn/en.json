@@ -304,7 +304,7 @@
       "4. You broadcast through a public server, by pasting the transaction on its broadcast page, or from a node of your own, with `bitcoin-cli testmempoolaccept`, then `sendrawtransaction`.",
       "5. Once the transactions are confirmed, `bmk after` checks that every planned output arrived and that the kept outputs did not move, and alerts you to any later payment to a migrated script.",
       "## What moving does, and what it does not",
-      "Moving puts the coins behind a key the chain has never shown: until they are spent, the chain shows only a hash. It does not hide the old key, which stays on the chain for good, and the new address will show its own key the day you spend from it. Fees apply as for any transaction. The kit is at an early version and has not been audited yet: try it first on testnet or with a small amount. Some of its QR formats have not yet been tried on the devices themselves; for one or a few addresses, your wallet's own send screen is enough."
+      "Moving puts the coins behind a key the chain has never shown: until they are spent, the chain shows only a hash. It does not hide the old key, which stays on the chain for good, and the new address will show its own key the day you spend from it. Fees apply as for any transaction. The kit is at an early version: try it first on testnet or with a small amount. Some of its QR formats have not yet been tried on the devices themselves; for one or a few addresses, your wallet's own send screen is enough."
     ]
   },
   "why-bc1q-not-bc1p": {

@@ -184,7 +184,8 @@ test('BREAKING: a page that claims a client, a certification or an external audi
   }
   // The claims are those the owner named, and nothing the page says honestly trips them.
   assert.deepEqual([...new Set(CLAIMS.map((c) => c.what))], ['a client', 'a certification', 'an external audit made']);
-  assert.ok(visibleText(page).includes(load('en').custody.faq_q3) && /external audit is planned/.test(visibleText(page)));
+  // The page says how the kit is tested, and nothing about an external audit, made or not (the owner, 14/12).
+  assert.ok(visibleText(page).includes(load('en').custody.faq_q3) && !/external audit|audited externally|not been audited|not yet audited/i.test(visibleText(page)));
 });
 
 // ---- NEUTRAL -------------------------------------------------------------------------------------------
