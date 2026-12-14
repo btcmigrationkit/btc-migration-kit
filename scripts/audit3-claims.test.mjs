@@ -71,8 +71,8 @@ test('BREAKING: the download page does not call its version the first with files
 });
 
 // Fixed in 0.1.3: the three pictures (web/shots/migrate-*.webp) are those of a migration on the main
-// network with the window of 0.1.3 (the report, the signer's answer added, the check after six
-// confirmations), their SHA-256 in web/download.mjs and their captions in the sixteen languages. They
+// network with the window of 0.1.3 (the report, the signer's answer added, the check after, the
+// migration complete with at least six confirmations), their SHA-256 in web/download.mjs and their captions in the sixteen languages. They
 // were made before the tag v0.1.1 (6a6f8c8) and showed words the window replaced in 0.1.2 ("Exposed at
 // rest", "Migrate" for "Key already visible", "Move it"). This test reads the history: it holds once
 // the tag of the version the page offers exists, and turns red again if desktop/ui changes after the

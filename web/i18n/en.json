@@ -178,7 +178,7 @@
     "shots_title": "The app",
     "shot_1": "Migrate a wallet, on the main network: the report, each output with its level and what to do.",
     "shot_2": "Migrate a wallet, on the main network: the transaction to sign on your signer, then its answer.",
-    "shot_3": "Migrate a wallet, on the main network: after the move, the coins arrived with six confirmations at a new address of the wallet's SegWit chain, and the old output is spent.",
+    "shot_3": "Migrate a wallet, on the main network: after the move, the coins arrived with at least six confirmations at a new address of the wallet's SegWit chain, and the old output is spent.",
     "mainnet_text": "The proof on the main chain made with the app {version} and signed by an offline Bitcoin Core wallet: transaction {txid}, block {height}.",
     "uses_title": "Two ways to use it",
     "in_app": "In the app:",
