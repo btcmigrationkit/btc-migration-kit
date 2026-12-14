@@ -15,6 +15,8 @@
 //! * D4: the Passport's file (Coldcard's generic JSON format) was called a "Coldcard export" in the
 //!   warnings: it is now named by its format.
 //!
+//! The cases:
+//!
 //!   D1 PASSING   bmk plan given Krux's two keys, as bmk scan was, makes the plan of the run to the byte;
 //!   D1 BREAKING  given the destination alone (the run's first try), the refusal names the keys it was
 //!                not given and says to give them; a key no scan read is refused by its key;

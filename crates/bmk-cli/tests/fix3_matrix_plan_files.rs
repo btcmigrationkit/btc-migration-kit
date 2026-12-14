@@ -6,9 +6,11 @@
 //!
 //!   PASSING   the parts of Locker Vault's code given to the scan and to the plan: planned from a
 //!             complete history; and from a partial one with the destination as a descriptor of its own
-//!             beside the file, as the documentation writes it
+//!             beside the file, as the documentation writes it, or with the file alone, its chains
+//!             derived again (0.1.4)
 //!   BREAKING  a file the scan was not given, a damaged file, a file holding a private key: refused by
-//!             the file, nothing written; under a partial history, the file alone: refused by name
+//!             the file, nothing written; under a partial history, the file alone over facts of a server
+//!             asked about one script fewer: refused
 //!   NEUTRAL   the plan from the file is the plan from the account's four chains given one by one
 //!   INVERSE   the scan given the account's descriptors and the plan the file, and the other way: the same
 //!             plan
@@ -193,6 +195,11 @@ fn passing_the_parts_of_locker_vaults_code_given_to_the_scan_and_to_the_plan_pla
     let txs = transactions(&read(&out));
     assert_eq!(txs.len(), 1);
     assert_eq!(txs[0].1, [0], "index 0 of the receive chain, never used");
+    // The file alone: the destination is a chain of it, which the plan derives again as the scan did.
+    let (d, f, r) = scanned("passing-partial-file", &partial_facts(), &[file()]);
+    let (o, out) = plan(&d, &f, &r, &[file()], &case::destination(), ACCEPT);
+    assert!(o.status.success(), "plan: {}", stderr(&o));
+    assert_eq!(transactions(&read(&out)), txs);
 }
 
 // ---- BREAKING -------------------------------------------------------------------------------------
@@ -232,11 +239,15 @@ fn breaking_a_file_the_scan_was_not_given_a_damaged_file_or_a_private_key_is_ref
     assert_eq!(o.status.code(), Some(3));
     assert!(stderr(&o).contains(Secret::PrivateKey.refusal()), "{}", stderr(&o));
     assert!(!stderr(&o).contains(&xprv[4..40]), "the key is not repeated");
-    // Under a partial history, the file alone: the destination was not scanned as a descriptor of its own.
-    let (d, f, r) = scanned("breaking-partial", &partial_facts(), &[file()]);
+    // Under a partial history, the file alone is held as its chains are: facts of a server asked about
+    // one script fewer than the scan derives are refused.
+    let mut fewer: Value = serde_json::from_str(&partial_facts()).expect("facts");
+    fewer["provenance"]["scripts_asked"] = json!(DISTINCT + NEIGHBOURS - 1);
+    let (d, f, r) = scanned("breaking-partial", &fewer.to_string(), &[file()]);
     let (o, out) = plan(&d, &f, &r, &[file()], &case::destination(), ACCEPT);
-    assert!(!o.status.success());
-    assert!(stderr(&o).contains("the destination must be scanned as a descriptor of its own"), "{}", stderr(&o));
+    assert_eq!(o.status.code(), Some(4), "{}", stderr(&o));
+    let said = format!("asked about {} wallet scripts and the report's scan derived {DISTINCT}", DISTINCT - 1);
+    assert!(stderr(&o).contains(&said), "{}", stderr(&o));
     assert!(!out.exists());
 }
 

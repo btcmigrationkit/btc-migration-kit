@@ -647,12 +647,17 @@ fn inverse_with_its_origin_the_same_key_is_read_and_only_its_path_s_type_can_rec
     let r = native(&w, "wallet", json!({ "network": "regtest", "text": format!("{origin}{x}"), "files": [] }))
         .expect("read with its origin");
     let list = r["descriptors"].as_array().expect("list");
-    assert_eq!(list.len(), 8, "four script types, receive and change");
+    // 0.1.4: a key with its origin is read as the one type its purpose names, as bmk reads it.
+    assert_eq!(list.len(), 2, "pkh, receive and change");
+    assert!(list.iter().all(|d| d["type"] == "pkh" && d["destination"] == true && d["off_path"].is_null()), "{list:?}");
+    // The same key written off its path, as a descriptor, is read and cannot receive: the page says why.
+    let off = format!("wpkh({origin}{x}/<0;1>/*)");
+    let r = native(&w, "wallet", json!({ "network": "regtest", "text": off, "files": [] })).expect("read off its path");
+    let list = r["descriptors"].as_array().expect("list");
+    assert_eq!(list.len(), 2);
     for d in list {
-        assert_eq!(d["destination"] == true, d["type"] == "pkh", "{}: a BIP 44 account receives on pkh", d["type"]);
-        // The page says why: the path, and the type it names.
-        let off = d["type"] != "pkh";
-        assert_eq!(d["off_path"] == "m/44h/1h/0h" && d["path_type"] == "pkh", off, "{d}");
+        assert_eq!(d["destination"], false, "a BIP 44 account receives on pkh: {d}");
+        assert_eq!((d["off_path"].as_str(), d["path_type"].as_str()), (Some("m/44h/1h/0h"), Some("pkh")), "{d}");
     }
     let (origin, x) = account_of(WALLET, "84h/1h/0h");
     let r = native(&w, "wallet", json!({ "network": "regtest", "text": format!("{origin}{}", vpub(&x)), "files": [] }))

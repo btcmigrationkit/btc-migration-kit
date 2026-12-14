@@ -11,7 +11,7 @@
 //!             another wallet, are still refused, by name
 //!   NEUTRAL   the wallet given as its two branches plans the same transaction
 //!   INVERSE   the wallet `<0;1>` alone: the receive chain is one the scan derived; planned from a
-//!             complete history, and under a partial one refused only for its window
+//!             complete history, and from a partial one, the scan's chains derived again (0.1.4)
 //!   DERIVED   the order of the descriptors, and a descriptor given twice, change nothing
 //!
 //! Test keys only, from fixed seeds; the partial facts are synthetic, in the shape `bmk-facts` light
@@ -225,16 +225,16 @@ fn neutral_the_wallet_given_as_its_two_branches_plans_the_same_transaction() {
 }
 
 #[test]
-fn inverse_the_wallet_alone_derives_its_receive_chain_planned_from_a_complete_history_refused_for_its_window_under_a_partial_one(
-) {
-    // Under a partial history, the receive chain is one the scan derived; what is missing is the
-    // number of its addresses the server was asked about, which only a descriptor of its own gives.
+fn inverse_the_wallet_alone_derives_its_receive_chain_planned_from_a_complete_history_and_from_a_partial_one() {
+    // Under a partial history, the receive chain is one the scan derived, and the plan derives the
+    // scan's chains again to count the addresses of it the server was asked about (0.1.4): the
+    // transaction of the chain given beside the wallet.
     let (d, f, r) = scanned("inverse-partial", &partial_facts(DISTINCT), &[wallet()]);
     let (o, out) = plan(&d, &f, &r, &[wallet()], &receive(), ACCEPT);
-    assert_eq!(o.status.code(), Some(4), "{}", stderr(&o));
-    assert!(!stderr(&o).contains("is not one the report's scan derived"), "{}", stderr(&o));
-    assert!(stderr(&o).contains("the destination must be scanned as a descriptor of its own"), "{}", stderr(&o));
-    assert!(!out.exists());
+    assert!(o.status.success(), "{}", stderr(&o));
+    let (beside, beside_out) = documented("inverse-beside");
+    assert!(beside.status.success(), "{}", stderr(&beside));
+    assert_eq!(transactions(&read(&out)), transactions(&read(&beside_out)));
 
     // Under a complete history (the migration vector wpkh-at-rest, its wallet given as `<0;1>`), the
     // receive chain alone is planned, past its last used index.

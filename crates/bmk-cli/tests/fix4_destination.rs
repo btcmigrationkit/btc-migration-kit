@@ -10,6 +10,8 @@
 //!   nor its descriptors: the person could not write `--destination`. It now writes each, whole, and
 //!   each chain of a `<0;1>` one, in its lines; the report does not change.
 //!
+//! The cases:
+//!
 //!   J1 PASSING   the command of the reproduction, the two exports and the receive chain of the SegWit
 //!                one as the destination, makes the plan: the Taproot output to the destination's index
 //!                0, on the server's word;
@@ -294,7 +296,9 @@ fn breaking_an_export_missing_a_part_is_refused_and_nothing_of_it_is_written() {
     let (o, written) =
         scan("j2-breaking-scan", "jade/facts-1.json", &[("--descriptor-file", s(&d.join("short.ur.txt")))]);
     assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
-    assert!(stderr(&o).contains("missing"), "{}", stderr(&o));
+    // 0.1.4: the parts left are read as parts of the fountain code, and say what they rebuild.
+    let said = stderr(&o);
+    assert!(said.contains("rebuild 4 of the code's 5 fragments") && said.contains("give more of its parts"), "{said}");
     assert!(read_lines(&o).is_empty() && written.is_none(), "{}", stderr(&o));
     let _ = std::fs::remove_dir_all(&d);
 }

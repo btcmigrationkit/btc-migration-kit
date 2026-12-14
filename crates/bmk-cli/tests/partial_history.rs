@@ -205,6 +205,18 @@ fn passing_a_server_index_proves_a_destination_fresh_past_its_own_chain_s_last_u
 }
 
 #[test]
+fn passing_a_destination_scanned_in_one_file_with_the_wallet_is_planned_once_the_scan_s_chains_are_derived_again() {
+    let file = dir("both-file").join("wallet.txt");
+    std::fs::write(&file, format!("{}\n{}\n", tr(), wpkh())).expect("file");
+    let (d, f, r) = scanned("both", &Spec::default(), &["--descriptor-file", file.to_str().expect("path")]);
+    let (o, out) = plan(&d, &f, &r, ACCEPT);
+    assert_eq!(code(&o), 0, "{}", stderr(&o));
+    let t = read(&out)["transactions"][0].clone();
+    assert_eq!(t["outputs"][0]["index"], 0, "the destination's own chain is unused");
+    assert_eq!(t["outputs"][0]["script_pubkey"], script(&wpkh(), 0).to_hex_string());
+}
+
+#[test]
 fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_and_nothing_written() {
     // Without the option: the refusal of always, then the option and its risk.
     let (d, f, r) = scanned("breaking-option", &Spec::default(), &[]);
@@ -243,15 +255,17 @@ fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_
         4,
         "asked about 35 wallet scripts and the report's scan derived 41",
     );
-    // 2. The destination scanned within a file of several descriptors: which of its addresses were asked is not known.
-    let both = dir("both-file").join("wallet.txt");
-    std::fs::write(&both, format!("{}\n{}\n", tr(), wpkh())).expect("file");
+    // 2. The destination scanned within a file that holds a descriptor the plan is not given: the scan's
+    // chains cannot be derived again, so which of the destination's addresses were asked is not known.
+    // (0.1.4: with every descriptor of the file given, they are derived: the passing case below.)
+    let three = dir("three-file").join("wallet.txt");
+    std::fs::write(&three, format!("{}\n{}\nwpkh({}/0/*)\n", tr(), wpkh(), tpub(10))).expect("file");
     refused(
         "one-input",
-        Spec::default(),
-        &["--descriptor-file", both.to_str().expect("path")],
+        Spec { asked: Some(61), ..Spec::default() },
+        &["--descriptor-file", three.to_str().expect("path")],
         4,
-        "scanned as a descriptor of its own",
+        "cannot tell which of the destination's addresses",
     );
     // 3. The destination's extended key declared disclosed.
     let (t, w, x) = (tr(), wpkh(), tpub(DEST).to_string());
