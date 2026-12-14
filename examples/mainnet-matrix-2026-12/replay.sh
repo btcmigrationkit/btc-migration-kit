@@ -255,4 +255,28 @@ complete "the window once more" --plan "$D/2-raised/plan.json" --before "$D/2-ra
 complete "the window once more, both versions of its plan" --plan "$D/2-raised/plan.json" \
     --earlier-plan "$D/1-first/plan.json" --before "$D/2-raised/report.json" --after "$D/after/report-after.json"
 
+# The command line of the release 0.1.3 as downloaded made these files: the kit given to this script
+# writes them again. The wallet as pasted for the window's last migration, the destination its third
+# descriptor; the outputs at UNDETERMINED kept where they are.
+D=$HERE/release-cli
+O=$OUT/release-cli
+mkdir -p "$O"
+set --
+while IFS= read -r line; do
+    if [ -n "$line" ]; then set -- "$@" --descriptor "$line"; fi
+done < "$D/wallet-input.txt"
+run "$BMK" scan --facts "$D/facts.json" --network bitcoin "$@" --out "$O/report.json"
+same "$O/report.json" "$D/report.json" "the release's command line: the report"
+run "$BMK" plan --report "$D/report.json" --facts "$D/facts.json" --accept-partial-history --network bitcoin "$@" \
+    --destination "$(sed -n 3p "$D/wallet-input.txt")" --fee-rate 1 --max-fee 150 --include-small --keep-undetermined \
+    --out "$O/plan.json"
+same "$O/plan.json" "$D/plan.json" "the release's command line: the plan"
+run "$BMK" psbt --plan "$D/plan.json" --facts "$D/facts.json" --signer bitcoin-core --out-dir "$O"
+same "$O/tx-0.psbt.txt" "$D/tx-0.psbt.txt" "the release's command line: the PSBT"
+run "$BMK" finalize --plan "$D/plan.json" --psbt "$D/tx-0.psbt.txt" --answer "$D/tx-0.signed.psbt.txt" --out "$O/tx.hex"
+same "$O/tx.hex" "$D/tx.hex" "the release's command line: the finalized transaction"
+run "$BMK" scan --facts "$D/after/facts-after.json" --network bitcoin "$@" --out "$O/report-after.json"
+same "$O/report-after.json" "$D/after/report-after.json" "the release's command line: the report after"
+complete "the release's command line" --plan "$D/plan.json" --before "$D/report.json" --after "$D/after/report-after.json"
+
 echo "replay: every file the same, every check after as it was"
