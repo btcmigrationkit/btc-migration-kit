@@ -5,8 +5,8 @@
 //! `audit3_decoders.rs`.
 //!
 //!   PASSING   a PSBT of the vectors read from its mixed frames only is read back, byte for byte
-//!   BREAKING  frames that combine many unknown fragments, and frames past four times the message's
-//!             weight, are set aside: the decoder's memory stays bounded
+//!   BREAKING  frames that combine many unknown fragments are not kept, and frames past four times
+//!             the message's weight are set aside: the decoder's memory stays bounded
 //!   NEUTRAL   frames in any order, with repeats, give the same PSBT
 //!   INVERSE   once the message is complete, a frame costs its header only
 //!   DERIVED   the bounds never stop a real code: a message of 1,501 fragments, more than a frame may
@@ -110,33 +110,71 @@ fn passing_a_psbt_of_the_vectors_read_from_its_mixed_frames_only_is_read_back() 
     }
 }
 
+/// The frames from the sequence number `count + 1` on, of `count` fragments of `size` bytes, whose
+/// fragments (as the `ur` crate chooses them) `wanted` takes: a sender picks the frames it sends.
+fn frames_where(count: u32, size: usize, wanted: impl Fn(&[usize]) -> bool) -> impl Iterator<Item = String> {
+    let data = vec![0x5a; size];
+    (count + 1..).map(move |s| frame(s, count, 0x1234_5678, &data)).filter(move |f| {
+        let (_, payload) = ur::decode(f).expect("a frame");
+        wanted(&minicbor::decode::<ur::fountain::Part>(&payload).expect("a fountain part").indexes())
+    })
+}
+
+// What is measured is the resident memory of a process of its own, so the frames resolve nothing:
+// the allocator keeps what it frees, and in a stream whose fragments resolve as they come (frames of
+// every degree, as in `audit3_decoders.rs`) the resident memory creeps up with the frames while the
+// decoder's own count stays at its bound. Read on 14/12/2026 with a probe never committed, 20,000
+// such frames of 10,000 fragments: the decoder kept 4,194,081 bytes by its count, at most its 4 MiB,
+// for 8.5 to 8.8 MB resident; 40,000 frames, 0 bytes kept (the message complete), 10.5 to 10.9 MB
+// resident. Here nothing resolves, and the resident memory follows what the decoder keeps.
 #[test]
 fn breaking_frames_that_combine_many_unknown_fragments_or_weigh_past_the_bound_leave_memory_bounded() {
     if let Ok(what) = std::env::var("FIX3_MEASURE") {
-        // Frames that announce `count` fragments of `size` bytes, from the sequence number `count + 1`
-        // on: none of their fragments is known, and the fountain code makes most of them combine
-        // many (the 10,000 of the first measure) or few (the 1,000 of the second).
-        let (count, size, frames) =
-            if what == "many" { (UR_MAX_PARTS as u32, 1, 20_000) } else { (1_000, 2_048, 8_000) };
-        let data = vec![0x5a; size];
         let mut d = UrDecoder::new();
         let before = resident();
-        for i in 0..frames {
-            d.receive(&frame(count + 1 + i, count, 0x1234_5678, &data)).expect("a frame is read");
+        if what == "wide" {
+            // Frames of 10,000 fragments, each combining more than the 1,024 unknown a frame kept may.
+            for f in frames_where(UR_MAX_PARTS as u32, 1, |ix| ix.len() > 1_024).take(3_000) {
+                d.receive(&f).expect("a frame is read");
+            }
+            println!("\nfix3-measure kept={}", resident().saturating_sub(before));
+        } else {
+            // Frames of 1,000 fragments of 2 KiB, each combining two or more, none fragment 0: none
+            // resolves, and they weigh 2.4 KB each kept, past the bound (8.2 MB) by 4,000 of them.
+            let mut frames = frames_where(1_000, 2_048, |ix| ix.len() >= 2 && !ix.contains(&0));
+            for f in frames.by_ref().take(4_000) {
+                d.receive(&f).expect("a frame is read");
+            }
+            let at_bound = resident().saturating_sub(before);
+            for f in frames.take(4_000) {
+                d.receive(&f).expect("a frame is read");
+            }
+            let after = resident().saturating_sub(before);
+            println!("\nfix3-measure at_bound={at_bound} after={after}");
         }
-        let kept = resident().saturating_sub(before);
-        println!("\nfix3-measure frames={frames} kept={kept}");
         return;
     }
     let test = "breaking_frames_that_combine_many_unknown_fragments_or_weigh_past_the_bound_leave_memory_bounded";
-    // 20,000 frames of 10,000 fragments of one byte: about 600 MB kept before 0.1.3; at most 4 MiB
-    // now (the message weighs 10,000 bytes), those combining more than 1,024 unknown set aside.
-    let many = measured_alone(test, "many");
-    assert!(many["kept"] <= 8 << 20, "{} frames combining many fragments: {} bytes kept", many["frames"], many["kept"]);
-    // 8,000 frames of 1,000 fragments of 2 KiB, none combining more than 1,024: about 16 MB without
-    // the bound on what they weigh; at most four times the message, 8.2 MB, with it.
+    // None of the 3,000 is kept: what grows is the decoder's table of 10,000 fragments and the work of
+    // a frame (2.2 MB measured). Kept, they would fill the 4 MiB the decoder allows; before
+    // 0.1.3, each one kept two lists of its indexes, of 64 bits each.
+    let wide = measured_alone(test, "wide");
+    assert!(
+        wide["kept"] <= 4 << 20,
+        "3,000 frames each combining more than 1,024 unknown: {} bytes kept",
+        wide["kept"]
+    );
+    // Kept up to four times the message (9.5 to 9.6 MB resident measured at the bound), then not one
+    // more: 4,000 frames more added 0.15 MB or less, where at the 2.4 MB a thousand of them added below
+    // the bound (measured) they would add about 9.7 MB without it.
     let low = measured_alone(test, "low");
-    assert!(low["kept"] <= 12 << 20, "{} frames combining few fragments: {} bytes kept", low["frames"], low["kept"]);
+    assert!(low["at_bound"] <= 16 << 20, "4,000 frames of 2 KiB: {} bytes kept", low["at_bound"]);
+    assert!(
+        low["after"].saturating_sub(low["at_bound"]) <= 1 << 20,
+        "4,000 frames more past the bound: {} bytes kept, {} before them",
+        low["after"],
+        low["at_bound"]
+    );
 }
 
 #[test]
