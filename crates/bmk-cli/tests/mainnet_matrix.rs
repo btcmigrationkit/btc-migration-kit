@@ -41,6 +41,18 @@
 //!               keep, is held to its report by DERIVED); the check after of the raised plan, alone or
 //!               with the first one before it, says complete at six confirmations, and not yet at two,
 //!               nor while the first transaction waited;
+//!             * the command line of the release 0.1.3 as downloaded (`--keep-undetermined` given, with
+//!               no output at UNDETERMINED to keep): the report, the plan, the PSBT and the transaction
+//!               the release wrote, made again by the kit as it is now, and the check after;
+//!             * the hardware signers on their official emulators (Coldcard Mk4 and Q, Jade, Keystone 3
+//!               Pro, Krux, Passport, SeedSigner) and Sparrow: from each one's public export, the
+//!               plan, the PSBT and the code shown to the device, and the transaction from the device's
+//!               answer, to the byte, and the check after; the reports too, but where 0.1.4 reads an
+//!               export otherwise, named with its commit (f057082: a generic JSON export is no longer
+//!               called a Coldcard's in the warnings, and a key with its origin is read as the one
+//!               script type its purpose names). Exports 0.1.3 refused are read since 0.1.4: the
+//!               Keystone's (ef2481d), SeedSigner's late parts (f057082), and the Jade's account as
+//!               the destination's own chain under a partial history (52be3db);
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
 //!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
 //!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
@@ -48,16 +60,21 @@
 //!   NEUTRAL   the replay leaves every file of the folder as it is; the custodian's log, copied and
 //!             appended to by the gate, keeps its lines first, its chain and its checkpoint; the wallet
 //!             of the small Taproot outputs as it was pasted, in Bitcoin Core's notation, gives the
-//!             report of the window's reading, to the byte;
+//!             report of the window's reading, to the byte; the release's plan made without
+//!             `--keep-undetermined` is the same, its report having no output at UNDETERMINED;
 //!   INVERSE   each transaction gives back its txid, spends exactly the inputs of its plan and pays its
 //!             outputs, at its fee, and nothing else: without its signatures it is the plan's unsigned
 //!             transaction; each raise spends what the transaction it replaces spent, pays the same
 //!             addresses, at a higher rate, and its own size on top of the replaced fee (BIP 125); the
 //!             return spends exactly what the migrations it names paid, and pays the proof's wallet;
 //!             the funding of the window's last migration spends the return's output and the first
-//!             funding's change, both the proof wallet's, and pays the output the migration moved;
+//!             funding's change, both the proof wallet's, and pays the output the migration moved; the
+//!             funding of the release's migration spends every output the local API's confirmed
+//!             transactions paid, and pays the output that migration moved;
 //!             Locker Vault's code, its four chains and Bitcoin Core's descriptors of the account find
-//!             the same output;
+//!             the same output; each signer's return spends its migration's output and pays the proof
+//!             wallet's receive address it names; each funding spends outputs the folder's transactions
+//!             paid, and every coin a signer moved was paid by a funding or an exposure of the folder;
 //!   DERIVED   the guide's page on the matrix and the folder's README cite exactly the txids the chain
 //!             holds, each linked to mempool.space, and the replaced ones by their short form only; the
 //!             custodian's log is made again line by line from the steps at the times it recorded, its
@@ -334,6 +351,20 @@ fn window_raise() -> Planned {
         rate: "0.1",
         max_fee: "300",
         options: Vec::new(),
+    }
+}
+
+/// The migration with the command line of the release, as it was called: the wallet as it was pasted
+/// for the window's last migration, the destination its third descriptor (the proof wallet's SegWit
+/// receive chain), 1 sat/vB under 150 sats, the small outputs included and the outputs at UNDETERMINED
+/// kept where they are.
+fn release_cli() -> Planned {
+    Planned {
+        wallet: descriptor_args("release-cli/wallet-input.txt"),
+        destination: nth_line("release-cli/wallet-input.txt", 3),
+        rate: "1",
+        max_fee: "150",
+        options: strings(&["--include-small", "--keep-undetermined"]),
     }
 }
 
@@ -666,6 +697,280 @@ fn replay_window_raise(dir: &Path) {
     assert_eq!(code(&o), 7, "the first transaction waiting, not yet: {}", stderr(&o));
 }
 
+/// The migration with the command line of the release made again in `dir`: the report, the plan, the
+/// PSBT and the transaction the release wrote, then the report after and the check after.
+fn replay_release_cli(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let at = |f: &str| matrix(&format!("release-cli/{f}"));
+    let wallet = descriptor_args("release-cli/wallet-input.txt");
+    ok(&scan(&at("facts.json"), &wallet, &dir.join("report.json")), "the report");
+    same_report(&dir.join("report.json"), "release-cli/report.json", "the report");
+    ok(&release_cli().run(&at("report.json"), &at("facts.json"), &dir.join("plan.json")), "the plan");
+    same(&dir.join("plan.json"), "release-cli/plan.json", "the plan");
+    ok(&psbt(&at("plan.json"), &at("facts.json"), "bitcoin-core", dir, &[]), "the PSBT");
+    same(&dir.join("tx-0.psbt.txt"), "release-cli/tx-0.psbt.txt", "the PSBT");
+    let o = finalize(&at("plan.json"), &at("tx-0.psbt.txt"), &[at("tx-0.signed.psbt.txt")], &dir.join("tx.hex"), &[]);
+    ok(&o, "the transaction");
+    same(&dir.join("tx.hex"), "release-cli/tx.hex", "the finalized transaction");
+    finalized(&o, "release-cli");
+    ok(&scan(&at("after/facts-after.json"), &wallet, &dir.join("report-after.json")), "the report after");
+    same_report(&dir.join("report-after.json"), "release-cli/after/report-after.json", "the report after");
+    ok(&after(&at("plan.json"), &at("report.json"), &at("after/report-after.json"), "6"), "the check after");
+}
+
+/// How each signer's migration was played: its folder, the signer `bmk psbt` was given, the inputs of
+/// the scan (`--descriptor-file`, `--xpub` and `--descriptor` arguments, the destination last) and
+/// those of the plan, the rate and the ceiling, the device's answer, the file of the code shown to
+/// it (none for a file on a card), the confirmations its check after asked, and what 0.1.4 reads
+/// otherwise in its reports.
+struct Signer {
+    dir: &'static str,
+    signer: &'static str,
+    scan: Vec<String>,
+    plan: Vec<String>,
+    rate: &'static str,
+    max_fee: &'static str,
+    answer: &'static str,
+    code: Option<&'static str>,
+    confirmations: &'static str,
+    reading: Reading,
+}
+
+/// What 0.1.4 reads otherwise in a signer's reports than 0.1.3 did, since f057082.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reading {
+    /// Nothing: the reports are made again to the byte.
+    Same,
+    /// A generic JSON export (a Coldcard's, a Passport's) is no longer called a Coldcard's in the warning
+    /// on its multisig sections.
+    GenericJson,
+    /// A key with its origin is read as the one script type its purpose names, not as four.
+    KeyWithOrigin,
+}
+
+/// The commit of 0.1.4 that reads the signers' exports otherwise (`Reading`).
+const READING_FIX: &str = "f057082";
+
+/// Each signer's migration, as it was played.
+fn signers() -> Vec<Signer> {
+    let line = |dir: &str, file: &str| nth_line(&format!("signers/{dir}/{file}"), 1);
+    let file = |dir: &str, f: &str| s(&matrix(&format!("signers/{dir}/{f}")));
+    let with_destination = |dir: &str, mut inputs: Vec<String>| {
+        inputs.extend(["--descriptor".to_string(), line(dir, "destination.txt")]);
+        inputs
+    };
+    let files = |dir: &str, names: &[&str]| -> Vec<String> {
+        names.iter().flat_map(|n| ["--descriptor-file".to_string(), file(dir, n)]).collect()
+    };
+    let mut out = Vec::new();
+    for (dir, signer, code, answer) in [
+        ("coldcard-mk4", "coldcard-mk4", None, "tx-0-final.txn"),
+        ("coldcard-q", "coldcard-q", Some("tx-0.bbqr.txt"), "answer-qr.txt"),
+    ] {
+        let inputs = with_destination(dir, files(dir, &["coldcard-export.json"]));
+        out.push(Signer {
+            dir,
+            signer,
+            scan: inputs.clone(),
+            plan: inputs,
+            rate: "1",
+            max_fee: "300",
+            answer,
+            code,
+            confirmations: "1",
+            reading: Reading::GenericJson,
+        });
+    }
+    let jade = with_destination("jade", files("jade", &["export-tr.ur.txt", "export-wpkh.ur.txt"]));
+    out.push(Signer {
+        dir: "jade",
+        signer: "jade",
+        scan: jade.clone(),
+        plan: jade,
+        rate: "1",
+        max_fee: "150",
+        answer: "answer.ur.txt",
+        code: Some("tx-0.ur.txt"),
+        confirmations: "1",
+        reading: Reading::Same,
+    });
+    let keystone = with_destination("keystone-3-pro", files("keystone-3-pro", &["descriptors.txt"]));
+    out.push(Signer {
+        dir: "keystone-3-pro",
+        signer: "keystone-3-pro",
+        scan: keystone.clone(),
+        plan: keystone,
+        rate: "1",
+        max_fee: "150",
+        answer: "answer.ur.txt",
+        code: Some("tx-0.ur.txt"),
+        confirmations: "1",
+        reading: Reading::Same,
+    });
+    // Krux: its two keys with their origin to the scan; to the plan, the four descriptors bmk scan of
+    // 0.1.3 derived from each, since bmk plan of 0.1.3 took no --xpub.
+    let keys = [line("krux", "krux-tr-xpub.txt"), line("krux", "krux-wpkh-xpub.txt")];
+    let mut plan = Vec::new();
+    for k in &keys {
+        for d in [
+            format!("pkh({k}/<0;1>/*)"),
+            format!("sh(wpkh({k}/<0;1>/*))"),
+            format!("wpkh({k}/<0;1>/*)"),
+            format!("tr({k}/<0;1>/*)"),
+        ] {
+            plan.extend(["--descriptor".to_string(), d]);
+        }
+    }
+    let scan = keys.iter().flat_map(|k| ["--xpub".to_string(), k.clone()]).collect();
+    out.push(Signer {
+        dir: "krux",
+        signer: "krux",
+        scan: with_destination("krux", scan),
+        plan: with_destination("krux", plan),
+        rate: "1.1",
+        max_fee: "300",
+        answer: "tx-0.answer.bbqr.txt",
+        code: Some("tx-0.bbqr.txt"),
+        confirmations: "1",
+        reading: Reading::KeyWithOrigin,
+    });
+    let passport = with_destination("passport", files("passport", &["passport-sparrow.json"]));
+    out.push(Signer {
+        dir: "passport",
+        signer: "passport",
+        scan: passport.clone(),
+        plan: passport,
+        rate: "1.1",
+        max_fee: "300",
+        answer: "tx-0.answer.ur.txt",
+        code: Some("tx-0.ur.txt"),
+        confirmations: "6",
+        reading: Reading::GenericJson,
+    });
+    let seedsigner =
+        with_destination("seedsigner", files("seedsigner", &["seedsigner-tr.ur.txt", "seedsigner-wpkh.ur.txt"]));
+    out.push(Signer {
+        dir: "seedsigner",
+        signer: "seedsigner",
+        scan: seedsigner.clone(),
+        plan: seedsigner,
+        rate: "1.1",
+        max_fee: "300",
+        answer: "tx-0.answer.ur.txt",
+        code: Some("tx-0.ur.txt"),
+        confirmations: "1",
+        reading: Reading::Same,
+    });
+    let sparrow = with_destination("sparrow", files("sparrow", &["taproot-rc.txt", "segwit-rc.txt"]));
+    out.push(Signer {
+        dir: "sparrow",
+        signer: "sparrow",
+        scan: sparrow.clone(),
+        plan: sparrow,
+        rate: "1",
+        max_fee: "300",
+        answer: "tx-0.txn",
+        code: Some("tx-0.ur.txt"),
+        confirmations: "1",
+        reading: Reading::Same,
+    });
+    out
+}
+
+impl Signer {
+    fn at(&self, f: &str) -> PathBuf {
+        matrix(&format!("signers/{}/{f}", self.dir))
+    }
+
+    fn file(&self, f: &str) -> String {
+        format!("signers/{}/{f}", self.dir)
+    }
+
+    fn planned(&self) -> Planned {
+        Planned {
+            wallet: self.plan.clone(),
+            destination: nth_line(&self.file("destination.txt"), 1),
+            rate: self.rate,
+            max_fee: self.max_fee,
+            options: strings(&["--include-small"]),
+        }
+    }
+
+    /// Asserts that the report `made` is the folder's `file` as this version writes it: to the byte, but
+    /// where 0.1.4 reads the export otherwise (`READING_FIX`).
+    fn same_report(&self, made: &Path, file: &str) {
+        let what = format!("{}: {file}", self.dir);
+        let published = read(&self.at(file));
+        match self.reading {
+            Reading::Same => same_report(made, &self.file(file), &what),
+            Reading::GenericJson => {
+                // The warning on the multisig sections names the generic JSON format.
+                let text = report_at_this_version(&published);
+                let named = text
+                    .replace(
+                        "of the Coldcard export name one cosigner's key",
+                        "of the generic JSON export (Coldcard's format, which a Passport writes too) name one cosigner's key",
+                    )
+                    .replace("give the wallet's Coldcard multisig setup file", "give the wallet's multisig setup file");
+                assert_ne!(named, text, "{what}: the warning {READING_FIX} renamed");
+                let renamed: Value = serde_json::from_str(&named).unwrap();
+                let old = renamed["digest"].as_str().unwrap();
+                assert_eq!(named.matches(old).count(), 1, "{what}: the digest written once");
+                let want = named.replace(old, &bmk_scan::canonical::report_digest(&renamed));
+                assert_eq!(read(made), want, "{what}: the report, its warning as {READING_FIX} writes it");
+            }
+            Reading::KeyWithOrigin => {
+                // Each key with its origin is read as the script type its purpose names: one of the four
+                // descriptors 0.1.3 derived from it, and its scripts only; nothing else changes.
+                let made: Value = json(made);
+                let mut want: Value = serde_json::from_str(&report_at_this_version(&published)).unwrap();
+                let inputs = want["inputs"].as_array_mut().unwrap();
+                for (n, input) in inputs.iter_mut().enumerate() {
+                    if input["kind"] != "xpub" {
+                        continue;
+                    }
+                    let now = &made["inputs"][n];
+                    let one = now["descriptor_checksums"].as_array().unwrap();
+                    let four = input["descriptor_checksums"].as_array().unwrap();
+                    assert_eq!((one.len(), four.len()), (1, 4), "{what}: input {n}");
+                    assert!(four.contains(&one[0]), "{what}: input {n}, one of the four");
+                    assert!(now["scripts"].as_u64() < input["scripts"].as_u64(), "{what}: input {n}, fewer scripts");
+                    input["descriptor_checksums"] = now["descriptor_checksums"].clone();
+                    input["scripts"] = now["scripts"].clone();
+                }
+                want["digest"] = made["digest"].clone();
+                assert_eq!(made, want, "{what}: the report, each key read as {READING_FIX} reads it");
+                assert_eq!(bmk_scan::canonical::report_digest(&made), made["digest"].as_str().unwrap(), "{what}");
+            }
+        }
+    }
+}
+
+/// A signer's migration made again in `dir`: the report, the plan, the PSBT and the code shown to the
+/// device, the transaction from its answer, the report after and the check after.
+fn replay_signer(signer: &Signer, dir: &Path) {
+    let made = dir.join(signer.dir);
+    std::fs::create_dir_all(&made).unwrap();
+    let (at, what) = (|f: &str| signer.at(f), signer.dir);
+    ok(&scan(&at("facts.json"), &signer.scan, &made.join("report.json")), what);
+    signer.same_report(&made.join("report.json"), "report.json");
+    ok(&signer.planned().run(&at("report.json"), &at("facts.json"), &made.join("plan.json")), what);
+    same(&made.join("plan.json"), &signer.file("plan.json"), &format!("{what}: the plan"));
+    ok(&psbt(&at("plan.json"), &at("facts.json"), signer.signer, &made, &[]), what);
+    same(&made.join("tx-0.psbt.txt"), &signer.file("tx-0.psbt.txt"), &format!("{what}: the PSBT"));
+    if let Some(code) = signer.code {
+        same(&made.join(code), &signer.file(code), &format!("{what}: the code shown to the device"));
+    }
+    let o = finalize(&at("plan.json"), &at("tx-0.psbt.txt"), &[at(signer.answer)], &made.join("tx.hex"), &[]);
+    ok(&o, what);
+    same(&made.join("tx.hex"), &signer.file("tx.hex"), &format!("{what}: the transaction from the device's answer"));
+    finalized(&o, &format!("signers/{what}"));
+    ok(&scan(&at("after/facts-after.json"), &signer.scan, &made.join("report-after.json")), what);
+    signer.same_report(&made.join("report-after.json"), "after/report-after.json");
+    let check = after(&at("plan.json"), &at("report.json"), &at("after/report-after.json"), signer.confirmations);
+    ok(&check, &format!("{what}: the check after"));
+}
+
 /// Every call the local API was made in the migration through it, in its order: its name, its method
 /// and its parameters, and the result it answered.
 fn local_api_calls() -> Vec<(String, String, Value, Value)> {
@@ -874,6 +1179,88 @@ fn passing_the_windows_last_migration_is_made_again_and_both_versions_of_its_pla
 }
 
 #[test]
+fn passing_the_release_command_line_made_the_files_the_kit_makes_again_and_its_check_after_holds() {
+    let dir = scratch("release-cli");
+    replay_release_cli(&dir);
+    // The plan moves the Taproot output whose key the chain shows, the only output the report finds,
+    // and keeps nothing: no output is at UNDETERMINED for `--keep-undetermined` to keep.
+    let plan = json(&matrix("release-cli/plan.json"));
+    let report = json(&matrix("release-cli/report.json"));
+    let levels: Vec<&Value> = report["outputs"].as_array().unwrap().iter().map(|o| &o["level"]).collect();
+    assert_eq!(levels, [&json!("EXPOSED_AT_REST")], "the report's outputs");
+    assert_eq!(plan["kept"], json!([]), "nothing kept");
+    let inputs = plan["transactions"][0]["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 1, "one output moved");
+    assert_eq!(inputs[0]["outpoint"], report["outputs"][0]["outpoint"], "the report's output");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn passing_each_hardware_signer_on_its_emulator_and_sparrow_are_made_again_from_their_exports_and_answers() {
+    let dir = scratch("signers");
+    for signer in signers() {
+        replay_signer(&signer, &dir);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn passing_since_0_1_4_the_exports_and_the_plan_0_1_3_refused_are_read_and_made() {
+    let dir = scratch("readings");
+    // The Keystone's own export (its children paths with a depth, its parts in a fountain), which 0.1.3
+    // refused: since ef2481d, the same four descriptors as the ones decoded beside the kit, and the
+    // same report but for the input that names the file.
+    let at = |f: &str| matrix(&format!("signers/keystone-3-pro/{f}"));
+    let destination = nth_line("signers/keystone-3-pro/destination.txt", 1);
+    let wallet =
+        vec!["--descriptor-file".to_string(), s(&at("export-sparrow.ur.txt")), "--descriptor".into(), destination];
+    ok(&scan(&at("facts.json"), &wallet, &dir.join("keystone.json")), "the Keystone's export, since ef2481d");
+    let (now, then) = (json(&dir.join("keystone.json")), json(&at("report.json")));
+    let checksums = |r: &Value| -> Vec<Value> {
+        r["inputs"].as_array().unwrap().iter().map(|i| i["descriptor_checksums"].clone()).collect()
+    };
+    assert_eq!(checksums(&now), checksums(&then), "the Keystone's export: the descriptors decoded beside the kit");
+    assert_eq!((&now["outputs"], &now["summary"]), (&then["outputs"], &then["summary"]), "the same output");
+
+    // SeedSigner's export read once its pure parts had gone by, which 0.1.3 refused: since f057082,
+    // rebuilt from its mixed parts, the same two accounts as the export read from its first parts.
+    let at = |f: &str| matrix(&format!("signers/seedsigner/{f}"));
+    let mut wallet = Vec::new();
+    for f in ["late-parts/seedsigner-tr.ur.txt", "late-parts/seedsigner-wpkh.ur.txt"] {
+        wallet.extend(["--descriptor-file".to_string(), s(&at(f))]);
+    }
+    wallet.extend(["--descriptor".to_string(), nth_line("signers/seedsigner/destination.txt", 1)]);
+    ok(&scan(&at("facts.json"), &wallet, &dir.join("seedsigner.json")), "SeedSigner's late parts, since f057082");
+    let (now, then) = (json(&dir.join("seedsigner.json")), json(&at("report.json")));
+    assert_eq!(checksums(&now), checksums(&then), "SeedSigner's late parts: the same accounts");
+    assert_eq!((&now["outputs"], &now["summary"]), (&then["outputs"], &then["summary"]), "the same output");
+
+    // The Jade's first reading: its account's receive chain as the destination, not scanned as a
+    // descriptor of its own. 0.1.3 refused the plan (the destination must be scanned as a descriptor
+    // of its own); since 52be3db, the receive chain of a <0;1> account is the destination's own chain.
+    let at = |f: &str| matrix(&format!("signers/jade/{f}"));
+    let first = Planned {
+        wallet: ["export-tr.ur.txt", "export-wpkh.ur.txt"]
+            .iter()
+            .flat_map(|f| ["--descriptor-file".to_string(), s(&at(f))])
+            .collect(),
+        destination: nth_line("signers/jade/destination.txt", 1),
+        rate: "1",
+        max_fee: "150",
+        options: strings(&["--include-small"]),
+    };
+    let plan = dir.join("jade-first.json");
+    let o = first.run(&at("first-reading/report.json"), &at("first-reading/facts.json"), &plan);
+    ok(&o, "the Jade's first reading, since 52be3db");
+    let made = json(&plan);
+    let sent = json(&at("plan.json"));
+    assert_eq!(made["context"]["destination"], sent["context"]["destination"], "the same destination");
+    assert_eq!(made["transactions"][0]["inputs"], sent["transactions"][0]["inputs"], "the same output moved");
+    assert_eq!(made["transactions"][0]["outputs"][0]["index"], 0, "to the destination's index 0, as sent");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn breaking_a_signature_changed_in_each_signers_answer_is_refused_and_no_transaction_is_written() {
     let dir = scratch("signatures");
     let write = |name: &str, answer: &Psbt| {
@@ -991,8 +1378,13 @@ fn breaking_facts_that_are_not_the_reports_are_refused_by_every_plan_and_no_plan
             "local-api/3-raised/facts.json",
         ),
         ("the window once more", window_raise(), "window-raise/report.json", "window-raise/facts.json"),
+        ("the release's command line", release_cli(), "release-cli/report.json", "release-cli/facts.json"),
     ]
     .into_iter()
+    .chain(signers().into_iter().map(|g| {
+        let (report, facts) = (g.file("report.json"), g.file("facts.json"));
+        (g.dir, g.planned(), report.leak() as &str, facts.leak() as &str)
+    }))
     .enumerate()
     {
         // One more space in the facts' account of their source.
@@ -1040,8 +1432,18 @@ fn breaking_a_plan_whose_fee_was_rewritten_is_refused_and_no_transaction_is_writ
             "window-raise/2-raised/tx-1.psbt.txt",
             "window-raise/2-raised/tx-1.signed.psbt.txt",
         ),
+        (
+            "the release's command line",
+            "release-cli/plan.json",
+            "release-cli/tx-0.psbt.txt",
+            "release-cli/tx-0.signed.psbt.txt",
+        ),
     ]
     .into_iter()
+    .chain(signers().into_iter().map(|g| {
+        let files = [g.file("plan.json"), g.file("tx-0.psbt.txt"), g.file(g.answer)].map(|f| &*f.leak());
+        (g.dir, files[0], files[1], files[2])
+    }))
     .enumerate()
     {
         // One sat less to the first new address, one more to the miners.
@@ -1105,6 +1507,10 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
     replay_vault_account(&dir.join("vault"));
     replay_local_api(&dir.join("local-api"));
     replay_window_raise(&dir.join("window-raise"));
+    replay_release_cli(&dir.join("release-cli"));
+    for signer in signers() {
+        replay_signer(&signer, &dir.join("signers"));
+    }
 
     // The gate appending to a copy of the custodian's log: its lines first and unchanged, then the
     // replay's four (the gate of bmk psbt, the PSBT written, the gate of bmk finalize, the transaction
@@ -1129,6 +1535,15 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
         "pasted",
     );
     same_report(&pasted, "small-taproot/report.json", "the wallet as it was pasted");
+
+    // The release's plan made again without `--keep-undetermined` is the same, to the byte: its report has
+    // no output at UNDETERMINED for the option to keep.
+    let at = |f: &str| matrix(&format!("release-cli/{f}"));
+    let mut without = release_cli();
+    without.options.retain(|o| o != "--keep-undetermined");
+    let plan = dir.join("release-plan-without-keep.json");
+    ok(&without.run(&at("report.json"), &at("facts.json"), &plan), "the plan without --keep-undetermined");
+    same(&plan, "release-cli/plan.json", "the plan without --keep-undetermined");
 
     assert_eq!(folder_sums(), before, "the folder, after the replay");
     let _ = std::fs::remove_dir_all(&dir);
@@ -1302,6 +1717,138 @@ fn inverse_the_funding_of_the_windows_last_migration_spends_the_proofs_two_outpu
 }
 
 #[test]
+fn inverse_the_funding_of_the_releases_migration_spends_what_the_local_api_paid_and_pays_the_one_it_moved() {
+    let ids = txids();
+    let fundings = ids["fundings"].as_array().unwrap();
+    let funding = fundings.iter().find(|f| f["for"] == "release-cli").expect("the funding of release-cli");
+    let tx: Transaction = deserialize_hex(read(&matrix(funding["hex"].as_str().unwrap())).trim()).unwrap();
+    let txid = tx.compute_txid().to_string();
+    assert_eq!(txid, funding["txid"].as_str().unwrap(), "its txid");
+
+    // What it spends, as txids.json names it: every output the local API's confirmed transactions paid,
+    // and nothing else.
+    let spends: Vec<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
+    let named: Vec<String> =
+        funding["spends"].as_array().unwrap().iter().map(|o| o.as_str().unwrap().to_string()).collect();
+    assert_eq!(spends, named, "what it spends");
+    let mut paid: BTreeMap<String, u64> = BTreeMap::new();
+    for m in migrations().into_iter().filter(|m| m.dir.starts_with("local-api/") && m.outcome == "confirmed") {
+        let made = m.tx();
+        for (n, o) in made.output.iter().enumerate() {
+            paid.insert(format!("{}:{n}", made.compute_txid()), o.value.to_sat());
+        }
+    }
+    let spent: BTreeSet<String> = spends.iter().cloned().collect();
+    assert_eq!(spent, paid.keys().cloned().collect::<BTreeSet<_>>(), "what the local API's transactions paid");
+
+    // What it pays: one output, the Taproot index 22 of the matrix's wallet, the one the migration's plan
+    // spends, and at its fee.
+    let window = nth_line("release-cli/wallet-input.txt", 1);
+    let taproot =
+        Descriptor::<DescriptorPublicKey>::from_str(&window).unwrap().at_derivation_index(22).unwrap().script_pubkey();
+    assert_eq!(tx.output.len(), 1, "one output");
+    assert_eq!(tx.output[0].script_pubkey, taproot, "the Taproot index 22 of the matrix's wallet");
+    let plan = json(&matrix("release-cli/plan.json"));
+    let input = &plan["transactions"][0]["inputs"][0];
+    assert_eq!(input["outpoint"].as_str(), Some(format!("{txid}:0").as_str()), "the output the migration moves");
+    assert_eq!(input["value_sats"].as_u64(), Some(tx.output[0].value.to_sat()), "its amount");
+    let fee = paid.values().sum::<u64>() - tx.output[0].value.to_sat();
+    assert_eq!(fee, funding["fee_sats"].as_u64().unwrap(), "its fee");
+}
+
+#[test]
+fn inverse_each_signers_return_spends_its_migrations_output_and_pays_the_proof_wallets_address_it_names() {
+    let proof = read(&Path::new(ROOT).join("examples/mainnet-proof-2026-12/descriptors.txt"));
+    let receive = Descriptor::<DescriptorPublicKey>::from_str(proof.lines().nth(2).unwrap().trim()).unwrap();
+    let ids = txids();
+    let returns = ids["signer_returns"].as_array().unwrap();
+    assert_eq!(returns.len(), signers().len(), "one return for each signer");
+    for r in returns {
+        let dir = r["dir"].as_str().unwrap();
+        let tx: Transaction = deserialize_hex(read(&matrix(r["hex"].as_str().unwrap())).trim()).unwrap();
+        assert_eq!(tx.compute_txid().to_string(), r["txid"].as_str().unwrap(), "{dir}: its txid");
+        // It spends exactly the output the migration paid, and nothing else.
+        let migration = migrations().into_iter().find(|m| m.dir == dir).unwrap_or_else(|| panic!("{dir}"));
+        let made = migration.tx();
+        let spends: Vec<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
+        assert_eq!(spends, [format!("{}:0", made.compute_txid())], "{dir}: the migration's output");
+        // It pays one output, the proof wallet's receive address at the index it names.
+        let index = u32::try_from(r["proof_receive_index"].as_u64().unwrap()).unwrap();
+        let script = receive.at_derivation_index(index).unwrap().script_pubkey();
+        assert_eq!(tx.output.len(), 1, "{dir}: one output");
+        assert_eq!(tx.output[0].script_pubkey, script, "{dir}: the proof wallet's receive index {index}");
+        let fee = made.output[0].value.to_sat() - tx.output[0].value.to_sat();
+        assert_eq!(fee, r["fee_sats"].as_u64().unwrap(), "{dir}: its fee");
+    }
+}
+
+#[test]
+fn inverse_each_funding_spends_outputs_the_folders_transactions_paid_and_every_signers_coin_comes_from_one() {
+    // Every transaction of the folder, by its txid: the fundings, the exposures, the migrations and
+    // the returns whose hex it holds.
+    let mut known: BTreeMap<String, Transaction> = BTreeMap::new();
+    let mut hexes = Vec::new();
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "hex" || e == "txn") {
+                out.push(path);
+            }
+        }
+    }
+    walk(&matrix(""), &mut hexes);
+    for path in hexes {
+        let tx: Transaction = deserialize_hex(read(&path).trim()).unwrap();
+        known.insert(tx.compute_txid().to_string(), tx);
+    }
+    let paid = |outpoint: &str| -> bool {
+        let (txid, vout) = outpoint.split_once(':').unwrap();
+        known.get(txid).is_some_and(|t| t.output.len() > vout.parse::<usize>().unwrap())
+    };
+    let ids = txids();
+    let first = ids["fundings"][0]["txid"].as_str().unwrap();
+    for f in ids["fundings"].as_array().unwrap().iter().filter(|f| f["hex"].is_string()) {
+        let what = f["for"].as_str().unwrap();
+        let tx: Transaction = deserialize_hex(read(&matrix(f["hex"].as_str().unwrap())).trim()).unwrap();
+        assert_eq!(tx.compute_txid().to_string(), f["txid"].as_str().unwrap(), "{what}: its txid");
+        let spends: Vec<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
+        let named: Vec<String> =
+            f["spends"].as_array().unwrap().iter().map(|o| o.as_str().unwrap().to_string()).collect();
+        assert_eq!(spends, named, "{what}: what it spends");
+        // Each output it spends was paid by a transaction of the folder, but the first funding's change,
+        // which the facts of the window's last migration list.
+        for o in &spends {
+            assert!(paid(o) || o.starts_with(first), "{what}: {o} paid by a transaction of the folder");
+        }
+        let fee = spends.iter().map(|o| {
+            let (txid, vout) = o.split_once(':').unwrap();
+            known.get(txid).map_or(0, |t| t.output[vout.parse::<usize>().unwrap()].value.to_sat())
+        });
+        if spends.iter().all(|o| paid(o.as_str())) {
+            let spent: u64 = fee.sum();
+            let out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
+            assert_eq!(spent - out, f["fee_sats"].as_u64().unwrap(), "{what}: its fee");
+        }
+    }
+    // Every coin a signer's migration moved was paid by a funding or an exposure of the folder.
+    let sources: BTreeSet<String> = ids["fundings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(ids["keys_made_visible"].as_array().unwrap())
+        .map(|f| f["txid"].as_str().unwrap().to_string())
+        .collect();
+    for m in migrations().into_iter().filter(|m| m.dir.starts_with("signers/")) {
+        for input in m.tx().input {
+            let txid = input.previous_output.txid.to_string();
+            assert!(sources.contains(&txid) && paid(&input.previous_output.to_string()), "{}: {txid}", m.dir);
+        }
+    }
+}
+
+#[test]
 fn inverse_the_vault_accounts_code_its_four_chains_and_bitcoin_cores_descriptors_find_the_same_outputs() {
     let reports: Vec<Value> = ["report.json", "report-singles.json", "report-mirror.json"]
         .iter()
@@ -1363,6 +1910,16 @@ fn derived_the_guide_and_the_readme_cite_exactly_the_txids_the_chain_holds_and_t
         }
     }
     want.insert(ids["return"]["txid"].as_str().unwrap().to_string());
+    // The signers' returns: those the chain holds in full, one still waiting by its short form.
+    for r in ids["signer_returns"].as_array().unwrap() {
+        let txid = r["txid"].as_str().unwrap().to_string();
+        if r["outcome"] == "confirmed" {
+            want.insert(txid);
+        } else {
+            assert_eq!(r["outcome"], "waiting", "{txid}");
+            replaced.push(txid);
+        }
+    }
     for page in ["docs/guide/mainnet-matrix.md", "examples/mainnet-matrix-2026-12/README.md"] {
         let text = read(&Path::new(ROOT).join(page));
         assert_eq!(hex64(&text), want, "{page}: the txids it cites in full");
@@ -1486,8 +2043,22 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("window-raise/2-raised/report.json", None),
         ("window-raise/after/report-confirming.json", None),
         ("window-raise/after/report-after.json", None),
+        ("release-cli/report.json", Some("release-cli/facts.json")),
+        ("release-cli/after/report-after.json", Some("release-cli/after/facts-after.json")),
+        ("signers/jade/first-reading/report.json", Some("signers/jade/first-reading/facts.json")),
     ];
-    for (report, facts) in reports {
+    let signer_reports: Vec<(String, Option<String>)> = signers()
+        .iter()
+        .flat_map(|g| {
+            [
+                (g.file("report.json"), Some(g.file("facts.json"))),
+                (g.file("after/report-after.json"), Some(g.file("after/facts-after.json"))),
+            ]
+        })
+        .collect();
+    let reports: Vec<(&str, Option<&str>)> =
+        reports.into_iter().chain(signer_reports.iter().map(|(r, f)| (r.as_str(), f.as_deref()))).collect();
+    for &(report, facts) in &reports {
         let r = json(&matrix(report));
         assert_eq!(r["tool"]["version"], MATRIX_VERSION, "{report}");
         assert_eq!(bmk_scan::canonical::report_digest(&r), r["digest"].as_str().unwrap(), "{report}: its digest");
@@ -1519,7 +2090,13 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("local-api/3-raised/plan.json", "local-api/3-raised/report.json"),
         ("window-raise/1-first/plan.json", "window-raise/report.json"),
         ("window-raise/2-raised/plan.json", "window-raise/2-raised/report.json"),
-    ] {
+        ("release-cli/plan.json", "release-cli/report.json"),
+    ]
+    .into_iter()
+    .map(|(p, r)| (p.to_string(), r.to_string()))
+    .chain(signers().iter().map(|g| (g.file("plan.json"), g.file("report.json"))))
+    {
+        let (plan, report) = (plan.as_str(), report.as_str());
         let p = json(&matrix(plan));
         assert!(bmk_plan::digest_holds(&p), "{plan}: its digest");
         assert_eq!(p["context"]["report_digest"], json(&matrix(report))["digest"], "{plan}: made from {report}");

@@ -1,0 +1,1 @@
+wpkh([4cddfc5d/84h/0h/0h]xpub6C3FWGi3k1s1FiizzDs4PcsuKTHf1x9RGrHx2ucmQbXibPwbnhLkHUKRQtzHu99sTXyNfxkJo77S1dX1x3m3mqFkJ8gcGvMNpuLKDJ5AHhU/0/*)

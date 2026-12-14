@@ -16,6 +16,68 @@
         "46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275:0",
         "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:26"
       ]
+    },
+    {
+      "for": "release-cli",
+      "txid": "30a613632f20f93a57a620cbd028a6b2c461a1145ca7b0d350de93c7e42fc561",
+      "hex": "release-cli/funding.hex",
+      "fee_sats": 260,
+      "block": 980122,
+      "spends": [
+        "51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09:0",
+        "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:0",
+        "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:1"
+      ]
+    },
+    {
+      "for": "signers",
+      "txid": "2fe1fb13483ebf42bbeb4f8b1d6016ef84bd38258b8c12a3b450ca19197b15c8",
+      "hex": "signers/funding-from-the-proof.hex",
+      "fee_sats": 250,
+      "block": 980126,
+      "spends": [
+        "7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6:0"
+      ]
+    },
+    {
+      "for": "signers/coldcard-mk4 signers/coldcard-q",
+      "txid": "e12daf8c6018b2ba8b9f4580e729774b9489952e521e37423897f9f98e75e19f",
+      "hex": "signers/funding-coldcards.hex",
+      "fee_sats": 200,
+      "block": 980133,
+      "spends": [
+        "2fe1fb13483ebf42bbeb4f8b1d6016ef84bd38258b8c12a3b450ca19197b15c8:0"
+      ]
+    },
+    {
+      "for": "signers/jade signers/keystone-3-pro",
+      "txid": "18b51128d03b239f17979ce8131849604ded773317ddf0efa43665f01bfa83a8",
+      "hex": "signers/funding-jade-keystone.hex",
+      "fee_sats": 300,
+      "block": 980137,
+      "spends": [
+        "2fe1fb13483ebf42bbeb4f8b1d6016ef84bd38258b8c12a3b450ca19197b15c8:1"
+      ]
+    },
+    {
+      "for": "signers/krux signers/seedsigner signers/passport",
+      "txid": "b16e738fb992359561a401a4b1fc09346668b1778f06d207a9bbbd7ae0a0ba41",
+      "hex": "signers/funding-krux-seedsigner-passport.hex",
+      "fee_sats": 290,
+      "block": 980135,
+      "spends": [
+        "2fe1fb13483ebf42bbeb4f8b1d6016ef84bd38258b8c12a3b450ca19197b15c8:2"
+      ]
+    },
+    {
+      "for": "signers/sparrow",
+      "txid": "07a9fadcd238c4ae1d28715a0b7613c02ddcd85a8dfdf8d5237aced16c59d597",
+      "hex": "signers/sparrow/funding.hex",
+      "fee_sats": 156,
+      "block": 980151,
+      "spends": [
+        "e12daf8c6018b2ba8b9f4580e729774b9489952e521e37423897f9f98e75e19f:2"
+      ]
     }
   ],
   "keys_made_visible": [
@@ -28,6 +90,18 @@
       "for": "multisig",
       "txid": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00",
       "block": 980078
+    },
+    {
+      "for": "signers/coldcard-mk4",
+      "txid": "6169c811e8f93aa3c4de816cad2082a48fdbe5f070713f128efa5d6b4a0b55b6",
+      "block": 980133,
+      "hex": "signers/coldcard-mk4/exposure.hex"
+    },
+    {
+      "for": "signers/coldcard-q",
+      "txid": "59f100104d2aaaf107cbb2c6d7921c675df4ac1bd0050185fc7e5839610d1ac5",
+      "block": 980133,
+      "hex": "signers/coldcard-q/exposure.hex"
     }
   ],
   "migrations": [
@@ -129,6 +203,87 @@
       "fee_sats": 110,
       "outcome": "confirmed",
       "block": 980116
+    },
+    {
+      "dir": "release-cli",
+      "transaction": 0,
+      "hex": "release-cli/tx.hex",
+      "txid": "d31d451a2be3e62aab53862e248e7c3d29d9dcd0c8339a16869620fca55facea",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980149
+    },
+    {
+      "dir": "signers/coldcard-mk4",
+      "transaction": 0,
+      "hex": "signers/coldcard-mk4/tx.hex",
+      "txid": "78d14969997914c4bacce599a350c7466b40f390da4d3f4f9afb169c3df78396",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980137
+    },
+    {
+      "dir": "signers/coldcard-q",
+      "transaction": 0,
+      "hex": "signers/coldcard-q/tx.hex",
+      "txid": "72b802a99ead6ba078684a710bfeaa690b78113c1e449bc67f44350aadd182a3",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980137
+    },
+    {
+      "dir": "signers/jade",
+      "transaction": 0,
+      "hex": "signers/jade/tx.hex",
+      "txid": "fc44c70be270b2c97ea413a4be445926937d9474b3c27d4d7c5f234e601b3b47",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980149
+    },
+    {
+      "dir": "signers/keystone-3-pro",
+      "transaction": 0,
+      "hex": "signers/keystone-3-pro/tx.hex",
+      "txid": "de6df9f764e31477eb64ed8232db3c2b9979e18e71e74dde3db50a12e0422c0c",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980149
+    },
+    {
+      "dir": "signers/krux",
+      "transaction": 0,
+      "hex": "signers/krux/tx.hex",
+      "txid": "772cf613ae1c93bfd1b17196a00bf1feea1577444895d3f0de66289c632ff6d8",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980149
+    },
+    {
+      "dir": "signers/passport",
+      "transaction": 0,
+      "hex": "signers/passport/tx.hex",
+      "txid": "279d12a13b74d624af0ede252ebbcf206588bd7dd8fa86c551934bf88c94500a",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980137
+    },
+    {
+      "dir": "signers/seedsigner",
+      "transaction": 0,
+      "hex": "signers/seedsigner/tx.hex",
+      "txid": "018652f76897bd9872cb4ce33f1756de9bfbb1834141ebc261f41beeb245aed0",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980149
+    },
+    {
+      "dir": "signers/sparrow",
+      "transaction": 0,
+      "hex": "signers/sparrow/tx.hex",
+      "txid": "31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980154
     }
   ],
   "return": {
@@ -145,8 +300,78 @@
       "vault-account"
     ]
   },
-  "to_come": [
-    "a third funding: the outputs local-api paid, moved to the Taproot index 22 of the matrix's wallet",
-    "a migration with the command line of the release, downloaded"
+  "signer_returns": [
+    {
+      "dir": "signers/coldcard-mk4",
+      "hex": "signers/coldcard-mk4/return.hex",
+      "txid": "d20281efc7530c7ae2900c21d3fa8e6784b9a558007b7199d8be232190c7aa6f",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980149,
+      "proof_receive_index": 13
+    },
+    {
+      "dir": "signers/coldcard-q",
+      "hex": "signers/coldcard-q/return.hex",
+      "txid": "6e1fdaabdc3cb32a583a14b0056455133cbaa8fb4de4930a2a38943f770fa3fe",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980149,
+      "proof_receive_index": 10
+    },
+    {
+      "dir": "signers/jade",
+      "hex": "signers/jade/return.hex",
+      "txid": "30170416569a6e208874c281bd1d4307436b793b660cc47da3f370f933dcd4c6",
+      "fee_sats": 120,
+      "outcome": "confirmed",
+      "block": 980151,
+      "proof_receive_index": 11
+    },
+    {
+      "dir": "signers/keystone-3-pro",
+      "hex": "signers/keystone-3-pro/return.hex",
+      "txid": "6a379974123c74027d0d1b6ac103d7abc8052a4e23d660c6542da8c9d91a6654",
+      "fee_sats": 120,
+      "outcome": "confirmed",
+      "block": 980154,
+      "proof_receive_index": 14
+    },
+    {
+      "dir": "signers/krux",
+      "hex": "signers/krux/return.hex",
+      "txid": "3237414d1d3dd0e6b26ab3e8bf9861004c353f9bc3b22c7b4f09e044a767f410",
+      "fee_sats": 125,
+      "outcome": "confirmed",
+      "block": 980150,
+      "proof_receive_index": 12
+    },
+    {
+      "dir": "signers/passport",
+      "hex": "signers/passport/return.hex",
+      "txid": "abd0952d94a3d670ca37dc86bc910a04ff2afdb309d86a10ff686dcb8e356b48",
+      "fee_sats": 125,
+      "outcome": "confirmed",
+      "block": 980149,
+      "proof_receive_index": 16
+    },
+    {
+      "dir": "signers/seedsigner",
+      "hex": "signers/seedsigner/return.hex",
+      "txid": "2d989596c4f5b9ad7368743b0b2c751f4e845d22021f191f2423922a7f3e4fea",
+      "fee_sats": 125,
+      "outcome": "confirmed",
+      "block": 980150,
+      "proof_receive_index": 15
+    },
+    {
+      "dir": "signers/sparrow",
+      "hex": "signers/sparrow/return.hex",
+      "txid": "1e5f01bad9d293b015528dafb6783023975c1c10492133a718997e851188092a",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980155,
+      "proof_receive_index": 18
+    }
   ]
 }

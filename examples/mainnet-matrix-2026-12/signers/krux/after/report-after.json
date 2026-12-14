@@ -1,0 +1,160 @@
+{
+  "format": "exposure-report/1",
+  "tool": {
+    "name": "btc-migration-kit",
+    "version": "0.1.3"
+  },
+  "standard": {
+    "bip362": "0.8.1",
+    "bip362_text_commit": "89b9ef8ea23564372654097ddc5e0618172a7a8d",
+    "bip360": "0.13.0"
+  },
+  "notice": "Levels follow BIP 362 version 0.8.1 and describe only what the chain facts show up to the tip given in this report. EXPOSED_ON_SPEND means that no exposure was found on chain; it is not evidence that a key was never disclosed elsewhere, for example in an unconfirmed or replaced transaction, on a fork, or through an extended public key given to a third party. UNDETERMINED means that the data establish no other level. Attributes never change a level. No score is computed.",
+  "network": "bitcoin",
+  "facts": {
+    "format": "chain-facts/1",
+    "sha256": "b2f94ffe02c59e1f49b47a00704f3d6367b9b96881796543de7d25a0f117e062",
+    "tip": {
+      "height": 980149,
+      "hash": "000000000000000000009485c08ac05a175854c4603521587d3c22de0d4f539b"
+    },
+    "history": "partial",
+    "bip360_active": false,
+    "source": "light mode: Electrum server electrum.bitaroo.net:50001 (Fulcrum 2.1.3), indexed by script, so the history is partial. 322 wallet scripts asked, and 14 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 355 calls, 20825 bytes received; 0 unconfirmed history entries ignored. The server saw every script asked.",
+    "counts": {
+      "utxos": 1,
+      "scripts": 0,
+      "published_keys": 0,
+      "ignored_published_keys": 0,
+      "revealed_scripts": 0,
+      "revealed_leaves": 0,
+      "transactions": 2,
+      "indexed_commitments": 0
+    },
+    "provenance": {
+      "mode": "light",
+      "server_kind": "electrum",
+      "server": "electrum.bitaroo.net:50001",
+      "software": "Fulcrum 2.1.3",
+      "remote": true,
+      "scripts_asked": 336,
+      "neighbour_scripts_asked": 14,
+      "merkle_proofs_checked": 2,
+      "unconfirmed_ignored": 0
+    }
+  },
+  "inputs": [
+    {
+      "kind": "descriptor",
+      "label": "descriptor 1",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "zq230sk0"
+      ],
+      "key_fingerprints": [
+        "a8b0e5f9"
+      ],
+      "scripts": 21,
+      "scripts_with_unspent_outputs": 1
+    },
+    {
+      "kind": "xpub",
+      "label": "extended public key 2",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "27utmtps",
+        "ahdlkzvj",
+        "828vrnt0",
+        "97mv7xzw"
+      ],
+      "key_fingerprints": [
+        "342536d5",
+        "a8b0e5f9"
+      ],
+      "scripts": 161,
+      "scripts_with_unspent_outputs": 0
+    },
+    {
+      "kind": "xpub",
+      "label": "extended public key 3",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "d7aj60hr",
+        "qy3wjjn9",
+        "tjxxg56j",
+        "8fp8csut"
+      ],
+      "key_fingerprints": [
+        "0af167a6",
+        "a8b0e5f9"
+      ],
+      "scripts": 161,
+      "scripts_with_unspent_outputs": 1
+    }
+  ],
+  "declarations": [],
+  "summary": {
+    "by_level": {
+      "EXPOSED_AT_REST": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "MIGRATE"
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "SWEEP_WHEN_SPENDING"
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "NONE"
+      },
+      "UNDETERMINED": {
+        "outputs": 1,
+        "value_sats": 1390,
+        "action": "MIGRATE"
+      }
+    },
+    "total": {
+      "outputs": 1,
+      "value_sats": 1390
+    },
+    "out_of_band_disclosure": {
+      "outputs": 0,
+      "value_sats": 0
+    },
+    "p2mr_pre_activation": {
+      "outputs": 0,
+      "value_sats": 0
+    }
+  },
+  "outputs": [
+    {
+      "outpoint": "772cf613ae1c93bfd1b17196a00bf1feea1577444895d3f0de66289c632ff6d8:0",
+      "height": 980149,
+      "value_sats": 1390,
+      "script_pubkey": "0014d35c8922b47113d030a5e1786be909f7fa27edca",
+      "address": "bc1q6dwgjg45wyfaqv99u9uxh6gf7laz0mw2qkp63e",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 0
+      }
+    }
+  ],
+  "warnings": [
+    "history is partial: a hash-committed output with no positive spend count and no matching published key, script or leaf is UNDETERMINED, as BIP 362 requires; only facts checked against every confirmed transaction can establish EXPOSED_ON_SPEND",
+    "the facts come from a server on another machine (electrum, electrum.bitaroo.net:50001): it received 336 script(s) of this wallet and can link them"
+  ],
+  "digest": "sha256:0ce013ee2cba673c573c6d0f12a1d09f0c4940a21b1e61886b3fcfbd09667134"
+}

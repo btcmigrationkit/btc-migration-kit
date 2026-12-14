@@ -1,0 +1,56 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 3,
+    "mode": "light",
+    "neighbour_scripts_asked": 16,
+    "remote": true,
+    "scripts_asked": 138,
+    "server": "https://mempool.space/api",
+    "server_kind": "esplora",
+    "software": null,
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 122 wallet scripts asked, and 16 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 181 requests, 12938 bytes received, 5 tried again after a refusal for load; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+  "tip": {
+    "hash": "000000000000000000006fe8d6f66e911ebee1ac451ebd6b3bc39c8763886276",
+    "height": 980137
+  },
+  "transactions": [
+    {
+      "height": 980133,
+      "hex": "02000000000101c8157b1919ca50b4a3128c8b2538bd84ef16601d8b4febbb42bf3e4813fbe12f0000000000fdffffff03dc0500000000000016001464221ab81f232f197d87246dd5a6ee7ca5840390dc050000000000001600145d9bf5e631284670e105adfd7d579be51318c71f98090000000000001600144bb6e042709859fb3b762eff917fd67331d986660247304402206d2ea45626dc0c45c44b8e2a208ea5961d547947d94f8ab1047f3e88e4ba84fe02203dcb4645399ef7f89c87ec1e4bce9d68ea7f99b2cbd14efa3c4ae285cafad024012102f12299d1a8a1d62da9dfdf9631c624135ac69fe2bc6c7d39b5cc5b162c47b2a500000000",
+      "prevout_scripts": [
+        "0014830a6c57b037c4ed6b42c9cf76585f83d3958545"
+      ],
+      "txid": "e12daf8c6018b2ba8b9f4580e729774b9489952e521e37423897f9f98e75e19f"
+    },
+    {
+      "height": 980137,
+      "hex": "02000000000101c51a0d6139587efc850105d01bacf45d671c92d7c6b2cb07f1aa2a4d1000f1590000000000fdffffff010005000000000000160014067e102a5264aefcc9ab7770b621d02cdec5f51b0247304402206a027624485bbfdbe028c143df708bcaa380055fb0d0a1f0539dfb1ca642c00a0220065443112681ce2511d85fd3d9881842c43abd478f673bbc4b34721caedd698b0121032f82bb7a889e867c5dc2cf07e31c145aff46c0d362f8735a74f35f7e52bb51b2a7f40e00",
+      "prevout_scripts": [
+        "001464221ab81f232f197d87246dd5a6ee7ca5840390"
+      ],
+      "txid": "72b802a99ead6ba078684a710bfeaa690b78113c1e449bc67f44350aadd182a3"
+    },
+    {
+      "height": 980133,
+      "hex": "020000000001019fe1758ef9f9973842371e522e9589944b7729e780459f8bbab218608caf2de10000000000fdffffff016e0500000000000016001464221ab81f232f197d87246dd5a6ee7ca58403900247304402205ee14849544888fec4e7415eb2bc47573277ef31fcaee3acfeb2b83dc5c90097022056bbed83536679cbb5ad031099dfd7a693be49f7955a21c8fe480b6a8841d2d90121032f82bb7a889e867c5dc2cf07e31c145aff46c0d362f8735a74f35f7e52bb51b200000000",
+      "prevout_scripts": [
+        "001464221ab81f232f197d87246dd5a6ee7ca5840390"
+      ],
+      "txid": "59f100104d2aaaf107cbb2c6d7921c675df4ac1bd0050185fc7e5839610d1ac5"
+    }
+  ],
+  "utxos": [
+    {
+      "height": 980137,
+      "outpoint": "72b802a99ead6ba078684a710bfeaa690b78113c1e449bc67f44350aadd182a3:0",
+      "script_pubkey": "0014067e102a5264aefcc9ab7770b621d02cdec5f51b",
+      "value_sats": 1280
+    }
+  ]
+}
