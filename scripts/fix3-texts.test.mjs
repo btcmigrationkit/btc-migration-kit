@@ -27,7 +27,8 @@
 //             updated by no one, tags created by no one, a linear history, signed commits;
 //   NEUTRAL   the table says what the commands set, no review is asked, and SignPath's pipeline
 //             policy is met by both;
-//   INVERSE   GitHub holds none of it yet, as the guide and its readiness table say;
+//   INVERSE   what GitHub holds, as recorded, is what the guide says: none of it yet, or its two
+//             rulesets once they are set;
 //   DERIVED   the history of main is why: its merges and its unsigned commits are pushed by the
 //             maintainer alone.
 
@@ -190,12 +191,19 @@ test('NEUTRAL: the table of RELEASING.md says what the commands set, no review i
     }
 });
 
-test('INVERSE: GitHub holds none of it yet, as the guide and its readiness table say', () => {
+test('INVERSE: what GitHub holds, as recorded, is what the guide says: none of it yet, as its readiness table says too, or once set, its two rulesets and no other', () => {
     const github = record('github.json');
-    assert.deepEqual(github.rulesets, []);
-    assert.equal(github.branches.find((b) => b.name === 'main').protected, false);
-    assert.match(prose(RELEASING), /nothing of it is set yet: the repository has no ruleset and no branch protection/);
-    assert.match(RELEASING, /^\| Main and tags protected \|[^\n]*\| To set on GitHub \|$/m);
+    const unset = /nothing of it is set yet: the repository has no ruleset and no branch protection/.test(prose(RELEASING));
+    if (github.rulesets.length === 0) {
+        assert.ok(unset, 'the guide says nothing is set');
+        assert.equal(github.branches.find((b) => b.name === 'main').protected, false);
+        assert.match(RELEASING, /^\| Main and tags protected \|[^\n]*\| To set on GitHub \|$/m);
+    } else {
+        // Recorded again once the administrator has set them (node scripts/audit3-record.mjs github).
+        assert.ok(!unset, 'the guide no longer says nothing is set');
+        const held = github.rulesets.map((r) => [r.name, r.target, r.enforcement]).sort();
+        assert.deepEqual(held, rulesets().map((r) => [r.name, r.target, r.enforcement]).sort());
+    }
 });
 
 test('DERIVED: the history of main is why no such rule is set: the maintainer pushes merges and unsigned commits to it, alone', () => {
