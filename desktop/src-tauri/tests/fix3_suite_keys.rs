@@ -148,10 +148,14 @@ fn breaking_on_a_comment_line_after_an_address_or_in_a_list_still_refused_and_ne
 #[test]
 fn neutral_addresses_descriptors_and_an_extended_public_key_are_read_and_no_look_alike_is_a_secret() {
     let (a, b) = (address(0), address(1));
+    // Pasted or opened, as the guide says to give them (find-your-public-data.md: "paste or open it"),
+    // the extended public key with its origin included: opened, it was read as an address list until the
+    // single pass of 0.1.3 found it (personal.rs, wallet: its lines are now read as the pasted ones).
     for (text, read) in [
         (format!("{a}\n{b}\n"), 2),
         (format!("wpkh({ACCOUNT}/0/*)\nwpkh({ACCOUNT}/1/*)\n"), 2),
         (format!("{ACCOUNT}\n"), 2),
+        (format!("\u{feff}{ACCOUNT}\r\n{a}\r\n"), 3),
     ] {
         for answer in answers(&text) {
             let v = answer.unwrap_or_else(|e| panic!("{text:?}: {e}"));
