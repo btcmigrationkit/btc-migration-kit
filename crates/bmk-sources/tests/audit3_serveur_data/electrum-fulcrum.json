@@ -1,0 +1,393 @@
+{
+"answers": {
+"blockchain.block.header [0]": {
+"result": "0100000000000000000000000000000000000000000000000000000000000000000000003ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a29ab5f49ffff001d1dac2b7c"
+},
+"blockchain.block.header [980032]": {
+"result": "00002020d12a5b2621ac0a98150efa3781997f424e3c1400da1a00000000000000000000562033713768c479128ad336d95c045cfe58effdc9168d6bb6b1be2e577327fcd7091f6b091702173b02294a"
+},
+"blockchain.block.header [980038]": {
+"result": "00600520747b75577d51f0f2aaebaafbae682bb1f34330ebc419000000000000000000009b556e696c65335ed5f0dc866b09361da89daacb6be6b4fe64691f6c7832412215141f6b091702174e92f428"
+},
+"blockchain.headers.subscribe []": {
+"result": {
+"height": 980052,
+"hex": "00e0ff3f51b6a3999e80f351ee901a0dfd6e9d78f577d18f824e01000000000000000000bc978b44105dd4301e1ce5afb2bd6529dbd1372d34e6d9068c3c3baa6598dca96e291f6b09170217cc0224e1"
+}
+},
+"blockchain.scripthash.get_history [\"02fec23a23442f56e6996f43776272e57c77fa08e2c80de95af6b760ae96d54c\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"03b38bfae65969d834eab09b06313e0ff5114465410619a62f4633d03458f58a\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"051e93ae01840967838b574c56930d8027a6216bdf9fb560c3026bb2c15a4699\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"0597140d248a98cf1d0f53bfe377f8bda1caa082d10dc4565032cb37748cf8e0\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"05d3d8e672a58f169c92f52c4cb7fdf504c93083a566a8d659234f21bc4e1d56\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"05d8138fd83b348a2dffa4e1d5521efe475039ca184951a3667d9d11b24e3f3e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"086e74c2808f3c5a005d2bf835aa8864b65bbacfd52a7f0f805a2688454944af\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"08fb2c85f48d73a0d64a4fad1b125fdbc87e60cd35c446ee309501b5c207d153\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"0bb674001303ec17e822d44e10ae6f96cfc3052ec3738edf9f484582925cb7ed\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"0c507754628aceaf7299ec3c3462ab34c2abdef31c58db39ed0ef456da94f048\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"0efe4dd77961c31f20035e2df92d6de4b38f34fbf983e1036449671af2816a5a\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"155ef7b354ba1e9ce70da9948b3e93ff3ac4bfb03d3b86d5a6f0ab7d236c1557\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"17f983283cbe77b628c1131f09485315f3acda10e9dec64f5c7dad90310a628d\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"1958a0afae5e9a5e1c0214894d6d7582d529d65516d0ea2f27dfc0ce7750f148\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"1b724c3ed2a4fdfbf173aab405b5d4b29bb4020c2ca23617c27e5cc41c275ca3\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"1d89d6e1417464979d7ffa23a17d2d507a332de2bcadd0dc8ef87668f2d2a52f\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"20c0b3fb568ddb17277a0117b2fb6f729298787dfddd2ebf6ec7c35f82f5ba75\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"230e818453b3b28cbb988f1ea386503a0a3a2e8c9d9ef5d4070ced63b8f3ce9c\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"268817ea0fcd6da6848102f2a875f82020fab50fcf3446b9538f097a41997d02\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"26e55268f66ec189c5ab31f660fb0624f6e29c3b15f0194df5ff212140023d69\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"273167af8df8911ce77620aa2124c9d4a1e1304143a9cc15669980e534735e5a\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"2e7cb1ba80ec44db558745cab52e8006bd85fc1f2bfbb07aaf9529dc9d8c340e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"31bb0320db6b29688fc7fa21cfc84dfbe691fa3bd3d9249572aed9f3cab17839\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"37dbeab3a6486e423edd98fab721908e24c87dcc4b1913ebe9d3e8ccc1b2187e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"3b41161b89da4c3b87213afdd2dbccec7af360d6beff9a163ca35aa3392e8f6e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"3bbe9cea837168985e88b92621449f23c4efff719c5abbc7591fbe20c2d6f3c0\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"3d06db153a9376cbd6de1d36707a6604cf98ae056b5db30db9467113c0a4ce47\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"3f2266c0ac3c456a1acf0818eb0a1b7a064f46d9e5a21b08e1b2990012f99daf\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"4376745b3605f2f89a135bd45ab1195d47a9030e481a707d4ab0041ab07f5386\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"454a781859fb7168f70361562ba7d7ed3a99ab1138049e5d0d53709f876d9670\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"463b1de57da0da08184655df212155104d451de7450a436012223b6bca8b57ca\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"4aab6eb86622cf482b2823168fb3197f67743332733aaa308d1334dfd2424e75\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"4bfdce5703ea29f42377e74fb8e61f1dc3d5a05d7fa748c4f53b176d5d013a42\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"4ef07de0a1dfdcdeac52e1a695d06be4962c3e0f91f5a5250fc321d840fc6b8e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"50be435fa6495ae05fe8e9119230b5b7f41219773947b5e9f499c6b817eda0de\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"546b9cfcebd5881595fe507ad097ce7d92dec3437244b6344f0efa4714e9e83d\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"58e8fa915bfe7092155bb1fee2d52537348654bd4e689b2fe0f84b86e9d634b5\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"5a3e348309d52cca8b1ab5b04219f9a92ae82442fc012b430334475225efd290\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"5b00e231c08b1015646153f3c69ed826d8e63ba457f8ef340de02088340e5e11\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"5c3a661c61d2ed587640402041e90d2e83578b576cf2db07fa978c5484dedfdc\"]": {
+"result": [
+{
+"height": 980038,
+"tx_hash": "3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8"
+}
+]
+},
+"blockchain.scripthash.get_history [\"63b8adde0c2e68000ccbfe5e89a8a20c569af435675abceed3ddaf72ab846719\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"64e5cbb551a30e67ff8ff5f6fd5af1bdc0c0666af898c5560ccfe17f43edd1a9\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"67719ef16679daa2c8519f99c417192cad5500eb0b0dd9f0f9f494a522e9650b\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"69059742889e2b6ef1e2a4193c2d62428b2422fff381635bbaff4e43875d1a73\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"6aed2f46a172e74b9fc3c8a71c79f5edf827cda54f19ce89dbb5e2dd54549f81\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"6de2e62de5ace730759c8e9ede6f4df31f74cc15b8d68d955464549d0841a28c\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"745dd9c7f23f5b4d7cd2b691e0a10e594dd6e7b54685d2e4d8188146df2ca4ca\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"75a5abe9fc090d987ed6aa2abe9010f4cf6c3bc0ff099094e9eb1858573ae76d\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"7736a9263dd0ff42b72dabb3d079d10243cbb2de4fdabf0ecba53686460a8c04\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"785904ac24767c55e6a4bad96d6810590b33d5401a07961e4ea08303b6882305\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"7df48616a629be29c6b0d0ddcd9620cef9a5d4440986014b158713d2a8694fa2\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"7f50865a7c8ca3f2d3ddddee3bb74a7cc8abbb86a5de8a04b03a2ed4531129b1\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"7f94ca52b0a3c6b3607f9c875e19bd8537570d9b203f57e9f151176cabca420d\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"85532c28b91cf7b706564c6858503b536f4ec3f822e62ef0e5cd98f8137ee1f1\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"879347a76bbfd2896bafaa9646529ecebe59783c0eb4b9c1a878751a1aca4551\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"8e15d38d682634464ae5073912ed9b69f0686d8a88c638b908a0925275720fd5\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"8e88789d51d652c200d72949e9ccdd4148688f3647c9170e53e2cec5622fd27e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"8f8d231def95a602407fdf203c20922e2c41e7d7a5f180bf7202dd21ea635bad\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"92ea14b1abff3a13e6f2cbff134f6f67dd877aacf93664031d2030757048b121\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"9521c0d5e77a0ad5da002f9ef9809a0144454e2b82dcd701523d91e1d5dffa94\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"957c33704d4432d73924837dec57e6020986cbc29ca7c71e5435be40f6d12cb2\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"9711e8c4c791813f7fede014340bd2fd1014ef21f7a5713048ff5f3b58929249\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"9729884cef2812483c23405efba8a878a78ad260ff4119c13fe83eb5fa2c02a0\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"99fed95020ae52f1f0cbf141cc498eafbb8304bb22883e1e020e0a595faa41bc\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"9d2269f4a74dc14e91eb6f0f2fd375a957093b0fad895d5b6d8faef15dad9ac9\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"a3cfd00a6497c8d8f34be3102215e8e9965957be1f1f6a2521470e86c301bc43\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"a846f7dc8cc32484d87f900f85247be3fb7e8020ad8f10552cf6b5acda15325c\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"aa46cef2b863346d3e1bd1132358e68ba984d3366b1e2ae992a7f32cc7de68e6\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"add28aa25fe365d3f2a088a912294d90a06b8ad565ceea4224d706541fb137a4\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"ae4e192e0fd75826c0a8e334fafc0335f136a3e305a2bcb29943b8ceed35d792\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"b3f6a2d8ec9ba2a7649132720f986bd8ac09bea3738e1086ccca43389aaa16b4\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"b5dae481595d90e16b32f04cf4e9596bf06f91795da27d859687b10abdc2ca8f\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"b6343aebea0a1f39d16407b7189db135e94aab0e011cb189a03987068b8cf497\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c0f15f4412ebf90110c7f38fd7c3bdf86f9c557e9c2d87d38619ef81078a1021\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c39595fd9d00dc3478d501b48019cc84c594a93bd906936c9e76722964091667\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c4049840f07b474c4da20d79ea1e7764d65a2761981497bb8edeb916f2cf8a07\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c63cee19f8acd8711c69c3b5a2db7df60ab2b055761454fac4d014d918d77699\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c691f711dc0157c3c67ecc3badd5be22682a9d458172a507f2b968d86103ff6a\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c721f569f726419225e6cd3a3af8a79621a33aa7e6149fe5e28b47a963c0b36f\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"c9ff12746692e8ad9892b6afc3749613636252138442638b725ec6a17cf24408\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"d02c28c8d01c666cac08d52ec7b3e6a815db37d9279633ad2a51dfdcccb84e6b\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"d16790aace3166902555d412fa7b4abca00446dcd2ee7d1879134f98c512e07c\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"d33a29e8ef69773cfc25d1cd0656a4e3f12644e99a3d78c1ca88c95211fd821e\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"d3a146cb3eabeeb198f6a60ce5c0f6b1101904a8214c47ba2b8a008df89bbc8b\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"d7b27a116b06efe871707a146279d77d84108a327fc0ec041f6ddbbe21eb6138\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"da25155f3b6d0a61f58d54f6d9f84649fec4e5c1e0bb49ae9def612b9f4b8ab2\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"deaaba5385225c8cc2ff81f2cda5db0f9c642cfae32e03bfc1952bcdf61b0627\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"e241a346b1e94475726b3c630651de5cf9a7eba5ac5731bbaa87ce6c689111bb\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"e68054ae1a8f200bd62504162fe96558b7262231ae6ba0d3673084a4e25d9abd\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"e8760a4b51ecb78010faee8bc340c7d1ef05e8cccf1291ae924ec7f7891c88a3\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"e9166aa2b7e90b2e4e0c5f521fbcaedb1b2459d76b69c0f9991490ac8f846238\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"e932a77da7c402e28356aa28da0d6261807ad5c80d2a5724242cac9d8df5237c\"]": {
+"result": [
+{
+"height": 980032,
+"tx_hash": "06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e"
+},
+{
+"height": 980038,
+"tx_hash": "3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8"
+}
+]
+},
+"blockchain.scripthash.get_history [\"e93d4a86b9f4227b15a5452758bccbd7764e80b2e338a5767d48a91f672cf067\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"eb7ded62e190151115f646092187722d6351a68025204426e309ccb6a25112f9\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"f0438d6489b8f6215b2cc6c172cbda23f18f43ce49effba2bcba6be7f7f1c3d9\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"f17a8fcde0601e52c67eb89c7e94dd8aa686787a96b18023ac1892034356f069\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"f3292b05a3a4d922e00f7a64218224c02f3d7a7d4fa86cd5557d689f986a959d\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"f915432a3e3e571feab178e02cf586916bc80cbe29af8d5ec48fa9a0abcb9e9a\"]": {
+"result": []
+},
+"blockchain.scripthash.get_history [\"f963fe5cc123b98fe456c5ffbded232a0d7a152b1827ce1679e4357a7226d9d9\"]": {
+"result": []
+},
+"blockchain.transaction.get [\"06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e\"]": {
+"result": "02000000000102880ea4497015a85c0f80ff660985c5ad6a83dfe4ca85772f54493e1cd0345beb0200000000fdffffff880ea4497015a85c0f80ff660985c5ad6a83dfe4ca85772f54493e1cd0345beb0400000000fdffffff01bd7e000000000000225120d63de116bc5209386d133cd4f9dffd2903dd475394f0c390aa3455e08c5446d70247304402201facc253539985ff328213364327ff6369927856c7dc6fba214c5fa45b25e12e022019d7cb7574c14ef0f80c1ccb2415b52ee0cceb22da233ab0e8c333038d86bb020121037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e60247304402206d5cd7fb3b6bb99051e841ecbc66db7b5b62355d6bcf2302a626a7764c51ac9502203e616d2ab619e13dc13b098aaf5fec33fb272832fdd4024698d7724181d6d0080121037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e600000000"
+},
+"blockchain.transaction.get [\"3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8\"]": {
+"result": "020000000001014ea0f793ab424ea28149993bb38c55409ce5de503e58afc64970d93e7689c5060000000000fdffffff014f7e000000000000160014b9db2441e755da264bd5b0869d63ee6859e3cba3014024f48cb627589c9ff2e630a71e35472c0f9b50560e20f020ba5af7b53418185aec3f487b3d8b5fd0322eb86b2795a844bb0aa65314b6d00da750e07ef56058f143f40e00"
+},
+"blockchain.transaction.get [\"eb5b34d01c3e49542f7785cae4df836aadc5850966ff800f5ca8157049a40e88\"]": {
+"result": "0200000000010191472eab0fb66eedb1923db475315554b1d14cc3a4b64e7ae8119be1f29cbe850100000000fdffffff050f7f0000000000001600149154c30fc69654b2c63d55a568cd7e18952da38a00000000000000000c6a0a3d7c6c696669d5c1029a557e000000000000160014d3b7e0ee145a1243d24d232f4c5ad033fe90491626010000000000001600149ab105ce5f65cc9d3e51e4b2403eef1831eb5bfd2601000000000000160014d3b7e0ee145a1243d24d232f4c5ad033fe9049160247304402200794314852a036fa869c2d233fbfd6f899697d620c3df7a10229c52efee28abc0220017e83e106916bf8651a0ec9f846a225c3d8a0257962f919e538c946acd20daa0121037e504f3e06d279342656dca56276fd39038627693902a7322cd335d5f07dd8e600000000"
+},
+"blockchain.transaction.get_merkle [\"06c589763ed97049c6af583e50dee59c40558cb33b994981a24e42ab93f7a04e\",980032]": {
+"result": {
+"block_height": 980032,
+"merkle": [
+"0ac95930f489b66bd3f14a126cf4b7fee0685338f2be23019490b7c0fe1bbecb",
+"db314e7098d2d823099d996c50976e6069d24d2220aca0d13bf4bc53421a3a75",
+"53418a2a6f8e782d75010874984951db129624081e9981b3be3c0c2ca04110fe",
+"87abe855c82ad601c33e551d76055007c88cc6b55e5b3c7d9b4038b7a3592616",
+"1e0da326f4bfcda693dc07186daabb7b0eebc74ee36a2a23af62e790cdc43f16",
+"347882db16f0233c7ddfc7fd931c73c841e7b6d8ced01069058e8c1cf173143e",
+"b144bf4829ff0a64b5004de5ca94f62f9af35d149418ff0ac69c06547d0833a3",
+"44b318408b7f8a4ff1bd1aba56ed65f3db8de1019f929a60b197cf2184596a51",
+"e0480e2d688593f91b4dd68be1adca9ca995b16155a016795a1395713bec0884",
+"8489213dea752e7bd9088e4c1e5e99869688474b0152bbf45e572f7c6a8a83f5",
+"65fab0476601166f8ca99ddc527339ae9b80143954742be0826350d93beb2d9a"
+],
+"pos": 1560
+}
+},
+"blockchain.transaction.get_merkle [\"3f64a19b029c907735a6ece222fc58676dae832955a9e5c9cf4b89e29664d1e8\",980038]": {
+"result": {
+"block_height": 980038,
+"merkle": [
+"a25e60e84811ba0454c8476efeb8e68e688a6fe4c74ffb054030c8ae37ab6a46",
+"24ace664fa96fde3a540674e2516afbe2905714ea1e130f81be4b18ff8ce1701",
+"e83c2cea323ea65f545a96501f5176fbf9cf1de3e4b3a3a9034c5a660b343659",
+"0ba0827acfaf01908e1c88db48545a6892da580f32757c388429f515a0972e34",
+"83e7a75761e189b42ef7688e90ff686606e6cb00029c63a60c1a863929d4620b",
+"ffce86886fc0edc70cf8fbbd2fae27fb4ca3d1e29922c86da701b22b42f6bc37",
+"d5b4a132cd3116eefd29c062e4ce1420cb8cb99a4999050c10c315ac8f9b52df",
+"777f3c4b2e2bd984d5fe2b19eb8a20fbb6065d3c5e938dece6e169fc0d1a0f05",
+"4dc45975def9f0126ab4864b816abe96e061223292672c93f4f18e7e35355ea2",
+"16e28768ff874a62f4dc97825098865a39f08a2e20e6bcfdcf9e873683f51e3a",
+"b51ed5dc207992cd0c555e9b225611bc34ab6156421535d76ffd937e6b014800",
+"b22369ac812bd05442214a9f2a7b0a91e986eafad7a8943b8f7bc9f9e414261b",
+"2fb813e048168a8cd63c05b27590911ad965bbdb91e137d1120af4168246b391"
+],
+"pos": 1105
+}
+},
+"server.version [\"btc-migration-kit\",\"1.4\"]": {
+"result": [
+"Fulcrum 2.1.3",
+"1.4"
+]
+}
+},
+"host": "electrum.bitaroo.net:50001",
+"read": "2026-12-14",
+"refusal": {
+"code": 1,
+"message": "server.version already sent"
+},
+"software": "Fulcrum 2.1.3",
+"what": "every answer to bmk-facts light for examples/mainnet-proof-2026-12/descriptors.txt (gap limit 20, neighbours), each call sent alone through a recording proxy; refusal is the server's answer to a second server.version on one connection"
+}
