@@ -318,3 +318,176 @@ export function urBytes(parts) {
   const ur = d.resultUR();
   return { type: ur.type, bytes: Buffer.from(ur.decodeCBOR()) };
 }
+
+// ---- A QR code read back from its modules (ISO/IEC 18004, model 2) --------------------------------------
+//
+// Added in 0.1.3 (lot suite-b): Chrome on Linux has no BarcodeDetector. The page draws each code as one
+// square per dark module (app.js qrSvg); these modules are read back here into the text they carry, on every
+// system: the format information gives the error correction level and the mask, the data modules are read in
+// their placement order, the blocks are found by their own Reed-Solomon check (no table of blocks is copied:
+// a wrong split fails the check), and the segments are read (numeric, alphanumeric, byte). Whatever does
+// not hold throws. Checked against the vendored generator the page draws with, at every level, versions 1 to
+// 40, before it was used here.
+
+/** GF(256) multiplication, with the polynomial of QR codes (0x11d). */
+function gfMultiply(x, y) {
+  let z = 0;
+  for (let i = 7; i >= 0; i -= 1) {
+    z = (z << 1) ^ ((z >>> 7) * 0x11d);
+    z ^= ((y >>> i) & 1) * x;
+  }
+  return z;
+}
+
+/** The Reed-Solomon codewords of `data` for `degree` check codewords, as a QR code computes them. */
+function reedSolomon(data, degree) {
+  const divisor = new Array(degree - 1).fill(0).concat([1]);
+  let root = 1;
+  for (let i = 0; i < degree; i += 1) {
+    for (let j = 0; j < divisor.length; j += 1) {
+      divisor[j] = gfMultiply(divisor[j], root);
+      if (j + 1 < divisor.length) divisor[j] ^= divisor[j + 1];
+    }
+    root = gfMultiply(root, 0x02);
+  }
+  const result = new Array(degree).fill(0);
+  for (const b of data) {
+    const factor = b ^ result.shift();
+    result.push(0);
+    divisor.forEach((coef, i) => { result[i] ^= gfMultiply(coef, factor); });
+  }
+  return result;
+}
+
+/** The centres of the alignment patterns of version `v`. */
+function alignmentCentres(v) {
+  if (v === 1) return [];
+  const count = Math.floor(v / 7) + 2;
+  const size = 17 + 4 * v;
+  const step = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (count * 2 - 2)) * 2;
+  const out = [6];
+  for (let pos = size - 7; out.length < count; pos -= step) out.splice(1, 0, pos);
+  return out;
+}
+
+/** Which modules of a code of version `v` are not data: finders and separators, timing, alignment, format, version. */
+function functionModules(v) {
+  const size = 17 + 4 * v;
+  const f = Array.from({ length: size }, () => new Array(size).fill(false));
+  const mark = (row, col) => { if (row >= 0 && row < size && col >= 0 && col < size) f[row][col] = true; };
+  for (let i = 0; i < size; i += 1) { mark(6, i); mark(i, 6); }
+  for (const [r0, c0] of [[3, 3], [3, size - 4], [size - 4, 3]]) for (let dr = -4; dr <= 4; dr += 1) for (let dc = -4; dc <= 4; dc += 1) mark(r0 + dr, c0 + dc);
+  const centres = alignmentCentres(v);
+  centres.forEach((r, i) => centres.forEach((c, j) => {
+    const corner = (i === 0 && j === 0) || (i === 0 && j === centres.length - 1) || (i === centres.length - 1 && j === 0);
+    if (!corner) for (let dr = -2; dr <= 2; dr += 1) for (let dc = -2; dc <= 2; dc += 1) mark(r + dr, c + dc);
+  }));
+  // The format information, both copies, and the dark module beside the bottom-left finder.
+  for (let i = 0; i < 9; i += 1) { mark(8, i); mark(i, 8); }
+  for (let i = 0; i < 8; i += 1) { mark(8, size - 1 - i); mark(size - 1 - i, 8); }
+  if (v >= 7) for (let i = 0; i < 18; i += 1) { mark(Math.floor(i / 3), size - 11 + (i % 3)); mark(size - 11 + (i % 3), Math.floor(i / 3)); }
+  return f;
+}
+
+const MASKS = [
+  (r, c) => (r + c) % 2 === 0,
+  (r) => r % 2 === 0,
+  (r, c) => c % 3 === 0,
+  (r, c) => (r + c) % 3 === 0,
+  (r, c) => (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0,
+  (r, c) => ((r * c) % 2) + ((r * c) % 3) === 0,
+  (r, c) => (((r * c) % 2) + ((r * c) % 3)) % 2 === 0,
+  (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0,
+];
+
+/**
+ * The text a QR code of `size` modules a side carries, its dark modules given as [row, column]. Throws when
+ * the modules are no valid code: a format information that matches no level and mask, blocks whose
+ * Reed-Solomon codewords do not hold, or segments that cannot be read.
+ */
+export function readQrModules(size, dark) {
+  const v = (size - 17) / 4;
+  if (!Number.isInteger(v) || v < 1 || v > 40) throw new Error(`${size} modules a side: no QR code version`);
+  const m = Array.from({ length: size }, () => new Array(size).fill(false));
+  for (const [r, c] of dark) m[r][c] = true;
+  // The format information, its first copy around the top-left finder, bit 0 first: 15 bits, masked by 0x5412.
+  const positions = [[0, 8], [1, 8], [2, 8], [3, 8], [4, 8], [5, 8], [7, 8], [8, 8], [8, 7], [8, 5], [8, 4], [8, 3], [8, 2], [8, 1], [8, 0]];
+  const read = positions.reduce((bits, [r, c], i) => bits | ((m[r][c] ? 1 : 0) << i), 0);
+  let level = null;
+  let mask = null;
+  for (let data = 0; data < 32 && level === null; data += 1) {
+    let rem = data;
+    for (let i = 0; i < 10; i += 1) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+    if ((((data << 10) | rem) ^ 0x5412) === read) [level, mask] = [data >>> 3, data & 7];
+  }
+  if (level === null) throw new Error('the format information matches no level and mask');
+  // The data modules, unmasked, in their placement order: two columns at a time from the right, up then down.
+  const f = functionModules(v);
+  const bits = [];
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert += 1) {
+      for (let j = 0; j < 2; j += 1) {
+        const c = right - j;
+        const r = ((right + 1) & 2) === 0 ? size - 1 - vert : vert;
+        if (!f[r][c]) bits.push(m[r][c] !== MASKS[mask](r, c) ? 1 : 0);
+      }
+    }
+  }
+  const codewords = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) codewords.push(bits.slice(i, i + 8).reduce((x, b) => (x << 1) | b, 0));
+  // The blocks: of the splits whose every block holds its Reed-Solomon check, the one with the most check
+  // codewords. Fewer also hold: a codeword holds the check of any fewer codewords (their generator divides its
+  // own), and blocks interleaved evenly read as one codeword of fewer (two blocks of 20 as one of 10).
+  const total = codewords.length;
+  let best = null;
+  for (let blocks = 1; blocks <= 81; blocks += 1) {
+    for (let check = 30; check >= 7; check -= 1) {
+      if (best && blocks * check < best.blocks * best.check) continue;
+      const short = Math.floor(total / blocks);
+      const shortCount = blocks - (total % blocks);
+      const dataLength = (b) => short - check + (b < shortCount ? 0 : 1);
+      if (dataLength(0) < 1) continue;
+      const parts = Array.from({ length: blocks }, () => ({ data: [], check: [] }));
+      let k = 0;
+      for (let i = 0; i < short - check + 1; i += 1) for (let b = 0; b < blocks; b += 1) if (i < dataLength(b)) parts[b].data.push(codewords[k++]);
+      for (let i = 0; i < check; i += 1) for (let b = 0; b < blocks; b += 1) parts[b].check.push(codewords[k++]);
+      if (k !== total || !parts.every((p) => reedSolomon(p.data, check).every((x, i) => x === p.check[i]))) continue;
+      if (!best || blocks * check > best.blocks * best.check || check > best.check) best = { blocks, check, data: parts.flatMap((p) => p.data) };
+    }
+  }
+  if (!best) throw new Error(`no split of ${total} codewords holds the Reed-Solomon check (level ${level}, mask ${mask})`);
+  const data = best.data;
+  // The segments.
+  const stream = data.flatMap((byte) => [7, 6, 5, 4, 3, 2, 1, 0].map((i) => (byte >>> i) & 1));
+  let at = 0;
+  const take = (n) => {
+    if (at + n > stream.length) throw new Error('a segment runs past the data');
+    let x = 0;
+    for (let i = 0; i < n; i += 1) x = (x << 1) | stream[at++];
+    return x;
+  };
+  const band = v <= 9 ? 0 : v <= 26 ? 1 : 2;
+  const ALNUM = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+  let text = '';
+  while (stream.length - at >= 4) {
+    const mode = take(4);
+    if (mode === 0) break;
+    if (mode === 1) {
+      let count = take([10, 12, 14][band]);
+      for (; count >= 3; count -= 3) text += String(take(10)).padStart(3, '0');
+      if (count === 2) text += String(take(7)).padStart(2, '0');
+      if (count === 1) text += String(take(4));
+    } else if (mode === 2) {
+      let count = take([9, 11, 13][band]);
+      for (; count >= 2; count -= 2) { const x = take(11); text += ALNUM[Math.floor(x / 45)] + ALNUM[x % 45]; }
+      if (count === 1) text += ALNUM[take(6)];
+    } else if (mode === 4) {
+      const count = take([8, 16, 16][band]);
+      for (let i = 0; i < count; i += 1) text += String.fromCharCode(take(8));
+    } else {
+      throw new Error(`segment mode ${mode} is not read here`);
+    }
+  }
+  return text;
+}
