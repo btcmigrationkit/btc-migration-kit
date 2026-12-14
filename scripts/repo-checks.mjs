@@ -157,20 +157,27 @@ export function versionFindings(files, read, version) {
     return out;
 }
 
-/** The repository's tags, as git lists them. */
-export const releaseTags = (root = ROOT) => execFileSync('git', ['-C', root, 'tag', '--list'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+/** The repository's tags, as git lists them; with `args`, those `git tag` gives for them. */
+export const releaseTags = (root = ROOT, ...args) => execFileSync('git', ['-C', root, 'tag', '--list', ...args], { encoding: 'utf8' }).split('\n').filter(Boolean);
+
+/** The tags of the commit checked out. */
+export const tagsAtHead = (root = ROOT) => releaseTags(root, '--points-at', 'HEAD');
 
 /**
  * The release whose published records (scripts/audit3-data/) the repository is held to, as a tag
- * `vX.Y.Z`: the repository's own version once its tag exists, so that a release tagged and not
- * recorded again is a fault; while that version is being prepared (no tag of it yet, so nothing of it
- * can be published), the last release tagged, which must be older. Null when the repository states a
- * version that has no tag and is not after the last one.
+ * `vX.Y.Z`: the repository's own version once its tag exists on an earlier commit, so that a release
+ * tagged and not recorded again is a fault. While that version is being prepared (no tag of it yet),
+ * and on the commit its tag names, which was written before anything of it could be published, the
+ * release tagged before it. Null when the repository states a version that has no tag and is not
+ * after every release tagged, or that no release comes before.
  */
-export function releaseHeld(version, tags) {
-    if (tags.includes(`v${version}`)) return `v${version}`;
-    const last = tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t)).map((t) => t.slice(1)).sort(compareVersions).at(-1);
-    return last !== undefined && compareVersions(version, last) > 0 ? `v${last}` : null;
+export function releaseHeld(version, tags, atHead = []) {
+    const releases = tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t)).map((t) => t.slice(1)).sort(compareVersions);
+    const tagged = releases.includes(version);
+    if (tagged && !atHead.includes(`v${version}`)) return `v${version}`;
+    if (!tagged && releases.some((r) => compareVersions(r, version) > 0)) return null;
+    const before = releases.filter((r) => compareVersions(r, version) < 0).at(-1);
+    return before === undefined ? null : `v${before}`;
 }
 
 /** A field left for the maintainer: nothing of it may remain once the repository is opened. */

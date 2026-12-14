@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { releaseHeld, releaseTags } from './repo-checks.mjs';
+import { releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'scripts', 'audit3-data');
@@ -244,7 +244,7 @@ test('INVERSE: the repository GitBook reads (btcmigrationkit/docs) is the tree s
 test('PASSING: the release last published holds the eight files of the convention under the SHA-256 that SHA256SUMS lists, attached by the workflow, and its text is the notes of the tag', () => {
     const release = record('release.json');
     const version = JSON.parse(readFileSync(join(ROOT, 'wasm', 'package.json'), 'utf8')).version;
-    assert.equal(release.tag, releaseHeld(version, releaseTags()), 'the repository\'s version once tagged, until then the last release tagged');
+    assert.equal(release.tag, releaseHeld(version, releaseTags(), tagsAtHead()), 'the repository\'s version past its tag, else the release tagged before');
     assert.equal(release.draft, false);
     assert.equal(release.author, 'github-actions[bot]');
     const sums = release.signed.SHA256SUMS.trimEnd().split('\n').map((line) => line.split('  '));

@@ -15,7 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { releaseHeld, releaseTags } from './repo-checks.mjs';
+import { releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -23,8 +23,8 @@ const record = (name) => JSON.parse(read(`scripts/audit3-data/${name}`));
 /** A document as one line of text, so that a sentence cut by a line end is still found. */
 const prose = (path) => read(path).replace(/\s+/g, ' ');
 const tracked = (folder) => execFileSync('git', ['-C', ROOT, 'ls-files', folder], { encoding: 'utf8' }).trim().split('\n');
-/** The release the records are of: the repository's version once tagged, until then the last one tagged. */
-const held = () => releaseHeld(JSON.parse(read('wasm/package.json')).version, releaseTags());
+/** The release the records are of: the repository's version past its tag, else the one tagged before. */
+const held = () => releaseHeld(JSON.parse(read('wasm/package.json')).version, releaseTags(), tagsAtHead());
 
 // Fixed in 0.1.3: keys/minisign.pub and keys/minisign2.pub are committed (36bd3ee, the merge of
 // lot/signpath-readiness), with the script that signs with both and checks each signature against its
@@ -226,7 +226,7 @@ test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts h
     assert.deepEqual([...new Set(Object.values(crates).map((c) => c.registry.published_by))], ['mounirrquiba'], 'the nine crates were published by the maintainer\'s account');
 });
 
-test('DERIVED: every published artifact states one version, the repository\'s once it is tagged, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
+test('DERIVED: every published artifact states one version, the repository\'s past its tag, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
     // The library states one version on crates.io and on npm (0.1.3 since 2026-12-14).
     const library = record('npm.json').version;
     assert.equal(record('crates.json').version, library);
