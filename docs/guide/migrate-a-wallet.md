@@ -154,9 +154,10 @@ one address together, and lists what it keeps, and why, with what would move it.
 The fee rate: with the chain, the app reads the server's fee estimates (Esplora's `/fee-estimates`,
 or Electrum's `blockchain.estimatefee`), and offers three speeds, **Slow** (about a day), **Normal**
 (about an hour) and **Fast** (the next blocks), each with its rate in sat/vB. **Normal** is chosen
-first; you can type another rate, and the app says when it is below the slow estimate or more than
-twice the fast one. An estimate is the server's guess, not a promise. Without one (a facts file, a
-regtest server), type the rate your wallet proposes for a transaction that can wait a few hours.
+first; you can type another rate, with a point or a comma (1.5 or 1,5), and the app says when it is
+below the slow estimate or more than twice the fast one. An estimate is the server's guess, not a
+promise. Without one (a facts file, a regtest server), type the rate your wallet proposes for a
+transaction that can wait a few hours.
 
 One transaction links every address it spends: anyone can see that they belong together. When a
 transaction of the plan spends several addresses, the plan says so; **One transaction per BIP 329
@@ -217,10 +218,17 @@ called back. You can also save it, and send it some other way.
 *Sent: the transaction id, Raise the fee, and the next step.*
 
 If the transaction waits too long for a block, **Raise the fee**, on this step or the next, makes the
-plan again from the same chain data at a higher rate: the same coins, to the same new address. Sign
-and send it as before: the new transaction replaces the one waiting, as every transaction of a plan
-allows (replace-by-fee, BIP 125). If the first one confirms before its replacement, the check after
-says that the migration is complete with it.
+plan again at a higher rate, from the chain as the app last read it (read again first when it was
+read from a server): the coins whose transaction still waits, to the same new address. On a plan of
+several transactions, those a block already took are not made again. Sign and send it as before:
+the new transaction replaces the one waiting, as every transaction of a plan allows (replace-by-fee,
+BIP 125). If the first one confirms before its replacement, the check after counts it, and says that
+the migration is complete with it.
+
+Once a transaction is sent, the app keeps the migration on this computer until the check after says
+it is complete: close the app and open it again, and its first page offers to check the arrival, or
+to forget the migration. It keeps public data only (the plan, the reports, the transactions sent),
+never a key ([privacy policy](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/PRIVACY.md)).
 
 ![Raise the fee: the plan made again at 1.1 sat/vB, to the same address](images/mainnet-proof/mainnet-20-raise-plan.png)
 

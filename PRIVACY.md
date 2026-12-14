@@ -84,7 +84,15 @@ follows Windows' own privacy settings.
 
 * **The window** writes a file only where the person saves one (a plan, a report, a transaction,
   an export) and the custodian's audit log where the custodian chooses it. It keeps the rest in
-  memory and forgets it when it closes. The system's web view keeps its own data for the app, under
+  memory and forgets it when it closes, with one exception: once it has sent a transaction of a
+  person's migration, and until its check after says that migration is complete, it keeps the
+  migration in the web view's storage of the app, so that closing the window does not lose what
+  checks the arrival and raises the fee. What it keeps is public data only, what the plan and
+  report files hold: the network, the wallet's public descriptors, the server read from and the
+  person's agreement to it, the chain data and reports read, the plans and the transactions sent;
+  never a key, nor any other answer of the signer. It erases it once the check after says complete,
+  when another wallet or other chain data are read, or at once with "Forget it" on its first page.
+  The system's web view keeps its own data for the app, this storage included, under
   the app's identifier `com.btcmigrationkit.kit`: in `%LOCALAPPDATA%\com.btcmigrationkit.kit` on
   Windows, in `~/.local/share/com.btcmigrationkit.kit` on Linux, and in macOS's WebKit folders
   (`~/Library/WebKit/com.btcmigrationkit.kit`, `~/Library/Caches/com.btcmigrationkit.kit`).
