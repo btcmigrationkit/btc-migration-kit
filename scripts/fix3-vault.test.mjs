@@ -30,7 +30,7 @@ const listed = (text) => text.replace(/\.$/, '').split(/,\s*|\s+or\s+/).map((s) 
 
 test('PASSING: a file of the kit may name Locker Vault as a signer, by its name or its name on the command line', () => {
   assert.equal(namesProduct('docs/guide/find-your-public-data.md', 'Locker Vault signs it, with --signer locker-vault.'), false);
-  assert.equal(namesProduct('docs/MIGRATING.md', 'the parts of\n  Locker\n  Vault\'s code'), false);
+  assert.equal(namesProduct('docs/MIGRATING.md', `the parts of\n  ${FIRST}\n  Vault's code`), false);
   assert.equal(namesProduct('desktop/ui/app.js', "['locker-vault', 'Locker Vault']"), false);
 });
 
