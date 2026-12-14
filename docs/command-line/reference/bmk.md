@@ -103,6 +103,7 @@ Options:
       --accept-partial-history    Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour scripts) as proof that the destination is fresh: the server's index says its address and the other forms of its key have no transaction, and its index is past the last one its chain used. A server can leave a transaction out: the destination is then fresh only as far as it knows
       --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
       --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)
+      --descriptor-file <PATH>    A file of the wallet's descriptors, as given to `bmk scan` and read as it reads it (repeatable): one descriptor per line, Bitcoin Core's listdescriptors export, a Coldcard export, or the parts of an account's ur:crypto-account code
       --destination <DESCRIPTOR>  The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that the same scan derived. tr() is refused
       --fee-rate <SAT_PER_VB>     The fee rate, in sat/vB: a whole number or a decimal of at most three places (4, 0.5), at least 0.1, the lowest rate a node relays by default (Bitcoin Core's minrelaytxfee since 29.1)
       --max-fee <SATS>            The most one transaction may pay, in sats
@@ -134,6 +135,23 @@ descriptor given to `bmk scan`, or a branch of one. With a partial history (`--a
 give it to `bmk-facts` and to `bmk scan` as a `--descriptor` of its own as well, so that the kit knows
 which of its addresses the server was asked about; a script the wallet's `<0;1>` descriptor derives
 too is counted once.
+
+The wallet is given to `bmk plan` as it was given to `bmk scan`: each `--descriptor`, and each file
+with `--descriptor-file`, read as `bmk scan` reads it (one descriptor per line, Bitcoin Core's
+`listdescriptors` export, a Coldcard export, or the parts of an account's `ur:crypto-account` code,
+one per line, as Locker Vault shows it to a watch-only wallet). A descriptor of a file the scan was
+not given is refused, by its file. With the parts of a Locker Vault code in `vault.ur.txt`, and the
+payment descriptor it shows beside its code as the destination:
+
+```
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --out facts.json
+bmk scan --network bitcoin --facts facts.json \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --out report.json
+bmk plan --report report.json --facts facts.json --network bitcoin --accept-partial-history \
+  --descriptor-file vault.ur.txt --descriptor 'wpkh([fp/84h/0h/0h]xpub.../0/*)' \
+  --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 2 --max-fee 2000 --out plan.json
+```
 
 ## `bmk psbt`
 

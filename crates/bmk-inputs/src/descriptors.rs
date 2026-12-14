@@ -98,6 +98,11 @@ pub struct ParsedDescriptor {
     pub fingerprints: Vec<String>,
     /// One entry per derivation path.
     pub singles: Vec<SingleDescriptor>,
+    /// The descriptor in its public form as the kit writes it, its checksum after `#`: what
+    /// [`parse_descriptor`] reads back to this same descriptor, whatever the form it was given in (a
+    /// line of a file, a member of an export, the parts of an account's code), so that a command can
+    /// pass on the descriptors of a file as another command read them.
+    pub text: String,
 }
 
 /// Top-level forms read here rather than by `miniscript`.
@@ -265,17 +270,19 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
     }
     let text = text.trim();
     let body = verify_checksum(text).map_err(|e| InputError::new(label, checksum_problem(text, e)))?;
-    let (singles, checksum) = match own_form(body) {
+    let (singles, checksum, rendered) = match own_form(body) {
         Some((name, argument)) => {
             let (singles, rendered) = parse_own_form(name, argument, network, label)?;
-            (singles, checksum_of(&rendered))
+            let checksum = checksum_of(&rendered);
+            let rendered = if checksum.is_empty() { rendered } else { format!("{rendered}#{checksum}") };
+            (singles, checksum, rendered)
         }
         None => {
             let descriptor = Descriptor::<DescriptorPublicKey>::from_str(text)
                 .map_err(|_| InputError::new(label, descriptor_problem(body)))?;
             let rendered = descriptor.to_string();
             let checksum = rendered.rsplit_once('#').map(|(_, c)| c.to_string()).unwrap_or_default();
-            (split(descriptor, label)?, checksum)
+            (split(descriptor, label)?, checksum, rendered)
         }
     };
     let mut wrong_network = false;
@@ -313,7 +320,7 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
     }
     fingerprints.sort();
     fingerprints.dedup();
-    Ok(ParsedDescriptor { checksum, fingerprints, singles })
+    Ok(ParsedDescriptor { checksum, fingerprints, singles, text: rendered })
 }
 
 /// Parses a file of descriptors: Bitcoin Core's `listdescriptors` output (a
