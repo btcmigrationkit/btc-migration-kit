@@ -110,7 +110,7 @@ pub fn facts(
         counted(seen.len() as u64, "wallet script", "wallet scripts"),
         scripts.len(),
         counted(utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(lookups as u64, "commitment lookup", "commitment lookups"),
+        counted(lookups, "commitment lookup", "commitment lookups"),
         counted(transactions.len() as u64, "evidence transaction", "evidence transactions")
     );
     let facts = json!({

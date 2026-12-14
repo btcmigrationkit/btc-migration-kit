@@ -590,10 +590,10 @@ fn facts_from(cw: &mut CoreWallet, parsed: &[ParsedDescriptor], o: &WalletOption
         counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
         counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
         cw.imported_now,
-        counted(cw.rescans as u64, "rescan", "rescans"),
+        counted(cw.rescans, "rescan", "rescans"),
         counted(found.transactions.len() as u64, "transaction", "transactions"),
         counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(cw.calls() as u64, "call", "calls")
+        counted(cw.calls(), "call", "calls")
     );
     let facts = json!({
         "format": "chain-facts/1",

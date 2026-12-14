@@ -158,7 +158,7 @@ pub fn facts(
     let summary = format!(
         "utxo-set: tip {height} ({hash}); {} asked in {}, {}",
         counted(asked.len() as u64, "script", "scripts"),
-        counted(scans as u64, "scan", "scans"),
+        counted(scans, "scan", "scans"),
         counted(utxos.len() as u64, "unspent output", "unspent outputs")
     );
     let facts = json!({
