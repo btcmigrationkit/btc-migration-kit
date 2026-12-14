@@ -12,6 +12,11 @@ The desktop app's checks run in their own workflow (`.github/workflows/desktop.y
 push as before. The site is published once every job of `ci` passed, and no longer waits for them:
 the app is not what the site serves.
 
+The learn pages now cover the proposals around BIP 362, in the 16 languages: P2MR explained and compared
+with Taproot, BIP 361 explained, BIP 360, BIP 361 and BIP 362 compared, and "do you have to wait for
+BIP 360?". Their facts were read in the BIPs on 2026-12-14, and the page on BIP 362 links to them.
+The site no longer says the kit is not audited: its FAQ tells how it is tested.
+
 Whoever arrives on the site in a language their browser does not put first is offered theirs, in
 it, and is taken to the same page (`web/lang-offer.js`). Nothing is kept on the device: the offer
 is not made from one page of the site to the next, which the pages tell by their referrer, now

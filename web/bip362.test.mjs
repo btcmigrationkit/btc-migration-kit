@@ -257,6 +257,8 @@ test('INVERSE: the home page, every footer and the article lead to the page, and
     assert.ok(attr(prose, /<a href="([^"]+)"/g).some((h) => target(article, h) === file), article);
     const links = attr(page(lang), /<a [^>]*href="([^"]+)"/g).filter((h) => !h.startsWith('http') && !h.startsWith('#')).map((h) => target(file, h));
     for (const want of [article, `${learnPath(lang, 'check-with-your-own-node')}index.html`, `${downloadPath(lang)}index.html`, home]) assert.ok(links.includes(want), `${lang}: ${want}`);
+    // The page leads to the pages on its neighbours, BIP 360 (P2MR) and BIP 361, and to their comparison (14/12).
+    for (const slug of ['bip-360-p2mr', 'bip-361-explained', 'bip-360-361-362-compared']) assert.ok(links.includes(`${learnPath(lang, slug)}index.html`), `${lang}: ${slug}`);
     for (const f of links) assert.ok(FILES.has(f), `${lang}: ${f}`);
     assert.ok(page(lang).includes(BIP_PULL), lang);
     assert.equal(target(file, pageData(lang).cli), `${learnPath(lang, 'check-with-your-own-node')}index.html`, lang);

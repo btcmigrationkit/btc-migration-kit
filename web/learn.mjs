@@ -38,14 +38,18 @@ const a = (slug, tool, related) => ({ slug, published: DATE, modified: DATE, too
 export const ARTICLES = [
   a('what-is-btc-migration-kit', 'check', ['check-public-key-exposure', 'bip-362-explained', 'exposure-levels', 'move-bitcoin-to-new-address']),
   a('check-public-key-exposure', 'check', ['exposure-levels', 'public-key-vs-address', 'check-with-your-own-node', 'move-bitcoin-to-new-address']),
-  { ...a('bip-362-explained', 'levels', ['exposure-levels', 'bip-360-p2mr', 'quantum-risk-bitcoin', 'what-is-btc-migration-kit']), modified: '2026-12-14' },
+  { ...a('bip-362-explained', 'levels', ['exposure-levels', 'bip-360-p2mr', 'bip-360-361-362-compared', 'quantum-risk-bitcoin', 'what-is-btc-migration-kit']), modified: '2026-12-14' },
   a('exposure-levels', 'levels', ['bip-362-explained', 'when-public-key-revealed', 'check-public-key-exposure', 'move-bitcoin-to-new-address']),
   a('check-with-your-own-node', 'check', ['check-public-key-exposure', 'exposure-levels', 'what-is-btc-migration-kit', 'move-bitcoin-to-new-address']),
   a('public-key-vs-address', 'check', ['when-public-key-revealed', 'why-bc1q-not-bc1p', 'address-reuse', 'exposure-levels']),
   a('when-public-key-revealed', 'check', ['public-key-vs-address', 'address-reuse', 'exposure-levels', 'quantum-risk-bitcoin']),
   a('address-reuse', 'check', ['when-public-key-revealed', 'move-bitcoin-to-new-address', 'exposure-levels', 'public-key-vs-address']),
-  a('quantum-risk-bitcoin', 'check', ['when-public-key-revealed', 'bip-360-p2mr', 'bip-362-explained', 'why-bc1q-not-bc1p']),
-  a('bip-360-p2mr', 'check', ['quantum-risk-bitcoin', 'why-bc1q-not-bc1p', 'bip-362-explained', 'public-key-vs-address']),
+  { ...a('quantum-risk-bitcoin', 'check', ['when-public-key-revealed', 'bip-360-p2mr', 'bip-361-explained', 'bip-362-explained', 'why-bc1q-not-bc1p']), modified: '2026-12-14' },
+  { ...a('bip-360-p2mr', 'check', ['p2mr-vs-taproot', 'bip-360-361-362-compared', 'wait-for-bip-360', 'bip-362-explained', 'quantum-risk-bitcoin']), modified: '2026-12-14' },
+  { ...a('p2mr-vs-taproot', 'levels', ['bip-360-p2mr', 'why-bc1q-not-bc1p', 'bip-360-361-362-compared', 'public-key-vs-address']), published: '2026-12-14', modified: '2026-12-14' },
+  { ...a('bip-361-explained', 'levels', ['bip-360-361-362-compared', 'bip-360-p2mr', 'bip-362-explained', 'quantum-risk-bitcoin']), published: '2026-12-14', modified: '2026-12-14' },
+  { ...a('bip-360-361-362-compared', 'levels', ['bip-360-p2mr', 'bip-361-explained', 'bip-362-explained', 'wait-for-bip-360', 'quantum-risk-bitcoin']), published: '2026-12-14', modified: '2026-12-14' },
+  { ...a('wait-for-bip-360', 'check', ['bip-360-p2mr', 'move-bitcoin-to-new-address', 'exposure-levels', 'address-reuse']), published: '2026-12-14', modified: '2026-12-14' },
   a('move-bitcoin-to-new-address', 'move', ['why-bc1q-not-bc1p', 'address-reuse', 'check-with-your-own-node', 'exposure-levels']),
   a('why-bc1q-not-bc1p', 'move', ['move-bitcoin-to-new-address', 'public-key-vs-address', 'bip-360-p2mr', 'exposure-levels']),
 ];
@@ -164,7 +168,7 @@ export const DESCRIPTION_MAX = 160;
 export const DESCRIPTION_MAX_EN = 155;
 
 /** Names written the same way in every language. */
-const KEEP = ['BTC Migration Kit', 'BIP 360', 'BIP 362', 'Taproot', 'SegWit', 'Bitcoin Core'];
+const KEEP = ['BTC Migration Kit', 'BIP 360', 'BIP 361', 'BIP 362', 'P2MR', 'Taproot', 'SegWit', 'Bitcoin Core'];
 /** A year after the articles' own dates: a prediction, which the learn pages never make. */
 const LATEST_YEAR = Math.max(...ARTICLES.map((x) => Number(x.modified.slice(0, 4))));
 const YEARS = /(?<![\p{L}\p{N}])(\d{4})(?![\p{L}\p{N}])/gu;

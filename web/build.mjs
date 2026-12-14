@@ -903,7 +903,7 @@ ${section('estimates', t.estimates_title, `<p>${e(t.estimates_text)}</p>${list([
 <div class="faq">
 ${faqItems}
 </div>
-<p class="b362-links">${article('bip-362-explained')} ${article('exposure-levels')} <a class="how-link" href="${BIP_PULL}">bitcoin/bips#2294 ${iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"')}</a></p>
+<p class="b362-links">${article('bip-362-explained')} ${article('exposure-levels')} ${article('bip-360-361-362-compared')} ${article('bip-360-p2mr')} ${article('bip-361-explained')} <a class="how-link" href="${BIP_PULL}">bitcoin/bips#2294 ${iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"')}</a></p>
 </section>
 ${toCheck(dict, `${v.home}#check`)}
 </div>`;
