@@ -257,7 +257,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "What the person should know before signing, one sentence each, kept out of the plan's text: a transaction that links several addresses or clusters, transactions cut by weight, a first sat that goes to the fee, an output a transaction waiting in the mempool already spends."
+              "description": "What the person should know before signing, one sentence each, kept out of the plan's text: a transaction that links several addresses or clusters, transactions cut by weight or by signature operations, a first sat that goes to the fee, an output a transaction waiting in the mempool already spends (and whether this plan pays enough to replace it), a small output left on an address the plan spends from, facts that say nothing of the mempool."
             },
             "freshness": {
               "type": "string",

@@ -487,7 +487,8 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
   after the last used one; "used" means the facts show an unspent output or some history for the
   script. Then every ranged descriptor is derived at least up to the wallet's highest used index,
   plus one, plus one per script holding unspent outputs: a migration plan gives each script it
-  moves a new address past every index the wallet used, and finds them all among the scripts read.
+  moves a new address past the last one its destination's chain used, and finds them all among the
+  scripts read.
   `bmk-facts` follows the same rule (`bmk_scan::derivation_reach`), so its facts cover exactly the
   scripts the scan looks up. Derivation stops at the last unhardened index, with a warning. Only the
   scripts that hold unspent outputs are kept in memory.

@@ -34,6 +34,18 @@ use crate::{fail, input_error, Failure, EXIT_CHECKS, EXIT_FACTS, EXIT_INPUT, EXI
 /// How far the destination's history is searched for its last used index.
 const SEARCH: u32 = 1_000;
 
+/// How many unused addresses in a row a wallet reads past the last used one before it stops looking
+/// (BIP 44, "Address gap limit": "If the software hits 20 unused addresses in a row, it expects there
+/// are no used addresses beyond this point"). A restore of the seed reads that far too: a plan never
+/// pays an address with this many unused ones before it on its chain.
+pub const GAP_LIMIT: u32 = 20;
+
+/// What Bitcoin Core asks a replacement to pay on top of the fees of what it replaces, in sat per
+/// 1,000 virtual bytes of the replacement: its default `-incrementalrelayfee`
+/// (`DEFAULT_INCREMENTAL_RELAY_FEE{100}`, src/policy/policy.h:48 at the tags v29.1 to v32.1; 1,000
+/// at v29.0 and before).
+pub const INCREMENTAL_RELAY_SAT_KVB: u64 = 100;
+
 /// How the plan's destination was proven fresh: from a complete history (full mode).
 pub const FRESH_COMPLETE: &str = "complete history";
 /// How the plan's destination was proven fresh: from a server's index of a partial history, which the
@@ -226,7 +238,9 @@ pub struct PlanResult {
     /// How many outputs stay.
     pub kept: usize,
     /// What the person should know before signing, one sentence each: a transaction that links
-    /// clusters, transactions cut by weight, a first sat that goes to the fee.
+    /// clusters, transactions cut by weight or by signature operations, a first sat that goes to the
+    /// fee, an output a transaction waiting in the mempool spends (and whether this plan replaces it),
+    /// a small output left on an address the plan spends from, facts that say nothing of the mempool.
     pub warnings: Vec<String>,
     /// How the destination was proven fresh: [`FRESH_COMPLETE`] or [`FRESH_PARTIAL`].
     pub freshness: &'static str,
@@ -366,6 +380,18 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
         ));
     }
 
+    if let Some((path, account)) = off_chain(&destination) {
+        return Err(fail(
+            EXIT_INPUT,
+            format!(
+                "the destination's addresses are on the path {path}, where neither a wallet that follows its \
+                 account's path (BIP 44: m/purpose'/coin'/account'/change/index) nor a restore of the seed looks: \
+                 they derive an account's receive chain (0) and change chain (1) only, so the coins would be seen \
+                 by none of them. Give the destination on {account}/0/* (the receive chain) or {account}/1/*"
+            ),
+        ));
+    }
+
     let (by_address, by_output) = match r.labels {
         Some(text) => clusters(text)?,
         None => Default::default(),
@@ -403,14 +429,29 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
             parse_descriptor(r.destination, network, "destination").map_err(input_error)?.checksum;
         Some(partial_freshness(facts, report, &destination, &destination_checksum)?)
     };
-    let mut last_used = last_used_index(&destination, &seen)?;
-    if partial.is_some() {
-        // Beyond every index the wallet used: the wallet's own descriptors and the destination's.
-        for d in &wallet {
-            last_used = last_used.max(last_used_index(d, &seen)?);
+    // What the server said waits in the mempool (never evidence): the outputs a waiting transaction
+    // spends, and the unused scripts of the wallet one pays.
+    let pending = mempool_spends(facts)?;
+    let waiting_pays = mempool_pays(facts)?;
+    // The wallet's descriptors that derive the destination's keys at the same indexes (the same chain
+    // of keys under another script type, or a multisig that holds them): an index one of them used
+    // is not new, though the destination's own script there has no history.
+    let same_keys: Vec<&Descriptor<DescriptorPublicKey>> =
+        wallet.iter().filter(|d| shares_keys(d, &destination)).collect();
+    // The first new index: past the last one the destination's own chain used, and past the last
+    // one those descriptors used, a script a transaction waiting in the mempool pays counted as used
+    // unless this plan replaces that transaction (it spends an output that one spends).
+    let first_new = |replaced: &BTreeSet<String>| -> Result<(u32, Option<u32>), Failure> {
+        let mut used = seen.scripts.clone();
+        used.extend(waiting_pays.iter().filter(|(_, t)| !replaced.contains(t)).map(|(s, _)| s.clone()));
+        let own = last_used_index(&destination, &used)?;
+        let mut last = own;
+        for d in &same_keys {
+            last = last.max(last_used_index(d, &used)?);
         }
-    }
-    let first_fresh_index = last_used.map_or(0, |u| u + 1);
+        Ok((last.map_or(0, |u| u + 1), own))
+    };
+    let (mut first_fresh_index, mut own_last) = first_new(&BTreeSet::new())?;
     // The lock time of every transaction: the height of the tip the facts were read at, which every
     // facts file gives (chain-facts/1); 0 if it is not a block height, which no chain reaches.
     let tip_height = facts["tip"]["height"]
@@ -433,9 +474,42 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
         BTreeSet::new()
     };
     let moving: Vec<Candidate> = candidates.iter().filter(|c| !held.contains(&c.script_pubkey)).cloned().collect();
-    let mut planned =
+    let plan_from = |first_fresh_index: u32| {
         bmk_plan::plan(&moving, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
-            .map_err(|e| fail(EXIT_INPUT, format!("no plan: {e}")))?;
+            .map_err(|e| fail(EXIT_INPUT, format!("no plan: {e}")))
+    };
+    let mut planned = plan_from(first_fresh_index)?;
+    // The waiting transactions this plan replaces: at most one of the two confirms, so what they pay
+    // may be paid again. The outputs a plan spends do not depend on its destination indexes.
+    let replaced: BTreeSet<String> = planned
+        .transactions
+        .iter()
+        .flat_map(|t| &t.inputs)
+        .filter_map(|i| pending.get(&i.candidate.outpoint.to_string()).map(|w| w.txid.clone()))
+        .collect();
+    if !replaced.is_empty() && !waiting_pays.is_empty() {
+        let (again, own) = first_new(&replaced)?;
+        if again != first_fresh_index {
+            (first_fresh_index, own_last) = (again, own);
+            planned = plan_from(first_fresh_index)?;
+        }
+    }
+    // Within the gap limit of the destination's own chain: a wallet, and a restore of the seed, stop
+    // looking after that many unused addresses in a row.
+    let unused_before = first_fresh_index - own_last.map_or(0, |u| u + 1);
+    if unused_before >= GAP_LIMIT {
+        return Err(fail(
+            EXIT_INPUT,
+            format!(
+                "the destination's first new address would be index {first_fresh_index}, with {unused_before} unused \
+                 addresses before it on its chain: a wallet stops looking after {GAP_LIMIT} unused addresses in a row \
+                 (BIP 44's gap limit), so neither the wallet nor a restore of the seed would see the coins. A \
+                 descriptor of the wallet derives the same keys and used them up to index {}: give the destination \
+                 of another account, whose keys no descriptor of the wallet uses",
+                first_fresh_index - 1
+            ),
+        ));
+    }
     if !held.is_empty() {
         // Every kept output in the report's order: the planner's own reasons, and the undetermined.
         let mut by_outpoint: BTreeMap<OutPoint, Kept> = planned.kept.drain(..).map(|k| (k.outpoint, k)).collect();
@@ -449,6 +523,8 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
             })
             .collect();
     }
+    let paid_while_waiting: BTreeSet<&ScriptBuf> =
+        waiting_pays.iter().filter(|(_, t)| !replaced.contains(t)).map(|(s, _)| s).collect();
     for t in &planned.transactions {
         for o in &t.outputs {
             let keys = xcoords_at(&destination, o.index)?;
@@ -457,6 +533,12 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
                 return Err(fail(
                     EXIT_INPUT,
                     format!("destination index {} is not fresh: the facts show it used or its key published", o.index),
+                ));
+            }
+            if paid_while_waiting.contains(&o.script_pubkey) {
+                return Err(fail(
+                    EXIT_INPUT,
+                    format!("destination index {} is not fresh: a transaction waiting in the mempool pays it", o.index),
                 ));
             }
             if let Some(window) = partial {
@@ -481,24 +563,42 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
     let value = planned.to_value_with(context);
     let moving: usize = planned.transactions.iter().map(|t| t.inputs.len()).sum();
     let mut warnings: Vec<String> = planned.warnings.iter().map(ToString::to_string).collect();
-    // Said to the person, and kept out of the plan's file: what a transaction tells the chain, and
-    // what the server said waits in the mempool.
-    let pending = mempool_spends(facts)?;
+    // Said to the person, and kept out of the plan's file: what a transaction tells the chain, what
+    // the server said waits in the mempool, and what a transaction shows of an address it leaves.
+    let candidate_of: BTreeMap<OutPoint, &Candidate> = candidates.iter().map(|c| (c.outpoint, c)).collect();
     for (t, tx) in planned.transactions.iter().enumerate() {
         let addresses: BTreeSet<&ScriptBuf> = tx.inputs.iter().map(|i| &i.candidate.script_pubkey).collect();
         if addresses.len() > 1 {
             warnings.push(links_addresses(t, addresses.len(), partial.is_some(), r.per_cluster));
         }
-        let mut by_spender: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        let mut by_spender: BTreeMap<&str, (Vec<String>, &Waiting)> = BTreeMap::new();
         for i in &tx.inputs {
             let outpoint = i.candidate.outpoint.to_string();
-            if let Some(spender) = pending.get(&outpoint) {
-                by_spender.entry(spender.as_str()).or_default().push(outpoint);
+            if let Some(w) = pending.get(&outpoint) {
+                by_spender.entry(w.txid.as_str()).or_insert_with(|| (Vec::new(), w)).0.push(outpoint);
             }
         }
-        for (spender, outpoints) in by_spender {
-            warnings.push(spent_in_mempool(t, &outpoints, spender));
+        if !by_spender.is_empty() {
+            let waiting: Vec<&Waiting> = by_spender.values().map(|(_, w)| *w).collect();
+            let verdict = replacement_verdict(&waiting, tx.fee.to_sat(), tx.weight);
+            for (spender, (outpoints, _)) in &by_spender {
+                warnings.push(spent_in_mempool(t, outpoints, spender, &verdict));
+            }
         }
+        let shown: Vec<String> = planned
+            .kept
+            .iter()
+            .filter(|k| k.reason == KeptReason::Small)
+            .filter_map(|k| candidate_of.get(&k.outpoint))
+            .filter(|c| c.level != Level::ExposedAtRest && addresses.contains(&c.script_pubkey))
+            .map(|c| c.outpoint.to_string())
+            .collect();
+        if !shown.is_empty() {
+            warnings.push(shows_key_of_kept(t, &shown));
+        }
+    }
+    if facts.get("mempool_spends").is_none() && facts.get("mempool_pays").is_none() && !reads_mempool(facts) {
+        warnings.push(MEMPOOL_UNREAD.to_string());
     }
     Ok(PlanResult {
         value,
@@ -532,44 +632,215 @@ fn links_addresses(transaction: usize, addresses: usize, partial: bool, per_clus
     s
 }
 
-/// The outputs a transaction waiting in the mempool already spends, by outpoint, with that
-/// transaction's txid: what the server said when the facts were read (`mempool_spends`, written by
-/// `bmk-facts esplora`). Not evidence: nothing proves what a mempool holds, and it changes.
-fn mempool_spends(facts: &Value) -> Result<BTreeMap<String, String>, Failure> {
+/// A transaction waiting in the mempool that spends an output of the facts, as the server said:
+/// its txid, and its fee and virtual size when the source could count them (`mempool_spends`).
+struct Waiting {
+    txid: String,
+    fee: Option<u64>,
+    vsize: Option<u64>,
+}
+
+/// The outputs a transaction waiting in the mempool already spends, by outpoint: what the server
+/// said when the facts were read (`mempool_spends`, written by `bmk-facts esplora` and `light`). Not
+/// evidence: nothing proves what a mempool holds, and it changes.
+fn mempool_spends(facts: &Value) -> Result<BTreeMap<String, Waiting>, Failure> {
     let bad = || fail(EXIT_FACTS, "facts refused: an entry of mempool_spends cannot be read");
     let mut out = BTreeMap::new();
     for e in facts["mempool_spends"].as_array().into_iter().flatten() {
         let outpoint = OutPoint::from_str(e["outpoint"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
         let txid = bitcoin::Txid::from_str(e["txid"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        out.insert(outpoint.to_string(), txid.to_string());
+        let (fee, vsize) = (e["fee_sats"].as_u64(), e["vsize"].as_u64().filter(|v| *v > 0));
+        out.insert(outpoint.to_string(), Waiting { txid: txid.to_string(), fee, vsize });
     }
     Ok(out)
 }
 
+/// The unused scripts of the wallet that a transaction waiting in the mempool pays, with that
+/// transaction's txid: what the server said when the facts were read (`mempool_pays`). Not
+/// evidence; a plan counts them as used when it chooses its new addresses.
+fn mempool_pays(facts: &Value) -> Result<Vec<(ScriptBuf, String)>, Failure> {
+    let bad = || fail(EXIT_FACTS, "facts refused: an entry of mempool_pays cannot be read");
+    let mut out = Vec::new();
+    for e in facts["mempool_pays"].as_array().into_iter().flatten() {
+        let script = Vec::<u8>::from_hex(e["script_pubkey"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
+        let txid = bitcoin::Txid::from_str(e["txid"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
+        out.push((ScriptBuf::from_bytes(script), txid.to_string()));
+    }
+    Ok(out)
+}
+
+/// Whether the facts come from a server that lists what waits in its mempool for the wallet's
+/// scripts: an Esplora or an Electrum server (`bmk-facts esplora` and `light`), which name it in
+/// `mempool_spends` and `mempool_pays`, and say nothing when nothing waits.
+fn reads_mempool(facts: &Value) -> bool {
+    by_script_source(facts) && matches!(facts["provenance"]["server_kind"].as_str(), Some("electrum" | "esplora"))
+}
+
+/// What a plan says when its facts say nothing of the mempool.
+const MEMPOOL_UNREAD: &str = "the facts say nothing of what waits in the mempool (read from a node's blocks, from \
+     a wallet, or written without it): a migration to this destination sent earlier and still waiting for a \
+     block is not counted, and this plan would pay its new addresses again; if one waits, let it confirm, then \
+     read the facts again";
+
+/// The least fee a transaction of `vsize` virtual bytes pays to replace the transactions waiting in
+/// the mempool whose fees and virtual sizes are `waiting`, as Bitcoin Core 32.1 asks by default
+/// (`MemPoolAccept::ReplacementChecks`, src/validation.cpp:981, and `PaysForRBF`, src/policy/rbf.cpp:100,
+/// at the tag v32.1): at least their fees (rule 3), plus [`INCREMENTAL_RELAY_SAT_KVB`] of its own
+/// size, rounded up (rule 4, `CFeeRate::GetFee`, src/policy/feerate.cpp:21), and at a higher rate
+/// than each (the feerate diagram must improve: for a transaction with nothing else waiting in its
+/// cluster, a higher rate and a higher fee). A transaction waiting that spends their outputs would
+/// ask its fee too.
+pub fn replacement_minimum(waiting: &[(u64, u64)], vsize: u64) -> u64 {
+    let fees: u64 = waiting.iter().map(|(fee, _)| fee).sum();
+    let own_size = (INCREMENTAL_RELAY_SAT_KVB * vsize).div_ceil(1_000);
+    let higher_rate =
+        waiting.iter().map(|&(fee, size)| (u128::from(fee) * u128::from(vsize) / u128::from(size.max(1))) as u64 + 1);
+    higher_rate.fold(fees + own_size, u64::max)
+}
+
+/// The end of the sentence that names a waiting transaction a transaction of the plan conflicts with:
+/// whether it replaces it, when the facts give the waiting fees and sizes, and what it takes otherwise.
+fn replacement_verdict(waiting: &[&Waiting], fee: u64, weight: bitcoin::Weight) -> String {
+    let vsize = weight.to_vbytes_ceil();
+    let own_size = (INCREMENTAL_RELAY_SAT_KVB * vsize).div_ceil(1_000);
+    let known: Option<Vec<(u64, u64)>> = waiting.iter().map(|w| Some((w.fee?, w.vsize?))).collect();
+    let Some(known) = known else {
+        return format!(
+            "this plan replaces it (the fee bump) only if it pays at least the waiting transaction's fee plus \
+             {own_size} sats for its own size, at a higher rate (what Bitcoin Core 32.1 asks of a replacement): a \
+             smaller raise is refused"
+        );
+    };
+    let minimum = replacement_minimum(&known, vsize);
+    let fees: u64 = known.iter().map(|(f, _)| f).sum();
+    if fee >= minimum {
+        format!(
+            "this plan replaces it (the fee bump): it pays {fee} sats, at least the {fees} sats of what it replaces \
+             plus {own_size} sats for its own size, at a higher rate, as Bitcoin Core 32.1 asks of a replacement"
+        )
+    } else {
+        format!(
+            "this plan does not pay enough to replace it: Bitcoin Core 32.1 takes a replacement only if it pays at \
+             least {minimum} sats here (the {fees} sats of what it replaces, plus {own_size} sats for its own size, \
+             at a higher rate), and this plan pays {fee}: make it again at {} sat/vB or more",
+            tenths(least_tenths(minimum, weight))
+        )
+    }
+}
+
+/// The least rate, in tenths of a sat/vB, at which the plan pays at least `fee` for `weight`.
+fn least_tenths(fee: u64, weight: bitcoin::Weight) -> u64 {
+    // A tenth of a sat/vB is 25 sats per 1,000 weight units, as `fee_rate` keeps it.
+    let pays = |k: u64| FeeRate::from_sat_per_kwu(25 * k).fee_wu(weight).map_or(u64::MAX, Amount::to_sat);
+    let mut k = (fee * 1_000).div_ceil(25 * weight.to_wu().max(1)).max(1);
+    while k > 1 && pays(k - 1) >= fee {
+        k -= 1;
+    }
+    while pays(k) < fee {
+        k += 1;
+    }
+    k
+}
+
+/// A rate in tenths of a sat/vB, as a person writes it.
+fn tenths(k: u64) -> String {
+    if k.is_multiple_of(10) {
+        (k / 10).to_string()
+    } else {
+        format!("{}.{}", k / 10, k % 10)
+    }
+}
+
 /// The outputs of a transaction of the plan that a transaction waiting in the mempool already spends.
-fn spent_in_mempool(transaction: usize, outpoints: &[String], spender: &str) -> String {
+fn spent_in_mempool(transaction: usize, outpoints: &[String], spender: &str, verdict: &str) -> String {
     format!(
         "transaction {transaction} spends {}, which {spender}, a transaction waiting in the mempool, already spends \
          (as the server said when the facts were read): if that is a payment you made, this plan would replace \
          it at a higher fee and the payment would not happen: wait until it confirms, then read the facts again; \
-         if it is this migration's own transaction, still waiting, this plan replaces it (the fee bump)",
+         if it is this migration's own transaction, still waiting, {verdict}",
         outpoints.join(", ")
     )
 }
 
-/// The last index of the ranged descriptor `d` whose script has history in the facts, searched up
-/// to [`SEARCH`]; none for a descriptor without a wildcard.
-fn last_used_index(d: &Descriptor<DescriptorPublicKey>, seen: &Seen) -> Result<Option<u32>, Failure> {
+/// The small outputs a transaction of the plan leaves on an address it spends from, whose key the
+/// facts do not show yet: that transaction shows it.
+fn shows_key_of_kept(transaction: usize, outpoints: &[String]) -> String {
+    format!(
+        "transaction {transaction} shows the key of the address that still holds {}, kept for being small (at most \
+         10,000 sats: it may carry an inscription or a rune): once it confirms, they are exposed at rest; move \
+         them too with --include-small (include_small in the API), or spend them on their own",
+        outpoints.join(", ")
+    )
+}
+
+/// The last index of the ranged descriptor `d` whose script is among `used` (those with history in
+/// the facts, and those a transaction waiting in the mempool pays), searched up to [`SEARCH`]; none
+/// for a descriptor without a wildcard.
+fn last_used_index(d: &Descriptor<DescriptorPublicKey>, used: &BTreeSet<ScriptBuf>) -> Result<Option<u32>, Failure> {
     if !d.has_wildcard() {
         return Ok(None);
     }
     let mut last = None;
     for i in 0..SEARCH {
-        if seen.scripts.contains(&script_at(d, i)?) {
+        if used.contains(&script_at(d, i)?) {
             last = Some(i);
         }
     }
     Ok(last)
+}
+
+/// Whether the ranged descriptor `d` derives a key of the destination's at the same index: the same
+/// chain of keys under another script type, or a multisig that holds one of them.
+fn shares_keys(d: &Descriptor<DescriptorPublicKey>, destination: &Descriptor<DescriptorPublicKey>) -> bool {
+    d.has_wildcard()
+        && match (xcoords_at(d, 0), xcoords_at(destination, 0)) {
+            (Ok(a), Ok(b)) => a.iter().any(|x| b.contains(x)),
+            _ => false,
+        }
+}
+
+/// For a single-key destination whose key path starts with the purpose of BIP 44, 49, 84 or 86: the
+/// path of its addresses, and its account's, when that path is not an account's receive or change
+/// chain (m/purpose'/coin'/account'/0 or 1, then the address index), the only two chains a wallet,
+/// and a restore of the seed, derive. A key without its origin names no path.
+fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
+    use bitcoin::bip32::ChildNumber;
+    if !matches!(
+        d.desc_type(),
+        DescriptorType::Pkh | DescriptorType::Wpkh | DescriptorType::ShWpkh | DescriptorType::Tr
+    ) {
+        return None;
+    }
+    let mut out = None;
+    d.for_each_key(|k| {
+        let DescriptorPublicKey::XPub(x) = k else { return true };
+        let mut steps: Vec<ChildNumber> = Vec::new();
+        if let Some((_, p)) = &x.origin {
+            steps.extend(p.into_iter().copied());
+        }
+        if x.xkey.depth == 0 || x.origin.is_some() {
+            steps.extend(x.derivation_path.into_iter().copied());
+        }
+        let purpose = matches!(steps.first(), Some(ChildNumber::Hardened { index: 44 | 49 | 84 | 86 }));
+        let receive_or_change = steps.len() == 4
+            && steps[..3].iter().all(ChildNumber::is_hardened)
+            && matches!(steps[3], ChildNumber::Normal { index: 0 | 1 })
+            && x.wildcard == miniscript::descriptor::Wildcard::Unhardened;
+        if purpose && !receive_or_change {
+            let written = |s: &[ChildNumber]| {
+                s.iter().fold(String::from("m"), |mut p, c| {
+                    match c {
+                        ChildNumber::Hardened { index } => p.push_str(&format!("/{index}h")),
+                        ChildNumber::Normal { index } => p.push_str(&format!("/{index}")),
+                    }
+                    p
+                })
+            };
+            out = Some((format!("{}/*", written(&steps)), written(&steps[..steps.len().min(3)])));
+        }
+        true
+    });
+    out
 }
 
 /// The conditions under which a partial history proves a destination fresh, checked before the plan
@@ -584,9 +855,10 @@ fn last_used_index(d: &Descriptor<DescriptorPublicKey>, seen: &Seen) -> Result<O
 /// 3. The user declared no disclosure of the destination's extended public key (`bmk scan
 ///    --disclosed-xpub`): a key given to a third party lets it see, or pay, every address.
 ///
-/// Then, for each destination index the plan takes: the index is beyond
-/// every index the wallet used, and within the window; the address and every other form of its
-/// key have no transaction the server listed, and the key appears in none.
+/// Then, for each destination index the plan takes: the index is past the last one the destination's
+/// own chain used (and the last one any descriptor of the wallet that derives the same keys used),
+/// within the gap limit of that chain, and within the window; the address and every other form of
+/// its key have no transaction the server listed, and the key appears in none.
 pub fn partial_freshness(
     facts: &Value,
     report: &Value,
@@ -716,9 +988,9 @@ fn script_forms(s: &bitcoin::Script) -> Vec<ScriptBuf> {
     ]
 }
 
-/// One destination index under a partial history: beyond every used index (the plan starts there),
-/// within the addresses the server was asked about, and neither the address, nor any other form of
-/// its keys or script, nor the keys themselves in any transaction the server listed.
+/// One destination index under a partial history: past the last used index of its chain (the plan
+/// starts there), within the addresses the server was asked about, and neither the address, nor any
+/// other form of its keys or script, nor the keys themselves in any transaction the server listed.
 fn partial_index_fresh(
     destination: &Descriptor<DescriptorPublicKey>,
     index: u32,

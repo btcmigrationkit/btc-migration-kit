@@ -6,8 +6,10 @@
 //! of the block the server names for it by a Merkle proof; a 64-byte transaction, which a proof
 //! cannot tell from an inner node, is refused. Unspent outputs are computed from the confirmed
 //! history alone, so a spend waiting in the mempool never hides an output and never counts; a source
-//! that lists its mempool ([`ScriptIndex::mempool_txids`], Esplora) names the outputs a waiting
-//! transaction spends (`mempool_spends`), for the plan to say so. For the
+//! that lists its mempool ([`ScriptIndex::mempool_txids`], Esplora) or a script's waiting entries in
+//! its history (Electrum) names the outputs a waiting transaction spends (`mempool_spends`, with its
+//! fee and size when its inputs are all known), for the plan to say so, and the unused scripts of
+//! each chain a waiting transaction pays (`mempool_pays`), which a plan never takes as new. For the
 //! scripts that hold unspent outputs, the "neighbour" scripts are asked too: the other encodings and
 //! wrappers of the same keys (P2PK, P2PKH, P2WPKH, P2SH-P2WPKH, an untweaked P2TR) and of the same
 //! script (P2SH, P2WSH, P2SH-P2WSH). The parents of every listed transaction are fetched for the
@@ -33,6 +35,9 @@ pub struct History {
     pub confirmed: Vec<(Txid, u32)>,
     /// Entries left out: in the mempool, or in a block above the tip read at the start.
     pub unconfirmed: usize,
+    /// Of those, the entries waiting in the mempool, when the server lists them in the history (an
+    /// Electrum server): their txids. An Esplora server's history is confirmed only.
+    pub waiting: Vec<Txid>,
 }
 
 /// A server that lists the history of a script.
@@ -80,8 +85,26 @@ pub struct Scanned {
     /// History entries left out because they were not confirmed at the tip.
     pub unconfirmed: u64,
     /// The `mempool_spends` member: each unspent output that a transaction the server lists as
-    /// waiting in its mempool spends, with that transaction's txid. Never evidence: the plan names them.
+    /// waiting in its mempool spends, with that transaction's txid, and its fee and virtual size when
+    /// every output it spends is the wallet's. Never evidence: the plan names them.
     pub mempool_spends: Vec<Value>,
+    /// The `mempool_pays` member: each unused script of the wallet that a transaction the server
+    /// lists as waiting in its mempool pays, with that transaction's txid. Never evidence: a plan does
+    /// not take it as a new address.
+    pub mempool_pays: Vec<Value>,
+}
+
+impl Scanned {
+    /// Writes `mempool_spends` and `mempool_pays` into `facts`, each when it names something: a file
+    /// without them says nothing waits for the wallet, as far as the server said.
+    pub fn write_mempool(&self, facts: &mut Value) {
+        if !self.mempool_spends.is_empty() {
+            facts["mempool_spends"] = json!(self.mempool_spends);
+        }
+        if !self.mempool_pays.is_empty() {
+            facts["mempool_pays"] = json!(self.mempool_pays);
+        }
+    }
 }
 
 /// Lists the wallet's scripts, their transactions and their unspent outputs at `tip_height`.
@@ -224,7 +247,9 @@ pub fn scan<I: ScriptIndex>(
         if unspent_of(&hist, &txs, &spent, s).is_empty() {
             continue;
         }
-        let listed: BTreeSet<Txid> = ix.mempool_txids(s)?.into_iter().filter(|t| !txs.contains_key(t)).collect();
+        let mut listed: BTreeSet<Txid> = ix.mempool_txids(s)?.into_iter().collect();
+        listed.extend(hist[s].waiting.iter().copied());
+        listed.retain(|t| !txs.contains_key(t));
         fetch_txs(ix, &listed, &mut waiting)?;
         for t in &listed {
             for i in &waiting[t].input {
@@ -234,8 +259,57 @@ pub fn scan<I: ScriptIndex>(
             }
         }
     }
-    let mempool_spends =
-        pending.iter().map(|(op, t)| json!({ "outpoint": op.to_string(), "txid": t.to_string() })).collect();
+    // A waiting transaction's fee, when every output it spends is the wallet's (their amounts are
+    // known), and its virtual size: what a plan that replaces it must pay more than.
+    let value_of: BTreeMap<OutPoint, u64> =
+        wallet_scripts.iter().flat_map(|s| unspent_of(&hist, &txs, &spent, s)).collect();
+    let mempool_spends = pending
+        .iter()
+        .map(|(op, t)| {
+            let mut e = json!({ "outpoint": op.to_string(), "txid": t.to_string() });
+            let tx = &waiting[t];
+            let paid_in: Option<u64> =
+                tx.input.iter().map(|i| value_of.get(&i.previous_output).copied()).sum::<Option<u64>>();
+            let paid_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
+            if let Some(fee) = paid_in.and_then(|i| i.checked_sub(paid_out)) {
+                e["fee_sats"] = json!(fee);
+                e["vsize"] = json!(tx.weight().to_vbytes_ceil());
+            }
+            e
+        })
+        .collect();
+    // The unused scripts a waiting transaction pays: a plan must not take one as new. The waiting
+    // entries of every unused script's history (Electrum); and, for a server whose history is
+    // confirmed only (Esplora), its mempool asked for the first unused script of each chain past
+    // its last used one, and for the next while each has a waiting transaction. A question about the
+    // mempool the server does not answer ends that chain's: the mempool is never evidence.
+    let mut pays: BTreeSet<(ScriptBuf, Txid)> = BTreeSet::new();
+    for s in &wallet_scripts {
+        if hist[s].confirmed.is_empty() {
+            pays.extend(hist[s].waiting.iter().filter(|t| !txs.contains_key(*t)).map(|t| (s.clone(), *t)));
+        }
+    }
+    let mut chains: BTreeMap<usize, Vec<(u32, &ScriptBuf)>> = BTreeMap::new();
+    for w in &wallet {
+        if let Some((k, index)) = w.chain {
+            chains.entry(k).or_default().push((index, &w.script));
+        }
+    }
+    for scripts in chains.values_mut() {
+        scripts.sort_by_key(|(index, _)| *index);
+        let past = scripts.iter().rposition(|(_, s)| !hist[*s].confirmed.is_empty()).map_or(0, |p| p + 1);
+        for (_, s) in &scripts[past..] {
+            let Ok(asked) = ix.mempool_txids(s) else { break };
+            let listed: BTreeSet<Txid> =
+                asked.into_iter().chain(hist[*s].waiting.iter().copied()).filter(|t| !txs.contains_key(t)).collect();
+            if listed.is_empty() {
+                break;
+            }
+            pays.extend(listed.into_iter().map(|t| ((*s).clone(), t)));
+        }
+    }
+    let mempool_pays =
+        pays.iter().map(|(s, t)| json!({ "script_pubkey": s.to_hex_string(), "txid": t.to_string() })).collect();
     let merkle_checked = check_inclusion(ix, &heights)?;
     Ok(Scanned {
         transactions,
@@ -246,6 +320,7 @@ pub fn scan<I: ScriptIndex>(
         merkle_checked,
         unconfirmed: hist.values().map(|h| h.unconfirmed as u64).sum(),
         mempool_spends,
+        mempool_pays,
     })
 }
 

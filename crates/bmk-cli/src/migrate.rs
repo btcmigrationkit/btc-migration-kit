@@ -36,7 +36,7 @@ pub(crate) struct PlanArgs {
     facts: PathBuf,
     /// Accept facts with a partial history (bmk-facts light, esplora or wallet, with the neighbour
     /// scripts) as proof that the destination is fresh: the server's index says its address and the
-    /// other forms of its key have no transaction, and its index is past every one the wallet used.
+    /// other forms of its key have no transaction, and its index is past the last one its chain used.
     /// A server can leave a transaction out: the destination is then fresh only as far as it knows.
     #[arg(long)]
     accept_partial_history: bool,

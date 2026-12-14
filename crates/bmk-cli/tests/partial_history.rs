@@ -189,17 +189,18 @@ fn read(path: &str) -> Value {
 const ACCEPT: &[&str] = &["--accept-partial-history"];
 
 #[test]
-fn passing_a_server_index_proves_a_destination_past_every_used_index_fresh_when_the_user_accepts_it() {
+fn passing_a_server_index_proves_a_destination_fresh_past_its_own_chain_s_last_used_index_when_the_user_accepts_it() {
     let (d, f, r) = scanned("passing", &Spec::default(), &[]);
     let (o, out) = plan(&d, &f, &r, ACCEPT);
     assert_eq!(code(&o), 0, "{}", stderr(&o));
     let v = read(&out);
     let t = &v["transactions"][0];
     assert_eq!(t["inputs"][0]["value_sats"], 82_000);
-    // The wallet used its Taproot index 0: the destination starts past it, at 1, though its own 0 is unused.
-    assert_eq!(t["outputs"][0]["index"], 1);
-    assert_eq!(t["outputs"][0]["script_pubkey"], script(&wpkh(), 1).to_hex_string());
-    assert_eq!(v["context"]["first_fresh_index"], 1);
+    // The wallet used its Taproot index 0, of other keys; the destination's own chain is unused, so it
+    // starts at its index 0, where a wallet looks first (0.1.3: no longer past the other chains).
+    assert_eq!(t["outputs"][0]["index"], 0);
+    assert_eq!(t["outputs"][0]["script_pubkey"], script(&wpkh(), 0).to_hex_string());
+    assert_eq!(v["context"]["first_fresh_index"], 0);
     assert!(stderr(&o).contains(&format!("plan: the destination is fresh by the facts' {PARTIAL}")), "{}", stderr(&o));
 }
 
@@ -379,8 +380,9 @@ fn derived_the_plan_carries_how_its_destination_was_proven_fresh_and_the_next_st
 }
 
 /// The room a plan needs (fix-journey, B1): the wallet used Taproot 19 and one script holds coins, so
-/// the destination is read to 19 + 1 + 1 = 21 addresses, past its own gap of 20, and its index 20 is
-/// planned; the server was asked about those 21 (the facts' provenance), as the scan derives them.
+/// the destination is read to 19 + 1 + 1 = 21 addresses, past its own gap of 20; the server was asked
+/// about those 21 (the facts' provenance), as the scan derives them. The destination's own chain is
+/// unused, so its index 0 is planned (0.1.3: no longer past the other chains, 20 here).
 #[test]
 fn derived_the_destination_is_read_past_the_wallet_s_highest_used_index_one_address_per_script_holding_coins() {
     let s = Spec { held_at: 19, asked: Some(40 + 21), ..Spec::default() };
@@ -390,5 +392,5 @@ fn derived_the_destination_is_read_past_the_wallet_s_highest_used_index_one_addr
     assert_eq!(scripts, vec![40, 21], "Taproot to 19 + 1 + 20; the destination to 19 + 1 + 1");
     let (o, out) = plan(&d, &f, &r, ACCEPT);
     assert_eq!(code(&o), 0, "{}", stderr(&o));
-    assert_eq!(read(&out)["transactions"][0]["outputs"][0]["index"], 20);
+    assert_eq!(read(&out)["transactions"][0]["outputs"][0]["index"], 0);
 }

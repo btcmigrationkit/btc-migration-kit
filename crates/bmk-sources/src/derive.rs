@@ -17,6 +17,8 @@ pub struct WalletScript {
     pub keys: Vec<XCoord>,
     /// The redeem or witness script of a script-hash output.
     pub inner: Option<ScriptBuf>,
+    /// For a ranged descriptor: its position among the wallet's single descriptors, and the index.
+    pub chain: Option<(usize, u32)>,
 }
 
 fn derive_one(deriver: &Deriver, single: &SingleDescriptor, index: u32) -> Result<WalletScript, String> {
@@ -36,7 +38,7 @@ fn derive_one(deriver: &Deriver, single: &SingleDescriptor, index: u32) -> Resul
         }
         _ => None,
     };
-    Ok(WalletScript { script: d.script_pubkey, keys: d.keys, inner })
+    Ok(WalletScript { script: d.script_pubkey, keys: d.keys, inner, chain: None })
 }
 
 /// The source's answer for a batch of scripts, one per script: whether it was used, and whether it
@@ -58,8 +60,13 @@ pub fn derive_wallet(
     let ranged: Vec<bool> = singles.iter().map(|s| s.ranged).collect();
     let mut derived: Vec<Vec<WalletScript>> = singles.iter().map(|_| Vec::<WalletScript>::new()).collect();
     derivation_reach(&ranged, gap_limit, MAX_DERIVATION_INDEX, &mut |k, start, end| {
-        let batch: Vec<WalletScript> =
-            (start..end).map(|i| derive_one(&deriver, singles[k], i)).collect::<Result<_, _>>()?;
+        let batch: Vec<WalletScript> = (start..end)
+            .map(|i| {
+                let mut w = derive_one(&deriver, singles[k], i)?;
+                w.chain = singles[k].ranged.then_some((k, i));
+                Ok::<_, String>(w)
+            })
+            .collect::<Result<_, _>>()?;
         let scripts: Vec<ScriptBuf> = batch.iter().map(|w| w.script.clone()).collect();
         let uses = used(&scripts)?;
         if uses.len() != scripts.len() {

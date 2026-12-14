@@ -60,6 +60,9 @@ impl ScriptIndex for Electrum {
                 } else {
                     // Mempool entries (0 or -1), or a block above the tip read at the start.
                     h.unconfirmed += 1;
+                    if height <= 0 {
+                        h.waiting.push(txid);
+                    }
                 }
             }
             out.push(h);
@@ -161,7 +164,7 @@ pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, St
         found.utxos.len(),
         el.calls
     );
-    let facts = json!({
+    let mut facts = json!({
         "format": "chain-facts/1",
         "network": network_name(o.network),
         "tip": {"height": tip.height, "hash": tip.hash.to_string()},
@@ -172,5 +175,6 @@ pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, St
         "utxos": found.utxos,
         "transactions": found.transactions,
     });
+    found.write_mempool(&mut facts);
     Ok((facts, summary))
 }

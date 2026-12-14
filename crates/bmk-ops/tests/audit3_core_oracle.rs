@@ -26,7 +26,9 @@ use bitcoin::{
     absolute, Amount, FeeRate, NetworkKind, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, Witness,
 };
 use bmk_core::Level;
-use bmk_ops::migrate::{answer, fee_rate, finalize, psbts, read_plan, signer, PlanFile, MIN_FEE_RATE_SAT_KVB};
+use bmk_ops::migrate::{
+    answer, fee_rate, finalize, psbts, read_plan, replacement_minimum, signer, PlanFile, MIN_FEE_RATE_SAT_KVB,
+};
 use bmk_plan::{Candidate, Destination, Grouping, Options, Plan, PlannedTransaction, Warning};
 use miniscript::{Descriptor, DescriptorPublicKey};
 use serde_json::{json, Value};
@@ -564,20 +566,7 @@ fn neutral_a_plan_of_833_bare_multisig_outputs_is_one_transaction_core_takes() {
     assert_eq!(said[0]["allowed"], true, "{} weight units planned: {}", plan.transactions[0].weight, reason(&said[0]));
 }
 
-// RED: the planner cuts a transaction by weight only (MAX_STANDARD_WEIGHT, crates/bmk-plan/src/
-// lib.rs:74). Bitcoin Core 32.1 also refuses to relay a transaction whose inputs spend scripts
-// holding more than 2,500 legacy signature operations together (MAX_TX_LEGACY_SIGOPS,
-// src/policy/policy.h:46 at the tag v32.1; the node answers "bad-txns-nonstandard-inputs", and the
-// neutral case above, one input fewer, is taken). 834 outputs of bare 1-of-3
-// multisig scripts (3 operations each, 2,502) weigh under 400,000 units: the plan makes one
-// transaction, the signers sign 834 inputs, and no node relays it.
-// Severity: MEDIUM (a real migration of such a wallet fails at broadcast, after signing; rare: bare
-// multisig, hundreds of outputs).
-// Fix proposed: count the legacy signature operations of the spent scripts (accurate count: n of a
-// bare m-of-n, 1 of P2PK and P2PKH, those of a P2SH redeem script) and cut a transaction before
-// 2,500 as it is cut before 400,000 weight units; a single script above the limit is refused with
-// its own error, as TooHeavy is. Published vectors: unchanged (no case comes near). API: a new
-// PlanError variant (bmk-plan; the enum is non_exhaustive).
+// Fixed in 0.1.3: the planner cuts before 2,500 signature operations too (bmk-plan lib.rs, MAX_STANDARD_LEGACY_SIGOPS).
 #[test]
 #[ignore = "needs the container audit3-fonds-core: run crates/bmk-ops/tests/audit3_core_oracle.sh"]
 fn breaking_a_plan_of_834_bare_multisig_outputs_is_made_of_transactions_core_takes() {
@@ -659,38 +648,43 @@ fn derived_core_takes_a_replacement_once_it_adds_its_incremental_relay_fee_on_th
     mine(1);
 }
 
-// RED: a plan made again at a higher rate while the first transaction waits is announced as its
-// replacement whatever the raise ("this plan replaces it (the fee bump)", crates/bmk-ops/src/
-// migrate.rs:555; the planner test passing_every_input_signals_replacement_and_a_plan_made_again_
-// at_a_higher_rate_replaces_the_first says the same). Bitcoin Core takes a replacement only if its
-// fee grows by incrementalrelayfee (100 sat/kvB in 32.1, read from the node: getmempoolinfo) on
-// its size. The next rate the kit knows above 1 sat/vB (251 sat per 1,000 weight units, 1.004
-// sat/vB) is refused ("insufficient fee"): the person signs again for nothing.
-// Severity: LOW (nothing moves; the refusal comes at broadcast, after the signers signed).
-// Fix proposed: say the minimum in that warning (the first fee plus the node's incremental relay
-// fee on the new size), and have `bmk-facts esplora` record the fee and size of the waiting
-// transaction in `mempool_spends` so that the plan refuses a raise no node takes. Published
-// vectors: unchanged. API: unchanged (a text, and optional members of the facts).
+// Fixed in 0.1.3: the plan promises a replacement only when Core 32.1's rules hold (migrate.rs, replacement_minimum).
+// Corrected: the test asked Core to take a raise of 2 sats, which no plan can make true; it now holds the kit's word
+// for that raise, and for the least one it names, to what Core 32.1 does with them.
 #[test]
 #[ignore = "needs the container audit3-fonds-core: run crates/bmk-ops/tests/audit3_core_oracle.sh"]
-fn breaking_a_plan_made_again_at_the_next_higher_rate_replaces_the_transaction_that_waits() {
+fn breaking_a_plan_made_again_at_the_next_higher_rate_is_not_promised_as_the_replacement_core_refuses() {
     let _alone = alone();
     let (prev, coins) = three_coins(48);
     let (first, tip) = (fresh(3), Some(height()));
     let (plan, txs) = migrate(&coins, 0, first, kwu(250), tip, Some(&prev), &["cosa"]);
     rpc(None, "sendrawtransaction", &[&serialize_hex(&txs[0])]);
+    // What the facts say of the waiting transaction (bmk-sources: what its inputs hold less what it
+    // pays, and its weight in virtual bytes): what Core counts.
+    let entry = rpc(None, "getmempoolentry", &[&txs[0].compute_txid().to_string()]);
+    let waiting = (plan.transactions[0].fee.to_sat(), txs[0].weight().to_vbytes_ceil());
+    assert_eq!((sats(&entry["fees"]["base"]), entry["vsize"].as_u64().expect("vsize")), waiting);
     let (again, raised) = migrate(&coins, 0, first, kwu(251), tip, Some(&prev), &["cosa"]);
+    let minimum = replacement_minimum(&[waiting], again.transactions[0].weight.to_vbytes_ceil());
+    let v = accept(&raised[0]);
+    assert!(
+        again.transactions[0].fee.to_sat() < minimum,
+        "the plan made again pays {} sats where the first paid {}, and the kit would promise it as the replacement",
+        again.transactions[0].fee.to_sat(),
+        plan.transactions[0].fee.to_sat()
+    );
+    assert_eq!((v["allowed"].clone(), reason(&v)), (json!(false), "insufficient fee".to_string()), "{v}");
+    // The least rate whose fee reaches the minimum the kit names: Core takes it, in place of the first.
+    let enough = (251..)
+        .find(|r| {
+            make(&coins, 0, first, kwu(*r), tip, Grouping::OneTransaction).expect("plan").0.transactions[0].fee.to_sat()
+                >= minimum
+        })
+        .expect("a rate");
+    let (_, raised) = migrate(&coins, 0, first, kwu(enough), tip, Some(&prev), &["cosa"]);
     let v = accept(&raised[0]);
     mine(1);
-    assert_eq!(
-        v["allowed"],
-        true,
-        "the plan made again pays {} sats where the first paid {}, and Bitcoin Core 32.1 refuses it as a \
-         replacement: {}",
-        again.transactions[0].fee.to_sat(),
-        plan.transactions[0].fee.to_sat(),
-        reason(&v)
-    );
+    assert_eq!(v["allowed"], true, "the kit's least replacement, {minimum} sats at {enough} sat/kwu: {}", reason(&v));
 }
 
 fn unspent_on(script: &ScriptBuf) -> Vec<String> {

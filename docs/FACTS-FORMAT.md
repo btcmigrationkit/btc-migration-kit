@@ -28,6 +28,7 @@ other tools may write them too. The scanner cannot check offline that the facts 
 | `indexed_commitments` | array | no | Records of a chain-wide index of published keys, see below. |
 | `provenance` | object | no | Where the facts come from, see below. Copied into the report. |
 | `mempool_spends` | array | no | Unspent outputs that a transaction waiting in the server's mempool spends, see below. Never evidence. |
+| `mempool_pays` | array | no | Unused scripts of the wallet that a transaction waiting in the server's mempool pays, see below. Never evidence. |
 
 Unknown members are refused, at every level, so that a misspelt member never passes unnoticed; so
 is a member given twice in one object. Every refusal names its location, such as
@@ -199,21 +200,41 @@ A provenance changes no level.
 | --- | --- | --- |
 | `outpoint` | string | `<txid>:<output index>` of an entry of `utxos[]`. |
 | `txid` | string | The transaction waiting in the mempool that spends it. |
+| `fee_sats` | integer, optional | That transaction's fee, given with `vsize`: the same for every entry of the same `txid`. |
+| `vsize` | integer, optional | That transaction's virtual size (its weight divided by 4, rounded up), from 1 to 1,000,000, given with `fee_sats`. |
 
 What the server said waits in its mempool when the facts were read: `bmk-facts esplora` asks it
-for every script that holds an unspent output (`/scripthash/<hash>/txs/mempool`), fetches each
-transaction it lists, checks it against its txid, and names here every output of `utxos[]` that
-one of them spends. Nothing proves what a mempool holds, and it changes: these entries change no
-level and leave the outputs in `utxos[]`. `bmk plan` names the outputs it would spend again (a
-payment the person made, which the plan would replace at a higher fee, or the migration's own
-transaction, which a plan at a higher rate replaces). Each entry names an output of `utxos[]`,
-once; any other is refused. A file without the member says nothing of the mempool.
+for every script that holds an unspent output (`/scripthash/<hash>/txs/mempool`), and `bmk-facts
+light` reads the waiting entries of each script's history; each transaction listed is fetched and
+checked against its txid, and every output of `utxos[]` that one of them spends is named here. When
+every output that transaction spends is in `utxos[]`, its fee (what they hold less what it pays) and
+its virtual size are given too. Nothing proves what a mempool holds, and it changes: these entries
+change no level and leave the outputs in `utxos[]`. `bmk plan` names the outputs it would spend again
+(a payment the person made, which the plan would replace at a higher fee, or the migration's own
+transaction, which a plan at a higher rate replaces when it pays what Bitcoin Core asks of a
+replacement, which the fee and size let it say). Each entry names an output of `utxos[]`, once; any
+other is refused. A file without the member says nothing of the mempool.
+
+### `mempool_pays[]`
+
+| Member | Type | Meaning |
+| --- | --- | --- |
+| `script_pubkey` | string | A script of the wallet with no confirmed history, hex. |
+| `txid` | string | A transaction waiting in the mempool that pays it. |
+
+What the server said waits in its mempool for the wallet's unused scripts: `bmk-facts light` reads
+the waiting entries of each script's history; `bmk-facts esplora`, whose history is confirmed only,
+asks the mempool (`/scripthash/<hash>/txs/mempool`) for the first unused script of each chain past its
+last used one, and for the next while each has a waiting transaction, and stops at a question the
+server does not answer. Never evidence: it changes no level. `bmk plan` counts these scripts as used
+when it chooses the new addresses (a migration sent earlier and still waiting, or a payment to the
+wallet), except those a transaction it replaces pays. Each pair of script and txid appears once.
 
 ## Rules for producers
 
 * Only transactions confirmed in the best chain up to the tip. Never the mempool, never a stale
-  block. BIP 362 forbids using them for a level; `mempool_spends[]` names what waits in the mempool
-  apart, and is never evidence.
+  block. BIP 362 forbids using them for a level; `mempool_spends[]` and `mempool_pays[]` name what
+  waits in the mempool apart, and are never evidence.
 * Write `history: "complete"` only when every confirmed transaction up to the tip was examined for
   the scripts the scan will look up, and every confirmed spend of their P2PKH, P2WPKH, P2SH and
   P2WSH scripts is counted (`scripts[].spend_count`) or listed (`transactions[]`). When in doubt,

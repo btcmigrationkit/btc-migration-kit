@@ -463,6 +463,10 @@ export function planWarning(w) {
     const t = w.cut_by_weight.transactions;
     return ['Several transactions', `Transactions ${t[0] + 1} to ${t[t.length - 1] + 1}: one transaction for these outputs would weigh more than the ${w.cut_by_weight.max_weight.toLocaleString('en-US')} weight units a node relays, so the plan makes ${t.length}, each signed and broadcast on its own.`];
   }
+  if (w.cut_by_signature_operations) {
+    const t = w.cut_by_signature_operations.transactions;
+    return ['Several transactions', `Transactions ${t[0] + 1} to ${t[t.length - 1] + 1}: one transaction for these outputs would spend scripts holding more than the ${w.cut_by_signature_operations.max_sigops.toLocaleString('en-US')} signature operations a node relays in one transaction, so the plan makes ${t.length}, each signed and broadcast on its own.`];
+  }
   if (w.first_sat_to_fee) return ['A first sat goes to the fee', `Transaction ${w.first_sat_to_fee.transaction + 1}: the fee is large enough that the first sat of ${w.first_sat_to_fee.outpoints.join(', ')} goes to it; an inscription or a rune on that sat would be lost.`];
   return ['Read before signing', `The plan names a warning of a kind this window does not know (${Object.keys(w).join(', ')}): read the plan file.`];
 }

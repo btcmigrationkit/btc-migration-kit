@@ -3,12 +3,16 @@
 //! `bmk scan` writes them):
 //!
 //! * **the outputs**: every planned output is there, with its script and amount, with at least the asked
-//!   confirmations; every spent output is gone; the kept outputs did not move and kept their level;
+//!   confirmations; every spent output is gone; the kept outputs did not move and kept their level,
+//!   but for one the plan itself exposes: an output kept on an address the plan's transaction spends
+//!   from (a small one, which may carry an inscription) is at `EXPOSED_AT_REST` once that transaction
+//!   shows the address's key, as the plan said before signing;
 //! * **the levels**: the totals per level, before and after;
-//! * **the deposits**: any output found on a migrated script, other than the plan's own inputs, is an
-//!   alert: a deposit to an address the plan left, which is exposed. Running the check again later
-//!   watches those scripts. A planned input still there means its transaction has not confirmed (the
-//!   check "a spent output is gone" fails), not that coins were paid to it.
+//! * **the deposits**: any output found on a migrated script, other than the plan's own inputs and the
+//!   outputs it kept there, is an alert: a deposit to an address the plan left, which is exposed.
+//!   Running the check again later watches those scripts. A planned input still there means its
+//!   transaction has not confirmed (the check "a spent output is gone" fails), not that coins were
+//!   paid to it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,6 +99,8 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
     // The plan's own inputs: still there while its transaction waits for a block, which the check
     // "a spent output is gone" says; never a deposit.
     let mut planned_inputs = BTreeSet::new();
+    // The scripts the plan's transactions spend from: once one confirms, the key of each is on the chain.
+    let mut spent_scripts = BTreeSet::new();
     for t in list(&plan["transactions"]) {
         // The txid the plan fixed before signing; without one (a legacy input, whose scriptSig
         // holds its signature), a planned output is found by its script, fresh when planned, and
@@ -104,6 +110,9 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
             let op = i["outpoint"].as_str().unwrap_or_default().to_string();
             add("a spent output is gone", !outs_after.contains_key(&op), op.clone());
             planned_inputs.insert(op);
+            if let Some(s) = i["script_pubkey"].as_str() {
+                spent_scripts.insert(s.to_string());
+            }
         }
         for (vout, o) in list(&t["outputs"]).iter().enumerate() {
             let want_value = o["value_sats"].as_u64().unwrap_or(0);
@@ -146,26 +155,43 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
             }
         }
     }
+    let mut kept = BTreeSet::new();
     for k in list(&plan["kept"]) {
         let op = k["outpoint"].as_str().unwrap_or_default().to_string();
         let level_before = outs_before.get(&op).and_then(|o| o["level"].as_str());
         let level_after = outs_after.get(&op).and_then(|o| o["level"].as_str());
-        add(
-            "a kept output did not move and kept its level",
-            level_before.is_some() && level_before == level_after,
-            match (level_before, level_after) {
-                (Some(b), Some(a)) if a == b => format!("{op}: {a}"),
-                (Some(b), Some(a)) => format!("{op}: {b} before, {a} after"),
-                (Some(b), None) => format!("{op}: {b} before, gone after"),
-                (None, _) => format!("{op}: not in the report before"),
-            },
-        );
+        // Kept on an address the plan spends from: the plan's own transaction shows its key.
+        let shown_by_the_plan = level_after == Some("EXPOSED_AT_REST")
+            && outs_before
+                .get(&op)
+                .and_then(|o| o["script_pubkey"].as_str())
+                .is_some_and(|s| spent_scripts.contains(s));
+        match (level_before, level_after) {
+            (Some(b), Some(a)) if a != b && shown_by_the_plan => add(
+                "a kept output did not move, and the plan's transaction showed its address's key",
+                true,
+                format!("{op}: {b} before, {a} after, as the plan said: its transaction spends from the same address"),
+            ),
+            _ => add(
+                "a kept output did not move and kept its level",
+                level_before.is_some() && level_before == level_after,
+                match (level_before, level_after) {
+                    (Some(b), Some(a)) if a == b => format!("{op}: {a}"),
+                    (Some(b), Some(a)) => format!("{op}: {b} before, {a} after"),
+                    (Some(b), None) => format!("{op}: {b} before, gone after"),
+                    (None, _) => format!("{op}: not in the report before"),
+                },
+            ),
+        }
+        kept.insert(op);
     }
 
     let deposits_on_migrated_scripts = outs_after
         .iter()
         .filter(|(op, o)| {
-            !planned_inputs.contains(*op) && o["script_pubkey"].as_str().is_some_and(|s| migrated.contains(s))
+            !planned_inputs.contains(*op)
+                && !kept.contains(*op)
+                && o["script_pubkey"].as_str().is_some_and(|s| migrated.contains(s))
         })
         .map(|(op, _)| op.clone())
         .collect();

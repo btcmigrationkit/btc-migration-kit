@@ -183,7 +183,7 @@ plan: 1 transaction(s), 1 output(s) moving, 2 kept; digest 969b6ccec1b98d276e159
 ```
 
 One output moves, to a fresh index of the receiving descriptor (no history, no published key, past
-every index the wallet used); the two others stay, with their reason. The fee is computed on an
+the last index its chain used); the two others stay, with their reason. The fee is computed on an
 upper bound of the signed weight, and stays under `--max-fee`.
 
 ## 6. The PSBT for the signer

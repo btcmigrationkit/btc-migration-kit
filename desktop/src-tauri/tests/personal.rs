@@ -377,7 +377,7 @@ fn passing_a_whole_migration_through_the_window_s_commands_from_a_server_s_index
     assert_eq!(r["summary"]["by_level"]["EXPOSED_AT_REST"]["value_sats"], 82_000);
     assert_eq!(plan["freshness"], "server index, partial history, accepted by the user");
     let p: Value = serde_json::from_str(plan["plan"].as_str().expect("plan")).expect("JSON");
-    assert_eq!(p["transactions"][0]["outputs"][0]["index"], 1, "past the wallet's used Taproot index 0");
+    assert_eq!(p["transactions"][0]["outputs"][0]["index"], 0, "the destination's own chain is unused (0.1.3)");
     let sent = native(&w, "broadcast", json!({ "hex": done["hex"], "confirmed": true })).expect("broadcast");
     assert_eq!(sent["txid"], done["txid"]);
     assert_eq!(sent["server"], f.url, "through the server the facts came from");
