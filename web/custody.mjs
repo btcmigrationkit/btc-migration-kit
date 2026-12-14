@@ -77,6 +77,15 @@ export const MAINNET_PROOF = Object.freeze({
   source: 'docs/guide/mainnet-proof.md',
   sentences: ['On 2026-12-13, version 0.1.2 of the app moved real bitcoin on Bitcoin\'s main network', 'The signer was a Bitcoin Core wallet in a container with no network at all', 'confirmed in block 980,038'],
 });
+/** The matrix on the main network, where the download page's pictures of the app come from: its page in the
+ * guide, online with the documentation of 0.1.3, the version it played, and the sentence of that page that says
+ * so. The line under the pictures links it beside the proof, and the deploy checks it answers. */
+export const MAINNET_MATRIX = Object.freeze({
+  url: 'https://docs.btcmigrationkit.com/mainnet-matrix',
+  version: '0.1.3',
+  source: 'docs/guide/mainnet-matrix.md',
+  sentence: 'its pictures in the guide and on the download page come from the last migration in the window',
+});
 /** The day the whole migration was played on testnet4, as the release notes of 0.1.1 say it. */
 export const TESTNET4 = { date: '2026-12-13', source: 'docs/release-notes-0.1.1.md', sentence: 'It was played end to end on testnet4 on 2026-12-13' };
 
@@ -109,7 +118,7 @@ export const STEPS = [
 export const CUSTODY_SHOTS = [
   { file: 'custody-policy.webp', width: 1440, height: 900, sha256: 'cfa92e78e69ba7f2bdae83bdbdf07fff6faa910fa68c6d48965a3666ca32965e', step: 'policy' },
   { file: 'custody-plan.webp', width: 1204, height: 752, sha256: '914e522986b08a1513d7fce31e0856771995d773dc0179bcc045745d5de06522', step: 'plan' },
-  { file: 'custody-signers.webp', width: 1440, height: 900, sha256: 'b1cbb799373d0489f6326fd7e75568dde79a482b6b074b201e4334a276fa67b3', step: 'signers' },
+  { file: 'custody-signers.webp', width: 1440, height: 900, sha256: '5348ef9691cd9b29d3f3c9410c8d81c4e8b7b53117ad1e779ed15c359283c08a', step: 'signers' },
   { file: 'custody-finalize.webp', width: 1440, height: 900, sha256: '2216c5b5919a9249e0e1649f13f28bf94c5fb27360bfde86716c49ac8714d92d', step: 'finalize' },
   { file: 'custody-after.webp', width: 1440, height: 900, sha256: 'dadca2061e16f2122f89d69cc4bfc5270a6f1b70eb99163eb047d690e0c444d6', step: 'after' },
   { file: 'custody-export.webp', width: 1440, height: 900, sha256: '3d2779fdc4b1f72d1645b2e510a3c6eb02d1e7a66d598b8e9b80a0ad96b5fd5b', step: 'export' },
@@ -300,8 +309,9 @@ export function claimFaults(html) {
 
 // ---- The deploy's check -------------------------------------------------------------------------------
 
-/** The links the deploy checks against the network: the main chain's proof, once the page links it. */
-export const linksToCheck = (proof = MAINNET_PROOF) => (proof.live ? [proof.url] : []);
+/** The links the deploy checks against the network: the main chain's proof, once the page links it, and the
+ * matrix's page, which the same line links. */
+export const linksToCheck = (proof = MAINNET_PROOF, matrix = MAINNET_MATRIX) => (proof.live ? [proof.url, matrix.url] : []);
 
 /** Checks each link with `fetch` (a stub in the tests): the faults, one per link that does not answer
  * 200 once redirects are followed. */

@@ -116,7 +116,7 @@ import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, labelOf, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { AUTHORS, withoutAllowed } from './authors.mjs';
-import { ATTESTATION_COMMAND, CUSTODY_DATE, MAINNET_PROOF } from './custody.mjs';
+import { ATTESTATION_COMMAND, CUSTODY_DATE, MAINNET_MATRIX, MAINNET_PROOF } from './custody.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE, iconSvg } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
@@ -1092,7 +1092,7 @@ test('DERIVED: the version the page offers is not older than the kit\'s; its lin
   assert.ok(compareVersions(RELEASE.version, kit) >= 0, `the page offers ${RELEASE.version}, the kit is ${kit}`);
   assert.equal(compareVersions('0.1.10', '0.1.9') > 0, true);
   assert.equal(compareVersions('0.1.1', '0.1.1'), 0);
-  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, SIGNING_POLICY, AUTHORS.url, KEYS, MAINNET_PROOF.url, loadCensus().source.url, ...[...offeredFiles(), ...SIGNATURES].map((f) => releaseUrl(f))]);
+  const allowed = new Set([LATEST, DOCS, DOCS_ON_GITHUB, REPO, SIGNING_POLICY, AUTHORS.url, KEYS, MAINNET_PROOF.url, MAINNET_MATRIX.url, loadCensus().source.url, ...[...offeredFiles(), ...SIGNATURES].map((f) => releaseUrl(f))]);
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {

@@ -54,7 +54,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { HEADER_BUTTONS, KIT_DIR, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, custodyUrl, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
-import { ATTESTATION_COMMAND, AUDIT3, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, audit3Sources, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, numbersIn, visibleText } from './custody.mjs';
+import { ATTESTATION_COMMAND, AUDIT3, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_MATRIX, MAINNET_PROOF, STEPS, TEAM, TESTNET4, audit3Sources, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, numbersIn, visibleText } from './custody.mjs';
 import { ALLOWED_NAMES, AUTHORS, authorsFaults, footerLine, withoutAllowed } from './authors.mjs';
 import { KEYS, LATEST, MINISIGN_COMMAND, RELEASE, SHOTS, SIGNATURES, SUMS, checkShots, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands } from './download.mjs';
 import { figures, loadCensus } from './census.mjs';
@@ -389,8 +389,20 @@ test('DERIVED: the layout\'s rules for the page, the footer\'s line and the down
     assert.ok(card.includes(`href="${MAINNET_PROOF.url}"`) && card.includes(`<code class="txid">${MAINNET_PROOF.txid}</code>`), lang);
     const line = downloadPage(lang).match(/<p class="dl-proof">[\s\S]*?<\/p>/)?.[0] ?? '';
     assert.ok(line.includes(`href="${MAINNET_PROOF.url}"`) && line.includes(`<code class="txid">${MAINNET_PROOF.txid}</code>`), `${lang}: the download page`);
+    // The same line links the matrix on the main network, where the pictures above it come from, with the version
+    // it played; no placeholder is left.
+    assert.ok(line.includes(`<a class="how-link" href="${MAINNET_MATRIX.url}">${escaped(load(lang).download.matrix_link)}</a>`), `${lang}: the matrix's link`);
+    assert.ok(line.includes(`<bdi>${MAINNET_MATRIX.version}</bdi>`) && !/\{[a-z]+\}/.test(line), `${lang}: the matrix's version`);
   }
-  assert.deepEqual(linksToCheck(), [MAINNET_PROOF.url]);
+  // The matrix's page says the version it played and that the pictures come from its last migration in the window.
+  const matrix = readFileSync(join(KIT_DIR, MAINNET_MATRIX.source), 'utf8').replace(/\s+/g, ' ');
+  assert.ok(matrix.includes(`version ${MAINNET_MATRIX.version} moved real bitcoin`) && matrix.includes(MAINNET_MATRIX.sentence));
+  assert.equal(MAINNET_MATRIX.url, `https://docs.btcmigrationkit.com/${MAINNET_MATRIX.source.split('/').pop().replace(/\.md$/, '')}`);
+  // A language whose line drops the matrix's link is a fault of its translations.
+  const fr = load('fr');
+  const dropped = { ...fr, download: { ...fr.download, mainnet_text: fr.download.mainnet_text.replace('{matrix}', 'la matrice') } };
+  assert.ok(check('fr', dropped).includes('fr: download.mainnet_text changes the placeholders'), check('fr', dropped).join('\n'));
+  assert.deepEqual(linksToCheck(), [MAINNET_PROOF.url, MAINNET_MATRIX.url]);
   assert.deepEqual(linksToCheck({ ...MAINNET_PROOF, live: false }), []);
   // The deploy's check, with a stub of the network: a page that answers passes, a 404 or no answer stops it.
   const answers = { ok: async () => ({ status: 200 }), missing: async () => ({ status: 404 }), down: async () => { throw new Error('ENOTFOUND'); } };

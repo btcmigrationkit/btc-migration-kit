@@ -52,8 +52,10 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 ```
 
 A wallet given as a file (`--descriptor-file`: one descriptor per line, Bitcoin Core's
-`listdescriptors` export, a Coldcard export, or the parts of an account's `ur:crypto-account` code as
-Locker Vault, Jade or Keystone shows it, one per line) is given the same way to all three commands;
+`listdescriptors` export, a Coldcard export or the Passport's file in its form, or the parts of an
+account's `ur:crypto-account` code as Locker Vault, Jade, Keystone or SeedSigner shows it, one per
+line; one file per code) is given the same way to all three commands, and
+[Where do I find my descriptor or xpub?](guide/find-your-public-data.md) gives each device's way;
 `bmk plan` reads the file as `bmk scan` does. A device's export shows neither its keys nor its
 descriptors: `bmk scan` writes each descriptor it read, whole (`read:`), and each chain of a `<0;1>`
 one (`receive chain:`, `change chain:`). The destination is one of them, or the receive chain written
