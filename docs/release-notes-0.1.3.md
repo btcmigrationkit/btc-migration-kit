@@ -59,6 +59,13 @@ of [keys/](../keys/README.md).
 * **Two defects of 0.1.2** that the proof on the main network found are fixed: the app reads
   mempool.space's fee estimates, which it took for no estimate, and no longer warns of a deposit
   when it sees the migration's own inputs while its transaction waits.
+* **The matrix on the main network**: before this release, 0.1.3 moved real bitcoin by the paths the
+  proof had not taken: other address types, a multisig, a Locker Vault account, blockstream.info
+  and a public Electrum server, the local API, the command line and the custodian's mode. What it
+  found is fixed here: among others, a plan per label made without the labels after the window was
+  reopened, the rest of a plan offered only as a raise, a server's limit by the hour answered with
+  "try again in a minute", and a wallet given as one `<0;1>` descriptor that could not migrate to its
+  own receive chain ([the matrix](guide/mainnet-matrix.md)).
 
 ## Security
 

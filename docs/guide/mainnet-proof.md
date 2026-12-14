@@ -14,6 +14,10 @@ the transactions) is in the repository, in
 [examples/mainnet-proof-2026-12](https://github.com/btcmigrationkit/btc-migration-kit/tree/main/examples/mainnet-proof-2026-12),
 and the command line of the release 0.1.2 made each of them again, byte for byte.
 
+Before 0.1.3, [the matrix on the main network](mainnet-matrix.md) took the other paths: other
+address types, a multisig, a Locker Vault account, other servers and signers, the command line, the
+local API and the custodian's mode.
+
 ## What was done
 
 | What | Detail |

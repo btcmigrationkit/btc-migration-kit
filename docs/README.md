@@ -68,4 +68,6 @@ that it will see the addresses, the page reads their history and classifies them
   check after the move.
 * [The proof on the main network](guide/mainnet-proof.md): a migration of real bitcoin made with
   the app, every screen, every transaction and every file.
+* [The matrix on the main network](guide/mainnet-matrix.md): the migrations of real bitcoin made
+  before 0.1.3, each a different path through the kit, and what they found.
 * [What the levels mean](guide/levels.md) and [Questions](guide/questions.md).

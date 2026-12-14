@@ -55,6 +55,7 @@ export const SPACES = [
             page('find-your-public-data.md', 'guide/find-your-public-data.md'),
             page('migrate-a-wallet.md', 'guide/migrate-a-wallet.md'),
             page('mainnet-proof.md', 'guide/mainnet-proof.md'),
+            page('mainnet-matrix.md', 'guide/mainnet-matrix.md'),
             page('custodian-mode.md', 'guide/custodian-mode.md'),
             page('levels.md', 'guide/levels.md'),
             page('questions.md', 'guide/questions.md'),

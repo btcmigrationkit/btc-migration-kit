@@ -253,6 +253,43 @@ Both found by the proof on the main network of 2026-12-13, each with its test in
   still there, and a real payment to a migrated address is still alerted
   (`crates/bmk-plan/tests/plan.rs`). The migration vectors are unchanged.
 
+
+Found by the matrix on the main network, before this release
+([docs/guide/mainnet-matrix.md](docs/guide/mainnet-matrix.md)), each with its tests in the five
+classes:
+
+* **`bmk finalize` names the file it cannot open**: a PSBT given with `--psbt` was called "the
+  answer" (`crates/bmk-cli/tests/fix3_matrix_finalize_names.rs`).
+* **A wallet given as one `<0;1>` descriptor migrates to its own receive chain** under a partial
+  history, as the guide said: the chain was refused as "not one the report's scan derived", then the
+  history as partial, the scan counting the receive chain twice.
+* **Under `--policy`, `bmk psbt` and `bmk finalize` print every check** of the custodian's gate, held
+  or not, as `bmk-custody check` does; they printed the failed ones and the quorums only.
+* **`bmk plan` takes `--descriptor-file`**, read as `bmk scan` reads it (Locker Vault's
+  `ur:crypto-account` code, a wallet's export).
+* **The advice to send a transaction works on mempool.space**: `bmk finalize` now advises posting
+  the hex alone, without the line break that ends `tx.hex`, which mempool.space refuses.
+* **"Nothing to move" says when every exposed output stays for being small**, and names
+  `--include-small` (the window, its tick box); it said that no output was exposed.
+* **A plan per BIP 329 label needs the labels**: reopened, the window kept the box ticked but not the
+  labels (not public data, never kept), and the plan made again put each address in its own
+  transaction without a word. The window, and the custodian's form, now refuse to plan per label
+  without them.
+* **The rest of a plan is not a raise**: when nothing that waits was sent, step 7 offers **Plan what
+  was not sent**, at any rate; **Raise the fee** names only the transactions sent and refuses a rate
+  that does not beat theirs. Its banner announced a raise while the plan replaced nothing.
+* **The window's texts**: the new addresses in the plural; the fee's share from 10%; under the small
+  outputs' box, that each keeps its own new address and pays its own fee; a reopened migration's
+  sent transaction shown as sent, its steps marked done; a signer's finalized answer (Bitcoin Core's
+  default) told once, as information, not as a warning for each input; **Choose another server** on
+  step 7 when the check after cannot read.
+* **A server that refuses for load**: the window says to try again later, with up to 300 characters
+  of the server's words (it cut them at 80, before the limit they gave); the Esplora source reads
+  `Retry-After`, waits what it asks up to a minute or stops at once and says the wait, and spaces
+  its next requests after a refusal. A tip the server names and then cannot find is asked again, and
+  the window offers **Try again** (`crates/bmk-sources/tests/fix3_m2_server.rs`,
+  `desktop/src-tauri/tests/fix3_m2_busy.rs`, `desktop/dev/fix3-m2.test.mjs`).
+
 ### Added
 
 * **Locker Vault among the signers** (`--signer locker-vault`, the tenth). It reads the kit's PSBT,
@@ -348,6 +385,14 @@ The other crates make no promise yet; what to change in code that uses them:
   address, index 0 of the same SegWit receive path where 0.1.2 took index 1 (the new addresses follow
   the destination's own chain, Security above). Its pictures replace the testnet4 ones in "Migrate a
   wallet".
+* **The matrix on the main network**
+  ([docs/guide/mainnet-matrix.md](docs/guide/mainnet-matrix.md)): before this release, 0.1.3 moved
+  real bitcoin by other paths than the proof's: legacy, nested SegWit, SegWit and 21 small Taproot
+  outputs, a 2-of-3 multisig, a Locker Vault account; mempool.space, blockstream.info and a public
+  Electrum server; the local API and the command line, the window, the custodian's mode; Bitcoin
+  Core wallets and Locker Vault. Every public file is in
+  [examples/mainnet-matrix-2026-12](examples/mainnet-matrix-2026-12), replayed offline by
+  `crates/bmk-cli/tests/mainnet_matrix.rs`.
 
 ### Release
 
