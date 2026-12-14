@@ -93,7 +93,8 @@ test('DERIVED: the pictures of the app on the download page are not older than t
 test('BREAKING: SECURITY.md does not count as a vulnerability a release file that cannot be rebuilt to the same bytes while the releases are not reproducible', () => {
     const rebuild = record('rebuild.json');
     assert.equal(rebuild.same_bytes, false, 'the record: bmk rebuilt from the tag is not the released bmk');
-    assert.equal(rebuild.rebuilt.bytes, 7322800);
+    assert.equal(rebuild.commit, execFileSync('git', ['-C', ROOT, 'rev-parse', `${record('release.json').tag}^{commit}`], { encoding: 'utf8' }).trim(), 'rebuilt from the tag of the release recorded');
+    assert.ok(rebuild.rebuilt.bytes > 1_000_000, `${rebuild.rebuilt.bytes} bytes`);
     assert.match(prose('docs/RELEASING.md'), /Two builds of the same commit are not yet proven to give the same bytes/);
     assert.match(prose('CODE-SIGNING-POLICY.md'), /the builds are not proven reproducible yet/);
     assert.doesNotMatch(prose('SECURITY.md'), /or a release artifact that cannot be rebuilt to the same bytes/);
@@ -220,12 +221,13 @@ test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts h
     assert.deepEqual([...new Set(Object.values(crates).map((c) => c.registry.published_by))], ['mounirrquiba'], 'the nine crates were published by the maintainer\'s account');
 });
 
-test('DERIVED: the library states one version on crates.io and npm, the release the repository\'s, and the counts the README gives are those of what is served', () => {
-    // The library was not published again with 0.1.3: crates.io and npm keep 0.1.2, the same on both.
+test('DERIVED: every published artifact states the one version of the repository, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
+    // The library states one version on crates.io and on npm (0.1.3 since 2026-12-14).
     const library = record('npm.json').version;
     assert.equal(record('crates.json').version, library);
     assert.deepEqual(Object.values(record('crates.json').crates).map((c) => c.top_level[0].replace(/^.*-/, '')), Array(9).fill(library));
     assert.equal(record('release.json').tag, `v${JSON.parse(read('wasm/package.json')).version}`);
+    assert.equal(`v${library}`, record('release.json').tag, 'the library and the release state the one version of the repository');
     const served = Object.keys(record('site.json').served);
     // "The page exists in 16 languages", "12 articles in the same 16 languages" (README.md).
     const languages = readdirSync(join(ROOT, 'web', 'i18n')).filter((name) => name.endsWith('.json')).map((name) => name.replace('.json', ''));

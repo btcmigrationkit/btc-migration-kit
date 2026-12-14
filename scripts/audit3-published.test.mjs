@@ -5,9 +5,9 @@
 // The network is not read here. scripts/audit3-data/ holds what crates.io, npm, GitHub, the site and
 // the documentation served on 2026-12-13, and again once 0.1.3 was published (2026-12-14), recorded by
 // scripts/audit3-record.mjs, whose header says how to record each file again. Each test holds a
-// record against the repository: the tags of the library and of the release read through git (the
-// crates and the npm package as last published, 0.1.2; the release as last published, 0.1.3), the site
-// and the documentation built here. A record that no longer matches is either a publication that moved (record again and
+// record against the repository: the tags of the library (the crates and the npm package as last
+// published) and of the release read through git, the site and the documentation built from the
+// commits they were published from. A record that no longer matches is either a publication that moved (record again and
 // look) or a real difference.
 //
 // Five classes: PASSING (what is published is the tag's), BREAKING (an altered archive, sums or
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'scripts', 'audit3-data');
 const record = (name) => JSON.parse(readFileSync(join(DATA, name), 'utf8'));
-/** The tag of the crates and of the npm package as last published (0.1.2: not published again since). */
+/** The tag of the crates and of the npm package as last published and recorded. */
 const TAG = `v${record('crates.json').version}`;
 /** The release as last published and recorded, its version, and the commit of its tag. */
 const RELEASE = record('release.json').tag;
@@ -73,12 +73,12 @@ function crateDifferences(name, crate) {
     return found;
 }
 
-test('PASSING: the nine crates 0.1.2 of crates.io hold the sources of the tag v0.1.2, file by file, and a clean clone of the tag packages to the very archives the registry serves', () => {
+test('PASSING: the nine crates of crates.io, as last published, hold the sources of their tag, file by file, and a clean clone of the tag packages to the very archives the registry serves', () => {
     const { crates, repackaged } = record('crates.json');
     assert.deepEqual(Object.keys(crates), ['bmk-core', 'bmk-inputs', 'bmk-scan', 'bmk-plan', 'bmk-psbt', 'bmk-transport', 'bmk-finalize', 'bmk-custody', 'bmk-ops']);
     for (const [name, crate] of Object.entries(crates)) {
         assert.deepEqual(crateDifferences(name, crate), [], name);
-        assert.deepEqual(crate.top_level, [`${name}-0.1.2`], `${name}: one folder in the archive`);
+        assert.deepEqual(crate.top_level, [`${name}-${TAG.slice(1)}`], `${name}: one folder in the archive`);
         // cargo package of a clone of the tag, by cargo 1.92.0: the same bytes as the registry's archive,
         // its generated Cargo.toml and Cargo.lock included.
         assert.equal(repackaged.sha256[name], crate.registry.checksum, `${name}: repackaged from the tag`);
@@ -107,7 +107,10 @@ test('BREAKING: a crate whose file was changed, added, or packaged from another 
     assert.deepEqual(crateDifferences('bmk-core', swapped), ['the archive downloaded is not the one the registry lists']);
 });
 
-test('NEUTRAL: an archive adds only what cargo writes, leaves out only the tests, and no published crate has a build script', () => {
+// Since 0.1.3 bmk-custody carries its build script, which writes the Windows version resource of
+// bmk-custody.exe and nothing for another target (crates/bmk-custody/windows-resource.rs,
+// crates/bmk-custody/tests/windows_resource.rs); the eight others have none.
+test('NEUTRAL: an archive adds only what cargo writes, leaves out only the tests, and no published crate has a build script but bmk-custody\'s, the Windows version resource', () => {
     const { crates } = record('crates.json');
     for (const [name, crate] of Object.entries(crates)) {
         const tree = tagTree(`crates/${name}`);
@@ -116,15 +119,21 @@ test('NEUTRAL: an archive adds only what cargo writes, leaves out only the tests
         assert.deepEqual(leftOut.filter((path) => !path.startsWith('tests/')), [], `${name}: left out of the archive`);
         const written = published.filter((path) => !tree.has(path) && path !== 'Cargo.toml.orig');
         assert.deepEqual(written.filter((path) => !CARGO_WRITES.includes(path)), [], `${name}: written into the archive`);
-        assert.ok(!published.includes('build.rs'), `${name}: no build script`);
-        assert.match(crate.manifest, /^build = false$/m, `${name}: build = false in the published manifest`);
+        if (name === 'bmk-custody') {
+            assert.ok(published.includes('build.rs') && published.includes('windows-resource.rs'), `${name}: its build script and the file it includes`);
+            assert.match(crate.manifest, /^build = "build\.rs"$/m, `${name}: its build script named in the published manifest`);
+            assert.match(tree.get('build.rs').read().toString(), /^include!\("windows-resource\.rs"\);$/m, `${name}: the build script is the version resource's`);
+        } else {
+            assert.ok(!published.includes('build.rs'), `${name}: no build script`);
+            assert.match(crate.manifest, /^build = false$/m, `${name}: build = false in the published manifest`);
+        }
         assert.equal(crate.registry.license, 'MIT OR Apache-2.0');
     }
 });
 
-test('PASSING: the npm package @btcmigrationkit/wasm 0.1.2 is the folder wasm/ of the tag, file by file, with no install script and no dependency', () => {
+test('PASSING: the npm package @btcmigrationkit/wasm, as last published, is the folder wasm/ of its tag, file by file, with no install script and no dependency', () => {
     const npm = record('npm.json');
-    assert.equal(npm.latest, '0.1.2');
+    assert.equal(npm.latest, TAG.slice(1));
     assert.equal(npm.dist.integrity, `sha512-${npm.archive_sha512_base64}`, 'the archive downloaded is the one the registry lists');
     assert.equal(npm.dist.shasum, npm.archive_sha1);
     assert.deepEqual(npm.top_level, ['package']);
@@ -135,9 +144,8 @@ test('PASSING: the npm package @btcmigrationkit/wasm 0.1.2 is the folder wasm/ o
     assert.equal(npm.dependencies, null);
 });
 
-// The library was not published again with 0.1.3: npm keeps the module of its tag (0.1.2), and the
-// site serves the module of the commit it was deployed from. Each chain holds on its own, and they meet
-// again once npm carries the release's version.
+// npm serves the module of the library's tag, the site that of the commit it was deployed from: each
+// chain holds on its own, and when npm carries the release's version they are one module.
 test('DERIVED: the module has one SHA-256 from its tag to npm, the manifest of the tag, its rebuild from a clean clone and the npm package, and one from the commit deployed to the browser, the file the site serves and the value its page checks', () => {
     const manifest = JSON.parse(git('show', `${TAG}:wasm/pkg/manifest.json`).toString());
     const wasm = manifest.artifacts.find((a) => a.file === 'bmk_wasm_bg.wasm').sha256;

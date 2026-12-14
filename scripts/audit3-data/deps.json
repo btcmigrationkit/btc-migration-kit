@@ -1,6 +1,6 @@
 {
  "recorded": "2026-12-14",
- "commit": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+ "commit": "6e3fc374d1e8da018eac1d1536d67a62e020a8a9",
  "cargo_deny": "cargo-deny 0.22.3",
  "locks": {
   "workspace": {
@@ -368,7 +368,7 @@
  "advisory_db": [
   {
    "head": "2aa72f01d9f4cb3f1a61fc63604a78a6c08caee1 2026-12-14T12:51:05+01:00",
-   "fetched": "2026-12-14T13:19:47.227Z"
+   "fetched": "2026-12-14T14:03:13.107Z"
   }
  ]
 }
