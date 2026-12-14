@@ -355,8 +355,10 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   kept in the web view's storage of the app until its check after says complete, so that
   closing the window loses neither the check of the arrival nor a raise of the fee: public data only
   (the wallet's public descriptors, the server and the agreement to it, the chain data, the reports,
-  the plans, the transactions sent), never a key nor any other answer of the signer; erased then,
-  when another wallet or other chain data are read, or by "Forget it".
+  the plans, the transactions sent), never a key nor any other answer of the signer; erased then, or
+  by "Forget it", and by nothing else: until then no other wallet or network is read, and a reading
+  of the chain is the migration's check after, which leaves its plan, the transactions sent and the
+  chain data read before as they are.
 * **What it does not.** It shows what the kit answers, so what it shows is only as good as the files
   opened and the server read; the policy's approvers must still be known by other means
   ([docs/CUSTODY.md](docs/CUSTODY.md)), and the log's head published elsewhere. It does not hide

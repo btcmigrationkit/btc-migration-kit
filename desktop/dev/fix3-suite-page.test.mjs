@@ -21,7 +21,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { count, custodyChanges, custodyForm, render, sats, state } from '../ui/app.js';
-import { PERSONAL_PAGES, PERSONAL_STEPS, STEP_FILES, clearFrom, form, formChanges, keptReason, makePlan, p, planSent, raiseFee } from '../ui/personal.js';
+import {
+  KEPT_REFUSAL, PERSONAL_PAGES, PERSONAL_STEPS, STEP_FILES, clearFrom, form, formChanges, keptReason, makePlan, p, planSent, raiseFee, toKeep,
+} from '../ui/personal.js';
 import { SMALL, SMALL_SATS, afterCheck, amount, custodyDetail, formChangedNote, lockTimeNote, plainRefusal } from '../ui/plain.js';
 
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -108,13 +110,28 @@ function planValue(rate = 2, lock = 300) {
     warnings: [],
   };
 }
+/** The chain data read after a sending, and the kit's check after of the plan against them: not complete, or complete. */
+const AFTER = JSON.stringify({ chain: 'after' });
+const checksAfter = (ok) => ({
+  ok,
+  checks: [
+    { name: 'the second report was read at a later tip', ok: true, detail: '300 then 305' },
+    { name: 'a spent output is gone', ok, detail: `${'a'.repeat(64)}:0` },
+    { name: 'a planned output arrived, script and amount, confirmed enough', ok, detail: '0014bb: 49718 sats, 0 confirmation(s), 6 asked' },
+  ],
+  levels: [],
+  deposits_on_migrated_scripts: [],
+});
 answers.wallet = () => WALLET;
-answers.scan = () => ({ report: report().text });
+answers.scan = (params) => ({ report: (params.facts === AFTER ? report(305) : report()).text });
+answers.facts = () => ({ facts: AFTER, summary: 'read', remote: false });
+answers.fees = () => ({ server: '127.0.0.1', fast: null, normal: null, slow: null });
+answers.after = () => checksAfter(false);
 answers.plan = (params) => ({ plan: JSON.stringify(planValue(params.fee_rate)), freshness: 'complete history', warnings: [] });
 answers.addresses = (params) => params.scripts.map(() => 'bcrt1qnew');
 
 /** A state of the window's own, new each time: a test never shares an array or an object with another. */
-const fresh = () => ({ step: 'migrate-plan', network: 'regtest', text: '', sourceTab: 'file', gapLimit: '20', fees: null, form: null, plan: null, earlier: [], raising: null, reading: null, psbts: null, answers: {}, pasted: {}, finalized: {}, sent: {}, confirm: null, after: null });
+const fresh = () => ({ step: 'migrate-plan', network: 'regtest', text: '', sourceTab: 'file', gapLimit: '20', minConf: '6', fees: null, form: null, plan: null, earlier: [], raising: null, reading: null, psbts: null, answers: {}, pasted: {}, finalized: {}, sent: {}, confirm: null, after: null });
 /** The window at its plan, from a facts file of a complete history (or a partial one). */
 function atPlan(history = 'complete') {
   Object.assign(p, fresh(), { wallet: WALLET, facts: '{"facts":1}', report: report(300, history), source: { kind: 'file', label: null } });
@@ -447,4 +464,122 @@ test('DERIVED: the block the plan shows is the lock time its signed transactions
     }
   }
   assert.ok(seen >= 8, `${seen} transactions`);
+});
+
+// ---- E. A migration that sent a transaction is erased only by complete or by Forget it -----------------
+
+const SERVER = { kind: 'esplora', address: 'http://127.0.0.1:3002', label: '127.0.0.1:3002', agreed: false, remote: false };
+/** The window once its transaction was sent through SERVER, the check after not made yet: what it then holds. */
+async function sent() {
+  atPlan();
+  await makePlan();
+  p.source = { ...SERVER };
+  p.psbts = { psbts: [{ base64: 'cHNidP8=', inputs: 1, qr: null }] };
+  p.finalized = { 0: { txid: 'f'.repeat(64), hex: '00', checks: 3, signatures: 1, ignored: [] } };
+  p.sent = { 0: { txid: 'f'.repeat(64), label: SERVER.label, known: null } };
+  answers.after = () => checksAfter(false);
+  return { plan: p.plan, facts: p.facts, report: p.report, sent: structuredClone(p.sent), wallet: p.wallet };
+}
+/** Reads the chain on step 2 from another server of one's own, as its button does. */
+async function readOwn(address = 'http://127.0.0.1:3003') {
+  p.step = 'chain';
+  p.sourceTab = 'own';
+  p.own = { kind: 'esplora', address };
+  await find(page('chain'), 'data-action', 'read-own').on.click();
+}
+
+// Fixed in 0.1.3 (decision of 14/12): after a sending, a reading of the chain on step 2 is the check after
+// (personal.js readFacts, checkAfter(given)); nothing of the migration is read anew.
+test('PASSING: after a sending, the chain read again on step 2 checks the migration, and its plan, transactions sent and chain data before stay', async () => {
+  const before = await sent();
+  assert.equal(toKeep(), true);
+  assert.ok(find(page('chain'), 'data-banner', 'chain-after-sending'));
+  await readOwn();
+  assert.equal(state.error, null, JSON.stringify(state.error));
+  assert.equal(p.plan, before.plan);
+  assert.deepEqual(p.sent, before.sent);
+  assert.equal(p.facts, before.facts);
+  assert.equal(p.report, before.report);
+  assert.equal(p.after.facts, AFTER, 'the chain read now is the check after\'s');
+  assert.equal(calls.filter(([n]) => n === 'after').at(-1)[1].before, before.report.text, 'the plan checked against the report it was made from');
+  assert.equal(p.step, 'migrate-after');
+  assert.equal(p.source.address, 'http://127.0.0.1:3003', 'the server read is the one the window sends through');
+  assert.equal(toKeep(), true, 'not complete: still kept');
+});
+
+test('BREAKING: after a sending, nothing on the first two steps erases the migration: no other wallet or network, the gap limit clears nothing, clearFrom refuses', async () => {
+  const before = await sent();
+  p.step = 'wallet';
+  const drawn = page('wallet');
+  assert.match(textOf(drawn), /A migration waits for its check/);
+  const controls = all(drawn).filter((n) => n.attrs?.['data-network'] || n.attrs?.['data-action'] === 'read-wallet');
+  assert.equal(controls.length, 6);
+  for (const c of controls) assert.equal(c.attrs.disabled, '', JSON.stringify(c.attrs));
+  find(drawn, 'data-network', 'bitcoin').on.click();
+  assert.equal(p.network, 'regtest');
+  await find(drawn, 'data-action', 'read-wallet').on.click();
+  assert.equal(state.error?.message, KEPT_REFUSAL);
+  p.gapLimit = '40';
+  find(page('chain'), 'data-input', 'gap-limit').on.change();
+  for (const step of ['wallet', 'chain']) assert.throws(() => clearFrom(step), (e) => e.message === KEPT_REFUSAL, step);
+  assert.deepEqual({ wallet: p.wallet, plan: p.plan, sent: p.sent, facts: p.facts, report: p.report, gapLimit: p.gapLimit }, { ...before, gapLimit: '40' });
+  assert.equal(toKeep(), true);
+});
+
+test('NEUTRAL: before any sending, and once the check after says complete, a reading of the chain starts over as before', async () => {
+  // Nothing sent: the plan goes with the chain data it was made from.
+  atPlan();
+  await makePlan();
+  p.source = { ...SERVER };
+  await readOwn();
+  assert.deepEqual({ plan: p.plan, facts: p.facts, after: p.after, step: p.step }, { plan: null, facts: AFTER, after: null, step: 'chain' });
+  // Sent, and complete: nothing is kept any more, and the reading starts over too.
+  await sent();
+  answers.after = () => checksAfter(true);
+  await readOwn();
+  assert.equal(p.after.result.ok, true);
+  assert.equal(toKeep(), false);
+  await readOwn();
+  assert.deepEqual({ plan: p.plan, sent: p.sent, facts: p.facts, after: p.after }, { plan: null, sent: {}, facts: AFTER, after: null });
+});
+
+test('INVERSE: a facts file opened on step 2 after a sending is the chain read after, step 7\'s own card; and Forget it, the other way out, erases at once', async () => {
+  const before = await sent();
+  p.step = 'chain';
+  p.sourceTab = 'file';
+  find(page('chain'), 'data-open', 'p-facts-after').on.click();
+  const input = body.kids.at(-1);
+  assert.equal(input.attrs['data-file'], 'p-facts-after');
+  input.files = [{ name: 'after.json', text: async () => AFTER }];
+  await input.on.change();
+  assert.equal(state.error, null, JSON.stringify(state.error));
+  assert.equal(p.after.facts, AFTER);
+  assert.equal(state.files['p-facts'], undefined, 'the card of the chain data before is not taken');
+  assert.deepEqual({ plan: p.plan, sent: p.sent, facts: p.facts, step: p.step }, { plan: before.plan, sent: before.sent, facts: before.facts, step: 'migrate-after' });
+  assert.match(textOf(page('migrate-after')), /Not complete yet A planned output has not arrived/, 'step 7 shows the check made from that file');
+  // Forget it, on the wallet step's banner: the migration is gone at once.
+  p.step = 'wallet';
+  find(page('wallet'), 'data-action', 'forget-migration').on.click();
+  assert.deepEqual({ plan: p.plan, sent: p.sent, earlier: p.earlier, kept: toKeep() }, { plan: null, sent: {}, earlier: [], kept: false });
+});
+
+test('DERIVED: what the window keeps on this computer follows the server last read and the gap limit, and keeps the plan, the transactions sent and the chain data before', async () => {
+  const store = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
+  try {
+    const before = await sent();
+    render();
+    const first = JSON.parse(store.get('bmk-window-migration'));
+    assert.equal(first.source.address, SERVER.address);
+    p.gapLimit = '30';
+    await readOwn('http://127.0.0.1:3004');
+    const kept = JSON.parse(store.get('bmk-window-migration'));
+    assert.deepEqual(
+      { server: kept.source.address, gapLimit: kept.gapLimit, plan: kept.plan.text, sent: kept.sent, facts: kept.facts, report: kept.report },
+      { server: 'http://127.0.0.1:3004', gapLimit: '30', plan: before.plan.text, sent: before.sent, facts: before.facts, report: before.report.text },
+    );
+    assert.equal(calls.filter(([n]) => n === 'facts').at(-1)[1].gap_limit, 30, 'the reading asked with the gap limit set');
+  } finally {
+    delete globalThis.window;
+  }
 });

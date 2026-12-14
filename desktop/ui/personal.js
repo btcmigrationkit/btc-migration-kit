@@ -114,11 +114,18 @@ function storage() {
 /** The transactions this migration sent: through this plan, or through one Raise the fee replaced. */
 const allSent = () => [...Object.values(p.sent), ...p.earlier.flatMap((e) => Object.values(e.sent ?? {}))];
 
-/** Whether the migration is one the window keeps: a transaction sent, the check after not complete. */
-const toKeep = () => allSent().length > 0 && !p.after?.result?.ok;
+/**
+ * Whether the migration is one the window keeps: a transaction sent, the check after not complete.
+ * Until then nothing erases it but "Forget it": no other wallet or network is read, and a reading of
+ * the chain is its check after, which Raise the fee plans again from (clearFrom refuses the rest).
+ */
+export const toKeep = () => allSent().length > 0 && !p.after?.result?.ok;
 
-/** What tells a kept migration apart from another state of it: written again only when this changes. */
-const keptKey = () => JSON.stringify([p.network, p.report?.value?.digest ?? null, p.plan?.value?.digest ?? null, p.earlier.map((e) => e.value.digest), allSent().map((s) => s.txid), p.minConf, Boolean(p.facts)]);
+/** Why the window reads no other wallet, and clears no chain data, while it keeps a migration. */
+export const KEPT_REFUSAL = 'A transaction of this migration was sent: until its check after says complete, the window keeps it, its plan, the transactions sent and the chain data read before. Check its arrival on step 7, or Forget it to start another migration.';
+
+/** What tells a kept migration apart from another state of it: written again only when this changes (the server last read and the gap limit included). */
+const keptKey = () => JSON.stringify([p.network, p.report?.value?.digest ?? null, p.plan?.value?.digest ?? null, p.earlier.map((e) => e.value.digest), allSent().map((s) => s.txid), p.minConf, Boolean(p.facts), p.source?.address ?? null, p.gapLimit]);
 let kept = null;
 
 /** The kept migration's text: with the chain data read before, or without it when the storage is full. */
@@ -312,6 +319,8 @@ export const STEP_FILES = [['wallet', ['p-labels']], ['chain', ['p-facts', 'p-pr
 export function clearFrom(step, keep = null) {
   const order = PERSONAL_STEPS.map(([id]) => id);
   const at = order.indexOf(step);
+  // A migration that sent a transaction is erased only by its check after saying complete, or by Forget it.
+  if (at <= order.indexOf('chain') && toKeep()) throw new Error(KEPT_REFUSAL);
   if (at <= order.indexOf('chain')) { p.facts = null; p.summary = null; p.report = null; p.source = null; p.fees = null; p.earlier = []; p.raising = null; }
   if (at <= order.indexOf('migrate-plan')) { p.plan = null; }
   if (at <= order.indexOf('migrate-sign')) { p.psbts = null; p.answers = {}; p.pasted = {}; }
@@ -328,6 +337,7 @@ export function clearFrom(step, keep = null) {
 // ---- 1. Wallet ----------------------------------------------------------------------------------
 
 async function readWallet() {
+  if (toKeep()) throw new Error(KEPT_REFUSAL);
   clearFrom('wallet');
   p.wallet = null;
   const files = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file')).map(([, f]) => ({ name: f.name, text: f.text }));
@@ -361,8 +371,11 @@ function whereToFind() {
 
 function walletPage() {
   const body = [head('key-round', 'Wallet', 'The public side of your wallet: what lets the kit see its coins, never what spends them.'), errorBanner()];
-  const pick = (id) => { p.network = id; p.server = 0; p.wallet = null; clearFrom('wallet'); state.error = null; render(); };
-  const netButton = ([id, name]) => h('button', { class: p.network === id ? 'on' : '', 'data-network': id, onclick: () => pick(id) }, name);
+  // While a migration is kept, no other network or wallet: nothing changes before the check.
+  const kept = toKeep();
+  const pick = (id) => { if (toKeep()) return; p.network = id; p.server = 0; p.wallet = null; clearFrom('wallet'); state.error = null; render(); };
+  const netButton = ([id, name]) => h('button', { class: p.network === id ? 'on' : '', 'data-network': id, disabled: kept, onclick: () => pick(id) }, name);
+  if (kept) body.push(resumeBanner(() => render()), h('p', { class: 'dim small m-0 mt-8', 'data-kept-note': 'wallet' }, 'Until its check after says complete, the window reads no other wallet nor another network: its plan, the transactions sent and the chain data read before stay as they are.'));
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Network'),
     h('div', { class: 'signers' }, netButton(NETWORKS[0]), h('span', { class: 'group-label dim small' }, 'Test networks:'), NETWORKS.slice(1).map(netButton)),
@@ -381,7 +394,7 @@ function walletPage() {
       opened.length ? h('button', { class: 'btn', 'data-action': 'clear-wallet-files', onclick: () => { for (const [k] of opened) delete state.files[k]; render(); } }, icon('x', 16), 'Remove') : null,
       h('button', { class: 'btn', 'data-open': 'wallet-file', onclick: () => openFile(`wallet-file-${opened.length}`, '.json,.txt,.csv') }, icon('folder', 16), 'Open'))));
   body.push(h('div', { class: 'actions' }, h('button', {
-    class: 'btn primary', 'data-action': 'read-wallet', onclick: () => run(readWallet),
+    class: 'btn primary', 'data-action': 'read-wallet', disabled: kept, onclick: () => run(readWallet),
   }, icon('key-round', 16), 'Read the wallet')));
   if (!p.wallet) return body;
   const list = singles();
@@ -453,6 +466,22 @@ export function proposedRate(speed = 'normal') {
 }
 
 async function readFacts(source) {
+  const asked = { kind: source.kind, address: source.address };
+  if (toKeep()) {
+    // A migration that sent a transaction is not read anew: the chain read now is its check after, which
+    // Raise the fee plans again from; its plan, the transactions sent and the chain data read before stay.
+    // The server read becomes the one the window sends through, as the window's own command holds it.
+    const r = await native('facts', { network: p.network, descriptors: singles().map((d) => d.descriptor), source: asked, allow_remote: Boolean(source.agreed), gap_limit: gapLimit() });
+    p.source = { ...source, remote: Boolean(r.remote) };
+    try {
+      p.fees = await native('fees', {});
+    } catch {
+      // The estimates read before stay.
+    }
+    await checkAfter(r.facts);
+    p.step = 'migrate-after';
+    return;
+  }
   clearFrom('chain');
   const r = await native('facts', {
     network: p.network,
@@ -490,6 +519,8 @@ function otherServer() {
 function chainPage() {
   const body = [head('link', 'Chain data', 'What the chain says about these addresses: their coins, and whether their keys are visible.'), errorBanner(otherServer)];
   if (!p.wallet) return [...body, needs('Read the wallet first', 'wallet')];
+  // After a sending, a reading here is the check after: nothing of the migration is read anew.
+  if (toKeep()) body.push(h('div', { 'data-banner': 'chain-after-sending' }, banner('info', 'A reading here is the check after', 'A transaction of this migration was sent: the chain read now checks its arrival (step 7), and Raise the fee plans again from it. The plan, the transactions sent and the chain data the plan was made from stay as they are, until the check says complete or you forget the migration.', 'history')));
   body.push(h('div', { class: 'tabs', role: 'tablist' },
     [['public', 'Public server'], ['own', 'My own server'], ['file', 'A facts file']].map(([id, label]) => h('button', { class: p.sourceTab === id ? 'on' : '', 'data-source-tab': id, onclick: () => { p.sourceTab = id; state.error = null; render(); } }, label))));
   if (p.sourceTab === 'public') {
@@ -522,6 +553,12 @@ function chainPage() {
           }
         }) }, icon('refresh-cw', 16), 'Read from my server'),
         p.remoteRefused ? h('button', { class: 'btn', 'data-action': 'read-own-remote', onclick: () => run(() => readFacts({ kind: o.kind, address: o.address.trim(), label: o.address.trim(), agreed: true })) }, icon('eye', 16), 'It is on another machine: agree that it sees the addresses') : null)));
+  } else if (toKeep()) {
+    // After a sending, a facts file is the chain read after: step 7's own card, read for the check after.
+    body.push(fileCard('p-facts-after', 'Facts after', 'Read again once the transaction confirmed: the migration is checked against them', '.json', () => run(async () => {
+      await checkAfter(state.files['p-facts-after'].text);
+      p.step = 'migrate-after';
+    })));
   } else {
     body.push(fileCard('p-facts', 'Facts file', 'chain-facts/1, written by bmk-facts (full mode, a node\'s wallet, a server)', '.json', () => run(async () => {
       // The file just opened stays: it is what is read.
@@ -533,7 +570,7 @@ function chainPage() {
   }
   body.push(h('div', { class: 'card mt-12', 'data-card': 'gap-limit' }, h('div', { class: 'row' },
     h('label', { class: 'field w-220' }, h('span', {}, 'Gap limit'),
-      h('input', { type: 'number', min: '1', max: '1000', value: p.gapLimit, 'data-input': 'gap-limit', oninput: (e) => { p.gapLimit = e.target.value; }, onchange: () => { if (p.facts) { clearFrom('chain'); render(); } } })),
+      h('input', { type: 'number', min: '1', max: '1000', value: p.gapLimit, 'data-input': 'gap-limit', oninput: (e) => { p.gapLimit = e.target.value; }, onchange: () => { if (p.facts && !toKeep()) { clearFrom('chain'); render(); } } })),
     h('p', { class: 'dim small m-0 grow' }, 'Unused addresses read past the last used one, on each chain: 20, as most wallets count. If your wallet left more addresses unused in a row, raise it to what your wallet uses (Sparrow and Electrum call it the gap limit). The addresses a plan may take are read too, one for each address that holds coins.'))));
   const busy = busyBanner(p.sourceTab === 'file' ? 'Reading the facts' : 'Reading the chain');
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
@@ -1144,14 +1181,19 @@ export function holdVersions(versions, results, outputs) {
   };
 }
 
-/** Reads the chain again and checks the migration, as the After step's button does. */
-export async function checkAfter() {
+/**
+ * Reads the chain again and checks the migration, as the After step's button does; `given`: the chain
+ * data already read, after a sending, on step 2 (readFacts, the chain data's card).
+ */
+export async function checkAfter(given = null) {
   const versions = [p.plan && { ...p.plan, sent: p.sent, report: p.report }, ...p.earlier].filter(Boolean);
   if (!versions.length) throw new Error('Make the plan first, on step 4.');
   const min = Number(p.minConf);
   if (!Number.isInteger(min) || min < 1) throw new Error('Give the confirmations needed as a whole number, at least 1.');
   let facts;
-  if (p.source?.kind === 'file') {
+  if (given != null) {
+    facts = given;
+  } else if (p.source?.kind === 'file') {
     if (!state.files['p-facts-after']) throw new Error('Open the facts read after the migration first.');
     facts = state.files['p-facts-after'].text;
   } else {

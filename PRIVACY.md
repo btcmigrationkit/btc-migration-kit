@@ -91,7 +91,8 @@ follows Windows' own privacy settings.
   report files hold: the network, the wallet's public descriptors, the server read from and the
   person's agreement to it, the chain data and reports read, the plans and the transactions sent;
   never a key, nor any other answer of the signer. It erases it once the check after says complete,
-  when another wallet or other chain data are read, or at once with "Forget it" on its first page.
+  or at once with "Forget it" (on its first page, and on its Wallet step), and on nothing else: until
+  then it reads no other wallet, and a reading of the chain is that migration's check after.
   The system's web view keeps its own data for the app, this storage included, under
   the app's identifier `com.btcmigrationkit.kit`: in `%LOCALAPPDATA%\com.btcmigrationkit.kit` on
   Windows, in `~/.local/share/com.btcmigrationkit.kit` on Linux, and in macOS's WebKit folders
