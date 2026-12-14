@@ -31,6 +31,9 @@ pub struct Electrum {
     pub bytes_in: u64,
     /// Whether the address connected to is not a loopback address.
     pub remote: bool,
+    /// The software the server named in its answer to `server.version`, sent once, at the connection:
+    /// Fulcrum and ElectrumX refuse a second one on a connection ("server.version already sent").
+    software: String,
 }
 
 impl Electrum {
@@ -41,8 +44,10 @@ impl Electrum {
         stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
         let reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
         let remote = !sock.ip().is_loopback();
-        let mut client = Electrum { writer: stream, reader, next_id: 1, calls: 0, bytes_in: 0, remote };
-        client.call("server.version", json!(["btc-migration-kit", "1.4"]))?;
+        let mut client =
+            Electrum { writer: stream, reader, next_id: 1, calls: 0, bytes_in: 0, remote, software: String::new() };
+        let version = client.call("server.version", json!(["btc-migration-kit", "1.4"]))?;
+        client.software = version.get(0).and_then(Value::as_str).unwrap_or("unknown").to_string();
         Ok(client)
     }
 
@@ -132,10 +137,9 @@ impl Electrum {
         bitcoin::consensus::deserialize(&bytes).map_err(|_| "block.header: not a block header".to_string())
     }
 
-    /// The software the server names in `server.version`.
-    pub fn software(&mut self) -> Result<String, String> {
-        let v = self.call("server.version", json!(["btc-migration-kit", "1.4"]))?;
-        Ok(v.get(0).and_then(Value::as_str).unwrap_or("unknown").to_string())
+    /// The software the server named in `server.version`, at the connection (never asked twice).
+    pub fn software(&self) -> &str {
+        &self.software
     }
 }
 

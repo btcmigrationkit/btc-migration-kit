@@ -100,15 +100,39 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   blocks. The utxo-set mode asks the node about every wallet script (`scantxoutset`).
 * **Integrity.** A light-mode server could invent or hide history. Every transaction it lists is
   checked against the header of its block by a Merkle proof, a 64-byte transaction (which a proof
-  cannot tell from an inner node) is refused, and the server's genesis block must be the network's.
-  The Esplora source does the same: each transaction fetched raw and checked against its txid, then
-  against the header the server gives for its height (a header checked against its own hash), the
-  height of the history and of the proof compared, and the tip read again at the end. A history is
-  read page by page until an empty page, never cut at a page size; a page that repeats a
-  transaction fails the reading.
-  Hidden history cannot be detected by a script-indexed source: that is why its facts are partial
-  and give `UNDETERMINED`, never `EXPOSED_ON_SPEND`. Headers are not checked against proof of work;
-  a user who needs that runs the full mode against their own node.
+  cannot tell from an inner node) is refused, so is a transaction placed in a block its lock time
+  keeps it out of, and the server's genesis block must be the network's. The tip the server names
+  must be the block its chain holds at that height. The Esplora source does the same: each
+  transaction fetched raw and checked against its txid, then against the header the server gives
+  for its height (a header checked against its own hash), the height of the history and of the
+  proof compared, and the tip read again at the end: a block added on top during the reading
+  changes nothing (every entry above the first tip is left out), and if the tip moved, the block
+  at the first tip's height must be the same, or the reading fails. A history is read page by page
+  until an empty page, never cut at a page size; a page that repeats a transaction fails the
+  reading. An Electrum server is sent `server.version` once per connection, as Fulcrum and
+  ElectrumX require.
+  On the main network, every header the kit relies on must carry work: its hash must meet its own
+  target, and that target must be no easier than a floor pinned in the kit, the target of the
+  retarget period that starts at block 979,776 (December 2026), at most four times easier per
+  retarget after it (the most the network's rule allows), and never more than sixteen times. A
+  server cannot ask less work by naming a higher height. If the network's difficulty ever fell
+  below a sixteenth of the checkpoint's (its deepest fall from a peak, from May to July 2021, was
+  to about 55%), the kit would refuse every reading until a release with a newer checkpoint. The
+  tip must be at or above block 979,776, and its height is read from its first transaction (BIP
+  34), under a Merkle proof: that height, the plan's lock time, is not the server's word. A listed
+  block at or above the checkpoint counts only with the five blocks above it linked to it by their
+  headers (or every block up to the tip): up to six confirmations are counted along linked work.
+  What this does not close: a server with mining hardware can still make up blocks, each carrying
+  at least a sixteenth of the work of a block of the checkpoint's period, and six of them for six
+  confirmations; a confirmation beyond the sixth is the server's count. Going back from the
+  checkpoint the floor falls fourfold per retarget period, to the network's minimum some 23
+  periods (about eleven months) before it, as old blocks carried that little work: an old block
+  can still be made up at little cost. It can add an output that does not exist (any transaction
+  spending it is refused by every node) or show a spend, never hide an output: a server can do
+  that anyway, by leaving a transaction out. On the test networks the headers' work is not
+  checked: their coins have no value. Hidden history cannot be detected by a script-indexed
+  source: that is why its facts are partial and give `UNDETERMINED`, never `EXPOSED_ON_SPEND`. A
+  user who needs more runs the full mode against their own node.
 * **Tables of a chain-wide index.** Each table is checked against the `SHA256SUMS` of its directory
   before any lookup; a record is evidence of exposure, the absence of a record is no evidence.
 * **The node's watch-only wallet.** The wallet mode sends every wallet script to the user's own node
@@ -285,7 +309,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   addresses and can link them; or the person's own Esplora or Electrum server, on this computer
   unless the person agrees to one elsewhere. The reading is the kit's own (`bmk-sources`: the
   standard library's sockets for `http://`, the system's `curl` for `https://`, every listed
-  transaction checked against its block by a Merkle proof, the genesis block and the tip checked),
+  transaction checked against its block by a Merkle proof and, on the main network, each block
+  against the work of the kit's floor, the genesis block and the tip checked),
   and the facts record the server. A finalized transaction is sent to that same server and no
   other (`POST /tx` through the system's `curl`, run without a shell, `-q`, one protocol, no
   redirect, bounded, the resolved addresses pinned; or the Electrum server's broadcast method),
@@ -302,7 +327,10 @@ log and the exports. They are the user's files: the tool does not encrypt them a
 * **Residual risks.** A public server sees the wallet's addresses, the transaction broadcast and the
   address that asks, and can link them; a server can leave a transaction out, so a destination
   proven fresh by its index is fresh as far as it knows (see the migration above). A server that
-  claims a broadcast it did not make is caught at the check after (the chain read again). The
+  claims a broadcast it did not make is caught at the check after (the chain read again) unless it
+  makes up the blocks too: on the main network, six blocks of the work the kit's floor asks for six
+  confirmations (see the sources of facts above); reading the chain again from another server, or
+  from one's own node, closes that. The
   window's builds are not signed yet (see [docs/RELEASING.md](docs/RELEASING.md)). It relies on
   Tauri and the system's web view.
 

@@ -11,11 +11,17 @@
 //! size the server might not share. Every listed transaction is fetched raw and checked against its
 //! txid, then checked against the header of the block the server names for it by a Merkle proof
 //! (`/tx/<txid>/merkle-proof`, the header read by height and checked against its hash). The
-//! server's genesis block must be the network's, and its tip is read again at the end: a tip that
-//! moved fails the reading. For each script that holds unspent outputs, the transactions the server
-//! lists as waiting in its mempool (`/scripthash/<hash>/txs/mempool`) are fetched and checked against
-//! their txid: an unspent output one of them spends is named in the facts (`mempool_spends`), for the
-//! plan to say so, and is never counted as spent.
+//! server's genesis block must be the network's, and the tip it names must be the block its chain
+//! holds at that height ([`crate::script_scan::check_tip`]); on the main network every header relied
+//! on must carry the work the network asks, and the tip's height is read from its first transaction
+//! (`/block/<hash>/txid/0`, under a Merkle proof; BIP 34). The tip is read again at the end: a block
+//! added on top during the reading changes nothing (every entry above the first tip is left out as
+//! unconfirmed, and pages are asked by the last txid seen, not by rank); if the tip moved, the block
+//! at the first tip's height must still be the same, or the reading fails (a reorganisation). For
+//! each script that holds unspent outputs, the transactions the server lists as waiting in its
+//! mempool (`/scripthash/<hash>/txs/mempool`) are fetched and checked against their txid: an
+//! unspent output one of them spends is named in the facts (`mempool_spends`), for the plan to say
+//! so, and is never counted as spent.
 //!
 //! Transport: an `http://` address is read with the standard library's sockets, as the other
 //! sources do. The kit holds no TLS code: an `https://` address is read by the system's `curl`,
@@ -45,8 +51,8 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
-use crate::script_scan::{branch_proves, scan, History, ScriptIndex};
-use crate::{first_reached, resolve_all, Attempt, Provenance, Reach};
+use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
+use crate::{first_reached, resolve_all, work, Attempt, Provenance, Reach};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -572,13 +578,35 @@ impl ScriptIndex for Esplora {
     }
 
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
-        let v = self.get_json(&format!("/tx/{txid}/merkle-proof"))?;
-        let at = v.get("block_height").and_then(Value::as_u64).ok_or("merkle-proof: no block_height")?;
+        let (at, pos, branch) = self.merkle_proof(txid)?;
         if at != u64::from(height) {
             return Err(format!(
                 "the server puts {txid} at height {height} in the history and at {at} in its Merkle proof"
             ));
         }
+        Ok(branch_proves(txid, pos, &branch, header))
+    }
+
+    fn coinbase(&mut self, height: u32, header: &bitcoin::block::Header) -> Result<bitcoin::Transaction, String> {
+        let hash = header.block_hash();
+        let text = self.get_text(&format!("/block/{hash}/txid/0"))?;
+        let txid = Txid::from_str(&text).map_err(|_| format!("block {hash}: its first txid is not a txid"))?;
+        let raw = self.get(&format!("/tx/{txid}/raw"))?;
+        let first = work::first_transaction(&raw, &txid, height)?;
+        let (at, pos, branch) = self.merkle_proof(&txid)?;
+        if at != u64::from(height) || pos != 0 || !branch_proves(&txid, 0, &branch, header) {
+            return Err(format!("the server's Merkle proof does not put {txid} first in the block at height {height}"));
+        }
+        Ok(first)
+    }
+}
+
+impl Esplora {
+    /// The server's Merkle proof of `txid` (`/tx/<txid>/merkle-proof`): the height it gives, the
+    /// position in the block, and the branch in internal byte order.
+    fn merkle_proof(&mut self, txid: &Txid) -> Result<(u64, u64, Vec<[u8; 32]>), String> {
+        let v = self.get_json(&format!("/tx/{txid}/merkle-proof"))?;
+        let at = v.get("block_height").and_then(Value::as_u64).ok_or("merkle-proof: no block_height")?;
         let pos = v.get("pos").and_then(Value::as_u64).ok_or("merkle-proof: no pos")?;
         let branch = v
             .get("merkle")
@@ -592,7 +620,7 @@ impl ScriptIndex for Esplora {
                 Ok(b)
             })
             .collect::<Result<Vec<_>, String>>()?;
-        Ok(branch_proves(txid, pos, &branch, header))
+        Ok((at, pos, branch))
     }
 }
 
@@ -628,10 +656,16 @@ pub fn facts_from(
         ));
     }
     let tip = es.tip()?;
-    let found = scan(&mut *es, parsed, gap_limit, neighbours, tip.height)?;
-    // Pages read at several moments: a tip that moved may have shifted them.
-    if es.tip()? != tip {
-        return Err("the Esplora server's tip moved during the scan; run again".to_string());
+    check_tip(&mut *es, network, &tip)?;
+    let found = scan(&mut *es, parsed, gap_limit, neighbours, tip.height, network)?;
+    // Pages read at several moments. A block added on top shifts nothing: every entry above the
+    // first tip was left out, and pages follow the last txid seen. A chain that changed at or below
+    // the first tip (a reorganisation) may have, and fails the reading.
+    if es.tip()? != tip && es.hash_at(tip.height).ok() != Some(tip.hash) {
+        return Err(format!(
+            "the Esplora server's chain changed at or below block {} while it was read (a reorganisation); run again",
+            tip.height
+        ));
     }
     let server = es.url().to_string();
     let provenance = Provenance {

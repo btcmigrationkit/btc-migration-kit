@@ -5,7 +5,8 @@
 //! socket (the standard library's, no networking crate) or runs `curl`:
 //!
 //! * [`light`]: a local Electrum server. Indexed by script, so the history is partial; every listed
-//!   transaction is checked against its block header by a Merkle proof; the neighbour scripts (other
+//!   transaction is checked against its block header by a Merkle proof, and on the main network
+//!   each header against the work the network asks ([`work`]); the neighbour scripts (other
 //!   encodings and wrappers of the same keys and scripts) are asked too.
 //! * [`esplora`]: an Esplora server (electrs in its Esplora flavour, a mempool backend): the same
 //!   scan as [`light`] ([`script_scan`]), over HTTP; an `https://` address is read by the system's
@@ -41,6 +42,7 @@ pub mod rpc;
 pub mod script_scan;
 pub mod tables;
 pub mod utxoset;
+pub mod work;
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;

@@ -374,19 +374,9 @@ fn breaking_a_destination_off_the_receive_and_change_chains_of_its_account_is_re
     assert!(taken.is_empty(), "a path no wallet derives is taken as the destination: {taken:?}");
 }
 
-// RED: the lock time of every transaction is the tip height the facts state, taken as it is
-// (crates/bmk-ops/src/migrate.rs:416 to 419: any height below 500,000,000). Under a partial history
-// that height is a server's word. A transaction whose lock time is above the chain's tip is not
-// final: Bitcoin Core refuses it ("non-final", held by audit3_core_oracle.rs:
-// inverse_a_lock_time_one_block_above_the_tip_is_not_final_for_core) until the chain reaches that
-// height. A server that overstates the tip, by a lie or a fault, gets a signed transaction no node
-// takes for as long as it chose; the plan says nothing, and the fee bump (same chain data) keeps the
-// same lock time.
-// Severity: LOW (no coin moves; the migration does not happen and nothing says why).
-// Fix proposed: on bitcoin, testnet4 and signet, refuse a tip no chain of that network can have
-// reached (above twice the height its age gives at ten minutes a block), which stops an absurd
-// height; for a lie of a few blocks, the step that sends reads the tip again and names a lock time
-// above it. Published vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: on the main network the plan refuses a tip beyond twice the blocks of ten minutes since the
+// genesis block by this computer's clock (crates/bmk-ops/src/migrate.rs, beside the lock time); read through the
+// kit's sources, the tip's height is also read from its first transaction (bmk-sources, script_scan.rs check_tip).
 #[test]
 fn breaking_a_tip_height_no_chain_has_reached_is_refused_or_named_before_signing() {
     let secp = Secp256k1::new();

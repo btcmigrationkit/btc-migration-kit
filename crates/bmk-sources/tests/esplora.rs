@@ -148,7 +148,9 @@ struct Faults {
     bad_merkle: bool,
     /// Height 0 is mainnet's genesis block.
     other_genesis: bool,
-    /// The tip read a second time names another block.
+    /// The tip read a second time names another block, and the chain then holds another block at the
+    /// first tip's height: a reorganisation. (A block added on top alone no longer fails a reading
+    /// since 0.1.3: audit3_serveur.rs, neutral_a_block_that_arrives_during_the_reading_...)
     tip_moves: bool,
     /// Every page after the first is the first page again.
     loop_pages: bool,
@@ -238,6 +240,9 @@ fn route(chain: &Chain, faults: &Faults, path: &str, tips: &mut u32) -> (u16, Ve
         }
         ["block-height", h] => {
             let h: usize = h.parse().unwrap_or(usize::MAX);
+            if faults.tip_moves && *tips > 1 && h == tip {
+                return text(moved.to_string());
+            }
             if h == 0 && faults.other_genesis {
                 return text(bitcoin::constants::genesis_block(Network::Bitcoin).block_hash().to_string());
             }
@@ -460,7 +465,7 @@ fn breaking_a_server_that_lies_or_moves_is_refused_and_nothing_is_concluded() {
         ("another transaction", Faults { wrong_tx: true, ..Faults::default() }, "another transaction"),
         ("a proof off the header", Faults { bad_merkle: true, ..Faults::default() }, "Merkle proof does not put"),
         ("another network", Faults { other_genesis: true, ..Faults::default() }, "chain is not regtest"),
-        ("a tip that moved", Faults { tip_moves: true, ..Faults::default() }, "tip moved"),
+        ("a tip that moved to another branch", Faults { tip_moves: true, ..Faults::default() }, "changed at or below"),
         ("a page served again", Faults { loop_pages: true, ..Faults::default() }, "twice for one script"),
         ("another block's header", Faults { other_header: true, ..Faults::default() }, "another block's"),
         ("busy for good", Faults { busy: 100, ..Faults::default() }, "HTTP 429"),
