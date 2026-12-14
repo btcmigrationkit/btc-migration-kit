@@ -119,6 +119,13 @@ pub fn first_reached<T>(
     Err(format!("connect {addr}: {}", tried.join("; ")))
 }
 
+/// `n` and what it counts, the noun agreeing with the number: "1 unspent output", "2 unspent outputs".
+/// The one-line summaries of the sources speak so; the facts' own `source` text keeps its words.
+pub fn counted(n: impl Into<u64>, one: &str, many: &str) -> String {
+    let n = n.into();
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// A connection to the first of `socks` that accepts one, each given `timeout`.
 pub fn connect_any(addr: &str, socks: &[SocketAddr], timeout: Duration) -> Result<(SocketAddr, TcpStream), String> {
     first_reached(addr, socks, |sock| {

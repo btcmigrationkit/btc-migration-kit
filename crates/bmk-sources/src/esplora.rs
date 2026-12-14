@@ -55,7 +55,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
-use crate::{first_reached, resolve_all, work, Attempt, Provenance, Reach};
+use crate::{counted, first_reached, resolve_all, work, Attempt, Provenance, Reach};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -63,6 +63,10 @@ pub const MAX_RESPONSE: u64 = 64 << 20;
 pub const MAX_HISTORY: usize = 100_000;
 /// Times a request refused for load (HTTP 429 or 503) is tried again, waiting twice as long each time.
 pub const MAX_RETRIES: u32 = 4;
+/// Answers in a row without a refusal for load after which the requests are no longer spaced: a
+/// single refusal slows the next requests, not the whole rest of a long reading. The next refusal
+/// spaces them again.
+pub const CALM_ANSWERS: u32 = 30;
 /// The longest wait a server's `Retry-After` gets, in seconds: a refusal for load that asks more ends
 /// the reading at once, and its error says how long the server asks to wait, in minutes.
 pub const MAX_RETRY_AFTER: u64 = 60;
@@ -210,9 +214,12 @@ pub struct Esplora {
     pub retries: u64,
     /// Whether any request went to an address that is not a loopback address.
     pub remote: bool,
-    /// Whether the server refused a request for load during this reading: the next requests are
-    /// then spaced by [`Esplora::retry_delay`] at least, until the reading ends.
+    /// Whether the server refused a request for load during this reading, and has not answered
+    /// [`CALM_ANSWERS`] requests in a row since without one: the next requests are then spaced by
+    /// [`Esplora::retry_delay`] at least.
     paced: bool,
+    /// Answers in a row without a refusal for load since the last one.
+    calm: u32,
     /// When the last request started.
     last_start: Option<Instant>,
     /// The wait, in seconds, a refusal for load asked for when it ended the reading (more than
@@ -240,6 +247,7 @@ impl Esplora {
             retries: 0,
             remote: false,
             paced: false,
+            calm: 0,
             last_start: None,
             asked_wait: None,
         })
@@ -248,6 +256,7 @@ impl Esplora {
     /// Starts a reading: no spacing and no asked wait carried over from an earlier one.
     fn start_reading(&mut self) {
         self.paced = false;
+        self.calm = 0;
         self.last_start = None;
         self.asked_wait = None;
     }
@@ -282,8 +291,9 @@ impl Esplora {
     /// The status and body of `GET <prefix><path>`, a body of status 200 counted in
     /// [`Esplora::bytes_in`]; a refusal for load is tried again up to [`MAX_RETRIES`] times.
     ///
-    /// After a refusal for load (429 or 503) the requests that follow, to this server and until the
-    /// reading ends, start [`Esplora::retry_delay`] apart at least (1 s by default). A refusal that
+    /// After a refusal for load (429 or 503) the requests that follow, to this server, start
+    /// [`Esplora::retry_delay`] apart at least (1 s by default), until [`CALM_ANSWERS`] answers in a
+    /// row come without such a refusal; the next refusal spaces them again. A refusal that
     /// carries `Retry-After` (seconds, or an HTTP date) is tried again after that wait instead of the
     /// doubled one when it is [`MAX_RETRY_AFTER`] seconds or less; when it is more, nothing is tried
     /// again and the error says how long the server asks to wait. Without the header, the waits
@@ -309,8 +319,15 @@ impl Esplora {
                 Transport::Curl => self.get_curl(sock, &full),
             })?;
             self.requests += 1;
+            if status != 429 && status != 503 && self.paced {
+                self.calm += 1;
+                if self.calm >= CALM_ANSWERS {
+                    self.paced = false;
+                }
+            }
             if status == 429 || status == 503 {
                 self.paced = true;
+                self.calm = 0;
                 let asked = retry_after.as_deref().and_then(retry_after_secs);
                 if let Some(secs) = asked.filter(|s| *s > MAX_RETRY_AFTER) {
                     self.asked_wait = Some(secs);
@@ -849,14 +866,14 @@ pub fn facts_from(
         if es.remote { ", and it is not on this machine: its operator can link them" } else { "" }
     );
     let summary = format!(
-        "esplora: tip {} ({}); {} wallet scripts, {} neighbour scripts, {} transactions listed and checked by Merkle proof, {} unspent outputs; {} requests",
+        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}",
         tip.height,
         tip.hash,
-        found.wallet_scripts,
-        found.neighbour_scripts,
-        found.transactions.len(),
-        found.utxos.len(),
-        es.requests
+        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
+        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
+        counted(found.transactions.len() as u64, "transaction", "transactions"),
+        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
+        counted(es.requests, "request", "requests")
     );
     let mut facts = json!({
         "format": "chain-facts/1",

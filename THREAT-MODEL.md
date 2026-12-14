@@ -164,8 +164,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   seconds, or the wait its `Retry-After` asks when that is a minute or less; then the reading fails
   and nothing is written. A `Retry-After` of more than a minute ends the reading at once, its error
   saying the wait in minutes. After such a refusal the reading spaces its next requests to that
-  server by a second at least. An Esplora server that names a tip and then does not find it (its
-  machines at different heights) is asked again the same way.
+  server by a second at least, until 30 answers in a row come without a refusal; the next refusal
+  spaces them again. An Esplora server that names a tip and then does not find it (its machines at
+  different heights) is asked again the same way.
 * **Bounds.** A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a
   script with more than 100,000 transactions in its history fails an Esplora reading (full mode
   reads it).

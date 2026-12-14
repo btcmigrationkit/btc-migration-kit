@@ -107,12 +107,18 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
          minute or less; then the reading fails and nothing is written. A `Retry-After` of more than a minute ends the \
          reading at once",
     );
+    says(
+        tm,
+        "After such a refusal the reading spaces its next requests to that server by a second at least, until 30 \
+         answers in a row come without a refusal; the next refusal spaces them again.",
+    );
     let esplora = include_str!("../../bmk-sources/src/esplora.rs");
     for line in [
         "pub const MAX_RETRIES: u32 = 4;",
         "retry_delay: Duration::from_secs(1),",
         "wait *= 2;",
         "pub const MAX_RETRY_AFTER: u64 = 60;",
+        "pub const CALM_ANSWERS: u32 = 30;",
     ] {
         assert!(esplora.contains(line), "esplora: {line}");
     }

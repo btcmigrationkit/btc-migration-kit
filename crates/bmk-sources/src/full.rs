@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 
 use crate::derive::derive_wallet;
 use crate::index::Replayed;
-use crate::Provenance;
+use crate::{counted, Provenance};
 
 pub fn facts(
     parsed: &[ParsedDescriptor],
@@ -104,14 +104,14 @@ pub fn facts(
         r.tip.height, r.transactions
     );
     let summary = format!(
-        "full: tip {} ({}); {} wallet scripts, {} with history, {} unspent outputs, {} commitment lookups, {} evidence transactions listed",
+        "full: tip {} ({}); {}, {} with history, {}, {}, {} listed",
         r.tip.height,
         r.tip.hash,
-        seen.len(),
+        counted(seen.len() as u64, "wallet script", "wallet scripts"),
         scripts.len(),
-        utxos.len(),
-        lookups,
-        transactions.len()
+        counted(utxos.len() as u64, "unspent output", "unspent outputs"),
+        counted(lookups as u64, "commitment lookup", "commitment lookups"),
+        counted(transactions.len() as u64, "evidence transaction", "evidence transactions")
     );
     let facts = json!({
         "format": "chain-facts/1",

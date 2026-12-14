@@ -39,7 +39,7 @@ use serde_json::{json, Value};
 
 use crate::electrum::{scripthash, wait_tip, Electrum};
 use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
-use crate::{work, Provenance, Reach};
+use crate::{counted, work, Provenance, Reach};
 
 pub struct LightOptions {
     pub electrum: String,
@@ -188,14 +188,14 @@ pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, St
         found.unconfirmed
     );
     let summary = format!(
-        "light: tip {} ({}); {} wallet scripts, {} neighbour scripts, {} transactions listed and checked by Merkle proof, {} unspent outputs; {} electrum calls",
+        "light: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}",
         tip.height,
         tip.hash,
-        found.wallet_scripts,
-        found.neighbour_scripts,
-        found.transactions.len(),
-        found.utxos.len(),
-        el.calls
+        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
+        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
+        counted(found.transactions.len() as u64, "transaction", "transactions"),
+        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
+        counted(el.calls, "electrum call", "electrum calls")
     );
     let mut facts = json!({
         "format": "chain-facts/1",
