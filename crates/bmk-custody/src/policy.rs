@@ -216,52 +216,12 @@ pub fn normalize_descriptor(text: &str, network: Network) -> Result<String, Stri
 /// keeps the last of the two, where a person reading the file from its top sees the first. Names are
 /// compared once their escapes are read (`"a\u0062"` is `"ab"`).
 fn members_once(text: &str) -> Result<(), String> {
-    let b = text.as_bytes();
-    // Each open object's names so far, or `None` for an array; and whether the next string is a name.
-    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
-    let mut name_next = false;
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'{' => {
-                open.push(Some(BTreeSet::new()));
-                name_next = true;
-            }
-            b'[' => {
-                open.push(None);
-                name_next = false;
-            }
-            b'}' | b']' => {
-                open.pop();
-                name_next = false;
-            }
-            b',' => name_next = matches!(open.last(), Some(Some(_))),
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                if name_next {
-                    let literal = text.get(start..=i).ok_or_else(|| err("policy", "not JSON"))?;
-                    let name: String = serde_json::from_str(literal).map_err(|_| err("policy", "not JSON"))?;
-                    if let Some(Some(names)) = open.last_mut() {
-                        if !names.insert(name.clone()) {
-                            let line = text[..start].matches('\n').count() + 1;
-                            return Err(err(
-                                "policy",
-                                format!("the member {name:?} is written twice in one object (line {line})"),
-                            ));
-                        }
-                    }
-                    name_next = false;
-                }
-            }
-            _ => {}
+    match crate::member_written_twice(text) {
+        Some((name, line)) => {
+            Err(err("policy", format!("the member {name:?} is written twice in one object (line {line})")))
         }
-        i += 1;
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Parses a policy file; its digest is the SHA-256 of `bytes`.
