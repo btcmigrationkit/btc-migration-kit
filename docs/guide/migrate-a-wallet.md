@@ -6,14 +6,15 @@ report, the plan, the signature, the finalization and the sending, then the chec
 transaction is confirmed. Nothing to install but the app: it reads the chain through a public
 server, and that server sees your wallet's addresses.
 
-The pictures below are a real migration of real bitcoin, made with version 0.1.2 of the app on
-Bitcoin's main network on 2026-12-13: one output of 32,445 sats on a Taproot address, whose key the
-chain shows, moved to a fresh SegWit address of the same wallet, the fee raised once, for 110 sats
-in all. The chain was read through mempool.space; the signer was an offline Bitcoin Core wallet,
-which connects to nothing. [The proof on the main network](mainnet-proof.md) shows every screen of
-it, its transactions and its files. Where a picture shows a refusal, it comes from the app's own test
-walk, on test data; so do the pictures of the report and of the check after, which show a wallet of
-the kit's test vectors with more outputs and levels than the proof's.
+The pictures below are a real migration of real bitcoin, made with version 0.1.3 of the app, before
+its release, on Bitcoin's main network on 2026-12-14: one output of 17,328 sats on a Taproot address,
+whose key the chain shows, moved to a fresh SegWit address given to the app with it, index 3 of the
+receive chain of the proof's wallet, the fee raised once, from 0.1 to 1.1 sat/vB, for 110 sats in
+all. The chain was read through mempool.space; the signer was a Bitcoin Core wallet in a container
+with no network at all. [The proof on the main network](mainnet-proof.md) shows every screen of an
+earlier one, made with version 0.1.2, its transactions and its files. Where a picture shows a
+refusal, it comes from the app's own test walk, on test data; so do the pictures of the report and of
+the check after, which show a wallet of the kit's test vectors with more outputs and levels.
 
 ## Before you start
 
@@ -35,7 +36,7 @@ Never type a recovery phrase or a private key into the app: it refuses them, and
 When the app opens, choose **Migrate a wallet**. **Custodian mode** is the path of a custodian: see
 [Custodian mode](custodian-mode.md).
 
-![The app's first screen: Migrate a wallet, or Custodian mode](images/mainnet-proof/mainnet-00-start.png)
+![The app's first screen: Migrate a wallet, or Custodian mode](images/mainnet/mainnet-00-start.png)
 
 *The first screen: two ways through the app. The app holds no key: your signer signs, and the app
 checks what it signed against the plan.*
@@ -49,10 +50,10 @@ computer: nothing is sent anywhere. The app lists each descriptor it read,
 and which of them can receive the migrated coins: an address that commits to its key by a hash
 (`wpkh`, `sh(wpkh)`, `wsh`, `pkh`), never a Taproot one, which shows its key as soon as it is paid.
 
-![The Wallet step: four descriptors read, two of them can receive the coins](images/mainnet-proof/mainnet-02-wallet-read.png)
+![The Wallet step: four descriptors read, two of them can receive the coins](images/mainnet/mainnet-02-wallet-read.png)
 
-*The wallet of the proof: its Taproot descriptors, which held the coins, and its SegWit (`wpkh`)
-ones, receive and change, which can receive them.*
+*The wallet given to the app: two Taproot descriptors, receive and change, which held the coins, and
+two SegWit (`wpkh`) ones, those of the proof's wallet, which can receive them.*
 
 A list of addresses, or a wallet whose descriptors cannot receive (Taproot only), is read and can be
 checked, but the app says at once that it cannot be migrated, and what to add: your `xpub` or `zpub`
@@ -86,14 +87,14 @@ it asks anything, the app says that this server will see the addresses of your w
 them together; it sees no key and cannot move your coins. **Agree and read** reads the coins of each
 address and the transactions that show their keys, each one checked against its block.
 
-![The Chain data step: mempool.space will see the addresses of this wallet](images/mainnet-proof/mainnet-03-chain-consent.png)
+![The Chain data step: mempool.space will see the addresses of this wallet](images/mainnet/mainnet-03-chain-consent.png)
 
 *The public server, and what it will see, said before anything is asked.*
 
-![The chain read at block 980,035: one unspent output of 32,445 sats](images/mainnet-proof/mainnet-05-chain-read.png)
+![The chain read at block 980,109: one unspent output of 17,328 sats](images/mainnet/mainnet-05-chain-read.png)
 
-*Read in about a minute: 81 scripts of the wallet and 17 neighbour scripts asked, one transaction
-listed and checked by its Merkle proof, one unspent output.*
+*Read in about eleven minutes, 239 requests: 111 scripts of the wallet and 17 neighbour scripts
+asked, six transactions listed and checked by their Merkle proofs, one unspent output.*
 
 For more privacy, **My own server**: an Esplora or Electrum server you run, on this computer by
 default. A server on another machine is asked only once you agree that it will see the addresses.
@@ -144,9 +145,9 @@ the Not known outputs**, on this step or the next. Each move costs a fee, and a 
 
 *The test walk's wallet, read from a complete history: three outputs whose key the chain shows are
 Key already visible (`EXPOSED_AT_REST`), to move, the one of 800 sats kept for its size; one output
-is Visible when spent (`EXPOSED_ON_SPEND`), nothing to do now. In the proof on the main network,
-the output held on a Taproot address was Key already visible, to migrate, for the same reason: its
-key is on the chain.*
+is Visible when spent (`EXPOSED_ON_SPEND`), nothing to do now. In the migration on the main network
+above, the output held on a Taproot address was Key already visible, to migrate, for the same reason:
+its key is on the chain.*
 
 ## 4. Plan
 
@@ -184,12 +185,11 @@ the one made until you make it again. Once a transaction of the plan is sent, it
 changes, since a plan made again from it would forget what was sent: to pay more, use **Raise the
 fee**.
 
-![The Plan step: 32,445 sats to a new address, 10 sats of fee](images/mainnet-proof/mainnet-08-plan.png)
+![The Plan step: 17,328 sats to a new address, 10 sats of fee](images/mainnet/mainnet-08-plan.png)
 
-*The plan of the proof: one transaction, 32,435 sats to index 1 of the SegWit receive path, 10 sats
-of fee at 0.1 sat/vB, a rate chosen to wait so that the fee could be raised. Version 0.1.2 read no
-estimate from mempool.space (it answers them with the status 203, refused then, fixed since), so the
-rate was typed.*
+*The plan of this migration: one transaction, 17,318 sats to index 3 of the SegWit receive chain, 10
+sats of fee at 0.1 sat/vB, a rate typed below mempool.space's slow estimate (0.2 sat/vB), which the
+app says, so that the fee could be raised. It can be mined from block 980,110 on.*
 
 ## 5. Sign
 
@@ -203,12 +203,12 @@ signed transaction rather than a PSBT: open its `-final.txn`, or paste the hex o
 Locker Vault reads the code with its camera (**Sign**, then **Start QR Scanner**), never a file, and
 answers with an animated code of the signed PSBT: paste its parts, one per line.
 
-![The Sign step: the PSBT for Bitcoin Core, saved as a file](images/mainnet-proof/mainnet-10-sign-psbt.png)
+![The Sign step: the PSBT for Bitcoin Core, saved as a file](images/mainnet/mainnet-10-sign-psbt.png)
 
 *The signers by name. Bitcoin Core reads a file; a Coldcard Q or a Keystone reads an animated QR
 code. Beside it, what the signer must show: the amount, the new address in full, the fee.*
 
-![The signer's answer added](images/mainnet-proof/mainnet-12-sign-answer-added.png)
+![The signer's answer added](images/mainnet/mainnet-12-sign-answer-added.png)
 
 *The answer of the offline Bitcoin Core wallet, pasted back.*
 
@@ -228,11 +228,11 @@ called back. You can also save it, and send it some other way. Just before sendi
 server's tip again: if its chain is behind the transaction's lock time (the server lags, or a block was
 undone), nothing is sent, and the app says which blocks; wait a few minutes, then send it again.
 
-![Finalized and held to the plan, and the question before sending](images/mainnet-proof/mainnet-15-send-confirm.png)
+![Finalized and held to the plan, and the question before sending](images/mainnet/mainnet-15-send-confirm.png)
 
 *Ten checks held, one signature kept; then the question: send it through mempool.space now?*
 
-![Sent through mempool.space](images/mainnet-proof/mainnet-16-sent.png)
+![Sent through mempool.space](images/mainnet/mainnet-16-sent.png)
 
 *Sent: the transaction id, Raise the fee, and the next step.*
 
@@ -252,11 +252,11 @@ transactions sent and the chain data read before as they are. It keeps public da
 the reports, the transactions sent), never a key
 ([privacy policy](https://github.com/btcmigrationkit/btc-migration-kit/blob/main/PRIVACY.md)).
 
-![Raise the fee: the plan made again at 1.1 sat/vB, to the same address](images/mainnet-proof/mainnet-20-raise-plan.png)
+![Raise the fee: the plan made again at 1.1 sat/vB, to the same address](images/mainnet/mainnet-20-raise-plan.png)
 
-*The proof's first transaction, at 0.1 sat/vB, waited two blocks: Raise the fee made the plan again
-at 1.1 sat/vB, the same coin to the same address for 110 sats of fee, and the replacement confirmed
-in the next block.*
+*This migration's first transaction, at 0.1 sat/vB, still waited at block 980,113: Raise the fee made
+the plan again at 1.1 sat/vB, the same coin to the same address for 110 sats of fee, 17,218 sats to
+arrive, and the replacement confirmed in block 980,116.*
 
 ## 7. After
 
@@ -272,9 +272,9 @@ has, such as 2 of 6. You can ask for fewer: faster, not as sure.
 
 *The test walk's check after: 49,645 sats arrived with 6 confirmations, the old outputs are spent,
 the kept ones did not move. Read from a complete history, the new output is Visible when spent
-(`EXPOSED_ON_SPEND`). The proof on the main network was read through mempool.space: there its new output
-read Not known (`UNDETERMINED`), as every output does from a server's partial history, and the
-app says why; its key is not on the chain.*
+(`EXPOSED_ON_SPEND`). The migration on the main network above was read through mempool.space: there
+its new output read Not known (`UNDETERMINED`), as every output does from a server's partial history,
+and the app says why; its key is not on the chain.*
 
 The output that showed its key is gone; its coins wait at a fresh address, behind a key the chain has
 never shown. The old key stays shown, and the new one will show the day that output is spent.
