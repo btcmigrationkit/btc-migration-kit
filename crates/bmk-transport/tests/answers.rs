@@ -267,7 +267,7 @@ fn derived_every_form_gives_the_transaction_s_bytes_its_txid_the_vectors_and_err
         ),
         (
             TransportError::UrAnswerType("x".to_string()),
-            "UR type \"x\" is neither a PSBT nor a transaction (psbt, crypto-psbt or bytes expected)",
+            "UR type \"x\" is neither a PSBT nor a transaction (psbt, crypto-psbt, bytes or sign-response expected)",
         ),
         (
             TransportError::BbqrAnswerFileType('J'),

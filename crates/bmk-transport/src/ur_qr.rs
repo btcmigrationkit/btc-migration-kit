@@ -7,6 +7,10 @@
 //! A signer's answer may also come as `ur:bytes` (BCR-2020-006, one CBOR byte string): Sparrow
 //! shows a finalized transaction that way by default. [`UrDecoder::for_answers`] reads it, a PSBT
 //! by its magic, else a transaction.
+//!
+//! An NGRAVE ZERO signs by NGRAVE's signing protocol (NBCR-2023-003): the PSBT travels in a
+//! `sign-request` ([`sign_request_encode`]) and comes back in a `sign-response`, whose signature,
+//! a PSBT or the transaction finalized, [`UrDecoder::for_answers`] reads too.
 
 use std::collections::BTreeMap;
 
@@ -120,11 +124,164 @@ pub fn ur_encode(
         .collect()
 }
 
-/// The type of a frame: a PSBT's, or `bytes` for a signer's answer.
+// ---- NGRAVE's signing protocol (NBCR-2023-003) --------------------------------------------------------
+
+/// The origin a `sign-request` names the kit by.
+pub const SIGN_REQUEST_ORIGIN: &str = "BTC Migration Kit";
+
+/// A CBOR head of `major` type with argument `n`, in its shortest form.
+fn cbor_head(major: u8, n: u64) -> Vec<u8> {
+    let m = major << 5;
+    match n {
+        0..=23 => vec![m | n as u8],
+        24..=0xff => vec![m | 24, n as u8],
+        0x100..=0xffff => [vec![m | 25], (n as u16).to_be_bytes().to_vec()].concat(),
+        0x1_0000..=0xffff_ffff => [vec![m | 26], (n as u32).to_be_bytes().to_vec()].concat(),
+        _ => [vec![m | 27], n.to_be_bytes().to_vec()].concat(),
+    }
+}
+
+/// The request-id of the `sign-request` of `psbt`: a UUID of version 8 (RFC 9562, made by its
+/// writer's own rule) of the first 16 bytes of the PSBT's SHA-256, so that the same PSBT is always
+/// the same request.
+pub fn sign_request_id(psbt: &[u8]) -> [u8; 16] {
+    use bitcoin::hashes::{sha256, Hash};
+    let digest = sha256::Hash::hash(psbt).to_byte_array();
+    let mut id = [0u8; 16];
+    id.copy_from_slice(&digest[..16]);
+    id[6] = (id[6] & 0x0f) | 0x80;
+    id[8] = (id[8] & 0x3f) | 0x80;
+    id
+}
+
+/// The CBOR of NGRAVE's `sign-request` for a Bitcoin PSBT (NBCR-2023-003, section III-1; tag 41411,
+/// untagged in its UR): `{1: 37(request-id), 2: 41401({1: 8, 2: coin type}), 4: PSBT, 5: origin}`.
+/// The coin identity is the curve secp256k1 and the SLIP-44 coin type, 0 on Bitcoin's main network
+/// and 1 on the test networks. No derivation path: the PSBT carries each input's, which a request of
+/// one path could not. The transaction type is left to its default, 1, a PSBT.
+pub fn sign_request_cbor(psbt: &[u8], coin_type: u32) -> Vec<u8> {
+    let mut out = vec![0xa4];
+    out.extend([0x01, 0xd8, 0x25, 0x50]);
+    out.extend(sign_request_id(psbt));
+    out.extend([0x02, 0xd9, 0xa1, 0xb9, 0xa2, 0x01, 0x08, 0x02]);
+    out.extend(cbor_head(0, u64::from(coin_type)));
+    out.push(0x04);
+    out.extend(cbor_bytes(psbt));
+    out.push(0x05);
+    out.extend(cbor_head(3, SIGN_REQUEST_ORIGIN.len() as u64));
+    out.extend(SIGN_REQUEST_ORIGIN.as_bytes());
+    out
+}
+
+/// The frames of an animated UR QR code of type `sign-request` carrying `psbt`, for a signer that
+/// reads NGRAVE's signing protocol: as [`ur_encode`] writes them, the pure fragments of at most
+/// `max_fragment_len` bytes then `extra` mixed frames, in upper case.
+pub fn sign_request_encode(
+    psbt: &[u8],
+    coin_type: u32,
+    max_fragment_len: usize,
+    extra: usize,
+) -> Result<Vec<String>, TransportError> {
+    if !(10..=2000).contains(&max_fragment_len) {
+        return Err(TransportError::Parameter("UR fragments of 10 to 2,000 bytes"));
+    }
+    let psbt = checked(psbt.to_vec())?;
+    let payload = sign_request_cbor(&psbt, coin_type);
+    let mut encoder =
+        ur::Encoder::new(&payload, max_fragment_len, "sign-request").map_err(|e| TransportError::Ur(e.to_string()))?;
+    let count = encoder.fragment_count();
+    if count > UR_MAX_PARTS {
+        return Err(TransportError::UrTooManyParts { announced: count, limit: UR_MAX_PARTS });
+    }
+    (0..count + extra)
+        .map(|_| encoder.next_part().map(|p| p.to_ascii_uppercase()).map_err(|e| TransportError::Ur(e.to_string())))
+        .collect()
+}
+
+/// One CBOR head of definite length: its major type and argument, moved past.
+fn read_head(b: &mut &[u8]) -> Option<(u8, u64)> {
+    let (&first, rest) = b.split_first()?;
+    let (major, info) = (first >> 5, first & 0x1f);
+    let (n, used) = match info {
+        0..=23 => (u64::from(info), 0),
+        24 => (u64::from(*rest.first()?), 1),
+        25 => (u64::from(u16::from_be_bytes(rest.get(..2)?.try_into().ok()?)), 2),
+        26 => (u64::from(u32::from_be_bytes(rest.get(..4)?.try_into().ok()?)), 4),
+        27 => (u64::from_be_bytes(rest.get(..8)?.try_into().ok()?), 8),
+        _ => return None,
+    };
+    *b = &rest[used..];
+    Some((major, n))
+}
+
+/// `n` bytes, moved past, never more than are left.
+fn read_bytes<'a>(b: &mut &'a [u8], n: u64) -> Option<&'a [u8]> {
+    let n = usize::try_from(n).ok().filter(|n| *n <= b.len())?;
+    let (head, rest) = b.split_at(n);
+    *b = rest;
+    Some(head)
+}
+
+/// The signature of an NGRAVE `sign-response` (NBCR-2023-003; tag 41412, untagged in its UR, or
+/// behind it): `{? 1: 37(request-id), 2: signature, ? 3: origin}`, each field once, nothing else, the
+/// request-id 16 bytes, the origin a text of at most [`SIGN_ORIGIN_MAX`] bytes. The signature is the
+/// signed PSBT or the transaction finalized, which the caller reads as an answer.
+fn sign_response_signature(cbor: &[u8]) -> Result<Vec<u8>, TransportError> {
+    let bad = |m: &str| TransportError::Cbor(format!("sign-response: {m}"));
+    let mut b = cbor;
+    if b.starts_with(&[0xd9, 0xa1, 0xc4]) {
+        b = &b[3..];
+    }
+    let fields = match read_head(&mut b) {
+        Some((5, n)) if (1..=3).contains(&n) => n,
+        _ => return Err(bad("not the map of a response")),
+    };
+    let (mut seen, mut signature) = ([false; 4], None);
+    for _ in 0..fields {
+        let key = match read_head(&mut b) {
+            Some((0, key @ 1..=3)) => key as usize,
+            _ => return Err(bad("a field a sign-response does not have")),
+        };
+        if std::mem::replace(&mut seen[key], true) {
+            return Err(bad("a field given twice"));
+        }
+        match key {
+            1 => {
+                let id = match (read_head(&mut b), read_head(&mut b)) {
+                    (Some((6, 37)), Some((2, 16))) => read_bytes(&mut b, 16),
+                    _ => None,
+                };
+                id.ok_or_else(|| bad("its request-id is not a UUID"))?;
+            }
+            2 => {
+                let bytes = match read_head(&mut b) {
+                    Some((2, n)) => read_bytes(&mut b, n),
+                    _ => None,
+                };
+                signature = Some(bytes.ok_or_else(|| bad("its signature is not a byte string"))?.to_vec());
+            }
+            _ => {
+                let text = match read_head(&mut b) {
+                    Some((3, n)) if n as usize <= SIGN_ORIGIN_MAX => read_bytes(&mut b, n),
+                    _ => None,
+                };
+                text.filter(|t| core::str::from_utf8(t).is_ok())
+                    .ok_or_else(|| bad("its origin is not a text of at most 256 bytes"))?;
+            }
+        }
+    }
+    if !b.is_empty() {
+        return Err(bad("bytes after the response"));
+    }
+    signature.ok_or_else(|| bad("no signature"))
+}
+
+/// The type of a frame: a PSBT's, or `bytes` or `sign-response` for a signer's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Psbt(UrType),
     Bytes,
+    SignResponse,
 }
 
 /// The header of a frame: its type, and for a part of an animated code its sequence number and the
@@ -141,6 +298,7 @@ fn frame_header(frame: &str, answers: bool) -> Result<FrameHeader, TransportErro
     let mut fields = rest.splitn(3, '/');
     let ur_type = match (fields.next().unwrap_or_default(), answers) {
         ("bytes", true) => Kind::Bytes,
+        ("sign-response", true) => Kind::SignResponse,
         (name, true) => Kind::Psbt(UrType::parse(name).map_err(|_| TransportError::UrAnswerType(name.to_string()))?),
         (name, false) => Kind::Psbt(UrType::parse(name)?),
     };
@@ -162,6 +320,13 @@ fn frame_header(frame: &str, answers: bool) -> Result<FrameHeader, TransportErro
 /// (five bytes of header) behind a tag (three bytes). A signer's transaction in `ur:bytes` is held
 /// to [`crate::MAX_TX_BYTES`], which is no larger.
 const UR_MAX_MESSAGE: usize = MAX_PSBT_BYTES + 8;
+
+/// What a `sign-response` may carry beside its signature: its request-id (20 bytes) and its origin
+/// (a text of at most [`SIGN_ORIGIN_MAX`] bytes), with their keys and heads.
+const SIGN_ENVELOPE: usize = 512;
+
+/// The longest origin a `sign-response` may name its signer by.
+const SIGN_ORIGIN_MAX: usize = 256;
 const _: () = assert!(crate::MAX_TX_BYTES <= MAX_PSBT_BYTES);
 
 /// One fountain part (BCR-2020-005): `[seq, seqLen, messageLen, checksum, data]` in CBOR.
@@ -197,7 +362,7 @@ fn cbor_u32(b: &mut &[u8]) -> Option<u32> {
 /// within [`UR_MAX_PARTS`], a message within the PSBT limit, and fragments that split that message
 /// as BCR-2020-005 does (`count` fragments of `ceil(length / count)` bytes, the last one padded),
 /// so that the fragments of a frame can never add up to more than the message they announce.
-fn fountain_part(cbor: &[u8]) -> Result<FountainPart, TransportError> {
+fn fountain_part(cbor: &[u8], max_message: usize) -> Result<FountainPart, TransportError> {
     let bad = |m: &str| TransportError::Ur(format!("fountain part: {m}"));
     let mut b = cbor;
     if b.first() != Some(&0x85) {
@@ -213,7 +378,7 @@ fn fountain_part(cbor: &[u8]) -> Result<FountainPart, TransportError> {
     if count > UR_MAX_PARTS {
         return Err(TransportError::UrTooManyParts { announced: count, limit: UR_MAX_PARTS });
     }
-    if message_length > UR_MAX_MESSAGE {
+    if message_length > max_message {
         return Err(TransportError::TooLarge { len: message_length, limit: MAX_PSBT_BYTES });
     }
     if data.len() != message_length.div_ceil(count) {
@@ -417,7 +582,11 @@ impl UrDecoder {
                 Ok(Progress::Complete)
             }
             Some((sequence, expected)) => {
-                let part = fountain_part(&payload)?;
+                let max_message = match header.ur_type {
+                    Kind::SignResponse => UR_MAX_MESSAGE + SIGN_ENVELOPE,
+                    _ => UR_MAX_MESSAGE,
+                };
+                let part = fountain_part(&payload, max_message)?;
                 if (part.sequence, part.count) != (sequence, expected) {
                     return Err(TransportError::Ur("a frame whose sequence is not its part's".to_string()));
                 }
@@ -439,16 +608,17 @@ impl UrDecoder {
         }
     }
 
+    /// The CBOR the frames carry, once every fragment is known; `None` before.
+    fn cbor(&self) -> Result<Option<Vec<u8>>, TransportError> {
+        Ok(match &self.single {
+            Some(payload) => Some(payload.clone()),
+            None => self.fountain.message()?,
+        })
+    }
+
     /// The bytes the frames carry, once every fragment is known; `None` before.
     fn payload(&self) -> Result<Option<Vec<u8>>, TransportError> {
-        let cbor = match &self.single {
-            Some(payload) => payload.clone(),
-            None => match self.fountain.message()? {
-                Some(payload) => payload,
-                None => return Ok(None),
-            },
-        };
-        cbor_unwrap_bytes(&cbor).map(Some)
+        self.cbor()?.map(|cbor| cbor_unwrap_bytes(&cbor)).transpose()
     }
 
     /// The PSBT, once every fragment is known; `None` before.
@@ -459,6 +629,10 @@ impl UrDecoder {
     /// The signer's answer, once every fragment is known; `None` before. The bytes of `ur:bytes`
     /// are a PSBT by its magic, else a transaction.
     pub fn answer(&self) -> Result<Option<Answer>, TransportError> {
+        if matches!(self.first, Some((Kind::SignResponse, _))) {
+            let Some(cbor) = self.cbor()? else { return Ok(None) };
+            return checked_answer(sign_response_signature(&cbor)?).map(Some);
+        }
         let Some(bytes) = self.payload()? else { return Ok(None) };
         match self.first {
             Some((Kind::Bytes, _)) => checked_answer(bytes).map(Some),

@@ -23,6 +23,9 @@ pub enum Signer {
     SeedSigner,
     /// Krux.
     Krux,
+    /// NGRAVE ZERO: a camera, no file. It signs by NGRAVE's signing protocol (NBCR-2023-003): the PSBT
+    /// in a `sign-request`, the answer in a `sign-response`. Not tried on the device.
+    NgraveZero,
     /// Sparrow Wallet (software).
     Sparrow,
     /// Bitcoin Core 32 (software).
@@ -42,6 +45,9 @@ pub enum QrPreference {
     UrCryptoPsbt,
     /// Animated BBQr.
     Bbqr,
+    /// Animated UR of type `sign-request` (NGRAVE's signing protocol, NBCR-2023-003), the PSBT as its
+    /// sign-data.
+    UrSignRequest,
     /// No camera: a file only.
     FileOnly,
 }
@@ -59,7 +65,7 @@ pub enum SignerSource {
 
 impl Signer {
     /// Every signer of the bench.
-    pub const ALL: [Signer; 10] = [
+    pub const ALL: [Signer; 11] = [
         Signer::ColdcardQ,
         Signer::ColdcardMk4,
         Signer::Keystone3Pro,
@@ -67,6 +73,7 @@ impl Signer {
         Signer::Jade,
         Signer::SeedSigner,
         Signer::Krux,
+        Signer::NgraveZero,
         Signer::Sparrow,
         Signer::BitcoinCore,
         Signer::LockerVault,
@@ -82,6 +89,7 @@ impl Signer {
             Self::Jade => "jade",
             Self::SeedSigner => "seedsigner",
             Self::Krux => "krux",
+            Self::NgraveZero => "ngrave-zero",
             Self::Sparrow => "sparrow",
             Self::BitcoinCore => "bitcoin-core",
             Self::LockerVault => "locker-vault",
@@ -105,6 +113,9 @@ impl Signer {
         match self {
             Self::ColdcardQ | Self::Krux => QrPreference::Bbqr,
             Self::ColdcardMk4 | Self::BitcoinCore => QrPreference::FileOnly,
+            // NBCR-2023-003, section III-1: a Bitcoin PSBT is signed in a `sign-request`, the coin
+            // identity secp256k1 and SLIP-44 type 0, and comes back in a `sign-response`.
+            Self::NgraveZero => QrPreference::UrSignRequest,
             // Locker Vault routes `crypto-psbt` and no other PSBT type (not `psbt`), and reads a
             // version 0 PSBT only (its parser requires the global unsigned transaction).
             Self::Keystone3Pro | Self::Passport | Self::Jade | Self::SeedSigner | Self::Sparrow | Self::LockerVault => {
@@ -121,6 +132,10 @@ impl Signer {
             // Coldcard's release notes; Bitcoin Core's PSBT RPCs.
             Self::ColdcardMk4 | Self::BitcoinCore => SignerSource::Source,
             Self::Sparrow => SignerSource::Page,
+            // NGRAVE's published specification and libraries (github.com/ngraveio/Research,
+            // nbcr-2023-003-sign.md; github.com/ngraveio/ur-registry, MIT), read on 2026-12-14; the
+            // device's firmware is not published, and no emulator of it is.
+            Self::NgraveZero => SignerSource::Page,
             // Locker Vault's own code (not published), read on 2026-12-14 by the kit's authors.
             Self::LockerVault => SignerSource::Source,
             Self::Keystone3Pro | Self::Passport | Self::Jade | Self::SeedSigner => SignerSource::Unverified,

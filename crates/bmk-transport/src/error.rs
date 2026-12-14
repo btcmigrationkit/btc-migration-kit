@@ -88,7 +88,7 @@ impl fmt::Display for TransportError {
                 write!(f, "transaction of {len} bytes refused: the limit is {limit} bytes")
             }
             Self::UrAnswerType(t) => {
-                write!(f, "UR type {t:?} is neither a PSBT nor a transaction (psbt, crypto-psbt or bytes expected)")
+                write!(f, "UR type {t:?} is neither a PSBT nor a transaction (psbt, crypto-psbt, bytes or sign-response expected)")
             }
             Self::BbqrAnswerFileType(c) => {
                 write!(f, "BBQr file type {c:?} is neither a PSBT nor a transaction (P or T expected)")
