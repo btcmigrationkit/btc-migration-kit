@@ -1,0 +1,270 @@
+{
+  "format": "exposure-report/1",
+  "tool": {
+    "name": "btc-migration-kit",
+    "version": "0.1.3"
+  },
+  "standard": {
+    "bip362": "0.8.1",
+    "bip362_text_commit": "89b9ef8ea23564372654097ddc5e0618172a7a8d",
+    "bip360": "0.13.0"
+  },
+  "notice": "Levels follow BIP 362 version 0.8.1 and describe only what the chain facts show up to the tip given in this report. EXPOSED_ON_SPEND means that no exposure was found on chain; it is not evidence that a key was never disclosed elsewhere, for example in an unconfirmed or replaced transaction, on a fork, or through an extended public key given to a third party. UNDETERMINED means that the data establish no other level. Attributes never change a level. No score is computed.",
+  "network": "bitcoin",
+  "facts": {
+    "format": "chain-facts/1",
+    "sha256": "058af87c3d25b7a7385726ef5962769a0831661a5eb773ca0d9afdb0a30eb4b0",
+    "tip": {
+      "height": 980078,
+      "hash": "00000000000000000001952f82489223ea72f9d1f42d91eba99c7580cc73b5c3"
+    },
+    "history": "partial",
+    "bip360_active": false,
+    "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 123 wallet scripts asked, and 48 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 203 requests, 46549 bytes received, 3 tried again after a refusal for load; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+    "counts": {
+      "utxos": 3,
+      "scripts": 0,
+      "published_keys": 0,
+      "ignored_published_keys": 0,
+      "revealed_scripts": 0,
+      "revealed_leaves": 0,
+      "transactions": 2,
+      "indexed_commitments": 0
+    },
+    "provenance": {
+      "mode": "light",
+      "server_kind": "esplora",
+      "server": "https://mempool.space/api",
+      "software": null,
+      "remote": true,
+      "scripts_asked": 171,
+      "neighbour_scripts_asked": 48,
+      "merkle_proofs_checked": 2,
+      "unconfirmed_ignored": 0
+    }
+  },
+  "inputs": [
+    {
+      "kind": "descriptor",
+      "label": "descriptor 1",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "wtcsgdav"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 21,
+      "scripts_with_unspent_outputs": 1
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 2",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "lla34cd5"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 20,
+      "scripts_with_unspent_outputs": 0
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 3",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "mgh5643d"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 21,
+      "scripts_with_unspent_outputs": 1
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 4",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "wfezz2yj"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 20,
+      "scripts_with_unspent_outputs": 0
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 5",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "ccd56cr3"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 21,
+      "scripts_with_unspent_outputs": 1
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 6",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "fvg48dnf"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 20,
+      "scripts_with_unspent_outputs": 0
+    }
+  ],
+  "declarations": [],
+  "summary": {
+    "by_level": {
+      "EXPOSED_AT_REST": {
+        "outputs": 3,
+        "value_sats": 8400,
+        "action": "MIGRATE"
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "SWEEP_WHEN_SPENDING"
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "NONE"
+      },
+      "UNDETERMINED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "MIGRATE"
+      }
+    },
+    "total": {
+      "outputs": 3,
+      "value_sats": 8400
+    },
+    "out_of_band_disclosure": {
+      "outputs": 0,
+      "value_sats": 0
+    },
+    "p2mr_pre_activation": {
+      "outputs": 0,
+      "value_sats": 0
+    }
+  },
+  "outputs": [
+    {
+      "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:0",
+      "height": 980078,
+      "value_sats": 2800,
+      "script_pubkey": "76a914959874c20882b1646519954e00fd8a05b993ba3f88ac",
+      "address": "1EdzKRChuesHfENaCfkMKL1ji63xvzjXi6",
+      "script_type": "p2pkh",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "own_spend_count",
+          "count": 1,
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        },
+        {
+          "rule": "derived_published_key",
+          "via": "published_key_hash",
+          "public_key_x": "82eabc1545874d1bd19e67618b1f99a9e1417fcb023f31e364d71478d397330c",
+          "encoding": "compressed_odd_y",
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 0
+      }
+    },
+    {
+      "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:1",
+      "height": 980078,
+      "value_sats": 2800,
+      "script_pubkey": "a91461d5083df27b802a7b31cf8a97c7582a6b16038887",
+      "address": "3AcJftSYo5tzJibpkf69nvqxoghoKktoWh",
+      "script_type": "p2sh",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "own_spend_count",
+          "count": 1,
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        },
+        {
+          "rule": "derived_revealed_script",
+          "via": "revealed_script_hash160",
+          "script_sha256": "747b41591da88d567e4ccf6d3c16405a5d0df3a1112c8d582ae3ca9b5d2459ce",
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        },
+        {
+          "rule": "derived_published_key",
+          "via": "p2sh_p2wpkh_wrapped_key_hash",
+          "public_key_x": "bdf763754db2305ad7db42a19046280e043d84c5b7c947bb142e523a25e9f52f",
+          "encoding": "compressed_odd_y",
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 0
+      }
+    },
+    {
+      "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:2",
+      "height": 980078,
+      "value_sats": 2800,
+      "script_pubkey": "0014c080860ccba9ecc3c62b67e60de07be3c3ca895f",
+      "address": "bc1qczqgvrxt48kv833tvlnqmcrmu0pu4z2lp4ah6q",
+      "script_type": "p2wpkh",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "own_spend_count",
+          "count": 1,
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        },
+        {
+          "rule": "derived_published_key",
+          "via": "published_key_hash",
+          "public_key_x": "0a4faf7e1767f485121a1ee9be67212a1d9ed458173f47f807e8068838dd7f54",
+          "encoding": "compressed_even_y",
+          "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 4,
+        "derivation_index": 0
+      }
+    }
+  ],
+  "warnings": [
+    "history is partial: a hash-committed output with no positive spend count and no matching published key, script or leaf is UNDETERMINED, as BIP 362 requires; only facts checked against every confirmed transaction can establish EXPOSED_ON_SPEND",
+    "the facts come from a server on another machine (esplora, https://mempool.space/api): it received 171 script(s) of this wallet and can link them"
+  ],
+  "digest": "sha256:8d5a28d9111e6393a3394321c76e6dee345a65a3d36d7f06cf5528bd88e5f6f9"
+}

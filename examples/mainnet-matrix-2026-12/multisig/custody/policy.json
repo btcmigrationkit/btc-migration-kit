@@ -1,0 +1,30 @@
+{
+  "format": "custody-policy/1",
+  "network": "bitcoin",
+  "limits": {
+    "max_sats_per_tx": 3000,
+    "max_sats_per_batch": 3000,
+    "max_feerate_sat_vb": 2,
+    "max_fee_sats_per_tx": 400,
+    "windows_utc": []
+  },
+  "destinations": {
+    "allowed_descriptors": [
+      "wsh(sortedmulti(2,[06f731d9/48h/0h/0h/2h]xpub6FN1mYjGnWaXPPAGXfpQsRHgAHixQovmvNjakyaj1F8pTzqzKNQMSaHFeSEgF2cNVY52g1Shum4RqFRn1odkirCjrKw9VKm5MbSynrBNAKf/0/*,[2fe5d203/48h/0h/0h/2h]xpub6EXtG6bLHATbncfsHgdrdke1kxYvJWHRsqsCHpEy69JpFNpA7Q6zA4zF5TGvtqdV5WdosKGzLRmr9ku5kUS9CHXMC8FTkYaxuWZ7vAjT1B7/0/*,[6d0c39ee/48h/0h/0h/2h]xpub6ES4Q8XvGrkYdSfZBSKBD8C4ojNQn2iHywxkeHfAJRn8UkRzS8MXrEdba4Zk6FCGcXHYp7EQMR181qRYKS8nesP8rXFWrrFTj2rwShhwYCw/0/*))"
+    ]
+  },
+  "approvals": {
+    "policy_quorum": 2,
+    "plan_quorum": 2,
+    "approvers": [
+      {
+        "name": "Treasury",
+        "key": "1e6c86d4d2c5fb90b34775f15897025191d12055398903f2a4318a320c1e07d2"
+      },
+      {
+        "name": "Risk",
+        "key": "1429f11bc8c4288ac1c39123f95c78f4e6e6170b3d0f3719309855ab406d8380"
+      }
+    ]
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "context": {
+    "destination": "wpkh([ab7c508a/84'/0'/0']xpub6BzvsrREz9vPhaYquSV6FdnoG1wavtAR4QbVNAuC9mtCbNpsgULsNyr5XDHUycKB48bLWw4LeASfj9uYdwwCfK2bbJduVeT6DJxEVUXSb9i/0/*)#m7t2j393",
+    "fee_rate_sat_vb": 1,
+    "first_fresh_index": 0,
+    "freshness": "server index, partial history, accepted by the user",
+    "lock_time": 980079,
+    "max_fee_sats": 200,
+    "network": "bitcoin",
+    "report_digest": "sha256:94b456d94d96c599fe1ca20d958e04677e71e0575e3b0d6a9333dda381786069"
+  },
+  "digest": "3215be964226e7a2a78bcd0b6b185ae7371c1ab760ef131165d8de7a289735e6",
+  "format": "migration-plan/1",
+  "kept": [],
+  "transactions": [
+    {
+      "clusters": [],
+      "fee_sats": 100,
+      "inputs": [
+        {
+          "cluster": null,
+          "descriptor": "tr([ab7c508a/86'/0'/0']xpub6D5AjTPu4UEiGGPsaG7NKq6hgXAXCGzPGppaXjoebiECQF4rm7Akgi4cv3cmNXCc3MG3fuXePjjjXkMt28aEVudqoc7V1uhsck53neoVdwE/0/0)#v72nndum",
+          "level": "EXPOSED_AT_REST",
+          "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:4",
+          "satisfaction_weight_max": 66,
+          "script_pubkey": "5120370c2538eabeb8c3d6800e305cdd842cc88d4c9be44c1a50624f57286ca8aac1",
+          "value_sats": 3000
+        }
+      ],
+      "outputs": [
+        {
+          "from_script": "5120370c2538eabeb8c3d6800e305cdd842cc88d4c9be44c1a50624f57286ca8aac1",
+          "index": 0,
+          "script_pubkey": "0014b5821a0f7251d7e194ed286754e8e609a6735295",
+          "value_sats": 2900
+        }
+      ],
+      "txid": "0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12",
+      "unsigned_tx": "020000000146e3f21f0a6969002380a2e1968ff02180c41013096bbd8ee3953ee7c69ca2e90400000000fdffffff01540b000000000000160014b5821a0f7251d7e194ed286754e8e609a67352956ff40e00",
+      "vsize_max": 100,
+      "weight_max": 397
+    }
+  ],
+  "warnings": []
+}

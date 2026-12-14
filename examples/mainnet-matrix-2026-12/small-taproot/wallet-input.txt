@@ -1,0 +1,4 @@
+tr([fa0f807e/86h/0h/0h]xpub6D5bgho6pVCdooMCHkfDeSB98QXYVKXZ5yjs65FryABWXFiwEhyiSPW2d47ciRTxNLUhPVbaYvCveFsbwuopfZHSAhxeX5ipomcmzWHM7Ne/0/*)
+tr([fa0f807e/86h/0h/0h]xpub6D5bgho6pVCdooMCHkfDeSB98QXYVKXZ5yjs65FryABWXFiwEhyiSPW2d47ciRTxNLUhPVbaYvCveFsbwuopfZHSAhxeX5ipomcmzWHM7Ne/1/*)
+wpkh([fa0f807e/84h/0h/1h]xpub6C8etLzTBdVXeLw7H92QCWtcv8rNqjcHrtKxiVLpD1FBVXoDdkRUotcvLDJRmDV7ukzhbBcHx5bsbfLurAmz5wMemmWDjM4CrVAeSGoz6ug/0/*)
+wpkh([fa0f807e/84h/0h/1h]xpub6C8etLzTBdVXeLw7H92QCWtcv8rNqjcHrtKxiVLpD1FBVXoDdkRUotcvLDJRmDV7ukzhbBcHx5bsbfLurAmz5wMemmWDjM4CrVAeSGoz6ug/1/*)

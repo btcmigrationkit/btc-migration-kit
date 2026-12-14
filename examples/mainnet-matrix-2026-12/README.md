@@ -1,0 +1,113 @@
+# The matrix on the main network, 2026-12-14
+
+The files of the migrations version 0.1.3 of the kit made on Bitcoin's main network before its
+release, each by a path [the proof of 0.1.2](../mainnet-proof-2026-12/README.md) had not taken: other
+address types, a 2-of-3 multisig in the custodian's mode, a Locker Vault account, three chain
+sources, the local API, the command line and the window. The guide tells what each migration found
+and what 0.1.3 fixed: [The matrix on the main network](../../docs/guide/mainnet-matrix.md).
+
+Public data only: the wallets' public descriptors and Locker Vault's watch-only code (they give
+addresses, never a key), chain data read from public servers, the reports, the plans, the PSBTs,
+the signers' answers, the transactions, and the custodian's policy, approvals, log and exports,
+which hold the approvers' public keys and signatures, never their keys. No private key, recovery
+phrase, approver's key, credential of the local API or screenshot is here.
+
+## The code
+
+Version 0.1.3 of the kit, from the commits that made it: the command line, the local API and
+`bmk-facts` built from commit `6b6362b` made the files of `three-address-types`, `multisig` and
+`vault-account` up to their transactions and checks after (the check after of
+`three-address-types` ran on the same tools rebuilt from `3959cc0`); the window of `small-taproot`
+was built from `420fa58` and called the local API of the same commits; the second plan of
+`vault-account` (`vault-account/recheck/`) was made with `af0db70`, which taught `bmk plan` to read
+the account's code. Every report names version 0.1.3.
+
+## The migrations
+
+| Folder | What moved | To | Chain read through | Signed by | Through | Transaction |
+| --- | --- | --- | --- | --- | --- | --- |
+| `three-address-types` | 3 outputs whose key the chain shows: legacy, nested SegWit, SegWit (8,400 sats) | indexes 1 to 3 of the SegWit receive chain of the same wallet | mempool.space | Bitcoin Core | the local API (`bmk-api`), then the command line: the same report, plan, PSBT and transaction | [ce374f91...5832](https://mempool.space/tx/ce374f91b2f5e005e398c8bf9fa51be862f7ad28f7009a2dba1cfeb1dd0d5832), 617 sats of fee, block 980,080 |
+| `small-taproot` | 21 Taproot outputs of 500 sats | a new SegWit account (`m/84h/0h/1h`), indexes 0 to 20 | blockstream.info | Bitcoin Core | the window: one transaction per BIP 329 label; the second sent at 0.1 sat/vB, then replaced with **Raise the fee** | [42eaa305...9d03](https://mempool.space/tx/42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03), 1,481 sats of fee, block 980,086; `37693d9f...1dac`, 90 sats of fee, replaced by [632d087d...968c](https://mempool.space/tx/632d087dc518ff75d13d9fe97b050ac651d8b0b0910d1396be7fb06b78e6968c), 988 sats of fee, block 980,100 |
+| `multisig` | the output of a 2-of-3 multisig whose keys the chain shows (2,750 sats) | index 1 of the multisig's own receive chain | a public Electrum server (Fulcrum 2.1.3) | two Bitcoin Core wallets, one after the other | the custodian's mode: a policy and its approvals, the gate of `bmk psbt` and `bmk finalize`, the log, the exports | [4e9023a7...105b](https://mempool.space/tx/4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b), 158 sats of fee, block 980,079 |
+| `vault-account` | the Taproot output of a Locker Vault account (3,000 sats) | index 0 of the account's own SegWit receive chain | mempool.space | Locker Vault, through its camera: the PSBT shown as 14 parts, its answer read as 9 | the command line, the account given as its watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
+
+A replaced transaction leaves mempool.space's mempool, and its page there may no longer show it: the
+hex of `37693d9f...1dac` is `small-taproot/2-second/tx-1.hex`. `txids.json` holds every txid, its
+outcome and its block, for programs.
+
+The coins came from the proof's wallet, in [e9a29cc6...e346](https://mempool.space/tx/e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346)
+(the funding, block 980,078). The keys of the outputs `three-address-types` and `multisig` moved were
+made visible on the chain first, each address spent once, in
+[849537c8...eab2](https://mempool.space/tx/849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2)
+and [76be2ab9...8e00](https://mempool.space/tx/76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00)
+(block 980,078). A Taproot output shows its key as soon as it is paid.
+
+What the migrations left went back to the proof's wallet in one transaction made with Bitcoin Core
+alone, not with the kit: [46eec1b1...0275](https://mempool.space/tx/46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275)
+(the return, block 980,108): the outputs `small-taproot`, `multisig` and `vault-account` paid, 23 in
+all, 12,693 sats to index 2 of the proof wallet's SegWit receive chain, 830 sats of fee. Its hex is
+`return/tx.hex`.
+
+## The files
+
+In the folder of each migration: `facts.json`, the chain facts read before it (`chain-facts/1`,
+partial history: a server's index of the wallet's scripts); `report.json`, the exposure report;
+`plan.json`; the PSBT for the signer and the signer's answer; the finalized transaction; and in
+`after/`, the facts and the report read once the transaction had confirmed (the window keeps the
+report only).
+
+| File | What it is |
+| --- | --- |
+| `three-address-types/descriptors.txt` | The six public descriptors given to `bmk-facts`, the local API and `bmk`, as Bitcoin Core's `listdescriptors` gives them (receive and change of the legacy, nested SegWit and SegWit accounts); the destination is the fifth |
+| `three-address-types/tx-0.psbt.txt` | The local API's PSBT for Bitcoin Core (base64) |
+| `three-address-types/tx-0.signed.psbt.txt` | Bitcoin Core's answer (`walletprocesspsbt`), finalized as it signs by default |
+| `three-address-types/tx.hex` | The transaction the local API finalized and the command line made again |
+| `three-address-types/api-psbt.json`, `api-finalize.json` | The local API's results for `psbt` and `finalize`, as its caller saved them |
+| `small-taproot/wallet-input.txt` | What was pasted on the window's Wallet step: four public descriptors, as Bitcoin Core gives them |
+| `small-taproot/descriptors.txt` | The same four, as the window read them (its notation and checksums); the destination is the third |
+| `small-taproot/labels.jsonl` | The BIP 329 labels opened in the window: two labels, one transaction each |
+| `small-taproot/1-first/` | The first plan (`plan.json`, at 1.5 sat/vB, and `plan-at-0.5.json`, the plan the window showed first, at 0.5 sat/vB), the PSBT of its first transaction, Bitcoin Core's answer and the transaction, as the window saves them (`tx-1.*`); its second transaction was not sent |
+| `small-taproot/2-second/` | Once the first had confirmed, the report read then (`report.json`), the plan of the rest at 0.1 sat/vB, its PSBT, answer and transaction, which was sent and then replaced |
+| `small-taproot/3-raised/` | The report read while it waited, the plan of **Raise the fee** at 1.1 sat/vB, its PSBT, answer and transaction |
+| `small-taproot/after/report-after.json` | The report of the window's last check, which said the migration complete |
+| `multisig/descriptors.txt` | The multisig's receive and change chains, given to `bmk-facts`, `bmk scan` and `bmk plan`; the destination is the receive chain |
+| `multisig/psbt/tx-0.psbt.txt` | The PSBT `bmk psbt` wrote under the custodian's gate |
+| `multisig/answer-ms1.psbt.txt` | The first cosigner's answer: one signature of the two |
+| `multisig/answer.psbt.txt` | The second cosigner's, given the first's: both signatures, which `bmk finalize` read |
+| `multisig/custody/policy.json` | The custodian's policy: limits, the allowed destination, two approvers and their public keys |
+| `multisig/custody/approvals.jsonl` | Both approvers' signatures of the policy and of the plan |
+| `multisig/custody/audit.log` | The custodian's log: the check, the gates of `bmk psbt` and `bmk finalize`, the PSBT written, the transaction finalized, a checkpoint signed by an approver, the two exports |
+| `multisig/custody/export-before-confirmation.*`, `export.*` | The batch exported before the transaction confirmed, then with the report after (JSON and CSV), each tied to the head of the log |
+| `vault-account/vault.ur.txt` | Locker Vault's watch-only code of the account (`ur:crypto-account`, 2 parts), given to `bmk-facts` and `bmk scan` as a file |
+| `vault-account/descriptors.txt` | The account's four chains, each of the code's two descriptors cut into its receive and change chain, given to `bmk scan` and `bmk plan`; the destination is the first |
+| `vault-account/mirror-descriptors.txt` | The same account in Bitcoin Core, from the same recovery phrase: its public descriptors, which give the same scripts |
+| `vault-account/report.json`, `report-singles.json`, `report-mirror.json` | The reports of the code, of the four chains and of Bitcoin Core's descriptors, from the same facts: the same outputs; the plan was made from the second |
+| `vault-account/psbt/` | The PSBT for Locker Vault (`tx-0.psbt.txt`) and the 14 parts of its animated code (`tx-0.ur.txt`) |
+| `vault-account/answer.ur.txt` | Locker Vault's answer: the signed PSBT in 9 parts (`ur:crypto-psbt`), which `bmk finalize` read |
+| `vault-account/recheck/` | Read again once the transaction had confirmed: the facts, the report and the plan made from the account's code itself (`--descriptor-file`), with the destination given beside it (`destination.txt`); never signed |
+| `return/tx.hex` | The return |
+| `txids.json` | The txids, their outcome and their block |
+| `replay.sh` | Every file made again with the command line, and compared |
+| `SHA256SUMS` | The SHA-256 of every file above |
+
+The window does not keep the facts it reads after a transaction, only the report it makes of them:
+the second and the third plan of `small-taproot` cannot be made again, but their reports hold their
+digests and each plan names its report, and their PSBTs and transactions are made again from them.
+
+## Still to come
+
+Two more migrations will join this folder: one through the local API, in progress, and one with the
+app of the release, once it is out.
+
+## Check it yourself
+
+* Each txid on mempool.space.
+* With the command line of the release 0.1.3:
+  `BMK=/path/to/bmk sh examples/mainnet-matrix-2026-12/replay.sh`. It writes every report, plan,
+  PSBT and transaction again, offline, compares each with the file here, runs `bmk after` on each
+  migration, and verifies the custodian's log with `bmk-custody`, taken beside `bmk`.
+* From the source as it is now: `cargo test -p bmk-cli --test mainnet_matrix` replays the same
+  steps, `three-address-types` through the local API too, makes the custodian's log and exports
+  again from the replayed steps, and checks that an altered signature, facts that are not the
+  report's, a rewritten fee, one cosigner of two and one approval of two are refused.
+* `shasum -a 256 -c SHA256SUMS`, in this folder.

@@ -1,0 +1,45 @@
+{
+  "context": {
+    "destination": "wsh(sortedmulti(2,[06f731d9/48'/0'/0'/2']xpub6FN1mYjGnWaXPPAGXfpQsRHgAHixQovmvNjakyaj1F8pTzqzKNQMSaHFeSEgF2cNVY52g1Shum4RqFRn1odkirCjrKw9VKm5MbSynrBNAKf/0/*,[2fe5d203/48'/0'/0'/2']xpub6EXtG6bLHATbncfsHgdrdke1kxYvJWHRsqsCHpEy69JpFNpA7Q6zA4zF5TGvtqdV5WdosKGzLRmr9ku5kUS9CHXMC8FTkYaxuWZ7vAjT1B7/0/*,[6d0c39ee/48'/0'/0'/2']xpub6ES4Q8XvGrkYdSfZBSKBD8C4ojNQn2iHywxkeHfAJRn8UkRzS8MXrEdba4Zk6FCGcXHYp7EQMR181qRYKS8nesP8rXFWrrFTj2rwShhwYCw/0/*))#y4kuxf9u",
+    "fee_rate_sat_vb": 1,
+    "first_fresh_index": 1,
+    "freshness": "server index, partial history, accepted by the user",
+    "lock_time": 980078,
+    "max_fee_sats": 400,
+    "network": "bitcoin",
+    "report_digest": "sha256:706739b2bcb2383e13526f87899beb63c3c11301f6ff108da124b46e995168ba"
+  },
+  "digest": "b25269fddcf1711d831b6703a067a34d65cb0b77bbd44006fdda39d75ecee1ce",
+  "format": "migration-plan/1",
+  "kept": [],
+  "transactions": [
+    {
+      "clusters": [],
+      "fee_sats": 158,
+      "inputs": [
+        {
+          "cluster": null,
+          "descriptor": "wsh(sortedmulti(2,[06f731d9/48'/0'/0'/2']xpub6FN1mYjGnWaXPPAGXfpQsRHgAHixQovmvNjakyaj1F8pTzqzKNQMSaHFeSEgF2cNVY52g1Shum4RqFRn1odkirCjrKw9VKm5MbSynrBNAKf/0/0,[2fe5d203/48'/0'/0'/2']xpub6EXtG6bLHATbncfsHgdrdke1kxYvJWHRsqsCHpEy69JpFNpA7Q6zA4zF5TGvtqdV5WdosKGzLRmr9ku5kUS9CHXMC8FTkYaxuWZ7vAjT1B7/0/0,[6d0c39ee/48'/0'/0'/2']xpub6ES4Q8XvGrkYdSfZBSKBD8C4ojNQn2iHywxkeHfAJRn8UkRzS8MXrEdba4Zk6FCGcXHYp7EQMR181qRYKS8nesP8rXFWrrFTj2rwShhwYCw/0/0))#9lm9v709",
+          "level": "EXPOSED_AT_REST",
+          "outpoint": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00:0",
+          "satisfaction_weight_max": 253,
+          "script_pubkey": "0020df74206546ca101b82e01779ff47913184a9547885422d77581ded497eb41d8b",
+          "value_sats": 2750
+        }
+      ],
+      "outputs": [
+        {
+          "from_script": "0020df74206546ca101b82e01779ff47913184a9547885422d77581ded497eb41d8b",
+          "index": 1,
+          "script_pubkey": "00201a3432f73b3e10820af07033c88c8a2c25b98f95f190288a2bbbf4f76fdeb237",
+          "value_sats": 2592
+        }
+      ],
+      "txid": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b",
+      "unsigned_tx": "0200000001008ee5164277a0bca8879a39694b6d49499f2a84cc3aa65cefd1f133b92abe760000000000fdffffff01200a0000000000002200201a3432f73b3e10820af07033c88c8a2c25b98f95f190288a2bbbf4f76fdeb2376ef40e00",
+      "vsize_max": 158,
+      "weight_max": 632
+    }
+  ],
+  "warnings": []
+}

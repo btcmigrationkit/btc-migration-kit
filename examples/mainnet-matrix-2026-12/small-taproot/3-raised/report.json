@@ -1,0 +1,605 @@
+{
+  "format": "exposure-report/1",
+  "tool": {
+    "name": "btc-migration-kit",
+    "version": "0.1.3"
+  },
+  "standard": {
+    "bip362": "0.8.1",
+    "bip362_text_commit": "89b9ef8ea23564372654097ddc5e0618172a7a8d",
+    "bip360": "0.13.0"
+  },
+  "notice": "Levels follow BIP 362 version 0.8.1 and describe only what the chain facts show up to the tip given in this report. EXPOSED_ON_SPEND means that no exposure was found on chain; it is not evidence that a key was never disclosed elsewhere, for example in an unconfirmed or replaced transaction, on a fork, or through an extended public key given to a third party. UNDETERMINED means that the data establish no other level. Attributes never change a level. No score is computed.",
+  "network": "bitcoin",
+  "facts": {
+    "format": "chain-facts/1",
+    "sha256": "56e454e97a88f18cb19289fa5e7ed55b1cd85af625adde30499383b55d448e39",
+    "tip": {
+      "height": 980098,
+      "hash": "00000000000000000001fd07bfcc73aaada33bedede0f1d9a8657222c8836b5a"
+    },
+    "history": "partial",
+    "bip360_active": false,
+    "source": "light mode: Esplora server https://blockstream.info/api (read through curl), indexed by script, so the history is partial. 168 wallet scripts asked, and 346 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 622 requests, 627523 bytes received; 0 unconfirmed history entries ignored; 10 unspent outputs already spent by a transaction waiting in the mempool, as the server says (mempool_spends: named to the person, never counted). The server saw every script asked, and it is not on this machine: its operator can link them.",
+    "counts": {
+      "utxos": 21,
+      "scripts": 0,
+      "published_keys": 0,
+      "ignored_published_keys": 0,
+      "revealed_scripts": 0,
+      "revealed_leaves": 0,
+      "transactions": 2,
+      "indexed_commitments": 0
+    },
+    "provenance": {
+      "mode": "light",
+      "server_kind": "esplora",
+      "server": "https://blockstream.info/api",
+      "software": null,
+      "remote": true,
+      "scripts_asked": 514,
+      "neighbour_scripts_asked": 346,
+      "merkle_proofs_checked": 2,
+      "unconfirmed_ignored": 0
+    }
+  },
+  "inputs": [
+    {
+      "kind": "descriptor",
+      "label": "descriptor 1",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "asmqljvy"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 42,
+      "scripts_with_unspent_outputs": 10
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 2",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "vy7pz8uu"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 42,
+      "scripts_with_unspent_outputs": 0
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 3",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "s5sqdfp2"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 42,
+      "scripts_with_unspent_outputs": 11
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 4",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "pq4psu3j"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 42,
+      "scripts_with_unspent_outputs": 0
+    }
+  ],
+  "declarations": [],
+  "summary": {
+    "by_level": {
+      "EXPOSED_AT_REST": {
+        "outputs": 10,
+        "value_sats": 5000,
+        "action": "MIGRATE"
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "SWEEP_WHEN_SPENDING"
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "NONE"
+      },
+      "UNDETERMINED": {
+        "outputs": 11,
+        "value_sats": 4019,
+        "action": "MIGRATE"
+      }
+    },
+    "total": {
+      "outputs": 21,
+      "value_sats": 9019
+    },
+    "out_of_band_disclosure": {
+      "outputs": 0,
+      "value_sats": 0
+    },
+    "p2mr_pre_activation": {
+      "outputs": 0,
+      "value_sats": 0
+    }
+  },
+  "outputs": [
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:0",
+      "height": 980086,
+      "value_sats": 500,
+      "script_pubkey": "00140cd40f545ccf283ab2977b202e9d05eb958b41df",
+      "address": "bc1qpn2q74zueu5r4v5h0vsza8g9aw2ckswlp2avp4",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 8
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:1",
+      "height": 980086,
+      "value_sats": 500,
+      "script_pubkey": "00140358982fd333c1d38914e05b661d8b6c4bbc1074",
+      "address": "bc1qqdvfst7nx0qa8zg5updkv8vtd39mcyr500rpwd",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 9
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:2",
+      "height": 980086,
+      "value_sats": 500,
+      "script_pubkey": "00146688f0c380cb9bf6ad1b060905f5340abdb56be6",
+      "address": "bc1qv6y0psuqewdldtgmqcystaf5p27m26lxzxfwm3",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 10
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:3",
+      "height": 980086,
+      "value_sats": 461,
+      "script_pubkey": "0014c947c8211fe8d53c5a8033bd411674a03b8e1309",
+      "address": "bc1qe9rusgglar2nck5qxw75z9n55qacuycf44m4an",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 7
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:4",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "00145dca6ba009fc13776923f9ec7714ad5c6ad4f6ac",
+      "address": "bc1qth9xhgqflsfhw6frl8k8w99dt34dfa4v4sevm9",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 6
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:5",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "001401154f1280be0f8dcdc6a7f633e3a687d3d630ee",
+      "address": "bc1qqy257y5qhc8cmnwx5lmr8caxslfavv8wd7jfa2",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 5
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:6",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "0014b412a2526f324f4081a117a6b712e4314cb719bf",
+      "address": "bc1qksf2y5n0xf85pqdpz7ntwyhyx9xtwxdlfejqca",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 4
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:7",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "001402d2d52e8e23af5a44475ca22c0a881be4467c99",
+      "address": "bc1qqtfd2t5wywh453z8tj3zcz5gr0jyvlyeh2a65c",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 3
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:8",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "00148eef35b5ea7f61d1c4c525a9cf30b851a291141d",
+      "address": "bc1q3mhntd020asar3x9yk5u7v9c2x3fz9qavsugt6",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 2
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:9",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "0014f72ea9f87b1a3fb4cd5b8e1bc5e80141743a890e",
+      "address": "bc1q7uh2n7rmrglmfn2m3cdut6qpg96r4zgwcvghfk",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 1
+      }
+    },
+    {
+      "outpoint": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03:10",
+      "height": 980086,
+      "value_sats": 294,
+      "script_pubkey": "0014bea8ac3966be136b43856abb4163fc803a356d5e",
+      "address": "bc1qh652cwtxhcfkksu9d2a5zclusqar2m27khlzjp",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 2,
+        "derivation_index": 0
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:5",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "51208fa9f5b7d2967de74b312eed22bc2545adb58c440c587fa3630b8e3da2b7fd67",
+      "address": "bc1p375ltd7jje77wje39mkj90p9gkkmtrzyp3v8lgmrpw8rmg4hl4nstkmaph",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 0
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:6",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "51204c77709e6574f20de504d9117e8bae786d76464aa9e9344e4917a02645f3435e",
+      "address": "bc1pf3mhp8n9wneqmegymyghazaw0pkhv3j2485ngnjfz7szv30ngd0q4vydxx",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 1
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:7",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120ec15b97a1c59c7b3cbead442533c021b92b7959135d514c991e15d9c2a06734e",
+      "address": "bc1pas2mj7sut8rm8jl263p9x0qzrwft09v3xh23fjv3u9wec2sxwd8qss9nfc",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 2
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:8",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "51209c94b7e8bd3ebb24bf7bd2a6fe1c77a4dccae6912a6b8de343250e5d17d481cf",
+      "address": "bc1pnj2t069a86ajf0mm62n0u8rh5nwv4e539f4cmc6ry5896975s88sz8pmjh",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 3
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:9",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "512083b50142bccb61bd8fb6243dca65d3327fd7f3c9aa85bbe07a85e259340de7dc",
+      "address": "bc1psw6szs4uedsmmrakys7u5ewnxfla0u7f42zmhcr6sh39jdqdulwqftcxsy",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 4
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:10",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120d2f1c41b44d8c190086c828af74919c0bedd10bb8f8f8aae320ad6354bc52d69",
+      "address": "bc1p6tcugx6ymrqeqzrvs290wjgeczld6y9m378c4t3jpttr2j79945sw5x8nk",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 5
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:11",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120384ae2c069828b74c63c50db8d2b7d06016a78309e12169b2293a97146b8cc40",
+      "address": "bc1p8p9w9srfs29hf33u2rdc62maqcqk57psncfpdxezjw5hz34ce3qqtkaee6",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 6
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:12",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120e36c24d97d6d7e51ec1b17f85aacfa4fa86a67d09943b3786df32be33b76da11",
+      "address": "bc1pudkzfktad4l9rmqmzlu94t86f75x5e7sn9pmx7rd7v47xwmkmggsgumgpe",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 7
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:13",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120838372c5968dcbe54b7726277999bd9fea49d23f113957333ad44918a8fa8b23",
+      "address": "bc1pswph93vk3h972jmhycnhnxdanl4yn53lzyu4wve663y332863v3s3v25xg",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 8
+      }
+    },
+    {
+      "outpoint": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:14",
+      "height": 980078,
+      "value_sats": 500,
+      "script_pubkey": "5120f4afec0678dd0eb08820913d81dfa209fb7e2264406b8f614f11c2cd3508384b",
+      "address": "bc1p7jh7cpncm58tpzpqjy7crhazp8ahugnygp4c7c20z8pv6dgg8p9sy23ehh",
+      "script_type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "structural_public_key",
+          "valid_keys": 1,
+          "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+          "height": 980078
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 9
+      }
+    }
+  ],
+  "warnings": [
+    "history is partial: a hash-committed output with no positive spend count and no matching published key, script or leaf is UNDETERMINED, as BIP 362 requires; only facts checked against every confirmed transaction can establish EXPOSED_ON_SPEND",
+    "the facts come from a server on another machine (esplora, https://blockstream.info/api): it received 514 script(s) of this wallet and can link them"
+  ],
+  "digest": "sha256:28eadc45830eacae36252d0273b5cd96077ca530cd05a898decbaf7ec436e771"
+}

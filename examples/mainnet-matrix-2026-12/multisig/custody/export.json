@@ -1,0 +1,94 @@
+{
+  "after_check": {
+    "checks": [
+      {
+        "detail": "980078 then 980079",
+        "name": "the second report was read at a later tip",
+        "ok": true
+      },
+      {
+        "detail": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00:0",
+        "name": "a spent output is gone",
+        "ok": true
+      },
+      {
+        "detail": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b:0: 2592 sats, 1 confirmation(s), 1 asked",
+        "name": "a planned output arrived, script and amount, confirmed enough",
+        "ok": true
+      }
+    ],
+    "deposits_on_migrated_scripts": [],
+    "ok": true
+  },
+  "digest": "0079a5d235c7c1d29021db140907153881c3ee09a8215b04d2829f6c0034f9ad",
+  "exposure": {
+    "after": {
+      "EXPOSED_AT_REST": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "UNDETERMINED": {
+        "outputs": 1,
+        "value_sats": 2592
+      }
+    },
+    "before": {
+      "EXPOSED_AT_REST": {
+        "outputs": 1,
+        "value_sats": 2750
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "UNDETERMINED": {
+        "outputs": 0,
+        "value_sats": 0
+      }
+    }
+  },
+  "format": "custody-export/1",
+  "kept": [],
+  "log": {
+    "checkpoints": 1,
+    "entries": 7,
+    "head": "08abe92b8575ff7f7216088fef849811c1806ab9c8f4c632534ee413ce8063d0"
+  },
+  "network": "bitcoin",
+  "plan_digest": "b25269fddcf1711d831b6703a067a34d65cb0b77bbd44006fdda39d75ecee1ce",
+  "policy_digest": "e961e78cdb25cea783b73816ea4c671042dd31d98377bb14f8217eacf1703a9b",
+  "report_after_digest": "sha256:01dca108dc234b62089696e14e463c64820b7d773af9fd036656564d8a984985",
+  "report_before_digest": "sha256:706739b2bcb2383e13526f87899beb63c3c11301f6ff108da124b46e995168ba",
+  "time": 1797220180,
+  "transactions": [
+    {
+      "fee_sats": 158,
+      "index": 0,
+      "moved": [
+        {
+          "address": "bc1qma6zqe2xeggphqhqzaul73u3xxz2j4rcs4pz6a6crhk5jl45rk9sfxywlx",
+          "arrived_outpoint": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b:0",
+          "confirmations": 1,
+          "destination_index": 1,
+          "destination_script": "00201a3432f73b3e10820af07033c88c8a2c25b98f95f190288a2bbbf4f76fdeb237",
+          "level_before": "EXPOSED_AT_REST",
+          "outpoint": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00:0",
+          "value_sats": 2750
+        }
+      ],
+      "txid": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b"
+    }
+  ]
+}

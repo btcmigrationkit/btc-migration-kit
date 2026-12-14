@@ -1,0 +1,75 @@
+{
+  "context": {
+    "destination": "wpkh([fa0f807e/84'/0'/0']xpub6C8etLzTBdVXbqM3FX31iFzEBXU1bNhkJ9nY56WcytqcjWhnQJTXSUFRckbEA7Fmup66EimDjQ3dnG9fhu28kxbaMxCN5mN2F7zhT9oPdec/0/*)#ccd56cr3",
+    "fee_rate_sat_vb": 1.5,
+    "first_fresh_index": 1,
+    "freshness": "server index, partial history, accepted by the user",
+    "lock_time": 980078,
+    "max_fee_sats": 1500,
+    "network": "bitcoin",
+    "report_digest": "sha256:8d5a28d9111e6393a3394321c76e6dee345a65a3d36d7f06cf5528bd88e5f6f9"
+  },
+  "digest": "47eac8b7ab8b34d8e29e3f412a298d418cb562d5c279f92e6bd7a1f9eba6e697",
+  "format": "migration-plan/1",
+  "kept": [],
+  "transactions": [
+    {
+      "clusters": [],
+      "fee_sats": 617,
+      "inputs": [
+        {
+          "cluster": null,
+          "descriptor": "pkh([fa0f807e/44'/0'/0']xpub6BgcgmKnV3T3gqi4PcXd5gGDAvUeSMwzFsfnHuFoLgnkHDAftdhQ8DSbQDizGDFxyu9MVsGAqo2FW6ekvB4d8ELWSScg1LHwXSqDqjqeD24/0/0)#ncar4wma",
+          "level": "EXPOSED_AT_REST",
+          "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:0",
+          "satisfaction_weight_max": 428,
+          "script_pubkey": "76a914959874c20882b1646519954e00fd8a05b993ba3f88ac",
+          "value_sats": 2800
+        },
+        {
+          "cluster": null,
+          "descriptor": "sh(wpkh([fa0f807e/49'/0'/0']xpub6CcueQD8PsTTLncBAzF6QLkTefP5iDvKkL6iDjXsQK4hLJv9F8w6X4pmeWzsoBJ9WXYoNWBWGpN6kfgEjbuBHk8XQSYiuaJVr458EFEsfRF/0/0))#f2atpdtq",
+          "level": "EXPOSED_AT_REST",
+          "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:1",
+          "satisfaction_weight_max": 199,
+          "script_pubkey": "a91461d5083df27b802a7b31cf8a97c7582a6b16038887",
+          "value_sats": 2800
+        },
+        {
+          "cluster": null,
+          "descriptor": "wpkh([fa0f807e/84'/0'/0']xpub6C8etLzTBdVXbqM3FX31iFzEBXU1bNhkJ9nY56WcytqcjWhnQJTXSUFRckbEA7Fmup66EimDjQ3dnG9fhu28kxbaMxCN5mN2F7zhT9oPdec/0/0)#9tg88m9q",
+          "level": "EXPOSED_AT_REST",
+          "outpoint": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2:2",
+          "satisfaction_weight_max": 107,
+          "script_pubkey": "0014c080860ccba9ecc3c62b67e60de07be3c3ca895f",
+          "value_sats": 2800
+        }
+      ],
+      "outputs": [
+        {
+          "from_script": "76a914959874c20882b1646519954e00fd8a05b993ba3f88ac",
+          "index": 2,
+          "script_pubkey": "00147158a06a682dc40e36c4074ba0224f9fd7281533",
+          "value_sats": 2800
+        },
+        {
+          "from_script": "a91461d5083df27b802a7b31cf8a97c7582a6b16038887",
+          "index": 3,
+          "script_pubkey": "0014a1fae4b0edccedaef39e2285aa924f58d653c16c",
+          "value_sats": 2800
+        },
+        {
+          "from_script": "0014c080860ccba9ecc3c62b67e60de07be3c3ca895f",
+          "index": 1,
+          "script_pubkey": "00149f854059cff50eed2180c5d698ebe73e8561e0eb",
+          "value_sats": 2183
+        }
+      ],
+      "txid": null,
+      "unsigned_tx": "0200000003b2eafeb06b8a1f1b17a5e8986bca1ee59b214e17d3250f6500337e3ec83795840000000000fdffffffb2eafeb06b8a1f1b17a5e8986bca1ee59b214e17d3250f6500337e3ec83795840100000000fdffffffb2eafeb06b8a1f1b17a5e8986bca1ee59b214e17d3250f6500337e3ec83795840200000000fdffffff03f00a0000000000001600147158a06a682dc40e36c4074ba0224f9fd7281533f00a000000000000160014a1fae4b0edccedaef39e2285aa924f58d653c16c87080000000000001600149f854059cff50eed2180c5d698ebe73e8561e0eb6ef40e00",
+      "vsize_max": 411,
+      "weight_max": 1643
+    }
+  ],
+  "warnings": []
+}
