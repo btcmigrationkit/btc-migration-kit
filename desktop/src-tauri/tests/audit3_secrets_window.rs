@@ -41,11 +41,8 @@ fn passing_a_phrase_of_the_english_portuguese_or_czech_list_is_refused_as_a_secr
     }
 }
 
-// RED: the window, like the page, does not name a recovery phrase of the French, Spanish, Italian,
-// Japanese, Korean or Chinese BIP 39 list: it answers as for a mistyped address ("input"), not as
-// for a secret ("secret": "The pasted text was not read: it looks like a recovery phrase...").
-// Severity: HAUTE (the same root as crates/bmk-inputs/tests/audit3_secrets.rs: `find_secret`).
-// Proposed fix: the wider phrase rule proposed there. Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: the phrase rule of bmk-inputs (secrets.rs) names the words of every BIP 39 list,
+// and the window refuses through `find_secret` (personal.rs, `no_secret`).
 #[test]
 fn breaking_a_phrase_of_another_language_is_refused_as_a_secret_pasted_or_opened() {
     let mut missed = Vec::new();

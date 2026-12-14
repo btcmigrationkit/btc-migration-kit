@@ -28,7 +28,7 @@ use bmk_inputs::addresses::parse_address_list;
 use bmk_inputs::descriptors::{
     parse_descriptor, parse_descriptor_file_noting, resolve_cosigner_sections, ParsedDescriptor, SingleForm,
 };
-use bmk_inputs::secrets::find_secret;
+use bmk_inputs::secrets::{find_secret, is_hex_key, HEX_KEY_REFUSAL};
 use bmk_inputs::xpub::parse_xpub;
 use bmk_sources::Reach;
 use miniscript::descriptor::{DescriptorType, Wildcard};
@@ -197,6 +197,11 @@ fn no_secret(what: &str, t: &str) -> Result<(), Value> {
     match find_secret(t) {
         Some(s) => {
             Err(refused("secret", format!("The {what} was not read: it {}. Nothing of it was kept.", s.refusal())))
+        }
+        // 64 hexadecimal digits on a line, before its comment: the form of a private key, which no
+        // wallet's public data has on a line of its own (inside a descriptor they are a key).
+        None if t.lines().any(|l| is_hex_key(l.split('#').next().unwrap_or(l))) => {
+            Err(refused("secret", format!("The {what} was not read: it {HEX_KEY_REFUSAL}. Nothing of it was kept.")))
         }
         None => Ok(()),
     }
