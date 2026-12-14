@@ -83,6 +83,13 @@ how to give it to the app and to the command line, its `--signer`, and what it s
 migration to its own wallet, read in its maker's source at the firmware of the run above. The window's
 "Where do I find it?" has a line for each.
 
+## Reading the chain
+
+A request that times out or fails in passing no longer ends a reading: it is made again, four times
+at most, and a long reading says on the error output what was read and what is left, and ends after
+4 hours at most with an Esplora or Electrum server (`bmk-facts --time-limit`); the facts written do
+not change.
+
 ## For wallet makers: the library
 
 `bmk-core` does not change, and `bmk-inputs` and `bmk-scan` only add to their interfaces: code

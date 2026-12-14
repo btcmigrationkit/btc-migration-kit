@@ -34,6 +34,13 @@
 //! connection could be made is left for the next one; an answer or a failure of a server reached
 //! is never asked again elsewhere ([`crate::first_reached`]).
 //!
+//! A request of a reading that timed out or failed in passing (no whole answer within
+//! [`Esplora::request_timeout`], a connection cut, or refused by a server that had been answering, a
+//! gateway's error: HTTP 408, 502, 504 or 520 to 524) is tried again up to [`MAX_FAILURE_RETRIES`]
+//! times, apart from the refusals for load, and a reading stops at [`Esplora::time_limit`]; what a long
+//! reading says meanwhile goes to the error output ([`crate::patience`]). None of it changes the facts
+//! written.
+//!
 //! A public instance sees every script the wallet asks about, and its operator can link them: the
 //! address is refused unless the caller allows a remote server, and the facts then say so. A
 //! server can also leave a transaction out: a Merkle proof shows that a transaction is in a block,
@@ -54,6 +61,7 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
+use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
 use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
 use crate::{counted, first_reached, resolve_all, work, Attempt, Provenance, Reach};
 
@@ -77,8 +85,42 @@ pub const TIP_NOT_FOUND: &str = "as its tip, then did not find it";
 /// Longest address accepted (the facts' `provenance.server` holds at most 256 bytes).
 pub const MAX_URL: usize = 200;
 
+/// Longest one request may take, its whole answer, unless [`Esplora::request_timeout`] is set.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// curl's exit codes of a failure in passing: 16 and 92 (HTTP/2), 18 (an answer cut), 28 (a time out),
+/// 35 (the TLS handshake), 52 (no answer), 55 and 56 (the connection cut).
+const CURL_PASSING: [i32; 8] = [16, 18, 28, 35, 52, 55, 56, 92];
+
 /// One answer: its status, its body, and its `Retry-After` header's value when it has one.
 type Answer = (u16, Vec<u8>, Option<String>);
+
+/// Why one try at one address gave no answer.
+struct Trouble {
+    attempt: Attempt,
+    /// Whether trying again may give one: a time out or a failure in passing, not an answer refused.
+    passing: bool,
+}
+
+impl Trouble {
+    fn unreached(message: String) -> Self {
+        Trouble { attempt: Attempt::Unreached(message), passing: false }
+    }
+
+    fn passing(message: String) -> Self {
+        Trouble { attempt: Attempt::Failed(message), passing: true }
+    }
+
+    fn lasting(message: String) -> Self {
+        Trouble { attempt: Attempt::Failed(message), passing: false }
+    }
+}
+
+/// Whether `status` is a gateway's failure in passing, or a time out: the same request may be answered
+/// a moment later. A 429 or a 503 is a refusal for load, with its own rules; a 500 is the server's
+/// answer.
+fn passing_status(status: u16) -> bool {
+    matches!(status, 408 | 502 | 504 | 520..=524)
+}
 
 /// How the requests travel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,8 +248,22 @@ pub struct Esplora {
     pub max_response: u64,
     /// The first wait before a request refused for load is tried again (1 s by default).
     pub retry_delay: Duration,
-    /// Requests answered (each try counts).
+    /// Requests answered (each try counts, but one tried again after a failure in passing).
     pub requests: u64,
+    /// Longest one request may take, its whole answer ([`REQUEST_TIMEOUT`] by default).
+    pub request_timeout: Duration,
+    /// Longest a whole reading ([`facts_from`]) may last ([`TIME_LIMIT`] by default); `None`: no limit.
+    pub time_limit: Option<Duration>,
+    /// What a long reading says meanwhile (on the error output by default).
+    pub progress: Progress,
+    /// Requests of a reading tried again after a time out or a failure in passing. The facts do not
+    /// count them: they are those of a reading without one.
+    pub failures_retried: u64,
+    /// When the reading under way started; `None` outside one, where nothing is tried again after a
+    /// failure (the window's fee estimates and its tip before a broadcast).
+    started: Option<Instant>,
+    /// The tries the last request took when each failed in passing.
+    tried: u32,
     /// Body bytes received.
     pub bytes_in: u64,
     /// Requests tried again after HTTP 429 or 503 (or a tip not found, see [`TIP_NOT_FOUND`]).
@@ -243,6 +299,12 @@ impl Esplora {
             max_response: MAX_RESPONSE,
             retry_delay: Duration::from_secs(1),
             requests: 0,
+            request_timeout: REQUEST_TIMEOUT,
+            time_limit: Some(TIME_LIMIT),
+            progress: Progress::default(),
+            failures_retried: 0,
+            started: None,
+            tried: 0,
             bytes_in: 0,
             retries: 0,
             remote: false,
@@ -259,6 +321,8 @@ impl Esplora {
         self.calm = 0;
         self.last_start = None;
         self.asked_wait = None;
+        self.tried = 0;
+        self.started = Some(Instant::now());
     }
 
     pub fn url(&self) -> &EsploraUrl {
@@ -283,7 +347,13 @@ impl Esplora {
     fn refusal(&self, path: &str, status: u16, body: &[u8]) -> String {
         let r = refusal(path, status, body);
         match self.asked_wait {
-            Some(secs) if status == 429 || status == 503 => format!("{}: {r}", wait_words(secs)),
+            Some(secs) if status == 429 || status == 503 || passing_status(status) => {
+                format!("{}: {r}", wait_words(secs))
+            }
+            // Before the status, never after: what follows it is read as the server's words.
+            _ if self.tried > 1 && passing_status(status) => {
+                format!("tried {} times, run again or read from another server: {r}", self.tried)
+            }
             _ => r,
         }
     }
@@ -298,27 +368,42 @@ impl Esplora {
     /// doubled one when it is [`MAX_RETRY_AFTER`] seconds or less; when it is more, nothing is tried
     /// again and the error says how long the server asks to wait. Without the header, the waits
     /// double from [`Esplora::retry_delay`].
+    ///
+    /// In a reading, a try that timed out or failed in passing is made again up to
+    /// [`MAX_FAILURE_RETRIES`] times, the waits doubling from [`Esplora::retry_delay`]; a gateway's
+    /// `Retry-After` is read as a refusal for load's is. Every try starts within the reading's time
+    /// limit, and keeps the spacing above.
     fn answer(&mut self, path: &str) -> Result<(u16, Vec<u8>), String> {
         let mut wait = self.retry_delay;
         let mut tries = 0;
+        let mut failures = 0;
         self.asked_wait = None;
+        self.tried = 0;
         loop {
+            self.progress.within(self.started, self.time_limit)?;
             if let (true, Some(last)) = (self.paced, self.last_start) {
                 if let Some(rest) = self.retry_delay.checked_sub(last.elapsed()) {
                     std::thread::sleep(rest);
                 }
             }
-            let authority = self.url.authority();
-            let socks = resolve_all(&authority, self.reach)?;
-            // Any address of the name may be the one that answers: the facts say remote when one is.
-            self.remote |= socks.iter().any(|sock| !sock.ip().is_loopback());
-            let full = format!("{}{path}", self.url.prefix);
-            self.last_start = Some(Instant::now());
-            let (_, (status, body, retry_after)) = first_reached(&authority, &socks, |sock| match self.transport {
-                Transport::Socket => self.get_socket(sock, &full),
-                Transport::Curl => self.get_curl(sock, &full),
-            })?;
+            let (status, body, retry_after) = match self.try_once(path) {
+                Ok(answer) => answer,
+                Err((message, passing)) => {
+                    if !passing || self.started.is_none() {
+                        return Err(message);
+                    }
+                    if failures == MAX_FAILURE_RETRIES {
+                        return Err(gave_up(&message, failures + 1));
+                    }
+                    failures += 1;
+                    // The path names a script of the wallet: the line says what failed, not where.
+                    let what = message.split_once(": ").map_or(message.as_str(), |(_, what)| what);
+                    self.try_again(what, backoff(self.retry_delay, failures), failures);
+                    continue;
+                }
+            };
             self.requests += 1;
+            self.progress.answered(1);
             if status != 429 && status != 503 && self.paced {
                 self.calm += 1;
                 if self.calm >= CALM_ANSWERS {
@@ -341,6 +426,23 @@ impl Esplora {
                     continue;
                 }
             }
+            if passing_status(status) && self.started.is_some() {
+                let asked = retry_after.as_deref().and_then(retry_after_secs);
+                if let Some(secs) = asked.filter(|s| *s > MAX_RETRY_AFTER) {
+                    self.asked_wait = Some(secs);
+                    return Ok((status, body));
+                }
+                if failures < MAX_FAILURE_RETRIES {
+                    failures += 1;
+                    // Not counted, as a try without an answer is not: the facts are those of a
+                    // reading without the failure.
+                    self.requests -= 1;
+                    let wait = asked.map_or_else(|| backoff(self.retry_delay, failures), Duration::from_secs);
+                    self.try_again(&format!("HTTP {status}"), wait, failures);
+                    continue;
+                }
+                self.tried = failures + 1;
+            }
             if status == 200 {
                 self.bytes_in += body.len() as u64;
             }
@@ -348,38 +450,85 @@ impl Esplora {
         }
     }
 
-    /// One request at `sock`: [`Attempt::Unreached`] when no connection could be made.
-    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<Answer, Attempt> {
-        let s = TcpStream::connect_timeout(&sock, Duration::from_secs(10))
-            .map_err(|e| Attempt::Unreached(e.to_string()))?;
-        self.read_socket(s, path).map_err(Attempt::Failed)
+    /// Counts and says a failure in passing, then waits before the next try.
+    fn try_again(&mut self, what: &str, wait: Duration, failures: u32) {
+        self.failures_retried += 1;
+        self.progress.retried(what, wait, failures);
+        std::thread::sleep(wait);
     }
 
-    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<Answer, String> {
-        s.set_read_timeout(Some(Duration::from_secs(120))).map_err(|e| e.to_string())?;
+    /// One try of `GET <prefix><path>`, at the first address of the server that can be reached: its
+    /// answer, or why none came and whether that may pass.
+    fn try_once(&mut self, path: &str) -> Result<Answer, (String, bool)> {
+        // A server that has answered and now cannot be reached fails in passing; one that never did
+        // is most often a wrong address, said at once.
+        let answered = self.requests > 0 || self.failures_retried > 0;
+        let authority = self.url.authority();
+        let socks = resolve_all(&authority, self.reach).map_err(|e| {
+            let passing = answered && !e.contains("is not on this machine");
+            (e, passing)
+        })?;
+        // Any address of the name may be the one that answers: the facts say remote when one is.
+        self.remote |= socks.iter().any(|sock| !sock.ip().is_loopback());
+        let full = format!("{}{path}", self.url.prefix);
+        self.last_start = Some(Instant::now());
+        let mut passing = None;
+        first_reached(&authority, &socks, |sock| {
+            let got = match self.transport {
+                Transport::Socket => self.get_socket(sock, &full),
+                Transport::Curl => self.get_curl(sock, &full),
+            };
+            got.map_err(|trouble| {
+                if matches!(trouble.attempt, Attempt::Failed(_)) {
+                    passing = Some(trouble.passing);
+                }
+                trouble.attempt
+            })
+        })
+        .map(|(_, answer)| answer)
+        // No address reached at all: `passing` was never set.
+        .map_err(|e| (e, passing.unwrap_or(answered)))
+    }
+
+    /// One request at `sock`: [`Attempt::Unreached`] when no connection could be made.
+    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<Answer, Trouble> {
+        let s = TcpStream::connect_timeout(&sock, Duration::from_secs(10).min(self.request_timeout))
+            .map_err(|e| Trouble::unreached(e.to_string()))?;
+        self.read_socket(s, path)
+    }
+
+    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<Answer, Trouble> {
         use std::io::Write;
+        let failed = |e: std::io::Error| Trouble::passing(format!("GET {path}: {e}"));
+        s.set_write_timeout(Some(self.request_timeout)).map_err(failed)?;
         write!(
             s,
             "GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: btc-migration-kit\r\nAccept: */*\r\nConnection: close\r\n\r\n",
             self.url.host_header()
         )
-        .map_err(|e| format!("GET {path}: {e}"))?;
+        .map_err(failed)?;
         let mut buf = Vec::new();
         // The header's few hundred bytes on top of the longest body.
         let cap = self.max_response + 16 * 1024;
-        (&mut s).take(cap + 1).read_to_end(&mut buf).map_err(|e| format!("GET {path}: {e}"))?;
+        let answer = Bounded::new(s, self.request_timeout, self.request_timeout);
+        answer.take(cap + 1).read_to_end(&mut buf).map_err(failed)?;
         if buf.len() as u64 > cap {
-            return Err(format!("GET {path}: the answer is longer than {} bytes; refused", self.max_response));
+            return Err(Trouble::lasting(format!(
+                "GET {path}: the answer is longer than {} bytes; refused",
+                self.max_response
+            )));
         }
-        let split =
-            buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| format!("GET {path}: no HTTP header"))?;
+        let split = buf
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP header")))?;
         let head = String::from_utf8_lossy(&buf[..split]).to_string();
         let mut body = buf[split + 4..].to_vec();
         let status: u16 = head
             .split_whitespace()
             .nth(1)
             .and_then(|s| s.parse().ok())
-            .ok_or_else(|| format!("GET {path}: no HTTP status"))?;
+            .ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP status")))?;
         let mut length = None;
         let mut chunked = false;
         let mut retry_after = None;
@@ -387,7 +536,9 @@ impl Esplora {
             if let Some((k, v)) = line.split_once(':') {
                 let (k, v) = (k.trim(), v.trim());
                 if k.eq_ignore_ascii_case("content-length") {
-                    length = Some(v.parse::<usize>().map_err(|_| format!("GET {path}: bad Content-Length"))?);
+                    length = Some(
+                        v.parse::<usize>().map_err(|_| Trouble::lasting(format!("GET {path}: bad Content-Length")))?,
+                    );
                 } else if k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked") {
                     chunked = true;
                 } else if k.eq_ignore_ascii_case("retry-after") {
@@ -396,40 +547,46 @@ impl Esplora {
             }
         }
         if chunked {
-            body = dechunk(&body).ok_or_else(|| format!("GET {path}: a chunked answer that does not parse"))?;
+            body = dechunk(&body)
+                .ok_or_else(|| Trouble::passing(format!("GET {path}: a chunked answer that does not parse")))?;
         } else if let Some(n) = length {
             if n != body.len() {
-                return Err(format!("GET {path}: {} bytes received, {n} announced", body.len()));
+                return Err(Trouble::passing(format!("GET {path}: {} bytes received, {n} announced", body.len())));
             }
         }
         if body.len() as u64 > self.max_response {
-            return Err(format!("GET {path}: the answer is longer than {} bytes; refused", self.max_response));
+            return Err(Trouble::lasting(format!(
+                "GET {path}: the answer is longer than {} bytes; refused",
+                self.max_response
+            )));
         }
         Ok((status, body, retry_after))
     }
 
     /// One request at `sock` through `curl`: [`Attempt::Unreached`] when curl could connect to no
     /// address ([`curl_unreached`]).
-    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<Answer, Attempt> {
-        let (exit, err, mut out) = self.run_curl(sock, path).map_err(Attempt::Failed)?;
+    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<Answer, Trouble> {
+        let (exit, err, mut out) = self.run_curl(sock, path).map_err(Trouble::lasting)?;
         if !exit.success() {
             let code = exit.code().unwrap_or(-1);
             if code == 63 {
-                return Err(Attempt::Failed(format!(
+                return Err(Trouble::lasting(format!(
                     "GET {path}: the answer is longer than {} bytes; refused",
                     self.max_response
                 )));
             }
             let message = format!("GET {path}: curl failed ({code}): {}", err.lines().next().unwrap_or("").trim());
             return Err(if curl_unreached(code, &err) {
-                Attempt::Unreached(message)
+                Trouble::unreached(message)
+            } else if CURL_PASSING.contains(&code) {
+                Trouble::passing(message)
             } else {
-                Attempt::Failed(message)
+                Trouble::lasting(message)
             });
         }
         // The body, then the Retry-After header's value (empty without it; the format itself from a
         // curl older than 7.84, which does not know it), then the status: two lines `-w` adds.
-        let no_status = || Attempt::Failed(format!("GET {path}: curl gave no status"));
+        let no_status = || Trouble::lasting(format!("GET {path}: curl gave no status"));
         let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(no_status)?;
         let status: u16 =
             std::str::from_utf8(&out[cut + 1..]).ok().and_then(|s| s.trim().parse().ok()).ok_or_else(no_status)?;
@@ -451,7 +608,8 @@ impl Esplora {
         let url = format!("{}://{}{path}", self.url.scheme(), self.url.host_header());
         let mut cmd = Command::new("curl");
         // -q first: no .curlrc. No redirect, no other protocol, bounded in time and size.
-        cmd.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", "10", "--max-time", "120"])
+        cmd.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", "10"])
+            .args(["--max-time", &self.request_timeout.as_secs_f64().to_string()])
             .args(["--proto", if self.url.https { "=https" } else { "=http" }])
             .args(["--max-filesize", &self.max_response.to_string()])
             .args(["-A", "btc-migration-kit", "-o", "-", "-w", "\n%header{retry-after}\n%{http_code}"]);
@@ -712,11 +870,33 @@ fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
 
 impl ScriptIndex for Esplora {
     fn histories(&mut self, scripts: &[&ScriptBuf], tip_height: u32) -> Result<Vec<History>, String> {
-        scripts.iter().map(|s| self.history(s, tip_height)).collect()
+        self.progress.step("script histories", "read", scripts.len());
+        scripts
+            .iter()
+            .map(|s| {
+                let h = self.history(s, tip_height);
+                self.progress.advance(1);
+                h
+            })
+            .collect()
     }
 
     fn raw_transactions(&mut self, txids: &[&Txid]) -> Result<Vec<Vec<u8>>, String> {
-        txids.iter().map(|t| self.get(&format!("/tx/{t}/raw"))).collect()
+        if !txids.is_empty() {
+            self.progress.step("transactions", "read", txids.len());
+        }
+        txids
+            .iter()
+            .map(|t| {
+                let raw = self.get(&format!("/tx/{t}/raw"));
+                self.progress.advance(1);
+                raw
+            })
+            .collect()
+    }
+
+    fn progress(&self) -> Option<&Progress> {
+        Some(&self.progress)
     }
 
     fn mempool_txids(&mut self, script: &ScriptBuf) -> Result<Vec<Txid>, String> {
@@ -807,6 +987,20 @@ pub fn facts_from(
     neighbours: bool,
 ) -> Result<(Value, String), String> {
     es.start_reading();
+    let beat = es.progress.begin("esplora", "request");
+    let written = read_facts(es, parsed, network, gap_limit, neighbours);
+    drop(beat);
+    es.started = None;
+    written
+}
+
+fn read_facts(
+    es: &mut Esplora,
+    parsed: &[ParsedDescriptor],
+    network: Network,
+    gap_limit: u32,
+    neighbours: bool,
+) -> Result<(Value, String), String> {
     let genesis = es.hash_at(0)?;
     if genesis != bitcoin::constants::genesis_block(network).block_hash() {
         return Err(format!(

@@ -83,6 +83,12 @@ its tests in the five classes):
 * **The window's "Where do I find it?"** has a line for each signing device of the guide, and the
   file card names their exports (`desktop/dev/fix4-window.test.mjs`, step `desktop`
   of `scripts/ci.sh`).
+* **One slow or failed request no longer ends a reading, and a long one says where it is** (found on
+  mainnet with the 0.1.3 command line). A request that timed out or failed in passing is made again,
+  four times at most, by the Esplora, Electrum and Bitcoin Core readers; `bmk-facts` says on its
+  error output every 15 seconds what was answered and what is left, and an Esplora or Electrum
+  reading stops after 4 hours (`--time-limit MINUTES`) instead of going on without end. The facts
+  written do not change (`crates/bmk-sources/tests/fix4_esplora.rs`).
 
 ### Added
 

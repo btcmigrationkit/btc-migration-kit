@@ -20,6 +20,9 @@
 //! * [`tables`]: the tables of a chain-wide index of published keys (the format of
 //!   `btc-exposure-index`), checked against their published SHA-256 before any lookup.
 //!
+//! Every source bounds how long it waits, sends again what failed in passing and says on the error
+//! output where a long reading is ([`patience`]).
+//!
 //! A source connects only to the address it is given, and only to a loopback address unless the
 //! caller allows a remote one; the facts then say which server saw which scripts
 //! ([`Provenance`]).
@@ -37,6 +40,7 @@ pub mod index;
 pub mod light;
 pub mod manifest;
 pub mod merkle;
+pub mod patience;
 pub mod rest;
 pub mod rpc;
 pub mod script_scan;

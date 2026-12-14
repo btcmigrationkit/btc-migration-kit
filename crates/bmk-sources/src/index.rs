@@ -22,6 +22,7 @@ use bitcoin::{Amount, Block, BlockHash, Network, OutPoint, Script, ScriptBuf, Tr
 use bmk_core::facts::{ChainTip, History, Lookup, TxRef};
 use bmk_core::EvidenceIndex;
 
+use crate::patience::Progress;
 use crate::rest::{parse_spent_txouts, Rest};
 use crate::tables::{build_tables, BuiltTables, Funded};
 
@@ -29,6 +30,8 @@ pub struct Store {
     dir: PathBuf,
     /// `chain[h]` is the hash of the stored block at height `h`.
     chain: Vec<BlockHash>,
+    /// What a long replay says meanwhile (on the error output by default).
+    pub progress: Progress,
 }
 
 /// What a sync did.
@@ -173,7 +176,7 @@ impl Store {
                 chain.push(BlockHash::from_str(hash).map_err(|_| format!("chain.txt line {}: bad hash", i + 1))?);
             }
         }
-        Ok(Store { dir: dir.to_path_buf(), chain })
+        Ok(Store { dir: dir.to_path_buf(), chain, progress: Progress::default() })
     }
 
     fn save(&self) -> Result<(), String> {
@@ -229,6 +232,8 @@ impl Store {
 
     /// Brings the stored chain to the node's best chain.
     pub fn sync(&mut self, rest: &mut Rest) -> Result<SyncReport, String> {
+        let progress = rest.progress.clone();
+        let _beat = progress.begin("index", "REST request");
         let (chain_name, node_height, node_best) = rest.chain_info()?;
         // The highest stored block that is still on the node's best chain.
         let mut keep = 0usize;
@@ -244,6 +249,7 @@ impl Store {
             self.chain[keep..].iter().enumerate().map(|(i, hash)| ((keep + i) as u32, *hash)).collect();
         self.chain.truncate(keep);
         let mut added = 0;
+        progress.step("blocks", "read", (node_height as usize + 1).saturating_sub(keep));
         for height in keep as u32..=node_height {
             let hash = rest.hash_at(height)?;
             self.fetch(rest, &hash)?;
@@ -269,6 +275,7 @@ impl Store {
             }
             self.chain.push(hash);
             added += 1;
+            progress.advance(1);
         }
         let tip_hash = *self.chain.last().ok_or("empty chain")?;
         if tip_hash != node_best {
@@ -306,7 +313,10 @@ impl Store {
             inputs_checked: 0,
         };
         let mut unspent: BTreeMap<OutPoint, (ScriptBuf, Amount, u32)> = BTreeMap::new();
+        let _beat = self.progress.begin("index", "");
+        self.progress.step("stored blocks", "replayed", last + 1);
         for (height, hash) in self.chain.iter().enumerate().take(last + 1) {
+            self.progress.advance(1);
             let height = height as u32;
             let (block, spent) = self.load(hash)?;
             for (i, tx) in block.txdata.iter().enumerate() {

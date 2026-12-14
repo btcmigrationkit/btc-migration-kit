@@ -1,6 +1,11 @@
 //! A minimal Electrum protocol client: JSON-RPC 2.0 over TCP, one JSON value per line, with batch
 //! requests. A reply line longer than [`MAX_LINE`] is refused: a hostile server cannot make the
-//! client hold an unbounded line in memory.
+//! client hold an unbounded line in memory, and each reply has a deadline.
+//!
+//! In a reading ([`crate::light`]), a batch whose reply timed out or whose connection failed is sent
+//! again on a new connection, up to [`MAX_FAILURE_RETRIES`] times, and the reading stops at its time
+//! limit ([`crate::patience`]). Outside one (the window's fee estimates and its broadcast) nothing is
+//! sent again. A server's error is its answer, never asked again.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,19 +18,62 @@ use bitcoin::{BlockHash, Script};
 use bmk_core::facts::ChainTip;
 use serde_json::{json, Value};
 
+use crate::patience::{backoff, gave_up, Bounded, Progress, Waits, MAX_FAILURE_RETRIES};
 use crate::{connect_any, resolve_all, Reach};
 
+/// The first call of every connection.
+const VERSION: &str = "server.version";
+
 /// Calls per batch request.
-const BATCH: usize = 100;
+pub(crate) const BATCH: usize = 100;
 
 /// Longest reply line accepted, in bytes (a batch of 100 raw transactions of 400 kB fits).
 pub const MAX_LINE: u64 = 64 << 20;
 
+/// Why one batch gave no result to keep.
+struct Trouble {
+    message: String,
+    /// Whether sending it again may give one: a time out or a connection that failed.
+    passing: bool,
+}
+
+impl Trouble {
+    fn passing(message: String) -> Self {
+        Trouble { message, passing: true }
+    }
+
+    fn lasting(message: impl Into<String>) -> Self {
+        Trouble { message: message.into(), passing: false }
+    }
+}
+
+/// A connection: its two ends, and whether the address reached is not a loopback address.
+fn dial(addr: &str, reach: Reach, waits: &Waits) -> Result<(TcpStream, BufReader<Bounded>, bool), String> {
+    let socks = resolve_all(addr, reach)?;
+    let (sock, stream) = connect_any(addr, &socks, Duration::from_secs(5))?;
+    stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
+    let reader = BufReader::new(Bounded::new(stream.try_clone().map_err(|e| e.to_string())?, waits.idle, waits.reply));
+    Ok((stream, reader, !sock.ip().is_loopback()))
+}
+
+fn version_params() -> Value {
+    json!(["btc-migration-kit", "1.4"])
+}
+
 pub struct Electrum {
     writer: TcpStream,
-    reader: BufReader<TcpStream>,
+    reader: BufReader<Bounded>,
+    address: String,
+    reach: Reach,
+    waits: Waits,
+    /// When the reading under way started; `None` outside one.
+    started: Option<Instant>,
+    /// The connection failed: the next batch opens another.
+    broken: bool,
     next_id: u64,
-    /// Calls sent (each call of a batch counts).
+    /// Batches sent again after a time out or a connection that failed.
+    pub failures_retried: u64,
+    /// Calls answered (each call of a batch counts; one sent again after a failure counts once).
     pub calls: u64,
     /// Bytes received.
     pub bytes_in: u64,
@@ -38,36 +86,67 @@ pub struct Electrum {
 
 impl Electrum {
     pub fn connect(addr: &str, reach: Reach) -> Result<Self, String> {
-        let socks = resolve_all(addr, reach)?;
-        let (sock, stream) = connect_any(addr, &socks, Duration::from_secs(5))?;
-        stream.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
-        stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
-        let reader = BufReader::new(stream.try_clone().map_err(|e| e.to_string())?);
-        let remote = !sock.ip().is_loopback();
-        let mut client =
-            Electrum { writer: stream, reader, next_id: 1, calls: 0, bytes_in: 0, remote, software: String::new() };
-        let version = client.call("server.version", json!(["btc-migration-kit", "1.4"]))?;
+        Self::open(addr, reach, Waits::default(), None)
+    }
+
+    /// A connection of a reading started at `started`, which waits and tries again as `waits` says.
+    pub(crate) fn reading(addr: &str, reach: Reach, waits: &Waits, started: Instant) -> Result<Self, String> {
+        Self::open(addr, reach, waits.clone(), Some(started))
+    }
+
+    fn open(addr: &str, reach: Reach, waits: Waits, started: Option<Instant>) -> Result<Self, String> {
+        let (writer, reader, remote) = dial(addr, reach, &waits)?;
+        let mut client = Electrum {
+            writer,
+            reader,
+            address: addr.to_string(),
+            reach,
+            waits,
+            started,
+            broken: false,
+            next_id: 1,
+            failures_retried: 0,
+            calls: 0,
+            bytes_in: 0,
+            remote,
+            software: String::new(),
+        };
+        let version = client.call(VERSION, version_params())?;
         client.software = version.get(0).and_then(Value::as_str).unwrap_or("unknown").to_string();
         Ok(client)
     }
 
-    /// The next reply, skipping server notifications (they carry a method and no id).
-    fn read_reply(&mut self) -> Result<Value, String> {
+    /// What a long reading says meanwhile.
+    pub(crate) fn progress(&self) -> &Progress {
+        &self.waits.progress
+    }
+
+    /// A connection that failed: the next batch opens another.
+    fn lost(&mut self, message: String) -> Trouble {
+        self.broken = true;
+        Trouble::passing(message)
+    }
+
+    /// The next reply, skipping server notifications (they carry a method and no id); its bytes and
+    /// theirs are added to `received`.
+    fn read_reply(&mut self, received: &mut u64) -> Result<Value, Trouble> {
         loop {
             let mut raw = Vec::new();
-            let n = (&mut self.reader)
-                .take(MAX_LINE + 1)
-                .read_until(b'\n', &mut raw)
-                .map_err(|e| format!("electrum read: {e}"))?;
+            let read = (&mut self.reader).take(MAX_LINE + 1).read_until(b'\n', &mut raw);
+            let n = read.map_err(|e| self.lost(format!("electrum read: {e}")))?;
             if n == 0 {
-                return Err("the electrum server closed the connection".to_string());
+                return Err(self.lost("the electrum server closed the connection".to_string()));
             }
             if n as u64 > MAX_LINE {
-                return Err(format!("an electrum reply is longer than {MAX_LINE} bytes; refused"));
+                return Err(Trouble::lasting(format!("an electrum reply is longer than {MAX_LINE} bytes; refused")));
             }
-            let line = String::from_utf8(raw).map_err(|_| "an electrum reply is not UTF-8".to_string())?;
-            self.bytes_in += n as u64;
-            let v: Value = serde_json::from_str(&line).map_err(|e| format!("electrum reply is not JSON: {e}"))?;
+            if !raw.ends_with(b"\n") {
+                return Err(self.lost("the electrum server closed the connection in the middle of a reply".to_string()));
+            }
+            let line = String::from_utf8(raw).map_err(|_| Trouble::lasting("an electrum reply is not UTF-8"))?;
+            *received += n as u64;
+            let v: Value = serde_json::from_str(&line)
+                .map_err(|e| Trouble::lasting(format!("electrum reply is not JSON: {e}")))?;
             let notification = v.is_object() && v.get("method").is_some() && v.get("id").is_none();
             if !notification {
                 return Ok(v);
@@ -83,37 +162,88 @@ impl Electrum {
     pub fn batch(&mut self, calls: &[(String, Value)]) -> Result<Vec<Value>, String> {
         let mut out = Vec::with_capacity(calls.len());
         for chunk in calls.chunks(BATCH) {
-            let first = self.next_id;
-            let requests: Vec<Value> = chunk
-                .iter()
-                .enumerate()
-                .map(|(i, (m, p))| json!({"jsonrpc": "2.0", "id": first + i as u64, "method": m, "params": p}))
-                .collect();
-            self.next_id += chunk.len() as u64;
-            self.calls += chunk.len() as u64;
-            let text = if requests.len() == 1 { requests[0].to_string() } else { Value::Array(requests).to_string() };
-            self.writer
-                .write_all(text.as_bytes())
-                .and_then(|_| self.writer.write_all(b"\n"))
-                .map_err(|e| format!("electrum write: {e}"))?;
-            let replies = match self.read_reply()? {
-                Value::Array(a) => a,
-                v => vec![v],
-            };
-            let mut by_id = BTreeMap::new();
-            for r in replies {
-                let id = r.get("id").and_then(Value::as_u64).ok_or("electrum reply without a numeric id")?;
-                by_id.insert(id, r);
-            }
-            for i in 0..chunk.len() as u64 {
-                let r = by_id.remove(&(first + i)).ok_or("electrum batch reply misses a call")?;
-                if let Some(err) = r.get("error").filter(|e| !e.is_null()) {
-                    return Err(format!("electrum error for {}: {err}", chunk[i as usize].0));
-                }
-                out.push(r.get("result").cloned().unwrap_or(Value::Null));
-            }
+            out.extend(self.send(chunk)?);
         }
         Ok(out)
+    }
+
+    /// One batch; in a reading, sent again when its reply timed out or its connection failed.
+    fn send(&mut self, chunk: &[(String, Value)]) -> Result<Vec<Value>, String> {
+        let mut failures = 0;
+        loop {
+            self.waits.progress.within(self.started, self.waits.time_limit)?;
+            match self.try_batch(chunk) {
+                Ok((results, received)) => {
+                    self.calls += chunk.len() as u64;
+                    self.bytes_in += received;
+                    self.waits.progress.answered(chunk.len() as u64);
+                    return Ok(results);
+                }
+                Err(Trouble { message, passing }) => {
+                    if !passing || self.started.is_none() {
+                        return Err(message);
+                    }
+                    if failures == MAX_FAILURE_RETRIES {
+                        return Err(gave_up(&message, failures + 1));
+                    }
+                    failures += 1;
+                    self.failures_retried += 1;
+                    let wait = backoff(self.waits.retry_delay, failures);
+                    self.waits.progress.retried(&message, wait, failures);
+                    std::thread::sleep(wait);
+                }
+            }
+        }
+    }
+
+    /// One try of a batch, on a new connection when the last one failed: its results, and the bytes
+    /// of their reply.
+    fn try_batch(&mut self, chunk: &[(String, Value)]) -> Result<(Vec<Value>, u64), Trouble> {
+        if self.broken {
+            let (writer, reader, remote) = dial(&self.address, self.reach, &self.waits).map_err(Trouble::passing)?;
+            (self.writer, self.reader, self.broken) = (writer, reader, false);
+            self.remote |= remote;
+            // Its version said first, unless the batch sent again is that very call.
+            if chunk.first().is_some_and(|(method, _)| method != VERSION) {
+                self.exchange(&[(VERSION.to_string(), version_params())])?;
+            }
+        }
+        self.exchange(chunk)
+    }
+
+    /// Writes one batch and reads its reply.
+    fn exchange(&mut self, chunk: &[(String, Value)]) -> Result<(Vec<Value>, u64), Trouble> {
+        let first = self.next_id;
+        let requests: Vec<Value> = chunk
+            .iter()
+            .enumerate()
+            .map(|(i, (m, p))| json!({"jsonrpc": "2.0", "id": first + i as u64, "method": m, "params": p}))
+            .collect();
+        self.next_id += chunk.len() as u64;
+        let text = if requests.len() == 1 { requests[0].to_string() } else { Value::Array(requests).to_string() };
+        let sent = self.writer.write_all(text.as_bytes()).and_then(|()| self.writer.write_all(b"\n"));
+        sent.map_err(|e| self.lost(format!("electrum write: {e}")))?;
+        self.reader.get_mut().restart();
+        let mut received = 0;
+        let replies = match self.read_reply(&mut received)? {
+            Value::Array(a) => a,
+            v => vec![v],
+        };
+        let mut by_id = BTreeMap::new();
+        for r in replies {
+            let id = r.get("id").and_then(Value::as_u64);
+            let id = id.ok_or_else(|| Trouble::lasting("electrum reply without a numeric id"))?;
+            by_id.insert(id, r);
+        }
+        let mut out = Vec::with_capacity(chunk.len());
+        for i in 0..chunk.len() as u64 {
+            let r = by_id.remove(&(first + i)).ok_or_else(|| Trouble::lasting("electrum batch reply misses a call"))?;
+            if let Some(err) = r.get("error").filter(|e| !e.is_null()) {
+                return Err(Trouble::lasting(format!("electrum error for {}: {err}", chunk[i as usize].0)));
+            }
+            out.push(r.get("result").cloned().unwrap_or(Value::Null));
+        }
+        Ok((out, received))
     }
 
     /// The server's tip, from `blockchain.headers.subscribe`.
@@ -152,9 +282,18 @@ pub fn scripthash(script: &Script) -> String {
 
 /// Waits until the server's tip is `hash` (or returns the current tip when `hash` is `None`).
 pub fn wait_tip(addr: &str, reach: Reach, hash: Option<BlockHash>, timeout: Duration) -> Result<ChainTip, String> {
+    poll_tip(|| Electrum::connect(addr, reach), hash, timeout)
+}
+
+/// [`wait_tip`] over the connections `connect` opens.
+pub(crate) fn poll_tip(
+    connect: impl Fn() -> Result<Electrum, String>,
+    hash: Option<BlockHash>,
+    timeout: Duration,
+) -> Result<ChainTip, String> {
     let start = Instant::now();
     loop {
-        let tip = Electrum::connect(addr, reach)?.tip()?;
+        let tip = connect()?.tip()?;
         match hash {
             None => return Ok(tip),
             Some(h) if h == tip.hash => return Ok(tip),

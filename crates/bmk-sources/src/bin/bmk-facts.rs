@@ -2,8 +2,9 @@
 //!
 //!   bmk-facts light  --electrum HOST:PORT --network N (--descriptor D | --descriptor-file F | --xpub K | --addresses F)...
 //!                    --out PATH [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]
+//!                    [--time-limit MINUTES]
 //!   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N (inputs as above) --out PATH
-//!                    [--gap-limit N] [--no-neighbours] [--allow-remote]
+//!                    [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
 //!   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N (inputs as above) --birthday DATE
 //!                    --out PATH [--wallet NAME] [--gap-limit N] [--no-neighbours] [--allow-remote]
 //!   bmk-facts full   --rest http://HOST:PORT --index-dir DIR --network N (inputs as above) --out PATH
@@ -21,8 +22,11 @@
 //!
 //! Connects only to the address given, and only to a loopback address unless `--allow-remote` is
 //! given; then the facts, and the report the scan writes from them, say that a remote server saw
-//! the wallet's scripts. Exit codes: 0 written; 2 usage; 3 an input refused; 4 the source failed or
-//! disagreed; 5 the facts could not be written.
+//! the wallet's scripts. A long reading says where it is on the error output, and `light` and
+//! `esplora` stop at a time limit ([`bmk_sources::patience`]).
+//!
+//! Exit codes: 0 written; 2 usage; 3 an input refused; 4 the source failed or disagreed; 5 the facts
+//! could not be written.
 
 #![forbid(unsafe_code)]
 
@@ -40,6 +44,7 @@ use bmk_inputs::descriptors::{
 };
 use bmk_inputs::secrets::path_holds_secret;
 use bmk_inputs::xpub::parse_xpub;
+use bmk_sources::patience::{Waits, TIME_LIMIT, TIME_LIMIT_PASSED};
 use bmk_sources::tables::{self, lookup_kind, IndexTables};
 use bmk_sources::{
     core_wallet, electrum, esplora, filter, full, index, light, manifest, network_of_chain, rest, rpc, utxoset,
@@ -51,6 +56,8 @@ const USAGE: &str =
     "usage: bmk-facts light|esplora|wallet|full|index-sync|index-tables|filter-build|filter-manifest|filter|utxos|tables|electrum-tip ... (see bmk-facts --help)";
 const HELP: &str = include_str!("help.txt");
 const MAX_GAP_LIMIT: u32 = 100_000;
+/// The longest `--time-limit`, in minutes: thirty days.
+const MAX_TIME_LIMIT_MINUTES: u64 = 30 * 24 * 60;
 /// The input size limits of `bmk scan`: facts 256 MiB, descriptor files and address lists 64 MiB.
 const MAX_FACTS_BYTES: u64 = 256 << 20;
 const MAX_LIST_BYTES: u64 = 64 << 20;
@@ -126,6 +133,15 @@ impl Args {
         parse_network(self.get("network")?)
             .ok_or_else(|| usage("--network must be bitcoin, testnet, testnet4, signet or regtest"))
     }
+    /// `--time-limit MINUTES`: the longest a reading from a server by script may last.
+    fn time_limit(&self) -> Result<Duration, Failure> {
+        let Some(minutes) = self.opt("time-limit") else { return Ok(TIME_LIMIT) };
+        let minutes = minutes.parse::<u64>().ok().filter(|m| (1..=MAX_TIME_LIMIT_MINUTES).contains(m));
+        let minutes = minutes.ok_or_else(|| {
+            usage(format!("--time-limit is a whole number of minutes, from 1 to {MAX_TIME_LIMIT_MINUTES}"))
+        })?;
+        Ok(Duration::from_secs(minutes * 60))
+    }
     fn gap_limit(&self) -> Result<u32, Failure> {
         let g: u32 =
             self.opt("gap-limit").unwrap_or("20").parse().map_err(|_| usage("--gap-limit must be a number"))?;
@@ -133,6 +149,15 @@ impl Args {
             return Err(usage(format!("--gap-limit must be from 1 to {MAX_GAP_LIMIT}")));
         }
         Ok(g)
+    }
+}
+
+/// A source's failure; one that reached the time limit says how to raise it.
+fn reading(e: String) -> Failure {
+    if e.contains(TIME_LIMIT_PASSED) {
+        source(format!("{e} (--time-limit MINUTES gives it longer)"))
+    } else {
+        source(e)
     }
 }
 
@@ -504,7 +529,8 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 neighbours: !a.flag("no-neighbours"),
                 wait_tip,
             };
-            let (facts, summary) = light::facts(&parsed, &o).map_err(source)?;
+            let waits = Waits { time_limit: Some(a.time_limit()?), ..Waits::default() };
+            let (facts, summary) = light::facts_with(&parsed, &o, &waits).map_err(reading)?;
             write_json(a.get("out")?, &facts)?;
             eprintln!("{summary}");
             Ok(())
@@ -522,6 +548,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             };
             let out = a.get("out")?;
             let mut es = esplora::Esplora::new(&o.esplora, o.reach, o.transport).map_err(usage)?;
+            es.time_limit = Some(a.time_limit()?);
             let remote = bmk_sources::resolve_all(&es.url().authority(), Reach::AllowRemote)
                 .is_ok_and(|socks| socks.iter().any(|sock| !sock.ip().is_loopback()));
             if remote {
@@ -532,7 +559,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 );
             }
             let (facts, summary) =
-                esplora::facts_from(&mut es, &parsed, o.network, o.gap_limit, o.neighbours).map_err(source)?;
+                esplora::facts_from(&mut es, &parsed, o.network, o.gap_limit, o.neighbours).map_err(reading)?;
             write_json(out, &facts)?;
             eprintln!("{summary}");
             Ok(())

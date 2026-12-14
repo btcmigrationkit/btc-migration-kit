@@ -45,6 +45,12 @@ struct Unspent {
 /// One `scantxoutset` over `scripts`: the node's tip and the unspent outputs of those scripts.
 fn scan(rpc: &mut Rpc, scripts: &[ScriptBuf]) -> Result<((u32, BlockHash), Vec<Unspent>), String> {
     let descriptors: Vec<Value> = scripts.iter().map(|s| json!(format!("raw({})", s.to_hex_string()))).collect();
+    // One call over the whole set, which says nothing itself.
+    rpc.progress.step(
+        format!("the node is scanning its UTXO set for {}", counted(scripts.len() as u64, "script", "scripts")),
+        "",
+        0,
+    );
     let r = rpc.call("scantxoutset", json!(["start", descriptors]))?;
     if r.get("success").and_then(Value::as_bool) != Some(true) {
         return Err("scantxoutset did not complete (another scan running, or aborted)".to_string());
@@ -87,6 +93,8 @@ pub fn facts(
     network: Network,
     gap_limit: u32,
 ) -> Result<(Value, String), String> {
+    let progress = rpc.progress.clone();
+    let _beat = progress.begin("utxo-set", "call");
     let info = rpc.call("getblockchaininfo", json!([]))?;
     let chain = info.get("chain").and_then(Value::as_str).ok_or("getblockchaininfo: no chain")?.to_string();
     if network_of_chain(&chain) != Some(network) {

@@ -26,9 +26,11 @@
 //! wallet is read changes nothing; a chain that changed at or below the first tip fails the reading.
 //!
 //! The scan itself ([`crate::script_scan`]) is shared with the Esplora source ([`crate::esplora`]).
+//! A reading waits, sends again what failed in passing and says where it is as [`crate::patience`]
+//! says ([`facts_with`]); none of it changes the facts written.
 
 use std::str::FromStr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bitcoin::hex::FromHex;
 use bitcoin::{BlockHash, Network, ScriptBuf, Txid};
@@ -37,7 +39,8 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
-use crate::electrum::{scripthash, wait_tip, Electrum};
+use crate::electrum::{poll_tip, scripthash, Electrum, BATCH};
+use crate::patience::{Progress, Waits};
 use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
 use crate::{counted, work, Provenance, Reach};
 
@@ -55,7 +58,7 @@ impl ScriptIndex for Electrum {
         let calls: Vec<(String, Value)> =
             scripts.iter().map(|s| ("blockchain.scripthash.get_history".to_string(), json!([scripthash(s)]))).collect();
         let mut out = Vec::with_capacity(scripts.len());
-        for r in self.batch(&calls)? {
+        for r in said(self, "script histories", &calls)? {
             let mut h = History::default();
             for e in r.as_array().ok_or("get_history: not a list")? {
                 let txid = e.get("tx_hash").and_then(Value::as_str).ok_or("get_history: no tx_hash")?;
@@ -79,7 +82,7 @@ impl ScriptIndex for Electrum {
     fn raw_transactions(&mut self, txids: &[&Txid]) -> Result<Vec<Vec<u8>>, String> {
         let calls: Vec<(String, Value)> =
             txids.iter().map(|t| ("blockchain.transaction.get".to_string(), json!([t.to_string()]))).collect();
-        self.batch(&calls)?
+        said(self, "transactions", &calls)?
             .into_iter()
             .map(|r| {
                 let hex = r.as_str().ok_or("transaction.get: not hex")?;
@@ -90,6 +93,10 @@ impl ScriptIndex for Electrum {
 
     fn header(&mut self, height: u32) -> Result<bitcoin::block::Header, String> {
         Electrum::header(self, height)
+    }
+
+    fn progress(&self) -> Option<&Progress> {
+        Some(Electrum::progress(self))
     }
 
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
@@ -111,6 +118,19 @@ impl ScriptIndex for Electrum {
         let raw = self.raw_transactions(&[&txid])?.pop().ok_or("transaction.get: no answer")?;
         work::first_transaction(&raw, &txid, height)
     }
+}
+
+/// The results of `calls`, batch by batch, the reading's progress saying how many of them are read.
+fn said(el: &mut Electrum, step: &'static str, calls: &[(String, Value)]) -> Result<Vec<Value>, String> {
+    if !calls.is_empty() {
+        el.progress().step(step, "read", calls.len());
+    }
+    let mut out = Vec::with_capacity(calls.len());
+    for chunk in calls.chunks(BATCH) {
+        out.extend(el.batch(chunk)?);
+        el.progress().advance(chunk.len());
+    }
+    Ok(out)
 }
 
 /// The Merkle branch of an answer (`merkle`, hex in display order), in internal byte order.
@@ -142,8 +162,16 @@ fn still_at(el: &mut Electrum, tip: &ChainTip) -> Result<(), String> {
 
 /// Writes the facts; returns a one-line summary.
 pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, String), String> {
-    let tip = wait_tip(&o.electrum, o.reach, o.wait_tip, Duration::from_secs(90))?;
-    let mut el = Electrum::connect(&o.electrum, o.reach)?;
+    facts_with(parsed, o, &Waits::default())
+}
+
+/// [`facts`], waiting for the server as `waits` says.
+pub fn facts_with(parsed: &[ParsedDescriptor], o: &LightOptions, waits: &Waits) -> Result<(Value, String), String> {
+    let started = Instant::now();
+    let _beat = waits.progress.begin("electrum", "call");
+    let connect = || Electrum::reading(&o.electrum, o.reach, waits, started);
+    let tip = poll_tip(connect, o.wait_tip, Duration::from_secs(90))?;
+    let mut el = connect()?;
     let server = el.software().to_string();
     let genesis = el.header(0)?.block_hash();
     if genesis != bitcoin::constants::genesis_block(o.network).block_hash() {
