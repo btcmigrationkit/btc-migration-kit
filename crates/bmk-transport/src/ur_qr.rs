@@ -558,8 +558,9 @@ impl UrDecoder {
         Self::default()
     }
 
-    /// A decoder of a signer's answer, that has read nothing: a PSBT, or `ur:bytes` holding a PSBT
-    /// or the transaction the signer finalized, read by [`Self::answer`].
+    /// A decoder of a signer's answer, that has read nothing: a PSBT, `ur:bytes` holding a PSBT or
+    /// the transaction the signer finalized, or an NGRAVE `sign-response` holding either, read by
+    /// [`Self::answer`].
     pub fn for_answers() -> Self {
         Self { answers: true, ..Self::default() }
     }

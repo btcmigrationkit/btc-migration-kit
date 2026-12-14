@@ -1,5 +1,148 @@
 # Changelog
 
+## 0.1.4 (2026-12-14)
+
+The hardware signers on Bitcoin's main network: the Coldcard Q and Mk4, the Keystone 3 Pro, the
+Passport, the Jade, SeedSigner and the Krux, each run from its maker's published source without the
+device, made a new seed, gave its public export to the command line of 0.1.3, signed a migration of
+real bitcoin by its own way (the microSD card, BBQr or UR codes shown to its camera), passed the
+check after, and sent the coins back. What they found is fixed here: the kit reads their exports as
+they show them, takes an account's own receive chain as the destination, writes each descriptor it
+read, and `bmk plan` takes extended public keys. The NGRAVE ZERO joins the signers, the eleventh,
+from NGRAVE's published specification; it has not been tried on the device. The guide has a section
+for each device. Release notes: [docs/release-notes-0.1.4.md](docs/release-notes-0.1.4.md).
+
+### Security
+
+* **A destination read from an export is still one the scan derived.** Under a partial history, the
+  receive chain of an account given as `<0;1>` is taken as the destination only once the plan has
+  derived the scan's scripts again, by the scan's own rule, and found each input's number in the
+  report; a destination no scan derived is refused as before, and a plan not given every file or key
+  the scan was given says what to give ([THREAT-MODEL.md](THREAT-MODEL.md)).
+* **The fountain parts of an account's code are read within bounds.** The bounds of 0.1.3 stay
+  (1,000 parts, a message of 64 KiB); the mixed parts kept while a code is rebuilt weigh at most four
+  times the message, 1 MiB at least, and a part past that is set aside as a lost one. A message
+  rebuilt wrong fails its CRC-32, and the pure parts, all given, are still the message whatever the
+  mixed ones say.
+* **An NGRAVE `sign-response` is read field by field**: each field once, a request-id of 16 bytes, an
+  origin of 256 bytes at most, the message bounded by a PSBT's bound and 512 bytes of envelope; its
+  signature is then held to the plan as any answer.
+* **What `bmk scan` writes.** Each descriptor it read, the extended public keys in it included, goes
+  to its error output, the person's terminal, never to the report.
+
+### Fixed
+
+Found by the signers on the main network, with the command line of 0.1.3 (Fixed and Added, each with
+its tests in the five classes):
+
+* **The receive chain of an account read from an export is a destination** (Jade, Keystone 3 Pro).
+  With facts read from a server, the receive chain `.../0/*` of an account given as `<0;1>` was
+  refused, "must be scanned as a descriptor of its own", though the server had been asked about its
+  scripts: the plan now counts them again from the descriptors and files given to it, as above
+  (`crates/bmk-cli/tests/fix4_destination.rs`).
+* **The Keystone 3 Pro's export is read** (firmware 4.0.2, "Connect Software Wallet" for Sparrow).
+  Each key's children path carries its depth, a field BCR-2020-007 has, which was refused: the
+  receive chain is now read with or without a depth that fits a byte, and any other field or value
+  is still refused (`crates/bmk-inputs/tests/fix4_keystone.rs`).
+* **An animated code is rebuilt from whichever of its parts suffice** (Keystone 3 Pro, SeedSigner).
+  After its first parts, a device shows only parts mixed by the fountain code of BCR-2020-005, and a
+  reading begun late was refused. The account's code is now rebuilt from pure or mixed parts, as the
+  `ur` crate draws them; parts that do not suffice are refused with what to give
+  (`crates/bmk-inputs/tests/fix4_keystone.rs`, `crates/bmk-ops/tests/fix4_keystone_ur.rs`,
+  `crates/bmk-cli/tests/fix4_devices.rs`).
+* **A key with its origin is read as the one type its purpose names** (Krux). An `xpub` or `tpub`
+  whose origin's path starts with `44h`, `49h`, `84h` or `86h` is read as `pkh`, `sh(wpkh)`, `wpkh`
+  or `tr` only, where 0.1.3 read the four types; the other forms of the key stay neighbour scripts,
+  proofs that the key was shown. Without an origin, under another purpose, or with a SLIP-132 version,
+  nothing changes. From the Krux's two keys the kit derives 81 wallet scripts and 17 neighbours
+  instead of 321 and 14 (`crates/bmk-cli/tests/fix4_devices.rs`,
+  `crates/bmk-sources/tests/fix4_devices.rs`).
+* **The Passport's file is named as what it is.** The warning on the multisig sections of a generic
+  JSON export called the Passport's file a Coldcard export; `bmk scan`, `bmk-facts` and the window
+  now name the format, "Coldcard's format, which a Passport writes too".
+* **A plan refused under a partial history names what it lacks.** When the numbers differ, the refusal
+  names first the scan's inputs not given to `bmk plan`, and blames the facts only once all were.
+* **The window's "Where do I find it?"** has a line for each signing device of the guide, and the
+  file card names their exports (`desktop/dev/fix4-window.test.mjs`, step `desktop`
+  of `scripts/ci.sh`).
+
+### Added
+
+* **`bmk plan --xpub`**, repeatable: the extended public keys given to `bmk scan`, read as it reads
+  them. A report of a scan of 0.1.3, which read a key as the four types whatever its origin, keeps
+  its four ([docs/MIGRATING.md](docs/MIGRATING.md)).
+* **`bmk scan` writes each descriptor it read**, whole with its checksum (`read:`), and each chain of a
+  `<0;1>` one (`receive chain:`, `change chain:`): a device's export shows neither its keys nor its
+  descriptors, and the destination is one of them. The report does not change.
+* **The NGRAVE ZERO among the signers** (`--signer ngrave-zero`, the eleventh). It reads the kit's
+  PSBT in NGRAVE's signing request (`ur:sign-request`, NBCR-2023-003), a camera and no file, and
+  answers with a signing response (`ur:sign-response`) holding the signed PSBT or the transaction,
+  which `bmk finalize` reads as any answer. The request names the kit as its origin and takes its
+  identifier from the PSBT's SHA-256, so the same PSBT is the same request. Built from NGRAVE's
+  published specification and libraries (MIT): no emulator of the ZERO is published, and it has not
+  been tried on the device. `scripts/fix4-ngrave.test.mjs` holds the kit's codes to NGRAVE's own
+  libraries, installed for it alone (`npm install --prefix scripts/ngrave-reference`); without them
+  it is skipped and says so.
+* **NGRAVE's account codes, read as their Bitcoin accounts**: `ur:detailed-account` and
+  `ur:portfolio`, the other coins of a portfolio passed over, with the bounds and the fountain parts
+  of `ur:crypto-account`, in `--descriptor-file`, the API and the window. An account needs its master
+  fingerprint, from the key's origin, the coin or the portfolio's metadata; without it the code is
+  refused, since the ZERO would find no key of its own to sign with.
+
+### The library
+
+`bmk-core` does not change, `bmk-inputs` only adds, and `bmk-scan` changes the text of a warning:
+code written for 0.1.3 builds unchanged ([docs/API-STABILITY.md](docs/API-STABILITY.md); no public
+type is added). What they answer changes:
+
+* `bmk-inputs`: `xpub::parse_xpub_every_type`, and in `ur_account` the functions `is_account_code`,
+  `account_code_descriptors` and `parse_account_code`, which read NGRAVE's codes too and which
+  `descriptors::parse_descriptor_file_noting` uses. `xpub::parse_xpub` reads a key whose origin's
+  purpose names a script type as that type only; `parse_xpub_every_type` reads it as 0.1.3 did. The
+  `crypto_account` functions of 0.1.3 read a children path's depth and rebuild a code from its mixed
+  parts.
+* `bmk-scan`: the warning on the multisig sections of a generic JSON export names its format, so a
+  report of such a file changes by that text.
+
+The other crates make no promise yet; what to change in code that uses them:
+
+* `bmk-psbt`: `Signer` has an eleventh variant, `NgraveZero` (`ngrave-zero`), and `Signer::ALL` holds
+  eleven; `QrPreference` has `UrSignRequest`. Neither enum is `#[non_exhaustive]`: a `match` that
+  names every variant no longer compiles until it names these.
+* `bmk-transport`: `sign_request_cbor`, `sign_request_encode`, `sign_request_id` and
+  `SIGN_REQUEST_ORIGIN`; `UrDecoder::for_answers` reads a `sign-response` too, and its refusal of
+  another UR type names it.
+* `bmk-ops`: `scan::descriptors_read` and `scan::DescriptorRead`; `migrate::partial_freshness` takes
+  the facts' text after the facts, and the descriptors given as `bmk_inputs::descriptors::SingleDescriptor`
+  instead of `SingleForm`; `bmk psbt` writes a `sign-request` for the NGRAVE ZERO.
+* `bmk-plan`, `bmk-finalize` and `bmk-custody`: no change.
+* `bmk-api`, not published: its `psbt` method takes `ngrave-zero` ([docs/API.md](docs/API.md)).
+
+### Documentation
+
+* **A section of the guide for each signing device**
+  ([docs/guide/find-your-public-data.md](docs/guide/find-your-public-data.md)), in the order the app
+  lists them: Coldcard, Keystone 3 Pro, Passport, Jade, SeedSigner, Krux, each read in its maker's
+  source at the firmware the run used, with its menus, the export to take and the one not to, how to
+  give it to the app and to the command line, its `--signer`, and what it shows on signing a
+  migration to its own wallet ("Consolidating", "Self-Send", "Full Spend!", "Path mismatch"); then
+  the NGRAVE ZERO, from NGRAVE's support page and published format. Each says it was checked on
+  Bitcoin's main network without the device, not yet on the device itself.
+* **[docs/MIGRATING.md](docs/MIGRATING.md)**: a wallet given as a device's file or code, one file
+  per code, or as extended public keys with their origins, the destination being a chain `bmk scan`
+  writes; the reference of `bmk` follows (`bmk scan --xpub`, `bmk plan --xpub`, `--descriptor-file`,
+  `--destination`).
+* **Eleven signers** in the README, the threat model, the questions, the custodian's mode (its
+  picture of the signers taken again with eleven) and the API's reference; the matrix's page names
+  the NGRAVE ZERO among the signers it did not try. The picture of a refused secret in "Migrate a
+  wallet" is taken again: the file card's hint shows whole, as the window shows it since 0.1.3.
+
+### The site
+
+* **The pictures of the download page say where they come from**: the last migration of the matrix on
+  the main network, made with the app 0.1.3, linked, then the proof's sentence, in the 16 languages.
+* **For custodians**: "eleven signers", and the picture of the signers shows them.
+
 ## 0.1.3 (2026-12-14)
 
 The answers to the third security audit, made on 2026-12-14 on the code of 0.1.2: of its 208
