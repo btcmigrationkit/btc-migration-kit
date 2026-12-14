@@ -746,7 +746,7 @@ mod p2mr {
     fn derived_the_texts_state_the_bip_360_version_of_the_code() {
         assert_eq!(bmk_core::BIP360_VERSION, "0.13.0");
         for (name, text) in [
-            ("README.md", include_str!("../../../README.md")),
+            ("verification.md", include_str!("../../../docs/developers/verification.md")),
             ("THREAT-MODEL.md", include_str!("../../../THREAT-MODEL.md")),
             ("classify.rs", include_str!("../src/classify.rs")),
         ] {
@@ -757,6 +757,7 @@ mod p2mr {
             );
             assert!(!text.contains("0.12.1"), "{name} still names BIP 360 0.12.1");
         }
+        assert!(!include_str!("../../../README.md").contains("0.12.1"), "README.md still names BIP 360 0.12.1");
     }
 
     #[test]

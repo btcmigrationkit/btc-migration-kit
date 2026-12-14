@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
+import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, tagsAtHead, ciCheckNames, readmeFindings } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -283,4 +283,54 @@ test('DERIVED: releases are ordered by number, and the records of this repositor
     assert.equal(releaseHeld('0.1.11', ['v0.1.10', 'v0.1.9']), 'v0.1.10');
     const held = releaseHeld(kitVersion(readRepo('Cargo.toml')), releaseTags(), tagsAtHead());
     assert.equal(JSON.parse(readRepo('scripts/audit3-data/release.json')).tag, held);
+});
+
+// ---- The README: what a reader meets first.
+
+const README = readRepo('README.md');
+
+test('PASSING: the README has a badge for each check of the CI, contents for its sections, a way back to the top from each, one command a block, and its pictures exist', () => {
+    assert.deepEqual(readmeFindings(README, WORKFLOW), []);
+    assert.deepEqual(ciCheckNames(WORKFLOW), ['build', 'clippy', 'deny', 'desktop (macos-15)', 'desktop (ubuntu-24.04)', 'fmt', 'repo', 'test', 'vectors', 'wasm', 'web']);
+});
+
+test('BREAKING: a check with no badge, a badge of no check, a section out of the contents, an entry to no section, no way back, two commands in a block, a picture that is not there: each found', () => {
+    const faults = (changed, exists) => readmeFindings(changed, WORKFLOW, exists);
+    assert.deepEqual(faults(README.replace(/^\[!\[fmt\].*\n/m, '')), ['readme: no badge for the CI check fmt']);
+    assert.deepEqual(faults(README.replace('nameFilter=fmt&', 'nameFilter=coverage&')), ['readme: no badge for the CI check fmt', 'readme: a badge for coverage, which the CI does not run']);
+    assert.deepEqual(faults(README.replace('* [Read more](#read-more)\n', '')), ['readme: the contents do not list #read-more']);
+    assert.deepEqual(faults(README.replace('## Read more', '## Further reading')), ['readme: the contents do not list #further-reading', 'readme: the contents list #read-more, which is no section']);
+    assert.deepEqual(faults(README.replace('[Back to top](#btc-migration-kit)\n\n## The four levels', '## The four levels')), ['readme: the section What it is does not end with the way back to the top']);
+    assert.match(faults(README.replace('```\nbmk vectors\n```', '```\nbmk vectors\nbmk --help\n```')).join(), /^readme: the block at line \d+ holds 2 commands, not one$/);
+    assert.match(faults(README.replace('Build the four programs:\n\n```', '### Programs\n\n```').replace('  * [Example](#example)\n', '  * [Programs](#programs)\n  * [Example](#example)\n')).join(), /^readme: the block at line \d+ has no line that says what it does$/);
+    assert.deepEqual(faults(README, (p) => p !== 'web/shots/migrate-report.webp'), ['readme: the picture web/shots/migrate-report.webp is not in the repository']);
+});
+
+test('NEUTRAL: a command written over several lines is one command, a badge is not looked up on disk, and words may change', () => {
+    assert.match(README, / \\\n {4}--facts/);
+    const reworded = README.replace('Open-source tools for Bitcoin wallets.', 'Other words.');
+    assert.notEqual(reworded, README);
+    assert.deepEqual(readmeFindings(reworded, WORKFLOW), []);
+    const asked = [];
+    readmeFindings(README, WORKFLOW, (p) => asked.push(p) > 0);
+    assert.deepEqual(asked, ['web/logo.svg', 'web/shots/migrate-report.webp']);
+});
+
+test('INVERSE: from the CI to the README: a job added to the workflow asks for its badge, a runner taken away leaves a badge of no check', () => {
+    assert.deepEqual(readmeFindings(README, `${WORKFLOW}\n  coverage:\n    runs-on: ubuntu-24.04\n`), ['readme: no badge for the CI check coverage']);
+    const oneRunner = WORKFLOW.replace('os: [ubuntu-24.04, macos-15]', 'os: [ubuntu-24.04]');
+    assert.deepEqual(readmeFindings(README, oneRunner), ['readme: a badge for desktop (macos-15), which the CI does not run']);
+});
+
+test('DERIVED: the README is short, names what the repository holds (the four codes of the core, the licence, the crate and the package of its badges) and leads to each page its detail went to', () => {
+    assert.ok(README.split('\n').length < 300, 'a page, not a manual');
+    const level = readRepo('crates/bmk-core/src/level.rs');
+    for (const code of ['EXPOSED_AT_REST', 'EXPOSED_ON_SPEND', 'UNDETERMINED', 'NOT_EXPOSED']) {
+        assert.ok(README.includes(`| \`${code}\` |`), code);
+        assert.ok(level.includes(`"${code}"`), code);
+    }
+    assert.match(readRepo('Cargo.toml'), /^license = "MIT OR Apache-2\.0"$/m);
+    assert.ok(PUBLISHED.includes('bmk-core') && README.includes('img.shields.io/crates/v/bmk-core'));
+    assert.ok(README.includes(`img.shields.io/npm/v/${encodeURIComponent(JSON.parse(readRepo('wasm/package.json')).name)}`));
+    for (const page of ['what-it-does', 'scanning', 'migration', 'site', 'verification', 'layout']) assert.ok(README.includes(`](docs/developers/${page}.md)`), page);
 });

@@ -1,7 +1,7 @@
 //! Audit of 2026-12-13: a recovery phrase or a private key given where public data is expected,
 //! in the two Coldcard files a scan reads. Five test classes.
 //!
-//! The README and the threat model say that what looks like a recovery phrase is refused, before
+//! The README, docs/developers/what-it-does.md and the threat model say that what looks like a recovery phrase is refused, before
 //! parsing and without being repeated, where a descriptor, an extended key, an address or a
 //! signature is expected; comment lines are prose. The Coldcard files come in through
 //! `--descriptor-file`, like a descriptor: before the audit, a phrase written on a line of a

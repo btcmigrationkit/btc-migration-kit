@@ -226,7 +226,7 @@ test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts h
     assert.deepEqual([...new Set(Object.values(crates).map((c) => c.registry.published_by))], ['mounirrquiba'], 'the nine crates were published by the maintainer\'s account');
 });
 
-test('DERIVED: every published artifact states one version, the repository\'s past its tag, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
+test('DERIVED: every published artifact states one version, the repository\'s past its tag, crates.io, npm and the release, and the counts the documents give are those of what is served', () => {
     // The library states one version on crates.io and on npm (0.1.3 since 2026-12-14).
     const library = record('npm.json').version;
     assert.equal(record('crates.json').version, library);
@@ -234,18 +234,18 @@ test('DERIVED: every published artifact states one version, the repository\'s pa
     assert.equal(record('release.json').tag, held());
     assert.equal(`v${library}`, record('release.json').tag, 'the library and the release state one version');
     const served = Object.keys(record('site.json').served);
-    // "The page exists in 16 languages", "12 articles in the same 16 languages" (README.md).
+    // "The page exists in 16 languages", "12 articles in the same 16 languages" (docs/developers/site.md).
     const languages = readdirSync(join(ROOT, 'web', 'i18n')).filter((name) => name.endsWith('.json')).map((name) => name.replace('.json', ''));
     assert.equal(languages.length, 16);
-    assert.match(prose('README.md'), /The page exists in 16 languages/);
-    assert.match(prose('README.md'), /are 12 articles in the same 16 languages/);
+    assert.match(prose('docs/developers/site.md'), /The page exists in 16 languages/);
+    assert.match(prose('docs/developers/site.md'), /are 12 articles in the same 16 languages/);
     for (const language of languages) {
         const base = language === 'en' ? '' : `${language}/`;
         assert.ok(served.includes(`${base}index.html`), `${language}: its page is served`);
         assert.ok(served.includes(`${base}download/index.html`), `${language}: its download page is served`);
         assert.equal(served.filter((path) => new RegExp(`^${base}learn/[^/]+/index\\.html$`).test(path)).length, 12, `${language}: twelve articles served`);
     }
-    // "The nine library crates published on crates.io" (README.md), "nine Rust crates on crates.io" (docs/PUBLISHING.md).
-    assert.match(prose('README.md'), /The nine library crates published on crates\.io/);
+    // "The nine library crates published on crates.io" (docs/developers/layout.md), "nine Rust crates on crates.io" (docs/PUBLISHING.md).
+    assert.match(prose('docs/developers/layout.md'), /The nine library crates published on crates\.io/);
     assert.equal(Object.keys(record('crates.json').crates).length, 9);
 });

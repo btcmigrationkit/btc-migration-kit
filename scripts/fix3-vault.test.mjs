@@ -76,7 +76,7 @@ test('INVERSE: the command line, the API, its schema and the reference list the 
 
 test('DERIVED: every count of the signers says eleven, in the documents and in the site\'s sixteen languages', () => {
   assert.equal(kitNames().length, 11);
-  assert.equal(read('README.md').split('for eleven signers').length - 1, 2);
+  assert.deepEqual(['docs/developers/what-it-does.md', 'docs/developers/migration.md'].map((f) => read(f).split('for eleven signers').length - 1), [1, 1]);
   assert.ok(flat(read('docs/README.md')).includes('eleven signers are known by name'));
   assert.ok(flat(read('docs/guide/questions.md')).includes('Eleven are known by name'));
   assert.ok(flat(read('docs/guide/questions.md')).includes('Sparrow and Locker Vault (UR)'));

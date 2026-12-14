@@ -1,5 +1,5 @@
 //! `bmk psbt` and `bmk finalize` under `--policy` print every check of the custodian's gate, held or
-//! not, as `bmk-custody check` does: what `THREAT-MODEL.md` and `README.md` say ("every check is
+//! not, as `bmk-custody check` does: what `THREAT-MODEL.md` and `docs/developers/migration.md` say ("every check is
 //! printed"). Found on the main network by the matrix of 0.1.3 (M3): they printed the failed checks
 //! and the two quorums only.
 //!
@@ -209,5 +209,5 @@ fn derived_the_lines_printed_are_those_of_the_evaluation_and_the_texts_that_say_
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     assert!(flat("THREAT-MODEL.md").contains("every check is printed"));
-    assert!(flat("README.md").contains("every check is printed"));
+    assert!(flat("docs/developers/migration.md").contains("every check is printed"));
 }

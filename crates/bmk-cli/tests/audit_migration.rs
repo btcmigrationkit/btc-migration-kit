@@ -319,7 +319,7 @@ fn breaking_a_psbt_never_marks_as_the_destination_an_output_that_does_not_pay_it
     }
 }
 
-/// README and MIGRATING: "The fee is computed on an upper bound of the signed weight". Five input
+/// docs/developers/migration.md and MIGRATING: "The fee is computed on an upper bound of the signed weight". Five input
 /// types, signed by test keys and finalized: the transaction weighs no more than the plan's bound,
 /// so it pays at least the rate asked.
 #[test]

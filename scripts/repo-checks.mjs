@@ -21,7 +21,10 @@
 //             each comes after the crates it uses; a published crate carries the metadata crates.io
 //             shows, its README and the two licence files, documents its public items, uses only
 //             published crates, and its documentation names no internal work unit; a link into
-//             the repository on GitHub (as a README on crates.io or npm needs) leads to a file of it.
+//             the repository on GitHub (as a README on crates.io or npm needs) leads to a file of it;
+//   readme    the README has one badge for each check of the CI, contents that list its sections,
+//             a way back to the top at the end of each, one command in each block of code, said in
+//             a line before it, and pictures that are files of the repository.
 //
 //   node scripts/repo-checks.mjs      every check, one line per finding (exit 1 if any)
 //
@@ -350,6 +353,59 @@ export function publishFindings(files, read) {
     return out;
 }
 
+/** The checks the CI workflow shows on GitHub, by name: each step of the matrix of scripts/ci.sh,
+ * each runner of a job played on several, and every other job by its id. */
+export function ciCheckNames(workflow) {
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + '\njobs:\n'.length).split(/^ {2}(?=[a-z]+:$)/m).filter((block) => /^[a-z]+:\n/.test(block));
+    return jobs.flatMap((block) => {
+        const id = block.slice(0, block.indexOf(':'));
+        const steps = /^ {8}step: \[([^\]]*)\]/m.exec(block);
+        if (steps) return steps[1].split(',').map((s) => s.trim());
+        const runners = /^ {8}os: \[([^\]]*)\]/m.exec(block);
+        return runners ? runners[1].split(',').map((os) => `${id} (${os.trim()})`) : [id];
+    }).sort();
+}
+
+/** The faults of the README as a reader meets it, `workflow` the CI's. */
+export function readmeFindings(text, workflow, exists = (p) => existsSync(join(ROOT, p))) {
+    const out = [];
+    const badges = [...text.matchAll(/img\.shields\.io\/github\/check-runs\/[^?)]+\?nameFilter=([^&)]+)/g)].map((m) => decodeURIComponent(m[1]));
+    const checks = ciCheckNames(workflow);
+    for (const c of checks) if (!badges.includes(c)) out.push(`readme: no badge for the CI check ${c}`);
+    for (const b of badges) if (!checks.includes(b)) out.push(`readme: a badge for ${b}, which the CI does not run`);
+    const prose = text.replace(/```[\s\S]*?```/g, '');
+    const sections = [...prose.matchAll(/^#{2,3} (.+)$/gm)].map((m) => anchorOf(m[1])).filter((a) => a !== 'contents');
+    const contents = prose.split(/^## /m).find((part) => part.startsWith('Contents\n')) ?? '';
+    const listed = [...contents.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1]);
+    for (const a of sections) if (!listed.includes(a)) out.push(`readme: the contents do not list #${a}`);
+    for (const a of listed) if (!sections.includes(a)) out.push(`readme: the contents list #${a}, which is no section`);
+    const top = `[Back to top](#${anchorOf(/^# (.+)$/m.exec(prose)?.[1] ?? '')})`;
+    for (const part of prose.split(/^(?=## )/m).slice(1)) {
+        const title = part.slice(3, part.indexOf('\n'));
+        if (title !== 'Contents' && !part.trimEnd().endsWith(top)) out.push(`readme: the section ${title} does not end with the way back to the top`);
+    }
+    const lines = text.split('\n');
+    let open = -1;
+    lines.forEach((line, i) => {
+        if (!line.trimStart().startsWith('```')) return;
+        if (open < 0) {
+            open = i;
+            return;
+        }
+        // A command written over several lines, each but the last ending with a backslash, is one.
+        const commands = lines.slice(open + 1, i).filter((l) => l.trim() && !l.trimEnd().endsWith('\\')).length;
+        if (commands !== 1) out.push(`readme: the block at line ${open + 1} holds ${commands} commands, not one`);
+        const before = lines.slice(0, open).findLast((l) => l.trim()) ?? '#';
+        if (before.startsWith('#') || before.startsWith('```')) out.push(`readme: the block at line ${open + 1} has no line that says what it does`);
+        open = -1;
+    });
+    for (const m of prose.matchAll(/<img [^>]*src="([^"]+)"|!\[[^\]]*\]\(([^)\s]+)\)/g)) {
+        const picture = m[1] ?? m[2];
+        if (!/^https?:/.test(picture) && !exists(picture)) out.push(`readme: the picture ${picture} is not in the repository`);
+    }
+    return out;
+}
+
 /** Every finding of the checks, one sentence each. */
 export function findings(root = ROOT) {
     const out = [];
@@ -374,6 +430,7 @@ export function findings(root = ROOT) {
     for (const s of workflow) if (!script.includes(s)) out.push(`ci: the workflow runs ${s}, which scripts/ci.sh does not declare`);
     out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     out.push(...publishFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
+    out.push(...readmeFindings(readFileSync(join(root, 'README.md'), 'utf8'), readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8'), (p) => existsSync(join(root, p))));
     return out;
 }
 

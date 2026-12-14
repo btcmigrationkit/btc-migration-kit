@@ -48,7 +48,7 @@
 #            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
 #            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
-#            or emoji, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
+#            or emoji, the README's badges, contents, command blocks and pictures, the workflow running exactly these steps (scripts/repo-checks.mjs and its tests),
 #            the audit's checks of the supply chain, the CI and the page (scripts/audit-kit.test.mjs),
 #            the second security audit's checks of the workflows' token, tags and scripts and of the
 #            window's rights (scripts/audit2.test.mjs),

@@ -48,12 +48,12 @@ fn tmp(name: &str) -> PathBuf {
 
 #[test]
 fn passing_the_vector_counts_the_documents_state_are_the_files_counts() {
-    says("README.md", "Thirteen end-to-end vectors are replayed byte for byte by the tests");
+    says("docs/developers/what-it-does.md", "Thirteen end-to-end vectors are replayed byte for byte by the tests");
     says("docs/MIGRATING.md", "hold thirteen complete migrations on synthetic facts");
     assert_eq!(json("vectors/migration/migration-vectors-1.json")["cases"].as_array().expect("cases").len(), 13);
 
-    says("README.md", "14 script, 20 history, 75 classification and 36 extraction vectors");
-    says("README.md", "145 of 145 reference vectors");
+    says("docs/developers/verification.md", "14 script, 20 history, 75 classification and 36 extraction vectors");
+    says("docs/developers/verification.md", "145 of 145 reference vectors");
     let r = json("vectors/reference/test_vectors.json");
     let n = |k: &str| r[k].as_array().unwrap_or_else(|| panic!("{k}")).len();
     assert_eq!(
@@ -62,8 +62,8 @@ fn passing_the_vector_counts_the_documents_state_are_the_files_counts() {
     );
     assert_eq!(14 + 20 + 75 + 36, 145);
 
-    says("README.md", "11 script vectors and 13 history conditions");
-    says("README.md", "4 of 4 Appendix A rows of the BIP text");
+    says("docs/developers/verification.md", "11 script vectors and 13 history conditions");
+    says("docs/developers/verification.md", "4 of 4 Appendix A rows of the BIP text");
     let t = json("vectors/bip362-0.8.1-text.json");
     assert_eq!(
         (t["script_vectors"].as_array().map(Vec::len), t["history_vectors"].as_array().map(Vec::len)),
@@ -136,8 +136,8 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
 
 #[test]
 fn breaking_limits_the_documents_state_refuse_what_passes_them() {
-    // README: "--gap-limit (default 20, at most 100,000)".
-    says("README.md", "`--gap-limit` (default 20, at most 100,000)");
+    // docs/developers/scanning.md: "--gap-limit (default 20, at most 100,000)".
+    says("docs/developers/scanning.md", "`--gap-limit` (default 20, at most 100,000)");
     let facts = root().join("examples/regtest-facts.json");
     let addresses = root().join("examples/regtest-addresses.txt");
     let scan = |gap: &str| {
@@ -170,9 +170,9 @@ fn breaking_limits_the_documents_state_refuse_what_passes_them() {
     }
     assert_eq!(bmk_core::facts_json::MAX_SOURCE_LEN, 4096);
 
-    // README and MIGRATING: outputs of 10,000 sats or less (ord's default postage) stay; a wallet
+    // docs/developers/migration.md and MIGRATING: outputs of 10,000 sats or less (ord's default postage) stay; a wallet
     // too large for one transaction gets several, each within the weight a node relays.
-    says("README.md", "small ones (10,000 sats or less, which may carry an inscription)");
+    says("docs/developers/migration.md", "small ones (10,000 sats or less, which may carry an inscription)");
     says("docs/MIGRATING.md", "outputs of 10,000 sats or less");
     assert_eq!(bmk_plan::SMALL_OUTPUT_SATS, 10_000);
     says("docs/MIGRATING.md", "more than the 400,000 weight units a node relays");
@@ -181,9 +181,9 @@ fn breaking_limits_the_documents_state_refuse_what_passes_them() {
 
 #[test]
 fn neutral_the_lists_the_documents_name_are_the_code_s_lists() {
-    // The local API's methods, as the README lists them, are the schema's.
+    // The local API's methods, as docs/developers/migration.md lists them, are the schema's.
     says(
-        "README.md",
+        "docs/developers/migration.md",
         "Its methods are the command line's (`scan`, `plan`, `psbt`, `finalize`, `after`, `custody_policy`, `custody_check`, `log_verify`, `custody_export`, and `getinfo`)",
     );
     let mut listed = vec![
@@ -205,9 +205,9 @@ fn neutral_the_lists_the_documents_name_are_the_code_s_lists() {
     served.sort();
     assert_eq!(listed, served);
 
-    // The servers the README names are those the page offers on the main network.
+    // The servers docs/developers/site.md names are those the page offers on the main network.
     says(
-        "README.md",
+        "docs/developers/site.md",
         "one of the public Esplora servers the page lists (mempool.space, blockstream.info, btcscan.org, mempool.bitaroo.net, mempool.ninja)",
     );
     let model = read("web/model.js");
@@ -237,15 +237,15 @@ fn neutral_the_lists_the_documents_name_are_the_code_s_lists() {
     assert_eq!(by(QrPreference::UrSignRequest), ["ngrave-zero"]);
     assert_eq!(by(QrPreference::FileOnly), ["coldcard-mk4", "bitcoin-core"]);
     assert!(Signer::ALL.iter().all(|s| s.psbt_version() == PsbtVersion::V0));
-    // README: "the PSBTs shown as animated QR codes for eleven signers".
-    says("README.md", "the PSBTs shown as animated QR codes for eleven signers");
+    // docs/developers/what-it-does.md: "the PSBTs shown as animated QR codes for eleven signers".
+    says("docs/developers/what-it-does.md", "the PSBTs shown as animated QR codes for eleven signers");
     assert_eq!(Signer::ALL.len(), 11);
 }
 
 #[test]
 fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_say() {
-    says("README.md", "12 [articles](https://btcmigrationkit.com/learn/) on public keys");
-    says("README.md", "The page exists in 16 languages");
+    says("docs/developers/what-it-does.md", "12 [articles](https://btcmigrationkit.com/learn/) on public keys");
+    says("docs/developers/site.md", "The page exists in 16 languages");
     let langs = std::fs::read_dir(root().join("web/i18n"))
         .expect("i18n")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -270,7 +270,7 @@ fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_sa
 #[test]
 fn derived_the_facts_format_page_names_the_tool_that_writes_facts_files() {
     assert!(root().join("crates/bmk-sources/src/bin/bmk-facts.rs").exists(), "bmk-facts is part of the kit");
-    says("README.md", "**Chain facts** (`bmk-facts`), from a source the person chooses");
+    says("docs/developers/what-it-does.md", "**Chain facts** (`bmk-facts`), from a source the person chooses");
     let page = flat(&read("docs/FACTS-FORMAT.md"));
     assert!(
         !page.contains("Later versions will write such files from a local Bitcoin Core node or Electrum server; today they are written by hand or by other tools."),
@@ -281,16 +281,17 @@ fn derived_the_facts_format_page_names_the_tool_that_writes_facts_files() {
 
 /// `bmk psbt`, `bmk finalize` and `bmk after` exit with 7 when a check fails, which the API's
 /// reference gives as -32007. Was RED on 0.1.0: the README's list of exit codes stopped at 6.
+/// The list is now in docs/developers/scanning.md.
 #[test]
-fn derived_every_exit_code_of_bmk_is_in_the_readme_s_list() {
+fn derived_every_exit_code_of_bmk_is_in_the_documented_list() {
     says("docs/API.md", "| -32007 | a check before or after the broadcast failed");
     assert_eq!(bmk_ops::EXIT_CHECKS, 7);
-    let readme = flat(&read("README.md"));
-    let list = readme.split("Exit codes:").nth(1).expect("the list").split("## ").next().expect("list");
+    let page = flat(&read("docs/developers/scanning.md"));
+    let list = page.split("Exit codes:").nth(1).expect("the list").split("## ").next().expect("list");
     for code in 0..=7 {
         assert!(
             list.contains(&format!(" {code} ")) || list.contains(&format!(" {code};")),
-            "exit code {code} is not in the README's list: {list}"
+            "exit code {code} is not in the documented list: {list}"
         );
     }
 }
@@ -307,7 +308,7 @@ fn derived_every_fuzz_target_is_named_where_the_documents_report_the_fuzzing() {
         .filter_map(|e| e.ok()?.file_name().into_string().ok()?.strip_suffix(".rs").map(str::to_string))
         .collect();
     assert_eq!(targets.len(), 6, "{targets:?}");
-    let reported = format!("{} {}", read("README.md"), read("THREAT-MODEL.md"));
+    let reported = format!("{} {}", read("docs/developers/verification.md"), read("THREAT-MODEL.md"));
     for t in &targets {
         let named = match t.as_str() {
             "facts_json" => reported.contains("facts_json") || reported.contains("the facts parser"),
@@ -333,6 +334,7 @@ fn breaking_the_migration_documents_ask_for_no_node_at_any_step() {
         ("docs/MIGRATING.md", "from your node (`bitcoin-cli getrawtransaction TXID`)"),
         ("docs/MIGRATING.md", "## 5. Broadcast from your own node"),
         ("README.md", "# bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node"),
+        ("docs/developers/migration.md", "# bitcoin-cli testmempoolaccept, then sendrawtransaction, on your own node"),
         ("crates/bmk-sources/src/bin/help.txt", "writes the chain facts that `bmk scan` reads, from a source you run."),
     ];
     let still: Vec<String> = node_only

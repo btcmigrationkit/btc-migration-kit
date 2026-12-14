@@ -170,7 +170,7 @@ fn derived_bip362_document_history_conditions() {
 /// The value of an environment variable a test cannot run without.
 fn required(variable: &str, what: &str) -> String {
     std::env::var(variable).unwrap_or_else(|_| {
-        panic!("{variable} is not set: it is the path to {what}, which this repository does not copy (README, section BIP 362 version and test vectors)")
+        panic!("{variable} is not set: it is the path to {what}, which this repository does not copy (docs/developers/verification.md)")
     })
 }
 

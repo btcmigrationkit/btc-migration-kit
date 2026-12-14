@@ -13,6 +13,12 @@ licence, at your choice: [github.com/btcmigrationkit/btc-migration-kit](https://
 * [Chain facts format](../FACTS-FORMAT.md): the `chain-facts/1` file that `bmk-facts` writes and
   `bmk scan` reads.
 * [Building from source](building.md): the tools, the app, the checks of the CI.
+* [What the kit does, and what it does not](what-it-does.md), piece by piece.
+* [Scanning and chain facts in detail](scanning.md): every input, source and option.
+* [Migration and custodian mode in detail](migration.md): what each step checks.
+* [The address-check page and the site](site.md).
+* [BIP 362 version, test vectors and tests](verification.md).
+* [Layout of the repository](layout.md).
 * [Publishing the library](../PUBLISHING.md): the crates on crates.io and the npm package.
 * [Release notes 0.1.4](../release-notes-0.1.4.md), [0.1.3](../release-notes-0.1.3.md), [0.1.2](../release-notes-0.1.2.md),
   [0.1.1](../release-notes-0.1.1.md), [0.1.0](../release-notes-0.1.0.md).

@@ -2,7 +2,7 @@
 //! REST interface (`/rest/chaininfo.json`, `/rest/blockhashbyheight`, `/rest/block`,
 //! `/rest/spenttxouts`). Five test classes.
 //!
-//! README: "blocks reorganised away are dropped at each run". The regtest bench plays one
+//! docs/developers/scanning.md: "blocks reorganised away are dropped at each run". The regtest bench plays one
 //! reorganisation in containers, outside the CI; this test holds the same rule in the CI: a key
 //! published only in a block that the node no longer has on its best chain is no evidence.
 
