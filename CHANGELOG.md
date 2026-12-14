@@ -289,6 +289,16 @@ classes:
   its next requests after a refusal. A tip the server names and then cannot find is asked again, and
   the window offers **Try again** (`crates/bmk-sources/tests/fix3_m2_server.rs`,
   `desktop/src-tauri/tests/fix3_m2_busy.rs`, `desktop/dev/fix3-m2.test.mjs`).
+* **A plan made again leaves the migration's own outputs**: read through a server, the outputs a
+  migration has just paid are `UNDETERMINED` like the others, and a plan made again (the rest of a
+  plan, a raise) moved them once more. `bmk plan --earlier-plan` (the API's `earlier_plans`; the
+  window gives its own) takes the migration's earlier plans, and the outputs they paid stay, kept as
+  `paid_by_this_migration`.
+* **The check after holds the versions of a plan**: `bmk after --earlier-plan` (the API's
+  `earlier_plans`) says complete when each transaction arrived in one of its versions, as the window
+  did; and a planned output whose inputs another transaction spent says that it will not arrive,
+  where it read "0 confirmation(s), 6 asked" (`crates/bmk-cli/tests/fix3_m5.rs`,
+  `desktop/dev/fix3-m5.test.mjs`).
 
 ### Added
 
@@ -352,9 +362,13 @@ The other crates make no promise yet; what to change in code that uses them:
   (`cut_by_signature_operations` in a plan's `warnings`) and
   `PlanError::TooManySignatureOperations`, in enums that are `#[non_exhaustive]`; the check after
   takes `EXPOSED_AT_REST` for a small output kept on an address the plan spends, under a check of
-  its own, and never counts a kept output as a deposit.
+  its own, and never counts a kept output as a deposit. `PlanError::OnlySmallOutputs`, in a
+  `#[non_exhaustive]` enum; `KeptReason::PaidByThisMigration` (`paid_by_this_migration`), in an enum
+  that is not: a `match` that names every reason no longer compiles until it names this one.
 * `bmk-ops`: `migrate::GAP_LIMIT`, `migrate::INCREMENTAL_RELAY_SAT_KVB`,
-  `migrate::replacement_minimum` and `path_holds_secret`; new refusals (a destination off its
+  `migrate::replacement_minimum`, `migrate::after_versions` and `path_holds_secret`;
+  `PlanRequest::earlier_plans`, a new public field, so a literal of `PlanRequest` needs it
+  (`earlier_plans: &[]` for a first plan); new refusals (a destination off its
   account's chains or past the gap limit, a main-network tip beyond the clock, a JSON text that
   writes a member twice, a plan whose amounts pass 21 million bitcoin) and new texts in
   `PlanResult::warnings`.
