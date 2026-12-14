@@ -18,7 +18,10 @@
 //! no. 2`), and
 //! a command line that cannot be read is answered with the kind of the fault,
 //! the option and the position of the argument at fault, and the usage, never
-//! with the text of an argument.
+//! with the text of an argument. A path the command would make a file or a
+//! folder of (`--out`, `--out-dir`, `--log`) that looks like private key
+//! material or a recovery phrase in one of its components is refused with
+//! exit code 2 before anything is read or written: no file takes such a name.
 
 #![forbid(unsafe_code)]
 
@@ -33,7 +36,7 @@ use std::process::ExitCode;
 
 use bitcoin::hex::DisplayHex;
 use bmk_core::vectors::{run_reference_vectors, run_text_vectors};
-use bmk_inputs::secrets::find_secret;
+use bmk_inputs::secrets::path_holds_secret;
 use bmk_scan::report::Report;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Parser, Subcommand};
@@ -201,14 +204,29 @@ fn given_with(value: &OsStr, arguments: &[OsString]) -> Option<String> {
     None
 }
 
-/// A path the command wrote, as its summary names it: its text, unless it looks like private key
-/// material or a recovery phrase.
+/// A path the command wrote, as its summary names it: its text. A path that looks like a secret is
+/// refused before anything is written ([`no_secret_path`]), so none reaches the summary.
 fn written(path: &Path) -> String {
-    if find_secret(&path.to_string_lossy()).is_some() {
-        format!("the file {}, whose path looks like a secret and is not shown", shown(path))
-    } else {
-        path.display().to_string()
+    path.display().to_string()
+}
+
+/// Refuses a path the command would make a file or a folder of (`--out`, `--out-dir`, `--log`)
+/// when one of its components looks like private key material or a recovery phrase
+/// ([`bmk_inputs::secrets::path_holds_secret`]): such a text was typed where a path is expected,
+/// and it never becomes a file's name. Checked before anything is read or written; the path is
+/// named by its option, never repeated.
+fn no_secret_path(path: &Path) -> Result<(), Failure> {
+    if path_holds_secret(path) {
+        return Err(fail(
+            EXIT_USAGE,
+            format!(
+                "refused {}: it looks like private key material or a recovery phrase; no file is made of \
+                 that name, nothing was written, and the text is not repeated here",
+                shown(path)
+            ),
+        ));
     }
+    Ok(())
 }
 
 /// The answer to a command line the parser refused: the kind of the fault, the option it concerns
@@ -371,6 +389,9 @@ fn print_summary(report: &Report, out: &str) {
 }
 
 fn run_scan(args: ScanArgs) -> Result<(), Failure> {
+    if let Some(path) = args.out.as_deref().filter(|p| *p != Path::new("-")) {
+        no_secret_path(path)?;
+    }
     let mut req = bmk_ops::scan::ScanRequest {
         network: args.network.clone(),
         descriptors: args.descriptors.clone(),
@@ -468,6 +489,7 @@ fn run_vectors(args: VectorsArgs) -> Result<(), Failure> {
 }
 
 fn run_report_pdf(args: ReportPdfArgs) -> Result<(), Failure> {
+    no_secret_path(&args.out)?;
     let (text, _) = read_text(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
     let value: serde_json::Value = serde_json::from_str(&text)
         .map_err(|e| fail(EXIT_INPUT, format!("the report is not JSON (line {}, column {})", e.line(), e.column())))?;

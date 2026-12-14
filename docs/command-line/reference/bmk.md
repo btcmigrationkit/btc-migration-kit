@@ -141,7 +141,7 @@ Options:
       --plan <PATH>       The plan written by `bmk plan`
       --prev-txs <PATH>   The full previous transactions of the plan's inputs, one hex transaction per line, read from the same public server as the facts (`https://mempool.space/api/tx/TXID/hex`, for one) or from a node of your own (`bitcoin-cli getrawtransaction TXID`). Every input but a Taproot one needs its own: a signer proves the amount of a segwit v0 input only with it
       --facts <PATH>      The chain facts the plan was made from: the previous transactions they list are taken from them (those of bmk-facts esplora, light or wallet list every one), each held to its txid. With --prev-txs too, both are read
-      --signer <NAME>     The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow or bitcoin-core. It decides the PSBT version and the QR code written
+      --signer <NAME>     The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow, bitcoin-core or locker-vault. It decides the PSBT version and the QR code written
       --out-dir <PATH>    The directory to write tx-N.psbt (binary), tx-N.psbt.txt (base64) and the QR parts in
       --policy <PATH>     A custodian's policy (custody-policy/1): the plan must hold to it, the policy and the plan each approved by their quorum, before anything is written
       --approvals <PATH>  The approvals of the policy and of the plan (lines written by bmk-custody approve)
@@ -161,7 +161,7 @@ bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt
 | `--signer` | What it reads |
 | --- | --- |
 | `coldcard-q`, `krux` | BBQr parts (`tx-N.bbqr.txt`) |
-| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
+| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow`, `locker-vault` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
 | `coldcard-mk4`, `bitcoin-core` | the file |
 
 ## `bmk finalize`

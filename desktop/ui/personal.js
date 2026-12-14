@@ -4,7 +4,7 @@
 // the custodian mode. The window holds no key: the person's signer signs.
 
 import {
-  ANSWER_FILES, SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
+  ANSWER_FILES, SIGNERS, VAULT_HOW, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
   readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
 import { ACTIONS, LEVELS, SMALL, SMALL_SATS, afterCheck, formChangedNote, levelName, levelTone, lockTimeNote, planNote, reportNote } from './plain.js';
@@ -362,6 +362,7 @@ function whereToFind() {
     ['Bitcoin Core', 'Window, then Console: type listdescriptors, and paste the whole answer. Never add true after it: that shows the private keys.'],
     ['Coldcard', 'Advanced/Tools, Export Wallet, then Generic JSON: open coldcard-export.json here.'],
     ['Ledger Wallet, Trezor Suite', 'They show the xpub without the master fingerprint, which is not enough to sign: connect the device to Sparrow (File, New Wallet, Connected Hardware Wallet), then export the descriptor from Sparrow.'],
+    ['Locker Vault', 'Accounts, the account, then Bitcoin watch-only (Sparrow / Nunchuk): paste here the parts of its animated code, one per line, read with a QR reader. Or type its two descriptors with /<0;1>/* in place of their /0/* ending, so that the change addresses are read too.'],
   ];
   return h('details', { class: 'fold mt-10', 'data-fold': 'where-to-find' },
     h('summary', {}, 'Where do I find it?'),
@@ -389,7 +390,7 @@ function walletPage() {
   const opened = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file'));
   body.push(h('div', { class: 'card file mt-12', 'data-card': 'wallet-files' },
     h('span', { class: 'ico' }, icon('file', 20)),
-    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), h('span', {}, opened.length ? opened.map(([, f]) => f.name).join(', ') : 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file or an address list')),
+    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), h('span', {}, opened.length ? opened.map(([, f]) => f.name).join(', ') : 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, the parts of a Locker Vault code or an address list')),
     h('div', { class: 'actions' },
       opened.length ? h('button', { class: 'btn', 'data-action': 'clear-wallet-files', onclick: () => { for (const [k] of opened) delete state.files[k]; render(); } }, icon('x', 16), 'Remove') : null,
       h('button', { class: 'btn', 'data-open': 'wallet-file', onclick: () => openFile(`wallet-file-${opened.length}`, '.json,.txt,.csv') }, icon('folder', 16), 'Open'))));
@@ -958,7 +959,7 @@ function signPage() {
     const parts = x.qr?.parts ?? [];
     const frame = parts.length ? parts[state.frame % parts.length] : null;
     const answers = p.answers[n] ?? [];
-    const how = !x.qr
+    const how = p.signer === 'locker-vault' ? `${VAULT_HOW} Paste its parts below, one per line.` : !x.qr
       ? p.signer === 'bitcoin-core' ? 'Save the file, then in Bitcoin Core: File, Load PSBT from file, and sign it.' : `Save the file and open it on ${signerName}.`
       : parts.length > 1 ? `Show the code to ${signerName} until it has read every part, or save the file and carry it.` : `Show the code to ${signerName}, or save the file and carry it.`;
     body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card qr' },

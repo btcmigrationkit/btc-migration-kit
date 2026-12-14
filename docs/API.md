@@ -47,6 +47,11 @@ A refusal of the kit has the code `-32000` minus the exit code `bmk` would give,
 | -32700, -32600, -32601, -32602 | not JSON, not a JSON-RPC 2.0 request, no such method, a parameter missing, unknown or of another type |
 | -32603 | the call stopped on a defect of the kit: nothing written, the server goes on |
 
+A method or a parameter the API does not have is answered with the ones it has, never with the name
+sent: a program may have filled it with any text, a secret typed in the wrong place included. A
+plan, a report or the facts sent as a text that writes a member twice in one object is refused
+(-32003 or -32004): a reader would keep the last of the two, where a person reads the first.
+
 ## Methods
 
 ### `getinfo`
@@ -105,7 +110,7 @@ bmk psbt: the PSBT of each transaction of a plan for a signer, with its QR parts
 | `plan` | yes | text |  |
 | `prev_txs` | no | text | The previous transactions, one hex transaction per line. |
 | `facts` | no | text | The chain facts the plan was made from, their file's text: the previous transactions they list are taken from them, each held to its txid; with prev_txs too, both are read. |
-| `signer` | yes | text | coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow or bitcoin-core. |
+| `signer` | yes | text | coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux, sparrow, bitcoin-core or locker-vault. |
 | `policy` | no | text | A custodian's policy (custody-policy/1), its file's exact text: the call returns nothing unless the plan holds to it and both quorums are met. |
 | `approvals` | no | text | The approvals file's text (lines of bmk-custody approve); required with policy. |
 

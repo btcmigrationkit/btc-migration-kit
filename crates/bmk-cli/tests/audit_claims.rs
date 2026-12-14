@@ -203,19 +203,22 @@ fn neutral_the_lists_the_documents_name_are_the_code_s_lists() {
     says("docs/MIGRATING.md", "| `coldcard-q`, `krux` | BBQr parts (`tx-N.bbqr.txt`) |");
     says(
         "docs/MIGRATING.md",
-        "| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |",
+        "| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow`, `locker-vault` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |",
     );
     says("docs/MIGRATING.md", "| `coldcard-mk4`, `bitcoin-core` | the file |");
     says("docs/MIGRATING.md", "Every PSBT is version 0");
     use bmk_psbt::{PsbtVersion, QrPreference, Signer};
     let by = |q: QrPreference| -> Vec<&str> { Signer::ALL.iter().filter(|s| s.qr() == q).map(|s| s.name()).collect() };
     assert_eq!(by(QrPreference::Bbqr), ["coldcard-q", "krux"]);
-    assert_eq!(by(QrPreference::UrCryptoPsbt), ["keystone-3-pro", "passport", "jade", "seedsigner", "sparrow"]);
+    assert_eq!(
+        by(QrPreference::UrCryptoPsbt),
+        ["keystone-3-pro", "passport", "jade", "seedsigner", "sparrow", "locker-vault"]
+    );
     assert_eq!(by(QrPreference::FileOnly), ["coldcard-mk4", "bitcoin-core"]);
     assert!(Signer::ALL.iter().all(|s| s.psbt_version() == PsbtVersion::V0));
-    // README: "the PSBTs shown as animated QR codes for nine signers".
-    says("README.md", "the PSBTs shown as animated QR codes for nine signers");
-    assert_eq!(Signer::ALL.len(), 9);
+    // README: "the PSBTs shown as animated QR codes for ten signers".
+    says("README.md", "the PSBTs shown as animated QR codes for ten signers");
+    assert_eq!(Signer::ALL.len(), 10);
 }
 
 #[test]

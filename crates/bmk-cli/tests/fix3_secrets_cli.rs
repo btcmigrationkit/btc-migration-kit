@@ -224,7 +224,11 @@ fn neutral_help_version_and_a_scan_that_succeeds_say_what_they_said() {
 #[test]
 fn inverse_a_path_the_command_cannot_write_is_named_by_its_option_too() {
     let (facts, list) = (example("regtest-facts.json"), example("regtest-addresses.txt"));
-    let secret = phrase("italian", 2);
+    // A phrase the kit does not name (Korean words without spaces): since 0.1.3 a path the kit names
+    // as a secret is refused before any write (tests/fix3_suite_out.rs), so the write error is
+    // reached by one it does not name, which is not repeated either.
+    let secret: String = phrase("korean", 2).split(' ').collect();
+    assert_eq!(find_secret(&secret), None, "a phrase the kit does not name");
     let unwritable = format!("/nonexistent-folder/{secret}/report.json");
     let o =
         bmk(&strings(&["scan", "--network", "regtest", "--facts", &facts, "--addresses", &list, "--out", &unwritable]));
@@ -232,7 +236,9 @@ fn inverse_a_path_the_command_cannot_write_is_named_by_its_option_too() {
     assert!(said(&o).starts_with("error: cannot write the report to (path of --out no. 1): "), "{}", said(&o));
     assert_eq!(repeated(&said(&o), &secret), None);
     assert!(!said(&o).contains("nonexistent-folder"));
-    // A path that could be written but looks like a secret is not shown in the summary.
+    // A path that could be written but looks like a secret: since 0.1.3 (lot suite-a) no file is made
+    // of that name, and the refusal names the option (before, the file was written and the summary
+    // did not show its path; tests/fix3_suite_out.rs holds the five families).
     let looks = tmp(&format!("{}.json", phrase("spanish", 1)));
     let o = bmk(&strings(&[
         "scan",
@@ -245,14 +251,14 @@ fn inverse_a_path_the_command_cannot_write_is_named_by_its_option_too() {
         "--out",
         looks.to_str().expect("path"),
     ]));
-    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert_eq!(o.status.code(), Some(2), "{}", said(&o));
     assert!(
-        said(&o).contains("report: the file (path of --out no. 1), whose path looks like a secret and is not shown"),
+        said(&o).starts_with("error: refused (path of --out no. 1): it looks like private key material or a recovery phrase"),
         "{}",
         said(&o)
     );
+    assert!(!looks.exists(), "no file of that name");
     assert_eq!(repeated(&said(&o), &phrase("spanish", 1)), None, "{}", said(&o));
-    let _ = std::fs::remove_file(looks);
 }
 
 #[test]

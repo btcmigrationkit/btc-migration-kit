@@ -1,0 +1,633 @@
+//! Bitcoin accounts exported as a UR code, `ur:crypto-account` (BCR-2020-015), read into the
+//! descriptors of their outputs, each with its origin. It is the form in which Locker Vault shows an
+//! account to a watch-only wallet ("Bitcoin watch-only (Sparrow / Nunchuk)", on the account's page):
+//! an animated code beside the account's two descriptors.
+//!
+//! The text is the code's parts, one per line, as a QR reader gives them, in either case (blank lines
+//! and lines that start with `#` aside): one part (`ur:crypto-account/...`), or the pure parts of an
+//! animated code (`ur:crypto-account/1-3/...` to `3-3`), the parts Locker Vault shows in a loop. A
+//! mixed part of a fountain code (a number above the count) adds nothing to the pure parts and is
+//! passed over; a code whose pure parts are not all given is refused, the missing ones named. Each
+//! part's CRC-32 and the message's length and CRC-32 are checked; the message is read as
+//! deterministic CBOR (definite lengths, each number in its shortest form), its depth and its items
+//! bounded, and every allocation is bounded before it is made.
+//!
+//! Each output (behind its tag 308, as BCR-2020-015 writes it, or without it, as Locker Vault's
+//! encoder writes it) is one extended public key (`crypto-hdkey`, BCR-2020-007) under `wpkh`, `tr`,
+//! `sh(wpkh)` or `pkh` (BCR-2020-010), with its origin: the master key's fingerprint (the one the
+//! key's origin names, else the account's, as BCR-2020-015 resolves it) and the path to the account.
+//! It is read as the account's receive and change chains (`/<0;1>/*`), as an extended public key with
+//! its origin is ([`crate::xpub`]): the children path a key may name is the receive chain's (`0/*`),
+//! the one Locker Vault writes, and any other is refused. A multisig cosigner's key (`cosigner`)
+//! derives no script, as BCR-2020-015 says: it is passed over, and an account of such keys only is
+//! refused. Any other output (multisig, a key alone, a script) is refused: the wallet's descriptor
+//! says what it is. A private key is refused as a secret, and no error repeats anything of the code.
+
+use bitcoin::bip32::{ChainCode, ChildNumber, Fingerprint, Xpub};
+use bitcoin::secp256k1::PublicKey;
+use bitcoin::{Network, NetworkKind};
+
+use crate::descriptors::{parse_descriptor, ParsedDescriptor};
+use crate::secrets::Secret;
+use crate::InputError;
+
+/// How every part of the code starts, in lower case.
+const PREFIX: &str = "ur:crypto-account/";
+
+/// The 256 bytewords in their minimal form (BCR-2020-012: a word's first and last letters), the
+/// word of byte 0x00 first.
+const MINIMAL: &[u8; 512] = b"aeadaoaxaaahamatayasbkbdbnbtbabsbebybgbwbbbzcmchcscfcycwcecackctcxclcpcndkdadsdidedtdrdndwdpdmdldyeheyeoeeecenemetesftfrfnfsfmfhfzfpfwfxfyfefgflfdgagegrgsgtglgwgdgygmgughgohfhghdhkhthphhhlhyhehnhsidiaieihiyioisinimjejzjnjtjljojsjpjkjykpkoktkskkknkgkekikblblalylflslrlplnltloldlelulklgmnmymhmemomumwmdmtmsmknlnyndnsntnnnenboyoeotoxonolospdptpkpypspmplpepfpaprqdqzrerprlrorhrdrkrfryrnrsrtsesasrssskswstspsosgsbsfsntotktitttdtetytltbtstptatnuyuoutueurvtvyvovlvevwvavdvswlwdwmwpwewywswtwnwzwfwkykynylyaytzszoztzczezm";
+
+/// The most parts a code may have here: an account of a few keys takes one to three.
+const MAX_PARTS: usize = 1_000;
+
+/// The largest message a code may announce: an account of a few keys takes a few hundred bytes.
+const MAX_MESSAGE: usize = 65_536;
+
+/// The most CBOR items, and the deepest nesting, a message is read with.
+const MAX_ITEMS: usize = 4_096;
+const MAX_DEPTH: usize = 16;
+
+/// The most outputs an account may list.
+const MAX_OUTPUTS: usize = 32;
+
+/// The CBOR tags this reader knows (BCR-2020-007, 010 and 015).
+const TAG_ACCOUNT: u64 = 311;
+const TAG_OUTPUT: u64 = 308;
+const TAG_HDKEY: u64 = 303;
+const TAG_KEYPATH: u64 = 304;
+const TAG_COIN_INFO: u64 = 305;
+const TAG_COSIGNER: u64 = 410;
+
+/// Whether `text` is the parts of a `ur:crypto-account` code: its first line that is neither blank
+/// nor a comment starts with `ur:crypto-account/`, in either case.
+pub fn is_crypto_account(text: &str) -> bool {
+    lines(text).next().is_some_and(|(_, line)| line.get(..PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(PREFIX)))
+}
+
+/// The descriptors of the account a `ur:crypto-account` code carries, as text, one per output, in
+/// the code's order: `wpkh([d34db33f/84h/0h/0h]xpub.../<0;1>/*)`. `network` is the one chosen: an
+/// account of the other kind (the main network, or a test network) is refused with the one to choose.
+pub fn crypto_account_descriptors(text: &str, network: Network, label: &str) -> Result<Vec<String>, InputError> {
+    let message = message(text, label)?;
+    let account = Cbor::read(&message)
+        .ok_or_else(|| InputError::new(label, "the code's content is not the CBOR of an account"))?;
+    account_descriptors(&account, NetworkKind::from(network), label)
+}
+
+/// [`crypto_account_descriptors`], each descriptor read as [`parse_descriptor`] reads one.
+pub fn parse_crypto_account(text: &str, network: Network, label: &str) -> Result<Vec<ParsedDescriptor>, InputError> {
+    crypto_account_descriptors(text, network, label)?
+        .iter()
+        .enumerate()
+        .map(|(i, d)| parse_descriptor(d, network, &format!("{label}, output {}", i + 1)))
+        .collect()
+}
+
+/// The lines of `text` that are not blank nor comments, trimmed, with their index.
+fn lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .lines()
+        .map(str::trim)
+        .enumerate()
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+}
+
+// ---- The code's parts (BCR-2020-005, BCR-2020-012) ------------------------------------------------
+
+/// One part of a code, read.
+enum Frame {
+    /// The whole message, in a code of one part.
+    Single(Vec<u8>),
+    /// A part of an animated code.
+    Part(Part),
+}
+
+/// A fountain part: `[number, count, message length, message CRC-32, fragment]`.
+struct Part {
+    number: usize,
+    count: usize,
+    length: usize,
+    checksum: u32,
+    data: Vec<u8>,
+}
+
+/// The message the parts of `text` carry, its length and CRC-32 checked.
+fn message(text: &str, label: &str) -> Result<Vec<u8>, InputError> {
+    let mut single: Option<Vec<u8>> = None;
+    let mut read = 0usize;
+    // The shape every part of one animated code shares: count, length, CRC-32, fragment length.
+    let mut shape: Option<(usize, usize, u32, usize)> = None;
+    let mut fragments: Vec<Option<Vec<u8>>> = Vec::new();
+    for (n, line) in lines(text) {
+        let at = |m: &str| InputError::new(format!("{label}, line {}", n + 1), m);
+        read += 1;
+        if read > MAX_PARTS {
+            return Err(InputError::new(label, "more than 1,000 parts: not the code of an account"));
+        }
+        match frame(line).map_err(at)? {
+            Frame::Single(bytes) => {
+                if single.is_some() || shape.is_some() {
+                    return Err(at("a code of one part given with other parts: give one code"));
+                }
+                single = Some(bytes);
+            }
+            Frame::Part(part) => {
+                if single.is_some() {
+                    return Err(at("a code of one part given with other parts: give one code"));
+                }
+                let this = (part.count, part.length, part.checksum, part.data.len());
+                match shape {
+                    None => {
+                        shape = Some(this);
+                        fragments = vec![None; part.count];
+                    }
+                    Some(known) if known != this => return Err(at("a part of another code than the parts before it")),
+                    Some(_) => {}
+                }
+                // A pure part fills its fragment; a mixed one (a number above the count) adds nothing.
+                if let Some(slot) = part.number.checked_sub(1).and_then(|i| fragments.get_mut(i)) {
+                    match slot {
+                        None => *slot = Some(part.data),
+                        Some(known) if *known == part.data => {}
+                        Some(_) => return Err(at("a part given twice with two different contents")),
+                    }
+                }
+            }
+        }
+    }
+    if let Some(bytes) = single {
+        return Ok(bytes);
+    }
+    let Some((count, length, checksum, _)) = shape else {
+        return Err(InputError::new(label, "no part of a ur:crypto-account code"));
+    };
+    let missing: Vec<String> =
+        fragments.iter().enumerate().filter(|(_, f)| f.is_none()).map(|(i, _)| (i + 1).to_string()).take(10).collect();
+    if !missing.is_empty() {
+        return Err(InputError::new(
+            label,
+            format!("part {} of {count} missing: give every part the code shows, one per line", missing.join(", ")),
+        ));
+    }
+    let mut message: Vec<u8> = fragments.into_iter().flatten().flatten().collect();
+    if message.get(length..).is_some_and(|padding| padding.iter().any(|&b| b != 0)) {
+        return Err(InputError::new(label, "the parts do not add up to the message they announce"));
+    }
+    message.truncate(length);
+    if crc32(&message) != checksum {
+        return Err(InputError::new(label, "the parts do not add up to the message they announce"));
+    }
+    Ok(message)
+}
+
+/// One part, read: its words and their CRC-32, then, for a part of an animated code, its number
+/// held to the one its content gives.
+fn frame(line: &str) -> Result<Frame, &'static str> {
+    let lower = line.to_ascii_lowercase();
+    let rest = lower.strip_prefix(PREFIX).ok_or("not a part of a ur:crypto-account code")?;
+    let (number, body) = match rest.split_once('/') {
+        Some((number, body)) => (Some(number), body),
+        None => (None, rest),
+    };
+    if body.len() > 2 * (MAX_MESSAGE + 64) {
+        return Err("a part longer than the code of an account");
+    }
+    let bytes = bytewords(body).ok_or("a part whose words or checksum do not read: copy it again")?;
+    let Some(number) = number else { return Ok(Frame::Single(bytes)) };
+    let (number, count) = number.split_once('-').ok_or("a part whose number is not N-M")?;
+    let (Some(number), Some(count)) = (decimal(number), decimal(count)) else {
+        return Err("a part whose number is not N-M");
+    };
+    let part = fountain_part(&bytes)?;
+    if (part.number, part.count) != (number, count) {
+        return Err("a part whose number is not the one its content gives");
+    }
+    Ok(Frame::Part(part))
+}
+
+/// A number written in decimal digits only, as an encoder writes a part's number.
+fn decimal(s: &str) -> Option<usize> {
+    if s.is_empty() || s.len() > 9 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
+/// The bytes of minimal bytewords, their last four (a CRC-32 of the others, big-endian) checked
+/// and taken off.
+fn bytewords(body: &str) -> Option<Vec<u8>> {
+    let letters = body.as_bytes();
+    if letters.len() % 2 != 0 || letters.len() < 10 {
+        return None;
+    }
+    let mut bytes = letters.chunks_exact(2).map(word_byte).collect::<Option<Vec<u8>>>()?;
+    let sum = bytes.split_off(bytes.len() - 4);
+    (crc32(&bytes).to_be_bytes()[..] == sum[..]).then_some(bytes)
+}
+
+/// The byte a minimal byteword stands for.
+fn word_byte(pair: &[u8]) -> Option<u8> {
+    MINIMAL.chunks_exact(2).position(|word| word == pair).and_then(|i| u8::try_from(i).ok())
+}
+
+/// CRC-32 (ISO-HDLC, the one of BCR-2020-005 and BCR-2020-012).
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff_u32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+/// A fountain part, held to what an encoder writes: a number and a count from 1, a count and a
+/// message within the bounds, and a fragment that splits the message as BCR-2020-005 does (`count`
+/// fragments of `ceil(length / count)` bytes, the last one padded with zeros).
+fn fountain_part(bytes: &[u8]) -> Result<Part, &'static str> {
+    const BAD: &str = "a part whose content is not a part of an animated code";
+    let Some(Cbor::Array(items)) = Cbor::read(bytes) else { return Err(BAD) };
+    let [Cbor::Uint(number), Cbor::Uint(count), Cbor::Uint(length), Cbor::Uint(checksum), Cbor::Bytes(data)] =
+        items.as_slice()
+    else {
+        return Err(BAD);
+    };
+    let small = |v: u64| usize::try_from(v).ok().filter(|v| *v > 0);
+    let (Some(number), Some(count), Some(length)) = (small(*number), small(*count), small(*length)) else {
+        return Err(BAD);
+    };
+    let checksum = u32::try_from(*checksum).map_err(|_| BAD)?;
+    if count > MAX_PARTS {
+        return Err("a code that announces more than 1,000 parts");
+    }
+    if length > MAX_MESSAGE {
+        return Err("a code that announces a message larger than an account's");
+    }
+    if data.len() != length.div_ceil(count) {
+        return Err("a part whose fragment does not split the message it announces");
+    }
+    Ok(Part { number, count, length, checksum, data: data.clone() })
+}
+
+// ---- CBOR (RFC 8949), as these codes write it ------------------------------------------------------
+
+/// A CBOR item of the kinds an account's code holds: no negative integer, float or null.
+enum Cbor {
+    Uint(u64),
+    Bytes(Vec<u8>),
+    Text,
+    Array(Vec<Cbor>),
+    Map(Vec<(Cbor, Cbor)>),
+    Tag(u64, Box<Cbor>),
+    Bool(bool),
+}
+
+impl Cbor {
+    /// The one item `bytes` holds, with nothing after it; `None` for anything else.
+    fn read(bytes: &[u8]) -> Option<Cbor> {
+        let mut reader = CborReader { rest: bytes, items: 0 };
+        let item = reader.item(0)?;
+        reader.rest.is_empty().then_some(item)
+    }
+}
+
+struct CborReader<'a> {
+    rest: &'a [u8],
+    items: usize,
+}
+
+impl<'a> CborReader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        if self.rest.len() < n {
+            return None;
+        }
+        let (head, rest) = self.rest.split_at(n);
+        self.rest = rest;
+        Some(head)
+    }
+
+    /// The argument of an item's head, in its shortest form only (deterministic CBOR).
+    fn argument(&mut self, info: u8) -> Option<u64> {
+        let (value, least) = match info {
+            0..=23 => return Some(u64::from(info)),
+            24 => (u64::from(*self.take(1)?.first()?), 24),
+            25 => (u64::from(u16::from_be_bytes(self.take(2)?.try_into().ok()?)), 0x100),
+            26 => (u64::from(u32::from_be_bytes(self.take(4)?.try_into().ok()?)), 0x1_0000),
+            27 => (u64::from_be_bytes(self.take(8)?.try_into().ok()?), 0x1_0000_0000),
+            _ => return None,
+        };
+        (value >= least).then_some(value)
+    }
+
+    /// A count of items, each of at least `bytes` bytes: never more than what is left to read.
+    fn count(&self, argument: u64, bytes: usize) -> Option<usize> {
+        let n = usize::try_from(argument).ok()?;
+        (n.checked_mul(bytes)? <= self.rest.len()).then_some(n)
+    }
+
+    fn item(&mut self, depth: usize) -> Option<Cbor> {
+        self.items += 1;
+        if depth > MAX_DEPTH || self.items > MAX_ITEMS {
+            return None;
+        }
+        let first = *self.take(1)?.first()?;
+        let (major, info) = (first >> 5, first & 0x1f);
+        if major == 7 {
+            return match info {
+                20 => Some(Cbor::Bool(false)),
+                21 => Some(Cbor::Bool(true)),
+                _ => None,
+            };
+        }
+        let argument = self.argument(info)?;
+        match major {
+            0 => Some(Cbor::Uint(argument)),
+            2 => Some(Cbor::Bytes(self.take(usize::try_from(argument).ok()?)?.to_vec())),
+            3 => core::str::from_utf8(self.take(usize::try_from(argument).ok()?)?).ok().map(|_| Cbor::Text),
+            4 => {
+                let n = self.count(argument, 1)?;
+                (0..n).map(|_| self.item(depth + 1)).collect::<Option<Vec<_>>>().map(Cbor::Array)
+            }
+            5 => {
+                let n = self.count(argument, 2)?;
+                (0..n)
+                    .map(|_| Some((self.item(depth + 1)?, self.item(depth + 1)?)))
+                    .collect::<Option<Vec<_>>>()
+                    .map(Cbor::Map)
+            }
+            6 => Some(Cbor::Tag(argument, Box::new(self.item(depth + 1)?))),
+            _ => None,
+        }
+    }
+}
+
+/// The members of a map whose keys are unsigned integers, each key once; `None` for anything else.
+fn members(item: &Cbor) -> Option<Vec<(u64, &Cbor)>> {
+    let Cbor::Map(pairs) = item else { return None };
+    let mut out: Vec<(u64, &Cbor)> = Vec::with_capacity(pairs.len());
+    for (key, value) in pairs {
+        let Cbor::Uint(key) = key else { return None };
+        if out.iter().any(|(known, _)| known == key) {
+            return None;
+        }
+        out.push((*key, value));
+    }
+    Some(out)
+}
+
+/// The value of `key` among `members`.
+fn member<'a>(members: &[(u64, &'a Cbor)], key: u64) -> Option<&'a Cbor> {
+    members.iter().find(|(k, _)| *k == key).map(|(_, value)| *value)
+}
+
+/// Whether every key of `members` is within `keys`.
+fn only(members: &[(u64, &Cbor)], keys: core::ops::RangeInclusive<u64>) -> bool {
+    members.iter().all(|(k, _)| keys.contains(k))
+}
+
+// ---- The account (BCR-2020-015) --------------------------------------------------------------------
+
+/// The descriptor of each output of an account: `{1: master fingerprint, 2: [outputs]}`, untagged as a
+/// UR carries it, or behind its tag.
+fn account_descriptors(account: &Cbor, network: NetworkKind, label: &str) -> Result<Vec<String>, InputError> {
+    let err = |m: &str| InputError::new(label, m);
+    let account = match account {
+        Cbor::Tag(TAG_ACCOUNT, inner) => inner.as_ref(),
+        other => other,
+    };
+    let fields = members(account).ok_or_else(|| err("the code's content is not an account (crypto-account)"))?;
+    if !only(&fields, 1..=2) {
+        return Err(err("the account carries a field this version of the kit does not read"));
+    }
+    let master = match member(&fields, 1) {
+        Some(Cbor::Uint(fingerprint)) => {
+            u32::try_from(*fingerprint).map_err(|_| err("the account's master fingerprint is not 4 bytes"))?
+        }
+        _ => return Err(err("the account names no master fingerprint")),
+    };
+    let Some(Cbor::Array(outputs)) = member(&fields, 2) else {
+        return Err(err("the account lists no output"));
+    };
+    if outputs.is_empty() || outputs.len() > MAX_OUTPUTS {
+        return Err(err("the account lists no output, or more than 32"));
+    }
+    let mut descriptors = Vec::new();
+    for (i, output) in outputs.iter().enumerate() {
+        if let Some(descriptor) = output_descriptor(output, master, network, &format!("{label}, output {}", i + 1))? {
+            descriptors.push(descriptor);
+        }
+    }
+    if descriptors.is_empty() {
+        return Err(err("the account lists multisig cosigner keys only: give the multisig wallet's descriptor"));
+    }
+    Ok(descriptors)
+}
+
+/// The descriptor of one output (crypto-output, behind its tag 308 as BCR-2020-015 writes it, or
+/// without it as Locker Vault's encoder writes it): its script expressions (tags), from the outside
+/// in, then its key. `None` for a multisig cosigner's key (`cosigner`, tag 410), which BCR-2020-015
+/// says derives no script: a multisig wallet is given by its descriptor.
+fn output_descriptor(
+    output: &Cbor,
+    master: u32,
+    network: NetworkKind,
+    label: &str,
+) -> Result<Option<String>, InputError> {
+    let err = |m: &str| InputError::new(label, m);
+    let mut scripts: Vec<u64> = Vec::new();
+    let mut item = match output {
+        Cbor::Tag(TAG_OUTPUT, inner) => inner.as_ref(),
+        other => other,
+    };
+    while let Cbor::Tag(tag, inner) = item {
+        if *tag == TAG_HDKEY || scripts.len() == 4 {
+            break;
+        }
+        scripts.push(*tag);
+        item = inner.as_ref();
+    }
+    if scripts.contains(&TAG_COSIGNER) {
+        return Ok(None);
+    }
+    let Cbor::Tag(TAG_HDKEY, key) = item else {
+        return Err(err(
+            "an output whose key is not an extended public key (crypto-hdkey): give the wallet's descriptor",
+        ));
+    };
+    let (open, close) = match scripts.as_slice() {
+        [404] => ("wpkh(", ")"),
+        [409] => ("tr(", ")"),
+        [400, 404] => ("sh(wpkh(", "))"),
+        [403] => ("pkh(", ")"),
+        _ => {
+            return Err(err(
+                "an output of another kind than wpkh, tr, sh(wpkh) or pkh of one key: give the wallet's descriptor",
+            ))
+        }
+    };
+    let key = account_key(key, master, network, label)?;
+    Ok(Some(format!("{open}{key}/<0;1>/*{close}")))
+}
+
+/// An account's extended public key (crypto-hdkey) with its origin, as a descriptor writes it:
+/// `[d34db33f/84h/0h/0h]xpub...`.
+fn account_key(key: &Cbor, master: u32, network: NetworkKind, label: &str) -> Result<String, InputError> {
+    let err = |m: &str| InputError::new(label, m);
+    let fields = members(key).ok_or_else(|| err("its key is not the map of an extended key"))?;
+    if !only(&fields, 1..=10) {
+        return Err(err("its key carries a field this version of the kit does not read"));
+    }
+    // A private key is refused as a secret first, whatever else the key says.
+    let key_data = match member(&fields, 3) {
+        Some(Cbor::Bytes(bytes)) => bytes.as_slice(),
+        _ => return Err(err("its key carries no key data")),
+    };
+    if matches!(member(&fields, 2), Some(Cbor::Bool(true))) || key_data.first() == Some(&0) {
+        return Err(InputError::new(label, Secret::PrivateKey.refusal()));
+    }
+    if !matches!(member(&fields, 2), None | Some(Cbor::Bool(false))) {
+        return Err(err("its key is not the map of an extended key"));
+    }
+    match member(&fields, 1) {
+        None | Some(Cbor::Bool(false)) => {}
+        Some(Cbor::Bool(true)) => {
+            return Err(err("its key is a master key, not an account's: give the account's export or descriptor"))
+        }
+        Some(_) => return Err(err("its key is not the map of an extended key")),
+    }
+    let public_key = match key_data.len() {
+        33 => PublicKey::from_slice(key_data).map_err(|_| err("its key data is not a public key"))?,
+        _ => return Err(err("its key data is not a compressed public key")),
+    };
+    let chain_code: [u8; 32] = match member(&fields, 4) {
+        Some(Cbor::Bytes(bytes)) => bytes.as_slice().try_into().map_err(|_| err("its chain code is not 32 bytes"))?,
+        _ => return Err(err("its key carries no chain code: the account's addresses cannot be derived")),
+    };
+    let kind = match member(&fields, 5) {
+        None => NetworkKind::Main,
+        Some(info) => {
+            coin_network(info).ok_or_else(|| err("its key is of another coin than Bitcoin, or of no known network"))?
+        }
+    };
+    if kind != network {
+        return Err(err(match kind {
+            NetworkKind::Main => "the account is of Bitcoin, the real network: choose Bitcoin",
+            NetworkKind::Test => "the account is of a test network: choose Testnet4, Testnet3, Signet or Regtest",
+        }));
+    }
+    let origin = member(&fields, 6)
+        .ok_or_else(|| err("its key has no origin: a signer would find no key of its own and sign nothing"))?;
+    let (source, path) = keypath(origin).ok_or_else(|| err("its key's origin is not a path from a master key"))?;
+    // BCR-2020-015: the fingerprint the key's origin names, when it names one, is the key's; else the
+    // account's.
+    let fingerprint = source.unwrap_or(master);
+    if fingerprint == 0 {
+        return Err(err("the account's master fingerprint is zero: a signer would find no key of its own"));
+    }
+    let (Some(&child_number), Ok(depth)) = (path.last(), u8::try_from(path.len())) else {
+        return Err(err("its key's origin is not a path from a master key"));
+    };
+    if let Some(children) = member(&fields, 7) {
+        if !receive_chain(children) {
+            return Err(err("its key names other children than the receive chain (0/*): give the wallet's descriptor"));
+        }
+    }
+    let parent = match member(&fields, 8) {
+        None => [0; 4],
+        Some(Cbor::Uint(parent)) => {
+            u32::try_from(*parent).map_err(|_| err("its parent fingerprint is not 4 bytes"))?.to_be_bytes()
+        }
+        Some(_) => return Err(err("its parent fingerprint is not 4 bytes")),
+    };
+    for text in [9, 10] {
+        if member(&fields, text).is_some_and(|v| !matches!(v, Cbor::Text)) {
+            return Err(err("its key's name or note is not a text"));
+        }
+    }
+    let xpub = Xpub {
+        network: kind,
+        depth,
+        parent_fingerprint: Fingerprint::from(parent),
+        child_number,
+        public_key,
+        chain_code: ChainCode::from(chain_code),
+    };
+    let steps: Vec<String> = path
+        .iter()
+        .map(|step| match step {
+            ChildNumber::Hardened { index } => format!("{index}h"),
+            ChildNumber::Normal { index } => index.to_string(),
+        })
+        .collect();
+    Ok(format!("[{}/{}]{xpub}", Fingerprint::from(fingerprint.to_be_bytes()), steps.join("/")))
+}
+
+/// The network of a key's use-info (crypto-coin-info, tag 305): Bitcoin (type 0, or none), its main
+/// network (0, or none) or a test network (1); `None` for another coin or network.
+fn coin_network(info: &Cbor) -> Option<NetworkKind> {
+    let Cbor::Tag(TAG_COIN_INFO, inner) = info else { return None };
+    let fields = members(inner)?;
+    if !only(&fields, 1..=2) {
+        return None;
+    }
+    match member(&fields, 1) {
+        None | Some(Cbor::Uint(0)) => {}
+        Some(_) => return None,
+    }
+    match member(&fields, 2) {
+        None | Some(Cbor::Uint(0)) => Some(NetworkKind::Main),
+        Some(Cbor::Uint(1)) => Some(NetworkKind::Test),
+        Some(_) => None,
+    }
+}
+
+/// A key's origin (crypto-keypath, tag 304): the fingerprint it names, if any, and its steps; `None`
+/// for a path with a wildcard or a range, an index BIP 32 does not have, no step at all, or a depth
+/// that is not the number of its steps.
+fn keypath(item: &Cbor) -> Option<(Option<u32>, Vec<ChildNumber>)> {
+    let Cbor::Tag(TAG_KEYPATH, inner) = item else { return None };
+    let fields = members(inner)?;
+    if !only(&fields, 1..=3) {
+        return None;
+    }
+    let Some(Cbor::Array(components)) = member(&fields, 1) else { return None };
+    if components.is_empty() || components.len() % 2 != 0 {
+        return None;
+    }
+    let mut path = Vec::with_capacity(components.len() / 2);
+    for pair in components.chunks_exact(2) {
+        let [Cbor::Uint(index), Cbor::Bool(hardened)] = pair else { return None };
+        let index = u32::try_from(*index).ok()?;
+        let step = if *hardened { ChildNumber::from_hardened_idx(index) } else { ChildNumber::from_normal_idx(index) };
+        path.push(step.ok()?);
+    }
+    let source = match member(&fields, 2) {
+        None => None,
+        Some(Cbor::Uint(fingerprint)) => Some(u32::try_from(*fingerprint).ok()?),
+        Some(_) => return None,
+    };
+    match member(&fields, 3) {
+        None => {}
+        Some(Cbor::Uint(depth)) if usize::try_from(*depth).ok()? == path.len() => {}
+        Some(_) => return None,
+    }
+    Some((source, path))
+}
+
+/// Whether a key's children (crypto-keypath) are the receive chain of an account, `0/*`: the step 0,
+/// then a wildcard, both unhardened.
+fn receive_chain(item: &Cbor) -> bool {
+    let Cbor::Tag(TAG_KEYPATH, inner) = item else { return false };
+    let Some(fields) = members(inner) else { return false };
+    if fields.len() != 1 {
+        return false;
+    }
+    let Some(Cbor::Array(components)) = member(&fields, 1) else { return false };
+    matches!(
+        components.as_slice(),
+        [Cbor::Uint(0), Cbor::Bool(false), Cbor::Array(wildcard), Cbor::Bool(false)] if wildcard.is_empty()
+    )
+}

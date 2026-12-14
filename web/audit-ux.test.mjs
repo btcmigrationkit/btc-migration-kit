@@ -153,7 +153,7 @@ test('DERIVED: the download page says that a custodian\'s approvals are signed w
 const LEARN_TEMPLATE = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
 const PUBLIC_DATA = 'guide/find-your-public-data.md';
 /** The wallets the page on public data gives the way for, each checked against its maker's pages. */
-const WALLETS = ['Sparrow', 'Electrum', 'Bitcoin Core', 'Coldcard', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite'];
+const WALLETS = ['Sparrow', 'Electrum', 'Bitcoin Core', 'Coldcard', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite', 'Locker Vault'];
 const sectionsOf = (md) => md.split('\n## ').slice(1).map((x) => ({ title: x.split('\n')[0], body: x.slice(x.indexOf('\n') + 1) }));
 /** The sections of the page on public data that name a wallet and carry no source checked on a date,
  * with an https:// address. */

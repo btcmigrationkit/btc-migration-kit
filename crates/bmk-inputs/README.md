@@ -2,9 +2,10 @@
 
 What an exposure scan reads, as text the caller has already read: output descriptors (BIP 380 to
 386, multipath included), extended public keys (BIP 32 and the SLIP-132 forms), address lists,
-Bitcoin Core `listdescriptors` exports, the Coldcard generic export and multisig setup file, and two
-kinds of disclosure off the chain that a person declares (an extended public key given to a third
-party, a published BIP 137 signed message).
+Bitcoin Core `listdescriptors` exports, the Coldcard generic export and multisig setup file, an
+account exported as the parts of a `ur:crypto-account` code (BCR-2020-015, as Locker Vault shows it
+to a watch-only wallet), and two kinds of disclosure off the chain that a person declares (an
+extended public key given to a third party, a published BIP 137 signed message).
 
 Nothing here accepts a secret: an input that carries private key material, or what looks like a
 recovery phrase where public data is expected, is refused before it is parsed. Error messages are

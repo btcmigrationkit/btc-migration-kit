@@ -295,9 +295,12 @@ fn breaking_a_changed_removed_or_reordered_log_line_and_a_foreign_checkpoint_are
     stale.push_str(&next_line(&log, 200, &p.digest, &checkpoint_event(&[7; 32], &secret(11))).expect("line"));
     stale.push('\n');
     assert!(verify(&stale, &p.approvers).problems[0].contains("does not hold"));
+    // A line written at a time before the last one's. Since 0.1.3 `next_line` refuses to write it
+    // (tests/fix3_suite_clock.rs); a log edited by hand, or written by an older kit, may hold one,
+    // built here as such a writer built it.
     let backwards = {
         let mut l = log.clone();
-        l.push_str(&next_line(&log, 50, &p.digest, &json!({ "kind": "x" })).expect("line"));
+        l.push_str(&bmk_custody::log::line(4, 50, &head_of(&log), &p.digest, &json!({ "kind": "x" })));
         l.push('\n');
         l
     };

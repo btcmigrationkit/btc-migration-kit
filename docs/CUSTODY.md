@@ -88,7 +88,11 @@ Each line carries the SHA-256 of the line before it and the policy's digest. An 
 vouches for everything before it; `log-verify` redoes the chain and names the first line that breaks
 it. The log is made readable by its owner only, and every program of the kit that appends to it
 (`bmk`, `bmk-custody`, `bmk-api`, the window) holds an exclusive lock on the file from its reading to
-its append, so that two of them logging at once chain their lines one after the other:
+its append, so that two of them logging at once chain their lines one after the other. None of them
+appends a line whose time is before the last line's: if the machine's clock was set back, the step
+writes nothing and says so, since such a line would break the chain for good. Set the clock right and
+run the step again; after a line written by a clock set ahead, start a new log (the old one still
+verifies):
 
 ```
 bmk-custody log-checkpoint --log audit.log --policy policy.json --secret-key-file approver.key

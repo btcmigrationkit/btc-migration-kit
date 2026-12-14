@@ -86,10 +86,14 @@ fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
     let mut out = BTreeMap::new();
     let mut i = 0;
     while i < items.len() {
-        let k = items[i].strip_prefix("--").ok_or_else(|| usage("an argument must start with --"))?;
-        let v = items.get(i + 1).ok_or_else(|| usage(format!("--{k} needs a value")))?;
+        // An argument that cannot be used is named by its position on the command line (the
+        // subcommand is argument 1), never repeated: it may be a secret typed in the wrong place
+        // (an approver's key, a recovery phrase).
+        let at = format!("argument {} of the command line, not repeated here", i + 2);
+        let k = items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
+        let v = items.get(i + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
         if out.insert(k.to_string(), v.clone()).is_some() {
-            return Err(usage(format!("--{k} is given twice")));
+            return Err(usage(format!("an option is given twice ({at})")));
         }
         i += 2;
     }
@@ -147,7 +151,18 @@ fn load_policy(path: &str) -> Result<policy::Policy, Failure> {
 }
 
 fn plan_value(path: &str) -> Result<Value, Failure> {
-    serde_json::from_slice(&read(path, "plan")?).map_err(|_| input("the plan is not JSON"))
+    json_value(&read(path, "plan")?, "plan")
+}
+
+/// A JSON file's value; refused when it is not JSON, or when an object of it names a member twice
+/// (a reader keeps the last of the two, where a person reading the file sees the first).
+fn json_value(bytes: &[u8], what: &str) -> Result<Value, Failure> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|_| input(format!("the {what} is not JSON")))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| input(format!("the {what} is not UTF-8 text")))?;
+    if let Some((_, line)) = bmk_custody::member_written_twice(text) {
+        return Err(input(format!("the {what} names a member twice in one object (line {line}): refused")));
+    }
+    Ok(value)
 }
 
 fn now() -> u64 {
@@ -403,13 +418,9 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let p = load_policy(get(&a, "policy")?)?;
             let log_path = get(&a, "log")?;
             let plan = plan_value(get(&a, "plan")?)?;
-            let before: Value = serde_json::from_slice(&read(get(&a, "before")?, "report before")?)
-                .map_err(|_| input("the report before is not JSON"))?;
+            let before = json_value(&read(get(&a, "before")?, "report before")?, "report before")?;
             let after: Option<Value> = match a.get("after") {
-                Some(path) => Some(
-                    serde_json::from_slice(&read(path, "report after")?)
-                        .map_err(|_| input("the report after is not JSON"))?,
-                ),
+                Some(path) => Some(json_value(&read(path, "report after")?, "report after")?),
                 None => None,
             };
             let min = match a.get("min-confirmations") {

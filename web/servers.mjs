@@ -6,7 +6,8 @@
 // A server passes when, asked as the page asks it from https://btcmigrationkit.com:
 //   - every answer carries Access-Control-Allow-Origin for the page (a browser drops any other);
 //   - esploraFacts reads the example addresses through every route the page uses (tip, block,
-//     address, unspent outputs, history, transactions);
+//     the block at the tip's height, and on the main network the tip's header, its first txid,
+//     that transaction and its Merkle proof; address, unspent outputs, history, transactions);
 //   - its tip is within one block of the tip most servers give;
 //   - it refuses no example but the genesis block's address, and gives each example it read the
 //     transaction and spend counts most current servers give it.

@@ -319,9 +319,10 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
 /// Parses a file of descriptors: Bitcoin Core's `listdescriptors` output (a
 /// JSON object with a `descriptors` array whose items carry `desc`), a Coldcard
 /// generic JSON export (see [`crate::coldcard`]), a Coldcard multisig setup file
-/// (see [`crate::coldcard_multisig`]), or plain text with one descriptor per line
-/// (blank lines and lines starting with `#` are skipped). A byte order mark
-/// before the text is passed over.
+/// (see [`crate::coldcard_multisig`]), the parts of a `ur:crypto-account` code
+/// one per line (see [`crate::ur_account`]), or plain text with one descriptor
+/// per line (blank lines and lines starting with `#` are skipped). A byte order
+/// mark before the text is passed over.
 ///
 /// Private key material anywhere is refused, and so is a plain text file whose
 /// lines, comment lines aside, hold a recovery phrase written across them (one
@@ -352,6 +353,15 @@ pub fn parse_descriptor_file_noting(text: &str, network: Network, label: &str) -
     }
     let trimmed = text.trim_start();
     let mut out = Vec::new();
+    // The parts of a `ur:crypto-account` code (Locker Vault's watch-only export of an account) are
+    // read as the descriptors of the account's outputs.
+    if crate::ur_account::is_crypto_account(trimmed) {
+        return Ok(DescriptorFile {
+            descriptors: crate::ur_account::parse_crypto_account(text, network, label)?,
+            cosigner_sections: Vec::new(),
+            multisig: None,
+        });
+    }
     // A Coldcard generic JSON export (M1c) is read as the descriptors of its sections.
     if trimmed.starts_with('{') && crate::coldcard::is_coldcard_export(trimmed) {
         let export = crate::coldcard::parse_coldcard_export(trimmed, network, label)?;
