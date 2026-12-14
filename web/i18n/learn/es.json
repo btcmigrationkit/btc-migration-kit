@@ -79,7 +79,7 @@
       "## Lo que los niveles dejan fuera",
       "Los niveles solo usan las transacciones confirmadas de la mejor cadena. Una clave vista en una transacción sin confirmar o reemplazada, en un bloque huérfano, en un fork o en una clave pública extendida dada a un tercero queda fuera de la clasificación. Las implementaciones pueden señalarla aparte, marcada como no derivada de la blockchain, y nunca deben presentar `EXPOSED_ON_SPEND` como prueba de que no hubo revelación.",
       "## Vectores de prueba e implementaciones",
-      "El BIP incluye 11 vectores de script y 13 condiciones de historial, y una [implementación de referencia en Python](https://github.com/duncan0k/pubkey-exposure-classification) los ejecuta. BTC Migration Kit implementa la versión 0.8.1 en Rust y supera todos los vectores del BIP y los 145 vectores de la implementación de referencia. Puedes aplicarlo a tus propias direcciones con [la comprobación de direcciones](tool)."
+      "El BIP incluye 11 vectores de script y 13 condiciones de historial, y una [implementación de referencia en Python](https://github.com/duncan0k/pubkey-exposure-classification) los ejecuta. BTC Migration Kit implementa la versión 0.8.1 en Rust y supera todos los vectores del BIP y los 145 vectores de la implementación de referencia. Puedes aplicarlo a tus propias direcciones con [la comprobación de direcciones](tool). Para una sola dirección o un script, consulta [el clasificador BIP 362](bip362)."
     ]
   },
   "exposure-levels": {

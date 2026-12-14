@@ -79,7 +79,7 @@
       "## 等级不涉及的内容",
       "等级只使用最佳链上已确认的交易。在未确认或被替换的交易、陈旧区块、分叉中看到的公钥，或交给第三方的扩展公钥中的公钥，都在分类之外。实现可以单独报告它，并注明不是从链上推导的，但绝不能把 `EXPOSED_ON_SPEND` 当作从未发生过泄露的证明。",
       "## 测试向量与实现",
-      "该 BIP 带有 11 个脚本向量和 13 个历史条件，一个 [Python 参考实现](https://github.com/duncan0k/pubkey-exposure-classification)会运行它们。BTC Migration Kit 用 Rust 实现了 0.8.1 版本，通过该 BIP 的全部向量和参考实现的 145 个向量。你可以用[地址检查](tool)把它应用到自己的地址上。"
+      "该 BIP 带有 11 个脚本向量和 13 个历史条件，一个 [Python 参考实现](https://github.com/duncan0k/pubkey-exposure-classification)会运行它们。BTC Migration Kit 用 Rust 实现了 0.8.1 版本，通过该 BIP 的全部向量和参考实现的 145 个向量。你可以用[地址检查](tool)把它应用到自己的地址上。若只查一个地址或脚本，请用 [BIP 362 分类工具](bip362)。"
     ]
   },
   "exposure-levels": {

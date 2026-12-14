@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+The site has a page on BIP 362, [btcmigrationkit.com/bip-362/](https://btcmigrationkit.com/bip-362/),
+in its 16 languages: an address or a `scriptPubKey` classified in the browser, its history read from
+a public server on request, the BIP's table of output types and its script vectors as samples. It
+runs `wasm/pkg-page/`, the module with one more export, `classify_script`; the module of `wasm/pkg/`
+and the npm package are unchanged, byte for byte.
+
 ## 0.1.4 (2026-12-14)
 
 The hardware signers on Bitcoin's main network: the Coldcard Q and Mk4, the Keystone 3 Pro, the

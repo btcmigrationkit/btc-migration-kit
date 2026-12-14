@@ -79,7 +79,7 @@
       "## Düzeylerin dışarıda bıraktıkları",
       "Düzeyler yalnızca en iyi zincirin onaylanmış işlemlerini kullanır. Onaylanmamış ya da değiştirilmiş bir işlemde, eskimiş bir blokta, bir çatalda ya da üçüncü bir tarafa verilmiş genişletilmiş açık anahtarda görülen bir anahtar sınıflandırmanın dışındadır. Uygulamalar bunu ayrıca, blok zincirinden türetilmediği belirtilerek bildirebilir ve `EXPOSED_ON_SPEND`'i hiçbir zaman hiçbir açığa çıkma olmadığının kanıtı olarak sunmamalıdır.",
       "## Test vektörleri ve uygulamalar",
-      "BIP 11 script vektörü ve 13 geçmiş koşulu içerir ve [Python'daki bir referans uygulama](https://github.com/duncan0k/pubkey-exposure-classification) bunları çalıştırır. BTC Migration Kit 0.8.1 sürümünü Rust ile uygular ve BIP'in tüm vektörlerini ve referans uygulamanın 145 vektörünü geçer. Bunu kendi adreslerinize [adres kontrolüyle](tool) uygulayabilirsiniz."
+      "BIP 11 script vektörü ve 13 geçmiş koşulu içerir ve [Python'daki bir referans uygulama](https://github.com/duncan0k/pubkey-exposure-classification) bunları çalıştırır. BTC Migration Kit 0.8.1 sürümünü Rust ile uygular ve BIP'in tüm vektörlerini ve referans uygulamanın 145 vektörünü geçer. Bunu kendi adreslerinize [adres kontrolüyle](tool) uygulayabilirsiniz. Tek bir adres ya da betik için [BIP 362 sınıflandırıcıya](bip362) bakın."
     ]
   },
   "exposure-levels": {

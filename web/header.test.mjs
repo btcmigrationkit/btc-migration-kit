@@ -5,8 +5,9 @@
 //
 //   node --test web/header.test.mjs
 //
-//   PASSING  every page (the home page, the download page, the page for custodians, the list of
-//            articles and each article, in the sixteen languages, and the 404 page) opens with the
+//   PASSING  every page (the home page, the download page, the page for custodians, the page on
+//            BIP 362, the list of articles and each article, in the sixteen languages, and the 404
+//            page) opens with the
 //            header: the kit's mark, then Check, Learn, Docs, For custodians (added on 2026-12-13) and
 //            Download, each with its icon and its word in the page's language, Download the main
 //            action, then the language button, and the same five in the phone's menu; the
@@ -38,7 +39,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
+import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, bipPath, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderBip, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
 import { withoutAllowed } from './authors.mjs';
 import { DOCS, LATEST, RELEASE, SIGNATURES, SUMS, offeredFiles, releaseUrl } from './download.mjs';
 import { LEVELS, loadCensus } from './census.mjs';
@@ -77,7 +78,7 @@ function pages() {
   return [...FILES.keys()].filter((n) => n.endsWith('.html')).sort().map((name) => {
     const html = FILES.get(name).toString('utf8');
     const lang = html.match(/<html lang="([a-z]{2})"/)[1];
-    const kind = name === '404.html' ? 'notfound' : name === `${pathOf(lang)}index.html` ? 'home' : name === `${downloadPath(lang)}index.html` ? 'download' : name === `${custodyPath(lang)}index.html` ? 'custody' : name === `${learnPath(lang)}index.html` ? 'learn' : 'article';
+    const kind = name === '404.html' ? 'notfound' : name === `${pathOf(lang)}index.html` ? 'home' : name === `${downloadPath(lang)}index.html` ? 'download' : name === `${custodyPath(lang)}index.html` ? 'custody' : name === `${bipPath(lang)}index.html` ? 'bip' : name === `${learnPath(lang)}index.html` ? 'learn' : 'article';
     return { name, html, lang, kind };
   });
 }
@@ -88,7 +89,7 @@ const targets = (lang) => ({ check: `${pathOf(lang)}index.html#check`, learn: `$
 /** The words of each button, in a language. */
 const words = (dict) => ({ check: dict.header.check, learn: dict.learn.nav, docs: dict.header.docs, custody: dict.custody.nav, download: dict.download.nav });
 /** The button a kind of page marks, and how: the address check is the home page, an article belongs to the articles. */
-const MARKED = { home: ['check', 'page'], learn: ['learn', 'page'], article: ['learn', 'true'], download: ['download', 'page'], custody: ['custody', 'page'], notfound: null };
+const MARKED = { home: ['check', 'page'], learn: ['learn', 'page'], article: ['learn', 'true'], download: ['download', 'page'], custody: ['custody', 'page'], bip: null, notfound: null };
 
 /** The buttons of the header's row or of the phone's menu: what each is, where it leads, how it is marked. */
 function buttonsOf(html, which) {
@@ -221,13 +222,13 @@ function figuresFaults({ name, html, lang, kind }, c = CENSUS) {
 
 test('PASSING: every page, in the sixteen languages, opens with the header: the mark, then Check, Learn, Docs and Download with their icons and words, then the language button, the same four in the phone\'s menu, the page the reader is on marked', () => {
   const all = pages();
-  assert.equal(all.length, (4 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+  assert.equal(all.length, (5 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
   const kinds = {};
   for (const p of all) {
     assert.deepEqual(headerFaults(p), [], p.name);
     kinds[p.kind] = (kinds[p.kind] ?? 0) + 1;
   }
-  assert.deepEqual(kinds, { home: 16, learn: 16, article: 16 * ARTICLES.length, download: 16, custody: 16, notfound: 1 });
+  assert.deepEqual(kinds, { home: 16, learn: 16, article: 16 * ARTICLES.length, download: 16, custody: 16, bip: 16, notfound: 1 });
   // In the order the owner gave them, the page for custodians before Download, which stays last: the
   // main action, styled as the site's main buttons.
   assert.deepEqual(HEADER_BUTTONS.map((b) => b.key), ['check', 'learn', 'docs', 'custody', 'download']);
@@ -364,6 +365,7 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
     assert.equal(strip(renderHub(lang, learnTemplate)), renderHub(lang, bareLearn), `${lang} learn`);
     assert.equal(strip(renderArticle(lang, learnTemplate, ARTICLES[3])), renderArticle(lang, bareLearn, ARTICLES[3]), `${lang} ${ARTICLES[3].slug}`);
     assert.equal(strip(renderCustody(lang, learnTemplate)), renderCustody(lang, bareLearn), `${lang} custodians`);
+    assert.equal(strip(renderBip(lang, learnTemplate)), renderBip(lang, bareLearn), `${lang} BIP 362`);
   }
   assert.equal(strip(renderNotFound(learnTemplate)), renderNotFound(bareLearn), '404');
   // The address check: its wizard, its data and its script, once each on every home page, before
@@ -390,7 +392,7 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
   // The CSP of before, the same on every page; each page runs the scripts it ran before, no style or
   // handler written in a tag.
   assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
-  const SCRIPTS = { home: ['type="application/ld+json"', 'type="application/json" id="page-data"', 'type="module" src="ROOTapp.js"'], download: ['type="application/ld+json"', 'type="module" src="ROOTdownload.js"'], learn: ['type="application/ld+json"'], article: ['type="application/ld+json"'], custody: ['type="application/ld+json"'], notfound: [] };
+  const SCRIPTS = { home: ['type="application/ld+json"', 'type="application/json" id="page-data"', 'type="module" src="ROOTapp.js"'], download: ['type="application/ld+json"', 'type="module" src="ROOTdownload.js"'], learn: ['type="application/ld+json"'], article: ['type="application/ld+json"'], custody: ['type="application/ld+json"'], bip: ['type="application/ld+json"', 'type="application/json" id="page-data"', 'type="module" src="ROOTbip362.js"'], notfound: [] };
   for (const p of pages()) {
     assert.ok(p.html.includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`), p.name);
     const root = p.kind === 'notfound' ? '/' : '../'.repeat(p.name.split('/').length - 1);
@@ -400,7 +402,7 @@ test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures,
     assert.ok(p.html.match(/<footer class="site-foot">[\s\S]*?<\/footer>/)[0].includes(`<a class="foot-signing" href="${SIGNING_POLICY}">`), p.name);
   }
   // No script of the site touches the header or the figures.
-  for (const f of ['app.js', 'model.js', 'download.js']) assert.ok(!/nav-menu|top-nav|census-band|census-top/.test(FILES.get(f).toString('utf8')), f);
+  for (const f of ['app.js', 'model.js', 'download.js', 'bip362.js', 'bip362-model.js']) assert.ok(!/nav-menu|top-nav|census-band|census-top/.test(FILES.get(f).toString('utf8')), f);
 });
 
 // ---- INVERSE ---------------------------------------------------------------------------------------
@@ -423,7 +425,7 @@ test('INVERSE: each figure, read back from the page, is its value in the census 
     assert.equal(f.time, CENSUS.block_time, p.name);
     assert.equal(digits(f.atHeight), CENSUS.height, `${p.name}: ${f.at}`);
   }
-  assert.equal(read, 16 * 3 + (16 * (3 + ARTICLES.length) + 1), 'three counters on each home page, one figure on every other page');
+  assert.equal(read, 16 * 3 + (16 * (4 + ARTICLES.length) + 1), 'three counters on each home page, one figure on every other page');
 });
 
 test('INVERSE: each button leads to the page that names it, in the same language, and that page marks it; the band leads to the method inside the home page\'s disclosure', () => {

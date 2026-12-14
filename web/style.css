@@ -439,8 +439,8 @@ h1, h2, h3 { text-wrap: balance; }
 .hub-head p { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
 /* Its eyebrow reads as every other page's: small, orange (the rule above made it a grey lead). */
 .hub-head .eyebrow { font-size: 13px; color: var(--orange-soft); }
-.foot-learn, .foot-dl { color: var(--muted); text-decoration: none; }
-.foot-learn:hover, .foot-dl:hover { color: var(--ink); }
+.foot-learn, .foot-dl, .foot-bip { color: var(--muted); text-decoration: none; }
+.foot-learn:hover, .foot-dl:hover, .foot-bip:hover { color: var(--ink); }
 /* The code signing policy closes the license line, inside it: the footer keeps its one row on a laptop,
    and the link, underlined in a sentence, never breaks in two. */
 .foot-signing { color: var(--muted); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
@@ -777,7 +777,9 @@ html:lang(ar) .menu-panel a { font-size: 17px; }
   .facts { grid-template-columns: 1fr; gap: 10px; }
   .body { padding: 20px 16px 18px; }
   .steps-bar { padding: 14px 16px; column-gap: 10px; }
-  .servers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* As many columns as hold a server's whole name: one on a phone, where two cut three of the five
+     names to "mempool....". */
+  .servers { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   .srv { padding-inline-end: 10px; min-width: 0; }
   .srv-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .step-name { display: none; }
@@ -886,4 +888,106 @@ html:lang(ar) .menu-panel a { font-size: 17px; }
 }
 @media (max-width: 600px) {
   .langs ul, .menu-panel { inset-inline: 12px; width: auto; }
+}
+
+/* The page on BIP 362 (/bip-362/): the heading, then the classifier, a card like the check's wizard;
+   under it the way to a whole wallet, the table of output types, why Taproot is exposed at rest, why
+   published estimates differ and the questions. Addresses, scripts, levels and action keys read left
+   to right in every language. */
+.b362 h1 { font-size: 44px; line-height: 1.08; letter-spacing: -0.035em; font-weight: 850; margin: 12px 0 14px; }
+.b362-lead { font-size: 18px; color: var(--muted); margin: 0; max-width: 740px; }
+.b362-tags { list-style: none; margin: 18px 0 22px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.b362-tags li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 13px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.b362-tags .ic { color: var(--orange-soft); }
+.b362-tags a { color: var(--ink); text-underline-offset: 3px; }
+.b362-tool { scroll-margin-top: 16px; }
+.b362-tool .body { padding: 26px 30px 28px; }
+.b362-tool h2 { margin: 0 0 14px; font-size: 22px; font-weight: 850; letter-spacing: -0.03em; }
+.b362-never { display: flex; align-items: flex-start; gap: 8px; margin: 10px 2px 0; font-size: 13.5px; color: var(--dim); }
+.b362-never .ic { margin-top: 3px; }
+.b362-samples { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 18px; }
+.b362-samples p { flex-basis: 100%; margin: 0 0 2px; font-size: 12px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.b362-sample { all: unset; box-sizing: border-box; cursor: pointer; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); font-size: 13px; font-weight: 650; color: var(--muted); }
+.b362-sample:hover:not([disabled]) { border-color: rgba(247, 147, 26, 0.5); color: var(--ink); }
+.b362-sample[disabled] { opacity: 0.5; cursor: not-allowed; }
+.b362-sample:focus-visible { outline: 3px solid var(--orange-soft); outline-offset: 2px; }
+#b362-result { margin-top: 4px; }
+.b362-card { margin-top: 18px; border: 1px solid var(--l); border-radius: 18px; background: var(--night); overflow: hidden; }
+.b362-card > header { display: flex; align-items: center; gap: 14px; padding: 16px 20px; background: var(--s); }
+.b362-card > header .badge { width: 44px; height: 44px; }
+.b362-card > header > div { min-width: 0; }
+.b362-card .b362-level { margin: 0; font-size: 13px; font-weight: 700; color: var(--c); overflow-wrap: anywhere; text-align: start; }
+.b362-card h3 { margin: 2px 0 0; font-size: 22px; font-weight: 850; letter-spacing: -0.025em; }
+.b362-card h3:focus { outline: none; }
+.b362-from { margin: 0; padding: 12px 20px 0; font-size: 13.5px; color: var(--muted); }
+.b362-card dl { display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 10px 18px; margin: 0; padding: 16px 20px 18px; }
+.b362-card dt { font-size: 12px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); padding-top: 2px; }
+.b362-card dd { margin: 0; min-width: 0; font-size: 15px; color: var(--ink); }
+.b362 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; direction: ltr; unicode-bidi: isolate; }
+.b362-card dd code { padding: 1px 6px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); margin-inline-end: 4px; }
+.b362-code { display: flex; align-items: flex-start; gap: 6px; }
+.b362-code .mono { overflow-wrap: anywhere; min-width: 0; line-height: 1.7; }
+.b362-code .x { flex: none; width: 26px; height: 24px; }
+.b362-note, .b362-final { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; font-size: 14px; }
+.b362-note { border: 1px solid var(--chain-line); background: var(--chain-bg); color: #fde68a; }
+.b362-card .b362-note { margin: 0 20px 18px; }
+.b362-final { border: 1px solid var(--line); color: var(--muted); }
+.b362-note .ic, .b362-final .ic { margin-top: 3px; flex: none; }
+.b362-chain { margin-top: 14px; padding: 18px 20px; border-radius: 18px; border: 1px solid rgba(247, 147, 26, 0.36); background: linear-gradient(180deg, rgba(247, 147, 26, 0.1), rgba(247, 147, 26, 0.02)); display: grid; gap: 12px; justify-items: start; }
+.b362-chain h3 { margin: 0; font-size: 18px; font-weight: 850; letter-spacing: -0.02em; }
+.b362-chain p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.b362-chain .server-label { margin-top: 4px; font-size: 12px; color: var(--dim); }
+.b362-chain .consent { border-top: 0; padding-top: 0; }
+.b362-chain .refusal { margin-top: 0; }
+.b362-chain .btn { margin-top: 2px; }
+/* The servers take the box's width: on a phone, two to a row, their names whole. */
+.b362-chain .servers, .b362-chain .refusal { justify-self: stretch; }
+.b362-limit { margin: 14px 2px 0; font-size: 13.5px; color: var(--dim); }
+.b362-chain .b362-pill, .b362-note .b362-pill { font-size: 0.8em; white-space: nowrap; }
+.b362-links { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 10px 0 0; }
+/* The links here are whole titles: they wrap on a phone, their arrow after the last word, instead of
+   widening the page. */
+.b362 .how-link, #bip-362-link { display: inline; white-space: normal; }
+.b362 .how-link .ic, #bip-362-link .ic { display: inline; vertical-align: -2px; margin-inline-start: 5px; }
+.b362 .to-check .b362-links { margin-top: 10px; }
+.b362 .empty-list p { max-width: 520px; text-wrap: balance; }
+.b362-sec { margin-top: 56px; scroll-margin-top: 16px; }
+.b362-sec h2 { font-size: 26px; line-height: 1.2; letter-spacing: -0.025em; font-weight: 800; margin: 0 0 12px; }
+.b362-sec > p, .b362-sec li { font-size: 16.5px; line-height: 1.65; color: #d6dbe7; }
+.b362-sec > p { margin: 0 0 14px; }
+.b362-sec ul { margin: 0 0 14px; padding-inline-start: 22px; }
+.b362-sec li::marker { color: var(--orange-soft); }
+.b362-table { width: 100%; border-collapse: collapse; margin: 6px 0 16px; font-size: 14.5px; }
+.b362-table th, .b362-table td { text-align: start; vertical-align: top; padding: 11px 10px; border-bottom: 1px solid var(--line); }
+.b362-table thead th { font-size: 12px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.b362-table tbody th { font-weight: 750; }
+.b362-table td { color: var(--muted); }
+.b362-table td code { white-space: nowrap; }
+.b362-pill { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--l); background: var(--s); color: var(--c); font-weight: 700; }
+.b362-keys { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; font-size: 14.5px; color: var(--muted); }
+.b362-keys dt { color: var(--ink); }
+.b362-keys dd { margin: 0; }
+.b362 .faq { margin: 0; }
+@media (max-width: 700px) {
+  .b362 h1 { font-size: 30px; }
+  .b362-lead { font-size: 16.5px; }
+  .b362-tool .body { padding: 20px 16px 22px; }
+  .b362-tool .field { flex-wrap: wrap; padding: 10px 12px; }
+  .b362-tool .field input { flex-basis: calc(100% - 40px); }
+  .b362-tool .field .btn { width: 100%; }
+  .b362-card > header { padding: 14px; }
+  .b362-card dl { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 14px; }
+  .b362-card dd { margin-bottom: 9px; }
+  .b362-card .b362-note { margin: 0 14px 14px; }
+  .b362-from { padding: 12px 14px 0; }
+  .b362-chain { padding: 16px 14px; }
+  /* The table becomes one block per type: no column is squeezed off the screen. */
+  .b362-table thead { display: none; }
+  .b362-table, .b362-table tbody, .b362-table tr, .b362-table th, .b362-table td { display: block; }
+  .b362-table tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .b362-table th, .b362-table td { border: 0; padding: 2px 0; }
+  .b362-table td::before { content: attr(data-col); display: inline-block; min-width: 9em; margin-inline-end: 8px; font-size: 11.5px; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+  .b362-table td code { white-space: normal; overflow-wrap: anywhere; }
+  .b362-keys { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .b362-keys dd { margin-bottom: 9px; }
 }

@@ -110,12 +110,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, build, csp, custodyUrl, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
+import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, bipUrl, build, csp, custodyUrl, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
 import { CONVENTION, DOCS, DOCS_ON_GITHUB, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
 import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, labelOf, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, HOME_ARTICLES, SEPARATOR, TITLE_MAX, checkLearn, checkRegistry, plainOf, widthOf } from './learn.mjs';
 import { AUTHORS, withoutAllowed } from './authors.mjs';
+import { BIP_DATE } from './bip362.mjs';
 import { ATTESTATION_COMMAND, CUSTODY_DATE, MAINNET_MATRIX, MAINNET_PROOF } from './custody.mjs';
 import { NAMES as CHAIN_NAMES, base58Decode, bech32Decode, crc16, keccak256, otherChainOf, sha256 } from './other-chains.js';
 import { LUCIDE, iconSvg } from './icons.js';
@@ -389,9 +390,9 @@ test('INVERSE: offline and server words differ only where the chain decides; plu
 
 test('DERIVED: the sitemap, the resources, the names and words, and the sixteen languages', () => {
   const sitemap = FILES.get('sitemap.xml').toString('utf8');
-  // The home page, the list of articles, each article, the download page and the page for custodians, in every language (see
-  // the DERIVED tests of the learn pages and of the download page).
-  const pages = (4 + ARTICLES.length) * LANGUAGES.length;
+  // The home page, the list of articles, each article, the download page, the page for custodians and the page on BIP 362,
+  // in every language (see the DERIVED tests of the learn pages and of the download page, and web/bip362.test.mjs).
+  const pages = (5 + ARTICLES.length) * LANGUAGES.length;
   assert.equal([...sitemap.matchAll(/<loc>/g)].length, pages);
   assert.equal([...sitemap.matchAll(/<xhtml:link /g)].length, pages * (LANGUAGES.length + 1));
   assert.ok(FILES.get('robots.txt').toString('utf8').includes(`Sitemap: ${SITE}/sitemap.xml`));
@@ -420,7 +421,7 @@ test('DERIVED: the sitemap, the resources, the names and words, and the sixteen 
   }
   // The page holds the icons it shows, and only those.
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
-  const scripts = ['app.js', 'model.js', 'build.mjs', 'census.mjs', 'custody.mjs'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
+  const scripts = ['app.js', 'model.js', 'build.mjs', 'census.mjs', 'custody.mjs', 'bip362.js'].map((f) => readFileSync(join(WEB_DIR, f), 'utf8')).join('\n');
   const named = [...template.matchAll(/\{\{icon:([a-z0-9-]+):/g), ...scripts.matchAll(/icon\('([a-z0-9-]+)'/g)].map((m) => m[1]);
   for (const name of named) assert.ok(name in LUCIDE, `the page shows ${name}, which icons.js does not hold`);
   for (const name of Object.keys(LUCIDE)) assert.ok(named.includes(name) || scripts.includes(`'${name}'`), `icons.js holds ${name}, which no page shows`);
@@ -807,8 +808,10 @@ test('INVERSE: every link of the site leads to a file it holds and to an anchor 
 test('DERIVED: the sitemap names every page in every language with its alternates and the learn pages\' date; titles and descriptions stay within bounds in every script', () => {
   const xml = FILES.get('sitemap.xml').toString('utf8');
   const urls = [...xml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((m) => m[1]);
-  const slugs = [null, '', ...ARTICLES.map((x) => x.slug), 'download', 'custodians'];
-  const urlIn = (s, l) => (s === null ? urlOf(l) : s === 'download' ? downloadUrl(l) : s === 'custodians' ? custodyUrl(l) : learnUrl(l, s || undefined));
+  const slugs = [null, '', ...ARTICLES.map((x) => x.slug), 'download', 'custodians', 'bip-362'];
+  const urlIn = (s, l) => (s === null ? urlOf(l) : s === 'download' ? downloadUrl(l) : s === 'custodians' ? custodyUrl(l) : s === 'bip-362' ? bipUrl(l) : learnUrl(l, s || undefined));
+  // The list of articles carries the date of the article changed last.
+  const learnDate = (s) => (s === '' ? ARTICLES.map((x) => x.modified).sort().at(-1) : ARTICLES.find((x) => x.slug === s).modified);
   assert.equal(urls.length, slugs.length * LANGUAGES.length);
   for (const s of slugs) {
     for (const lang of LANGUAGES) {
@@ -816,7 +819,7 @@ test('DERIVED: the sitemap names every page in every language with its alternate
       assert.ok(u, `${lang} ${s}`);
       const alternates = [...u.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => [m[1], m[2]]);
       assert.deepEqual(alternates, [...LANGUAGES.map((l) => [l, urlIn(s, l)]), ['x-default', urlIn(s, 'en')]], `${lang} ${s}`);
-      assert.equal(u.match(/<lastmod>(.*?)<\/lastmod>/)?.[1] ?? null, s === null ? null : s === 'download' ? RELEASE.date : s === 'custodians' ? CUSTODY_DATE : '2026-12-12', `${lang} ${s}`);
+      assert.equal(u.match(/<lastmod>(.*?)<\/lastmod>/)?.[1] ?? null, s === null ? null : s === 'download' ? RELEASE.date : s === 'custodians' ? CUSTODY_DATE : s === 'bip-362' ? BIP_DATE : learnDate(s), `${lang} ${s}`);
       assert.ok(FILES.has(`${urlIn(s, lang).slice(SITE.length + 1)}index.html`), `${lang} ${s}`);
     }
   }
@@ -829,7 +832,7 @@ test('DERIVED: the sitemap names every page in every language with its alternate
     const max = lang === 'en' ? DESCRIPTION_MAX_EN : DESCRIPTION_MAX;
     assert.ok(widthOf(title) <= TITLE_MAX, `${name}: the title is ${widthOf(title)} wide`);
     assert.ok(widthOf(description) >= DESCRIPTION_MIN && widthOf(description) <= max, `${name}: the description is ${widthOf(description)} wide`);
-    assert.ok(/(^|\/)(learn|download|custodians)\//.test(name) ? title.endsWith(`${SEPARATOR}${BRAND}`) : title.startsWith(BRAND), `${name}: ${title}`);
+    assert.ok(/(^|\/)(learn|download|custodians|bip-362)\//.test(name) ? title.endsWith(`${SEPARATOR}${BRAND}`) : title.startsWith(BRAND), `${name}: ${title}`);
   }
   assert.ok(load('en').meta.description.length < 155);
   // The articles the home page shows keep quantum out of it, as every text of the home page does.
@@ -962,7 +965,7 @@ test('PASSING: every page leads to the download page from its menu and its foote
     assert.equal(target(name, html.match(/<a class="foot-dl" href="([^"]+)">/)[1]), want, name);
     pages += 1;
   }
-  assert.equal(pages, (4 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+  assert.equal(pages, (5 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
   for (const lang of LANGUAGES) {
     const d = load(lang).download;
     const box = page(lang).match(/<aside class="to-check to-app">[\s\S]*?<\/aside>/)[0];
@@ -1530,7 +1533,7 @@ test('PASSING: the home page, the download page and the list of articles link th
     assert.deepEqual(signingFaults(html, html.match(/<html lang="([a-z]{2})"/)[1]), [], name);
     pages += 1;
   }
-  assert.equal(pages, (4 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
+  assert.equal(pages, (5 + ARTICLES.length) * LANGUAGES.length + 1, 'every page and the 404 page');
 });
 
 test('BREAKING: a page without the link to the code signing policy, with a link to anything else, with it twice, outside the footer or in other words, is refused; so is a language without its text', () => {

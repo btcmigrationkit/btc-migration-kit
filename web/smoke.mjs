@@ -79,6 +79,18 @@
 //                      390 px), the home page with its line to it, the footer in English and Arabic,
 //                      the download page's check in English, its first launch closed and open
 //
+// The page on BIP 362, in every language:
+//
+//   PASSING  it opens in its language and direction, its module loaded and checked; a sample of the
+//            BIP gives its level, a hash-committed one offers to read its history;
+//   BREAKING  a private key is refused, not kept in the field nor repeated; without the consent no
+//            server is asked, and the box is named;
+//   INVERSE  a consent ticked over one address is asked again for the next;
+//   NEUTRAL   classifying asks for nothing beyond the site's own files;
+//   DERIVED   nothing of the page is wider than a laptop or a phone, with a result shown, and on a
+//            laptop its footer holds on one row.
+//     SMOKE_SHOTS=dir  also: the page in English, French and Arabic, at 1280 and 390 px
+//
 // Not part of scripts/ci.sh: it needs a browser. Exit 0 when every check passes.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -254,8 +266,9 @@ check('PASSING: after the offline check, the addresses left to the chain go to a
 // Step two with the server picker open fits a phone: nothing wider than the screen, nothing cut.
 await viewport(390);
 const fits = await evaluate(`(() => { const b = document.querySelector('.server-box'); return document.documentElement.scrollWidth <= document.documentElement.clientWidth && b.scrollWidth <= b.clientWidth
-  && [...document.querySelectorAll('.srv')].every((x) => x.getBoundingClientRect().right <= b.getBoundingClientRect().right + 0.5); })()`);
-check('DERIVED: step two with the server picker fits a phone, nothing wider than the screen or cut', fits);
+  && [...document.querySelectorAll('.srv')].every((x) => x.getBoundingClientRect().right <= b.getBoundingClientRect().right + 0.5)
+  && [...document.querySelectorAll('.srv-name')].every((x) => x.scrollWidth <= x.clientWidth); })()`);
+check('DERIVED: step two with the server picker fits a phone, nothing wider than the screen or cut, every server\'s name whole', fits);
 await viewport(1280);
 // Without the consent, Check says what is missing and asks nothing.
 const beforeConsent = events.filter((e) => e.method === 'Network.requestWillBeSent').length;
@@ -881,6 +894,50 @@ if (shots) {
     await shoot(`download-en-${width}-full`, width, true);
   }
 }
+
+// The page on BIP 362, in every language, on a laptop and a phone.
+const bipWrong = [];
+const bipWide = [];
+const bipAsked = [];
+for (const lang of LANGUAGES) {
+  for (const width of [1280, 390]) {
+    await viewport(width);
+    const first = events.length;
+    const ready = await open(lang === 'en' ? 'bip-362/index.html' : `${lang}/bip-362/index.html`);
+    await click('.b362-sample[data-id="script-08"]');
+    const taproot = await evaluate(`document.querySelector('.b362-card')?.dataset.level ?? ''`);
+    await click('.b362-sample[data-id="script-03"]');
+    const hashed = await evaluate(`[document.querySelector('.b362-card')?.dataset.level ?? '', document.getElementById('b362-read') !== null, document.querySelector('.b362-bytype code')?.textContent ?? '', document.documentElement.dir]`);
+    if (!ready || taproot !== 'EXPOSED_AT_REST' || hashed.join() !== `UNDETERMINED,true,EXPOSED_ON_SPEND,${RTL.has(lang) ? 'rtl' : 'ltr'}`) bipWrong.push(`${lang} ${width}: ${JSON.stringify([ready, taproot, hashed])}`);
+    const wide = await evaluate(`document.documentElement.scrollWidth - document.documentElement.clientWidth`);
+    if (wide > 0) bipWide.push(`${lang} ${width}: ${wide} px`);
+    const cut = await evaluate(`[...document.querySelectorAll('.srv-name')].filter((x) => x.scrollWidth > x.clientWidth).length`);
+    if (cut) bipWide.push(`${lang} ${width}: ${cut} server names cut`);
+    const foot = width === 1280 ? await evaluate(FOOT_ROW) : '';
+    if (foot) bipWide.push(`${lang}: ${foot}`);
+    bipAsked.push(...events.slice(first).filter((e) => e.method === 'Network.requestWillBeSent').map((e) => e.params.request.url).filter((u) => !u.startsWith(origin)));
+    if (shots && ['en', 'fr', 'ar'].includes(lang)) await shoot(`bip362-${lang}-${width}`, width, true);
+  }
+}
+check('PASSING: in every language the page on BIP 362 loads its module and classifies the BIP\'s samples', bipWrong.length === 0, bipWrong.join(' '));
+check('NEUTRAL: the page on BIP 362 asks for nothing beyond the site\'s own files', bipAsked.length === 0, bipAsked.join(' '));
+check('DERIVED: nothing of the page on BIP 362 is wider than a laptop or a phone, and on a laptop its footer holds on one row', bipWide.length === 0, bipWide.join(' '));
+await viewport(1280);
+await open('bip-362/index.html');
+await evaluate(`(() => { const i = document.getElementById('b362-input'); i.value = ${JSON.stringify(WIF)}; i.dispatchEvent(new Event('input')); document.getElementById('b362-go').click(); return true; })()`);
+const bipSecret = await evaluate(`[document.body.innerText.includes(${JSON.stringify(WIF)}), document.getElementById('b362-input').value, document.querySelector('#b362-result .refusal')?.textContent ?? '']`);
+check('BREAKING: the page on BIP 362 refuses a private key, keeps nothing and repeats nothing', !bipSecret[0] && bipSecret[1] === '' && bipSecret[2] === load('en').dyn.secret, JSON.stringify(bipSecret));
+// Reading a history without the consent names the missing box and asks no server.
+await click('.b362-sample[data-id="script-03"]');
+const bipBefore = events.filter((e) => e.method === 'Network.requestWillBeSent').length;
+await click('#b362-read');
+const bipHint = await waitFor(`document.querySelector('#b362-result .consent-hint')?.textContent === ${JSON.stringify(load('en').bip.consent_needed)} && document.activeElement?.closest('.consent') !== null`);
+const bipSent = events.filter((e) => e.method === 'Network.requestWillBeSent').length - bipBefore;
+check('BREAKING: the page on BIP 362 reads no history without the consent: the box is named and given the focus, nothing is sent', bipHint && bipSent === 0, JSON.stringify([bipHint, bipSent]));
+await click('#b362-result .consent input');
+await click('.b362-sample[data-id="script-06"]');
+const carried = await evaluate(`document.querySelector('#b362-result .consent input')?.checked`);
+check('INVERSE: a consent ticked over one address is asked again for the next', carried === false, String(carried));
 
 // An address the site does not hold, at any depth: the 404 page, styled, its links leading home.
 await viewport(1280);

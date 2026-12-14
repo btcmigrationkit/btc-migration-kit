@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "crate": "bmk-wasm",
+  "features": [
+    "small-tables",
+    "page"
+  ],
+  "profile": "wasm-release",
+  "tools": {
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
+    "wasmBindgen": "wasm-bindgen 0.2.130",
+    "wasmOpt": "wasm-opt version 117 (version_117)",
+    "clang": "clang version 23.1.2 (https://github.com/llvm/llvm-project 85ac560262434c9ccfc0c183ec22d4138ed647fb)"
+  },
+  "cargo_lock_sha256": "100d1699067b3179df5a15667e1037496d897327290302d8088d1eb540c1bd17",
+  "artifacts": [
+    {
+      "file": "bmk_wasm_bg.wasm",
+      "bytes": 788813,
+      "sha256": "c2864a9bdf05097f0b2728580850be079be4bd5b8170001423b5695204afe643"
+    },
+    {
+      "file": "bmk_wasm.js",
+      "bytes": 12559,
+      "sha256": "c1784f1cba236849acd24a5ae1598988c54b3ea90452f143b8175ca274a41980"
+    },
+    {
+      "file": "bmk_wasm.d.ts",
+      "bytes": 2972,
+      "sha256": "79cc946c538baf6c79ad11bddf95e94f98f5b2c5ca327a7bd10ca47a7a12d5dd"
+    }
+  ]
+}

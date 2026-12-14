@@ -24,6 +24,13 @@
 // web/shots/) and the texts `custody` of each language: the header leads to it, beside Download, and
 // the home page names it under its counters. Under every page's footer, one line says who makes the
 // kit (web/authors.mjs), linked to the authors' site.
+// The page on BIP 362 (/bip-362/, in every language), rendered from web/learn.html, web/bip362.mjs's
+// registry (the BIP's script vectors as sample buttons, the table of output types with the levels the
+// module gives them) and the texts `bip` of each language: one address or scriptPubKey classified in
+// the browser (web/bip362.js, web/bip362-model.js) by the page module of wasm/pkg-page/ (the module
+// of wasm/pkg/ with the export classify_script, checked against its own manifest, served under
+// pkg/page/). Every footer, the home page's section on the levels and the article that explains the
+// BIP link it.
 // The same sources give the same bytes: no date is read from a clock.
 //
 //   node web/build.mjs          writes web/dist/
@@ -37,10 +44,11 @@ import { fileURLToPath } from 'node:url';
 import { iconSvg } from './icons.js';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
 import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plainOf } from './learn.mjs';
-import { SERVERS, serverOrigins } from './model.js';
+import { SERVERS, fill as filled, serverOrigins } from './model.js';
 import { checkCensus, figures, loadCensus, renderBand, renderCensus } from './census.mjs';
 import { AUTHORS, footerLine } from './authors.mjs';
 import { ATTESTATION_COMMAND, AUDIT3, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_MATRIX, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
+import { BIP_DATE, BIP_PULL, SAMPLES, scriptVectors, tableRows } from './bip362.mjs';
 import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
@@ -54,7 +62,7 @@ export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
 export const SIGNING_POLICY = `${REPO}/blob/main/CODE-SIGNING-POLICY.md`;
 /** The page's own files; og.png is the picture a shared link shows, touch-icon.png the mark a phone
  * puts on its home screen (both drawn by web/og.mjs). */
-export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
 export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'LICENSE-Inter.txt'];
 export const MODULE_FILES = ['bmk_wasm.js', 'bmk_wasm_bg.wasm'];
 const OG_LOCALE = {
@@ -93,6 +101,9 @@ export const downloadUrl = (lang) => `${SITE}/${downloadPath(lang)}`;
 /** The path and the address of the page for custodians, in a language. */
 export const custodyPath = (lang) => `${pathOf(lang)}custodians/`;
 export const custodyUrl = (lang) => `${SITE}/${custodyPath(lang)}`;
+/** The path and the address of the page on BIP 362, in a language. */
+export const bipPath = (lang) => `${pathOf(lang)}bip-362/`;
+export const bipUrl = (lang) => `${SITE}/${bipPath(lang)}`;
 /** From a page at `path` (a folder, '' for the root) back to the root, relatively. */
 const rootOf = (path) => '../'.repeat(path.split('/').filter(Boolean).length);
 
@@ -108,6 +119,12 @@ glue.initSync({ module: readFileSync(join(KIT_DIR, 'wasm', 'pkg', 'bmk_wasm_bg.w
 function bip362Version() {
   return JSON.parse(glue.kit_info()).bip362;
 }
+
+/** The page module of the /bip-362/ page (wasm/pkg-page/): classify_script, for the table it shows. */
+const PAGE_PKG = join(KIT_DIR, 'wasm', 'pkg-page');
+const pageGlue = await import(join(PAGE_PKG, 'bmk_wasm.js'));
+pageGlue.initSync({ module: readFileSync(join(PAGE_PKG, 'bmk_wasm_bg.wasm')) });
+const pageWasmSha256 = () => sha256(readFileSync(join(PAGE_PKG, 'bmk_wasm_bg.wasm')));
 
 /** The kit as an organisation: its name, its site, its mark and its public repository. */
 export const ORGANIZATION = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: BRAND, url: `${SITE}/`, logo: `${SITE}/touch-icon.png`, sameAs: [REPO] };
@@ -235,6 +252,7 @@ export function resolveTarget(target, lang, root) {
   if (target.startsWith('tool#')) return `${root}${pathOf(lang)}${target.slice(4)}`;
   if (target.startsWith('learn:')) return `${root}${learnPath(lang, target.slice(6))}`;
   if (target === 'download') return `${root}${downloadPath(lang)}`;
+  if (target === 'bip362') return `${root}${bipPath(lang)}`;
   if (target.startsWith('https://')) return target;
   throw new Error(`no page for the target ${target}`);
 }
@@ -338,6 +356,7 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     census: renderCensus(census, dict, lang),
     custody_call: custodyCall(lang, dict, root),
     download: `${root}${downloadPath(lang)}`,
+    bip_page: `${root}${bipPath(lang)}`,
     foot_by: footerLine(dict.footer.project),
   };
   return keepTogether(fill(template, dict, values, lang));
@@ -359,6 +378,7 @@ function learnValues(lang, dict, path, pathIn, current, census) {
     home: `${root}${pathOf(lang)}`,
     hub: `${root}${learnPath(lang)}`,
     download: `${root}${downloadPath(lang)}`,
+    bip_page: `${root}${bipPath(lang)}`,
     nav: navOf(lang, dict, root, { current }),
     menu: menuOf(lang, dict, root, { current }),
     figures: renderBand(census, dict, lang, `${root}${pathOf(lang)}#census-method`),
@@ -812,6 +832,113 @@ ${faq}
   }, `${lang} custodians`));
 }
 
+/**
+ * The page on BIP 362, in one language: the classifier at the top (web/bip362.js fills its result),
+ * the sample buttons of the BIP's script vectors, the way to a whole wallet, the table of output
+ * types with the levels the module gives them, why Taproot is exposed at rest, why published
+ * estimates differ, and the questions of the page.
+ */
+export function renderBip(lang, template, census = loadCensus(), wasmSha256 = pageWasmSha256()) {
+  const dict = load(lang);
+  const t = dict.bip;
+  const learn = loadLearn(lang);
+  const path = bipPath(lang);
+  const v = learnValues(lang, dict, path, (l) => bipPath(l), 'bip', census);
+  const url = bipUrl(lang);
+  const e = escapeHtml;
+  const arrow = (size = 15) => iconSvg('arrow-right', size).replace('class="ic"', 'class="ic flip"');
+  const go = (href, words) => `<a class="how-link" href="${e(href)}">${e(words)} ${arrow()}</a>`;
+  const article = (slug) => go(`${v.root}${learnPath(lang, slug)}`, plainOf(learn[slug].title));
+  const vectors = scriptVectors();
+  const samples = SAMPLES.map((s) => {
+    // No isolate around the figures: "v2" set apart from its word was drawn "2v" in Arabic and Hebrew.
+    const words = s.name ? e(s.name) : e(filled(t[s.text], s.values ?? {}));
+    return `<button type="button" class="b362-sample" data-id="${s.id}" data-script="${vectors.get(s.id).script_pubkey}" disabled>${words}</button>`;
+  }).join('');
+  const tags = [['globe', t.tag_history], ['cloud-off', t.tag_local]]
+    .map(([icon, text]) => `<li>${iconSvg(icon, 15)}<span>${e(text)}</span></li>`)
+    .concat(`<li>${iconSvg('monitor', 15)}<a href="${v.root}${downloadPath(lang)}">${e(t.tag_whole)}</a></li>`)
+    .join('');
+  const tool = `<section class="wizard b362-tool" id="classify" aria-labelledby="b362-tool-title">
+<div class="body">
+<h2 id="b362-tool-title">${e(t.tool_title)}</h2>
+<noscript><p class="noscript">${e(dict.wizard.noscript)}</p></noscript>
+<div class="field">${iconSvg('search', 20)}<input id="b362-input" type="text" aria-label="${e(t.input_label)}" placeholder="${e(t.input_placeholder)}" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off"><button type="button" class="btn btn-primary btn-sm" id="b362-go" disabled>${e(t.classify)}</button></div>
+<p class="b362-never">${iconSvg('lock', 14)}<span>${e(t.never_secret)}</span></p>
+<div class="b362-samples" role="group" aria-labelledby="b362-samples-title"><p id="b362-samples-title">${e(t.samples)}</p>${samples}</div>
+<div id="b362-result" aria-live="polite"><div class="empty-list">${iconSvg('clipboard-paste', 22)}<p>${e(t.empty)}</p></div></div>
+</div>
+<p class="integrity" id="integrity" data-state="loading">${iconSvg('loader', 14)} ${e(dict.wizard.module_loading)}</p>
+</section>`;
+  const rows = tableRows(pageGlue.classify_script, vectors).map((row) => {
+    const name = row.name ? e(row.name) : e(t[row.text]);
+    const tone = row.level === 'EXPOSED_AT_REST' ? 'lv-visible' : row.level === 'EXPOSED_ON_SPEND' ? 'lv-spend' : 'lv-unknown';
+    return `<tr><th scope="row">${name}</th><td data-col="${e(t.col_holds)}">${e(t[row.holds])}</td><td data-col="${e(t.col_level)}"><code class="b362-pill ${tone}">${row.level}</code></td><td data-col="${e(t.col_action)}"><code>${row.action}</code></td></tr>`;
+  }).join('\n');
+  const section = (id, title, inner) => `<section class="b362-sec" id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${e(title)}</h2>
+${inner}
+</section>`;
+  const paragraphs = (keys) => keys.map((k) => `<p>${e(t[k])}</p>`).join('');
+  const list = (keys) => `<ul>${keys.map((k) => `<li>${e(t[k])}</li>`).join('')}</ul>`;
+  const questions = [1, 2, 3, 4, 5, 6];
+  const faqItems = questions.map((i) => `<details${i === 1 ? ' open' : ''}><summary>${e(t[`q${i}`])} ${iconSvg('chevron-down', 20)}</summary><p>${e(t[`a${i}`])}</p></details>`).join('\n');
+  const main = `<div class="wrap learn-wrap b362">
+${crumbs(dict, [[BRAND, v.home], ['BIP 362', null]])}
+<div class="b362-head">
+<p class="eyebrow">${e(t.eyebrow)}</p>
+<h1>${e(t.h1)}</h1>
+<p class="b362-lead">${e(t.lead)}</p>
+<ul class="b362-tags">${tags}</ul>
+</div>
+${tool}
+<aside class="to-check to-app"><div><h2>${e(t.whole_title)}</h2><p>${e(t.whole_text)}</p><p class="b362-links">${article('check-with-your-own-node')}</p></div><a class="btn btn-primary" href="${v.root}${downloadPath(lang)}">${iconSvg('download', 17)} ${e(dict.download.home_button)}</a></aside>
+${section('types', t.table_title, `<p>${e(t.table_text)}</p>
+<table class="b362-table"><thead><tr><th scope="col">${e(t.col_type)}</th><th scope="col">${e(t.col_holds)}</th><th scope="col">${e(t.col_level)}</th><th scope="col">${e(t.col_action)}</th></tr></thead><tbody>
+${rows}
+</tbody></table>
+<dl class="b362-keys"><dt><code>MIGRATE</code></dt><dd>${e(t.action_migrate)}</dd><dt><code>SWEEP_WHEN_SPENDING</code></dt><dd>${e(t.action_sweep)}</dd></dl>`)}
+${section('taproot', t.taproot_title, `${paragraphs(['taproot_1', 'taproot_2', 'taproot_3'])}<p>${article('why-bc1q-not-bc1p')}</p>`)}
+${section('estimates', t.estimates_title, `<p>${e(t.estimates_text)}</p>${list(['estimates_1', 'estimates_2', 'estimates_3', 'estimates_4'])}${paragraphs(['estimates_blind', 'estimates_census'])}`)}
+<section class="b362-sec" id="faq" aria-labelledby="faq-title"><h2 id="faq-title">${e(t.faq_title)}</h2>
+<div class="faq">
+${faqItems}
+</div>
+<p class="b362-links">${article('bip-362-explained')} ${article('exposure-levels')} <a class="how-link" href="${BIP_PULL}">bitcoin/bips#2294 ${iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"')}</a></p>
+</section>
+${toCheck(dict, `${v.home}#check`)}
+</div>`;
+  const ld = [
+    { '@context': 'https://schema.org', '@type': 'WebPage', name: t.title, description: t.description, url, inLanguage: lang, isPartOf: { '@id': WEBSITE['@id'] }, publisher: ORGANIZATION },
+    breadcrumbLd([[BRAND, urlOf(lang)], ['BIP 362', url]]),
+    { '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang, mainEntity: questions.map((i) => ({ '@type': 'Question', name: t[`q${i}`], acceptedAnswer: { '@type': 'Answer', text: t[`a${i}`] } })) },
+  ];
+  const pageData = {
+    lang,
+    t,
+    wizard: { server_label: dict.wizard.server_label, module_ready: dict.wizard.module_ready, module_failed: dict.wizard.module_failed },
+    dyn: dict.dyn,
+    levels: dict.levels,
+    servers: SERVERS,
+    cli: `${v.root}${learnPath(lang, 'check-with-your-own-node')}`,
+    cli_title: plainOf(learn['check-with-your-own-node'].title),
+    wasm_sha256: wasmSha256,
+  };
+  return keepTogether(fill(template, dict, {
+    ...v,
+    title: escapeHtml(`${t.title}${SEPARATOR}${BRAND}`),
+    description: escapeHtml(t.description),
+    head_links: head(url, (l) => bipUrl(l)),
+    og_type: 'website',
+    og_title: escapeHtml(t.title),
+    og_url: `<meta property="og:url" content="${url}">`,
+    og_more: ogMore(lang),
+    jsonld: `<script type="application/ld+json">${scriptJson(ld)}</script>`,
+    head_more: `\n<script type="application/json" id="page-data">${scriptJson(pageData)}</script>\n<script type="module" src="${v.root}bip362.js"></script>`,
+    body_class: 'learn bip362',
+    main,
+  }, `${lang} bip-362`));
+}
+
 /** The page served for an address the site does not hold, at any depth: every link starts at the
  * root, and it says, in the sixteen languages, where the address check and the articles are. */
 export function renderNotFound(template, census = loadCensus()) {
@@ -838,6 +965,7 @@ ${rows}
     home: '/',
     hub: `/${learnPath('en')}`,
     download: `/${downloadPath('en')}`,
+    bip_page: `/${bipPath('en')}`,
     nav: navOf('en', dict, '/'),
     menu: menuOf('en', dict, '/'),
     figures: renderBand(census, dict, 'en', '/#census-method'),
@@ -868,6 +996,7 @@ export function sitemapPages(articles = ARTICLES) {
     ...articles.map((x) => ({ urlIn: (l) => learnUrl(l, x.slug), lastmod: x.modified })),
     { urlIn: downloadUrl, lastmod: RELEASE.date },
     { urlIn: custodyUrl, lastmod: CUSTODY_DATE },
+    { urlIn: bipUrl, lastmod: BIP_DATE },
   ];
 }
 
@@ -894,6 +1023,16 @@ export function build(out, { census = loadCensus() } = {}) {
     cpSync(join(KIT_DIR, 'wasm', 'pkg', name), join(out, 'pkg', name));
   }
   const wasmSha256 = sha256(readFileSync(join(out, 'pkg', 'bmk_wasm_bg.wasm')));
+  const pageManifest = JSON.parse(readFileSync(join(PAGE_PKG, 'manifest.json'), 'utf8'));
+  mkdirSync(join(out, 'pkg', 'page'), { recursive: true });
+  for (const name of MODULE_FILES) {
+    const bytes = readFileSync(join(PAGE_PKG, name));
+    const listed = pageManifest.artifacts.find((a) => a.file === name);
+    if (!listed || listed.sha256 !== sha256(bytes)) {
+      throw new Error(`wasm/pkg-page/${name} is not the artifact its manifest hashes: run node wasm/build.mjs`);
+    }
+    cpSync(join(PAGE_PKG, name), join(out, 'pkg', 'page', name));
+  }
   const shotFaults = [...checkShots(), ...checkShots(CUSTODY_SHOTS)];
   if (shotFaults.length) throw new Error(shotFaults.join('; '));
   const censusFaults = checkCensus(census);
@@ -916,6 +1055,7 @@ export function build(out, { census = loadCensus() } = {}) {
     for (const article of ARTICLES) write(learnPath(lang, article.slug), renderArticle(lang, learnTemplate, article, ARTICLES, census));
     write(downloadPath(lang), renderDownload(lang, learnTemplate, census));
     write(custodyPath(lang), renderCustody(lang, learnTemplate, census, facts));
+    write(bipPath(lang), renderBip(lang, learnTemplate, census, sha256(readFileSync(join(out, 'pkg', 'page', 'bmk_wasm_bg.wasm')))));
   }
   writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate, census));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));

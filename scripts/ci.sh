@@ -25,8 +25,9 @@
 #            on its vectors and on every report of the migration vectors (vectors/migration/), and the
 #            keys the facts' unspent outputs show (scripts/fix3-differential.test.mjs);
 #            without it the step fails: a bench not run is not a bench passed
-#   wasm     the WebAssembly module (crates/bmk-wasm): rebuilt from a copy of the sources and
-#            compared byte for byte with wasm/pkg/manifest.json, then its tests and those of the npm
+#   wasm     the WebAssembly modules (crates/bmk-wasm): rebuilt from a copy of the sources and
+#            compared byte for byte with wasm/pkg/manifest.json and wasm/pkg-page/manifest.json (the
+#            site's page on BIP 362), then the module's tests and those of the npm
 #            package wasm/ is (wasm/build.mjs --check, wasm/module.test.mjs, wasm/package.test.mjs);
 #            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are);
 #            then the third audit's parity of the command line, the API and the module, byte for byte
@@ -34,7 +35,8 @@
 #   web      the address-check page (web/): built twice and compared byte for byte, then its tests
 #            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/, the header
 #            and the figures that open every page (web/header.test.mjs), the comprehension audit
-#            of the site and the guide (web/audit-ux.test.mjs), and the page for custodians, the line
+#            of the site and the guide (web/audit-ux.test.mjs), the page on BIP 362 and its module
+#            (web/bip362.test.mjs, wasm/pkg-page/), and the page for custodians, the line
 #            that says who makes the kit and the download page's check of a file (web/custody.test.mjs),
 #            and what the third audit held of the page and what its fixes ask (web/audit3-*.test.mjs,
 #            web/fix3-*.test.mjs)
@@ -127,7 +129,7 @@ step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wa
 step_web() {
     node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs \
         web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs \
-        web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs
+        web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs web/bip362.test.mjs
 }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1

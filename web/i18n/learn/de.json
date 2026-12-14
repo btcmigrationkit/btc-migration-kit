@@ -79,7 +79,7 @@
       "## Was die Stufen auslassen",
       "Die Stufen nutzen nur die bestätigten Transaktionen der besten Kette. Ein Schlüssel, der in einer unbestätigten oder ersetzten Transaktion, in einem verwaisten Block, auf einem Fork oder in einem an Dritte gegebenen erweiterten öffentlichen Schlüssel gesehen wurde, liegt außerhalb der Einordnung. Implementierungen dürfen ihn gesondert melden, als nicht aus der Blockchain abgeleitet gekennzeichnet, und dürfen `EXPOSED_ON_SPEND` nie als Beweis darstellen, dass keine Offenlegung stattfand.",
       "## Testvektoren und Implementierungen",
-      "Der BIP enthält 11 Skriptvektoren und 13 Verlaufsbedingungen, und eine [Referenzimplementierung in Python](https://github.com/duncan0k/pubkey-exposure-classification) führt sie aus. BTC Migration Kit implementiert Version 0.8.1 in Rust und besteht alle Vektoren des BIP und die 145 Vektoren der Referenzimplementierung. Sie können es mit [der Adressprüfung](tool) auf Ihre eigenen Adressen anwenden."
+      "Der BIP enthält 11 Skriptvektoren und 13 Verlaufsbedingungen, und eine [Referenzimplementierung in Python](https://github.com/duncan0k/pubkey-exposure-classification) führt sie aus. BTC Migration Kit implementiert Version 0.8.1 in Rust und besteht alle Vektoren des BIP und die 145 Vektoren der Referenzimplementierung. Sie können es mit [der Adressprüfung](tool) auf Ihre eigenen Adressen anwenden. Für eine einzelne Adresse oder ein Skript gibt es [die Einstufung nach BIP 362](bip362)."
     ]
   },
   "exposure-levels": {

@@ -430,7 +430,7 @@ test('PASSING: every page, in the sixteen languages, ends with the line that nam
     assert.ok(foot.indexOf('<div class="wrap">') < foot.indexOf('<div class="foot-by">'), name);
     n += 1;
   }
-  assert.equal(n, (4 + ARTICLES.length) * LANGUAGES.length + 1);
+  assert.equal(n, (5 + ARTICLES.length) * LANGUAGES.length + 1);
   assert.equal(load('en').footer.project, 'An open-source project by the team behind {name}');
   // The footer credits the project; the section names it too, and its wallet once (2026-12-14).
   assert.deepEqual([AUTHORS.project, AUTHORS.wallet, AUTHORS.vault, AUTHORS.url], [`${FIRST_WORD} Protocol`, `${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`, 'https://lockerprotocol.com']);

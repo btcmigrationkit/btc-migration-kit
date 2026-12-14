@@ -79,7 +79,7 @@
       "## 등급이 다루지 않는 것",
       "등급은 최선 체인의 확인된 트랜잭션만 씁니다. 미확인이거나 대체된 트랜잭션, 버려진 블록, 포크, 제3자에게 건넨 확장 공개 키에서 보인 키는 분류 밖에 있습니다. 구현은 이를 블록체인에서 유도한 것이 아니라고 표시해 따로 보고할 수 있으며, `EXPOSED_ON_SPEND`를 노출이 전혀 없었다는 증거로 제시해서는 안 됩니다.",
       "## 테스트 벡터와 구현",
-      "BIP에는 스크립트 벡터 11개와 기록 조건 13개가 있으며, [Python 참조 구현](https://github.com/duncan0k/pubkey-exposure-classification)이 이를 실행합니다. BTC Migration Kit는 0.8.1 버전을 Rust로 구현했고, BIP의 모든 벡터와 참조 구현의 145개 벡터를 통과합니다. [주소 확인](tool)으로 내 주소에 적용해 볼 수 있습니다."
+      "BIP에는 스크립트 벡터 11개와 기록 조건 13개가 있으며, [Python 참조 구현](https://github.com/duncan0k/pubkey-exposure-classification)이 이를 실행합니다. BTC Migration Kit는 0.8.1 버전을 Rust로 구현했고, BIP의 모든 벡터와 참조 구현의 145개 벡터를 통과합니다. [주소 확인](tool)으로 내 주소에 적용해 볼 수 있습니다. 주소나 스크립트 하나만 확인하려면 [BIP 362 분류기](bip362)를 보세요."
     ]
   },
   "exposure-levels": {

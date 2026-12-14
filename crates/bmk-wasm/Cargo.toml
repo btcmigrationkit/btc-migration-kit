@@ -18,6 +18,10 @@ default = []
 # slower (BIP 32 public derivation, BIP 137 key recovery), which an address-list scan does not do.
 # Switched on by wasm/build.mjs alone, so that the rest of the workspace keeps the full tables.
 small-tables = ["dep:secp256k1"]
+# The export `classify_script` (src/script.rs) of the site's /bip-362/ page, switched on by
+# wasm/build.mjs for wasm/pkg-page/ alone: the module of wasm/pkg/, the npm package's, is built
+# without it. A native build always has the function, for its tests.
+page = []
 
 [dependencies]
 bmk-core.workspace = true

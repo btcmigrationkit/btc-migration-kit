@@ -79,7 +79,7 @@
       "## What the levels leave out",
       "Levels use the confirmed transactions of the best chain only. A key seen in an unconfirmed or replaced transaction, in a stale block, on a fork, or in an extended public key given to a third party is outside the classification. Implementations may report it separately, labelled as not derived from the chain, and must never present `EXPOSED_ON_SPEND` as proof that no disclosure happened.",
       "## Test vectors and implementations",
-      "The BIP carries 11 script vectors and 13 history conditions, and a [reference implementation in Python](https://github.com/duncan0k/pubkey-exposure-classification) runs them. BTC Migration Kit implements version 0.8.1 in Rust and passes every vector of the BIP and the 145 vectors of the reference implementation. You can apply it to your own addresses with [the address check](tool)."
+      "The BIP carries 11 script vectors and 13 history conditions, and a [reference implementation in Python](https://github.com/duncan0k/pubkey-exposure-classification) runs them. BTC Migration Kit implements version 0.8.1 in Rust and passes every vector of the BIP and the 145 vectors of the reference implementation. You can apply it to your own addresses with [the address check](tool). For one address or script, see [the BIP 362 classifier](bip362)."
     ]
   },
   "exposure-levels": {

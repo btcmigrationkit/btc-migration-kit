@@ -79,7 +79,7 @@
       "## Yang tidak dicakup tingkat-tingkat itu",
       "Tingkat hanya memakai transaksi terkonfirmasi di rantai terbaik. Kunci yang terlihat di transaksi yang belum dikonfirmasi atau diganti, di blok basi, di fork, atau di kunci publik yang diperluas yang diberikan ke pihak ketiga berada di luar klasifikasi. Implementasi boleh melaporkannya secara terpisah, dengan label bahwa itu tidak berasal dari blockchain, dan tidak boleh menyajikan `EXPOSED_ON_SPEND` sebagai bukti bahwa tidak pernah ada pengungkapan.",
       "## Vektor uji dan implementasi",
-      "BIP ini memuat 11 vektor script dan 13 kondisi riwayat, dan sebuah [implementasi referensi dalam Python](https://github.com/duncan0k/pubkey-exposure-classification) menjalankannya. BTC Migration Kit mengimplementasikan versi 0.8.1 dalam Rust dan lolos setiap vektor BIP serta 145 vektor implementasi referensi. Anda dapat menerapkannya pada alamat Anda sendiri dengan [pemeriksaan alamat](tool)."
+      "BIP ini memuat 11 vektor script dan 13 kondisi riwayat, dan sebuah [implementasi referensi dalam Python](https://github.com/duncan0k/pubkey-exposure-classification) menjalankannya. BTC Migration Kit mengimplementasikan versi 0.8.1 dalam Rust dan lolos setiap vektor BIP serta 145 vektor implementasi referensi. Anda dapat menerapkannya pada alamat Anda sendiri dengan [pemeriksaan alamat](tool). Untuk satu alamat atau script, lihat [klasifikasi BIP 362](bip362)."
     ]
   },
   "exposure-levels": {

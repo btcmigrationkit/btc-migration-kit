@@ -41,7 +41,8 @@ Where each part lives.
   LLVM 23.1.2 release, which `wasm/fetch-llvm.sh` fetches and checks by its SHA-256), builds with every source root remapped, refuses a module that names a path of the
   machine, and writes `wasm/pkg/` with `manifest.json` (each artifact's size and SHA-256);
   `node wasm/build.mjs --check` rebuilds from a copy of the sources in a temporary folder and
-  compares byte for byte; `node --test wasm/module.test.mjs` holds the module to `bmk scan`. The
+  compares byte for byte. The same command builds and checks `wasm/pkg-page/`, the module with the
+  export `classify_script` that the site's page on BIP 362 alone loads (it is in no package); `node --test wasm/module.test.mjs` holds the module to `bmk scan`. The
   crate is a member of the workspace on purpose: built by a path from outside it, the module would
   change with the folder it is built in.
 * `regtest/`: scenarios played on Bitcoin Core (its index, its UTXO set and a

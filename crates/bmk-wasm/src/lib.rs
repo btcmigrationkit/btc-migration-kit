@@ -153,3 +153,7 @@ pub fn parse_addresses(address_list: &str, network_name: &str) -> Result<String,
 pub fn scan_address_list(facts_json: &str, address_list: &str, network_name: &str) -> Result<String, JsError> {
     api::scan_address_list(facts_json, address_list, network_name).map_err(js)
 }
+
+/// The site's extra export (feature `page`); a native build always has it, for its tests.
+#[cfg(any(feature = "page", not(target_arch = "wasm32")))]
+pub mod script;

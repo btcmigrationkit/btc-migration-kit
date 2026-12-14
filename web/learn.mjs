@@ -14,7 +14,8 @@
 // Inside a text: `code` (an address, a level, a command), **bold**, and [words](target), where the
 // target is `learn:<slug>` (an article, in the page's own language), `learn:` (the list of articles),
 // `tool` or `tool#<anchor>` (the address check, in the page's own language), `download` (the download
-// page of the app, in the page's own language), or an https:// address.
+// page of the app, in the page's own language), `bip362` (the page on BIP 362, in the page's own
+// language), or an https:// address.
 //
 // The English text is the master: every language has the same articles, the same members, the same
 // blocks in the same order, the same targets and the same code in each block, and every command as
@@ -37,7 +38,7 @@ const a = (slug, tool, related) => ({ slug, published: DATE, modified: DATE, too
 export const ARTICLES = [
   a('what-is-btc-migration-kit', 'check', ['check-public-key-exposure', 'bip-362-explained', 'exposure-levels', 'move-bitcoin-to-new-address']),
   a('check-public-key-exposure', 'check', ['exposure-levels', 'public-key-vs-address', 'check-with-your-own-node', 'move-bitcoin-to-new-address']),
-  a('bip-362-explained', 'levels', ['exposure-levels', 'bip-360-p2mr', 'quantum-risk-bitcoin', 'what-is-btc-migration-kit']),
+  { ...a('bip-362-explained', 'levels', ['exposure-levels', 'bip-360-p2mr', 'quantum-risk-bitcoin', 'what-is-btc-migration-kit']), modified: '2026-12-14' },
   a('exposure-levels', 'levels', ['bip-362-explained', 'when-public-key-revealed', 'check-public-key-exposure', 'move-bitcoin-to-new-address']),
   a('check-with-your-own-node', 'check', ['check-public-key-exposure', 'exposure-levels', 'what-is-btc-migration-kit', 'move-bitcoin-to-new-address']),
   a('public-key-vs-address', 'check', ['when-public-key-revealed', 'why-bc1q-not-bc1p', 'address-reuse', 'exposure-levels']),
@@ -125,7 +126,7 @@ export const plainOf = (text) => inlineParts(text).map((p) => (p.t === 'link' ? 
 
 /** Whether a target is one a page can resolve. */
 export function knownTarget(target, slugs = ARTICLES.map((x) => x.slug)) {
-  if (target === 'learn:' || target === 'tool' || target === 'download') return true;
+  if (target === 'learn:' || target === 'tool' || target === 'download' || target === 'bip362') return true;
   if (target.startsWith('learn:')) return slugs.includes(target.slice(6));
   if (target.startsWith('tool#')) return TOOL_ANCHORS.includes(target.slice(5));
   return /^https:\/\/[^\s"<>]+$/.test(target);

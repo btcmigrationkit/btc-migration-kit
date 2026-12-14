@@ -79,7 +79,7 @@
       "## Những gì các mức để ngoài",
       "Các mức chỉ dùng các giao dịch đã xác nhận của chuỗi tốt nhất. Một khóa bị thấy trong một giao dịch chưa xác nhận hoặc đã bị thay thế, trong một khối cũ bị bỏ, trên một nhánh fork, hoặc trong một khóa công khai mở rộng đã đưa cho bên thứ ba đều nằm ngoài việc phân loại. Các bản triển khai có thể báo cáo riêng điều đó, ghi rõ là không suy ra từ blockchain, và không bao giờ được trình bày `EXPOSED_ON_SPEND` như bằng chứng rằng chưa từng có sự tiết lộ nào.",
       "## Vectơ kiểm thử và các bản triển khai",
-      "BIP có 11 vectơ script và 13 điều kiện lịch sử, và một [bản triển khai tham chiếu bằng Python](https://github.com/duncan0k/pubkey-exposure-classification) chạy chúng. BTC Migration Kit triển khai phiên bản 0.8.1 bằng Rust và vượt qua mọi vectơ của BIP cùng 145 vectơ của bản triển khai tham chiếu. Bạn có thể áp dụng nó cho các địa chỉ của mình bằng [công cụ kiểm tra địa chỉ](tool)."
+      "BIP có 11 vectơ script và 13 điều kiện lịch sử, và một [bản triển khai tham chiếu bằng Python](https://github.com/duncan0k/pubkey-exposure-classification) chạy chúng. BTC Migration Kit triển khai phiên bản 0.8.1 bằng Rust và vượt qua mọi vectơ của BIP cùng 145 vectơ của bản triển khai tham chiếu. Bạn có thể áp dụng nó cho các địa chỉ của mình bằng [công cụ kiểm tra địa chỉ](tool). Với một địa chỉ hoặc script riêng lẻ, xem [công cụ phân loại BIP 362](bip362)."
     ]
   },
   "exposure-levels": {

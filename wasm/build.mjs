@@ -18,6 +18,11 @@
 // crate's `small-tables` feature). Every source root, the registry and the C compiler's paths are
 // remapped, and a module that still names a path of this machine is refused, never written.
 //
+// Two modules come from the crate, one command building and checking both: wasm/pkg/, the module of
+// the npm package and of the site's pages, and wasm/pkg-page/, the same with the export
+// `classify_script` (feature `page`), loaded by the site's /bip-362/ page alone. Each has its
+// manifest; the npm package's files are those of wasm/pkg/ and stay as they were.
+//
 // The crate is a member of the kit's workspace: POC-R3 measured that a path dependency outside the
 // workspace changes the code from one folder to another (cargo hashes it by its absolute path).
 
@@ -32,6 +37,13 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_DIR = resolve(HERE, '..');
 export const PKG_DIR = join(HERE, 'pkg');
 export const MANIFEST = join(PKG_DIR, 'manifest.json');
+export const PAGE_PKG_DIR = join(HERE, 'pkg-page');
+export const PAGE_MANIFEST = join(PAGE_PKG_DIR, 'manifest.json');
+/** The modules built from the crate: where each is written and the crate's features it is built with. */
+export const VARIANTS = Object.freeze([
+    Object.freeze({ name: 'pkg', dir: PKG_DIR, features: Object.freeze(['small-tables']) }),
+    Object.freeze({ name: 'pkg-page', dir: PAGE_PKG_DIR, features: Object.freeze(['small-tables', 'page']) }),
+]);
 export const MANIFEST_SCHEMA = 1;
 export const CRATE = 'bmk-wasm';
 export const STEM = 'bmk_wasm';
@@ -110,7 +122,7 @@ export function findLeaks(outDir, needles, artifacts = ARTIFACTS) {
 }
 
 /** Builds the module from the sources at `sourceRoot` into `outDir`; returns the leaks found (empty: none). */
-export function buildModule(tools, sourceRoot, outDir, targetDir) {
+export function buildModule(tools, sourceRoot, outDir, targetDir, features = VARIANTS[0].features) {
     const registries = registryDir();
     // rustc applies the LAST of several matching prefixes: the home folder first (a fallback), then the
     // registry, the sources and the target folder, so that the sources map to /kit wherever they are.
@@ -128,7 +140,7 @@ export function buildModule(tools, sourceRoot, outDir, targetDir) {
         AR_wasm32_unknown_unknown: join(dirname(tools.clang), 'llvm-ar'),
     };
     const cargo = run('cargo', [
-        'build', '--locked', '-p', CRATE, '--features', 'small-tables', '--profile', 'wasm-release',
+        'build', '--locked', '-p', CRATE, '--features', features.join(','), '--profile', 'wasm-release',
         '--target', 'wasm32-unknown-unknown', '--target-dir', targetDir,
     ], { cwd: sourceRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
     if (cargo.status !== 0) throw new Error(`cargo build failed:\n${cargo.stderr.split('\n').slice(-20).join('\n')}`);
@@ -150,11 +162,11 @@ export function buildModule(tools, sourceRoot, outDir, targetDir) {
 }
 
 /** The manifest of a built pkg/: schema, tools, Cargo.lock's hash, and each artifact's size and SHA-256. */
-export function manifestFor(outDir, tools, lockBytes) {
+export function manifestFor(outDir, tools, lockBytes, features = VARIANTS[0].features) {
     return {
         schema: MANIFEST_SCHEMA,
         crate: CRATE,
-        features: ['small-tables'],
+        features: [...features],
         profile: 'wasm-release',
         tools: tools.tools,
         cargo_lock_sha256: sha256(lockBytes),
@@ -195,6 +207,11 @@ function copySources() {
     return { root, kit };
 }
 
+function leaked(leaks) {
+    for (const l of leaks) console.error(`refused: ${l.file} names a path of this machine (${l.needle})`);
+    return leaks.length > 0;
+}
+
 function main(argv) {
     const check = argv.includes('--check');
     const tools = preflight();
@@ -204,51 +221,53 @@ function main(argv) {
     }
     if (!check) {
         const targetDir = join(KIT_DIR, 'target', 'wasm-build');
-        const stage = realpathSync(mkdtempSync(join(tmpdir(), 'bmk-wasm-pkg-')));
-        try {
-            const leaks = buildModule(tools, KIT_DIR, stage, targetDir);
-            if (leaks.length > 0) {
-                for (const l of leaks) console.error(`refused: ${l.file} names a path of this machine (${l.needle})`);
-                return 1;
+        for (const variant of VARIANTS) {
+            const stage = realpathSync(mkdtempSync(join(tmpdir(), 'bmk-wasm-pkg-')));
+            try {
+                if (leaked(buildModule(tools, KIT_DIR, stage, targetDir, variant.features))) return 1;
+                rmSync(variant.dir, { recursive: true, force: true });
+                mkdirSync(variant.dir, { recursive: true });
+                for (const file of ARTIFACTS) cpSync(join(stage, file), join(variant.dir, file));
+                const manifest = manifestFor(variant.dir, tools, readFileSync(join(KIT_DIR, 'Cargo.lock')), variant.features);
+                writeFileSync(join(variant.dir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+                console.log(`wasm/${variant.name}/`);
+                for (const a of manifest.artifacts) console.log(`  ${a.file.padEnd(18)} ${String(a.bytes).padStart(9)} bytes  ${a.sha256}`);
+            } finally {
+                rmSync(stage, { recursive: true, force: true });
             }
-            rmSync(PKG_DIR, { recursive: true, force: true });
-            mkdirSync(PKG_DIR, { recursive: true });
-            for (const file of ARTIFACTS) cpSync(join(stage, file), join(PKG_DIR, file));
-            const manifest = manifestFor(PKG_DIR, tools, readFileSync(join(KIT_DIR, 'Cargo.lock')));
-            writeFileSync(MANIFEST, `${JSON.stringify(manifest, null, 2)}\n`);
-            for (const a of manifest.artifacts) console.log(`  ${a.file.padEnd(18)} ${String(a.bytes).padStart(9)} bytes  ${a.sha256}`);
-            console.log('No path of this machine in the module, its glue or its declarations.');
-            return 0;
-        } finally {
-            rmSync(stage, { recursive: true, force: true });
         }
+        console.log('No path of this machine in the modules, their glue or their declarations.');
+        return 0;
     }
-    if (!existsSync(MANIFEST)) {
-        console.error('refused: no wasm/pkg/manifest.json to compare with: run node wasm/build.mjs first');
-        return 1;
-    }
-    const reference = JSON.parse(readFileSync(MANIFEST, 'utf8'));
-    // Other tools give other bytes: say which tool, before an hour of building ends in "differs".
-    const otherTools = toolsDiffer(reference, tools.tools);
-    if (otherTools.length > 0) {
-        for (const t of otherTools) console.error(`refused: wasm/pkg was built with other tools: ${t}`);
-        return 1;
+    const references = [];
+    for (const variant of VARIANTS) {
+        const at = join(variant.dir, 'manifest.json');
+        if (!existsSync(at)) {
+            console.error(`refused: no wasm/${variant.name}/manifest.json to compare with: run node wasm/build.mjs first`);
+            return 1;
+        }
+        const reference = JSON.parse(readFileSync(at, 'utf8'));
+        // Other tools give other bytes: say which tool, before an hour of building ends in "differs".
+        const otherTools = toolsDiffer(reference, tools.tools);
+        if (otherTools.length > 0) {
+            for (const t of otherTools) console.error(`refused: wasm/${variant.name} was built with other tools: ${t}`);
+            return 1;
+        }
+        references.push(reference);
     }
     const { root, kit } = copySources();
     try {
-        const out = join(root, 'pkg');
-        const leaks = buildModule(tools, kit, out, join(root, 'target'));
-        if (leaks.length > 0) {
-            for (const l of leaks) console.error(`refused: ${l.file} names a path of this machine (${l.needle})`);
-            return 1;
-        }
-        const fresh = manifestFor(out, tools, readFileSync(join(kit, 'Cargo.lock')));
-        const diffs = compare(reference, fresh);
-        console.log(`Rebuilt from a copy of the sources in ${kit}, compared with wasm/pkg/manifest.json`);
-        for (const a of fresh.artifacts) console.log(`  ${diffs.includes(a.file) ? 'DIFFERS' : 'same   '}  ${a.file.padEnd(18)} ${String(a.bytes).padStart(9)} bytes  ${a.sha256}`);
-        if (diffs.length > 0) {
-            console.error(`refused: the rebuild differs (${diffs.join(', ')})`);
-            return 1;
+        for (const [i, variant] of VARIANTS.entries()) {
+            const out = join(root, variant.name);
+            if (leaked(buildModule(tools, kit, out, join(root, 'target'), variant.features))) return 1;
+            const fresh = manifestFor(out, tools, readFileSync(join(kit, 'Cargo.lock')), variant.features);
+            const diffs = compare(references[i], fresh);
+            console.log(`Rebuilt from a copy of the sources in ${kit}, compared with wasm/${variant.name}/manifest.json`);
+            for (const a of fresh.artifacts) console.log(`  ${diffs.includes(a.file) ? 'DIFFERS' : 'same   '}  ${a.file.padEnd(18)} ${String(a.bytes).padStart(9)} bytes  ${a.sha256}`);
+            if (diffs.length > 0) {
+                console.error(`refused: the rebuild of wasm/${variant.name} differs (${diffs.join(', ')})`);
+                return 1;
+            }
         }
         console.log('Reproduced: every artifact matches the manifest byte for byte.');
         return 0;
