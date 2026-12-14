@@ -161,7 +161,9 @@ test('INVERSE: the CSP does not stop the window from being taken to another addr
   const page = await browser.newPage();
   await page.goto(win.origin);
   await Promise.all([page.waitForURL(/leak-navigation/), page.evaluate((o) => { window.location.href = `${o}/leak-navigation?read=in-the-window`; }, other.origin)]);
-  assert.deepEqual(other.seen.map((x) => x.path), ['/leak-navigation?read=in-the-window']);
+  // Corrected in 0.1.3 (lot suite-b): what the page asks only; Chrome on Linux asks the other origin for its
+  // /favicon.ico of itself, for the page it then shows.
+  assert.deepEqual(other.seen.map((x) => x.path).filter((path) => path !== '/favicon.ico'), ['/leak-navigation?read=in-the-window']);
   assert.equal(await page.evaluate(() => typeof window.kitWindow), 'undefined');
   await page.close();
   other.close();

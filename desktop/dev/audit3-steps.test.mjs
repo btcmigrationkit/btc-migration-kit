@@ -10,7 +10,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bbqrBytes, chrome, openFile, personalState, readPsbt, scriptOfAddress, startWindow, textOf, toFinalized, toPlan, toReport, toSign, urBytes, vcase } from './audit3-bench.mjs';
+import { bbqrBytes, chrome, openFile, personalState, readPsbt, readQrModules, scriptOfAddress, startWindow, textOf, toFinalized, toPlan, toReport, toSign, urBytes, vcase } from './audit3-bench.mjs';
 
 const one = vcase('wpkh-at-rest');
 const two = vcase('wpkh-per-cluster');
@@ -28,27 +28,53 @@ test.after(async () => {
   win.stop();
 });
 
-/** The text of the code now drawn for transaction `t`, read from its picture by the browser's own QR reader. */
-const readCode = (page, t) => page.evaluate(async (index) => {
-  const svg = document.querySelector(`[data-p-qr="${index}"] svg`).cloneNode(true);
-  const side = Number(svg.getAttribute('viewBox').split(' ')[2]);
-  const scale = 6;
-  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  svg.setAttribute('width', side * scale);
-  svg.setAttribute('height', side * scale);
-  const image = new Image();
-  image.src = `data:image/svg+xml;base64,${btoa(new XMLSerializer().serializeToString(svg))}`;
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = (side + 8) * scale;
-  canvas.height = (side + 8) * scale;
-  const g = canvas.getContext('2d');
-  g.fillStyle = '#fff';
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  g.drawImage(image, 4 * scale, 4 * scale);
-  const found = await new BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
-  return found.map((x) => x.rawValue);
-}, t);
+/**
+ * The codes drawn for transaction `t` over `count` frames the page draws one after the other, its own
+ * nextFrame run `count` times in one go: the page's timer, which also turns the frames every 400 ms, cannot
+ * come in between and skip a part (on a slower machine it did, the test then seeing 3 parts of 4). Each code
+ * is read back from the modules the page draws (readQrModules, on every system), and from its picture by the
+ * browser's own QR reader where the browser has one (BarcodeDetector: Chrome on macOS; Chrome on Linux has
+ * none): `picture` is that reading, null without the reader.
+ * Corrected in 0.1.3 (lot suite-b): before, the picture alone was read, one frame at a time.
+ */
+const readCodes = async (page, t, count) => {
+  const frames = await page.evaluate(async ({ index, count }) => {
+    const shots = [];
+    for (let k = 0; k < count; k += 1) {
+      window.kitWindow.nextFrame();
+      const svg = document.querySelector(`[data-p-qr="${index}"] svg`);
+      shots.push({ size: Number(svg.getAttribute('viewBox').split(' ')[2]), d: svg.querySelector('path').getAttribute('d'), svg: svg.cloneNode(true) });
+    }
+    const detector = typeof BarcodeDetector === 'undefined' ? null : new BarcodeDetector({ formats: ['qr_code'] });
+    const out = [];
+    for (const { size, d, svg } of shots) {
+      let picture = null;
+      if (detector) {
+        const scale = 6;
+        svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        svg.setAttribute('width', size * scale);
+        svg.setAttribute('height', size * scale);
+        const image = new Image();
+        image.src = `data:image/svg+xml;base64,${btoa(new XMLSerializer().serializeToString(svg))}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = (size + 8) * scale;
+        canvas.height = (size + 8) * scale;
+        const g = canvas.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, canvas.width, canvas.height);
+        g.drawImage(image, 4 * scale, 4 * scale);
+        picture = (await detector.detect(canvas)).map((x) => x.rawValue);
+      }
+      out.push({ size, d, picture });
+    }
+    return out;
+  }, { index: t, count });
+  return frames.map(({ size, d, picture }) => ({
+    text: readQrModules(size, [...d.matchAll(/M(\d+) (\d+)h1v1h-1z/g)].map((m) => [Number(m[2]), Number(m[1])])),
+    picture,
+  }));
+};
 
 /** What the "Your signer must show" box of transaction `t` says: each amount and address, and the fee. */
 const mustShow = (page, t) => page.evaluate((index) => {
@@ -68,6 +94,7 @@ test('PASSING: for every signer, the code drawn reads back into the exact transa
   assert.equal(plan.transactions.length, 2);
   await toSign(page, two, SIGNERS[0]);
   const read = [];
+  const pictures = new Set();
   for (const signer of SIGNERS) {
     await page.click(`[data-p-signer="${signer}"]`);
     await page.click('[data-action="p-write-psbts"]');
@@ -90,24 +117,28 @@ test('PASSING: for every signer, the code drawn reads back into the exact transa
         read.push(`${signer} tx ${i + 1}: file only`);
         continue;
       }
-      // Every part of the code, as drawn in turn, read from its picture; then the parts read back.
+      // Every part of the code, as drawn in turn over one whole turn of its frames, read back; then the parts
+      // read back.
       const parts = psbts[i].qr.parts;
       const seen = new Set();
-      for (let turn = 0; turn < parts.length * 4 && seen.size < parts.length; turn += 1) {
-        const texts = await readCode(page, i);
-        assert.equal(texts.length, 1, `${signer} tx ${i + 1}: one code read from the picture`);
-        const at = parts.findIndex((x) => x.toUpperCase() === texts[0].toUpperCase());
+      const frames = await readCodes(page, i, parts.length);
+      for (const frame of frames) {
+        if (frame.picture) {
+          assert.equal(frame.picture.length, 1, `${signer} tx ${i + 1}: one code read from the picture`);
+          assert.equal(frame.picture[0].toUpperCase(), frame.text.toUpperCase(), `${signer} tx ${i + 1}: the picture reads as its modules do`);
+        }
+        const at = parts.findIndex((x) => x.toUpperCase() === frame.text.toUpperCase());
         assert.notEqual(at, -1, `${signer} tx ${i + 1}: the picture is one of the parts`);
         seen.add(at);
-        await page.evaluate(() => window.kitWindow.nextFrame());
       }
-      assert.equal(seen.size, parts.length, `${signer} tx ${i + 1}: every part was drawn`);
+      assert.equal(seen.size, parts.length, `${signer} tx ${i + 1}: every part was drawn: ${seen.size} of ${parts.length} parts in ${frames.length} frames drawn one after the other`);
+      if (frames.some((f) => f.picture === null)) pictures.add('this Chrome has no BarcodeDetector (Chrome on Linux): the codes were read from the modules the page draws, not from their pictures');
       const carried = psbts[i].qr.kind === 'bbqr' ? await bbqrBytes(parts) : urBytes(parts);
       assert.ok(carried.bytes.equals(bytes), `${signer} tx ${i + 1}: the code carries the PSBT, byte for byte`);
       read.push(`${signer} tx ${i + 1}: ${psbts[i].qr.kind}, ${parts.length} part(s), type ${carried.type}`);
     }
   }
-  t.diagnostic(read.join('\n'));
+  t.diagnostic([...read, ...pictures].join('\n'));
   await page.close();
 });
 
