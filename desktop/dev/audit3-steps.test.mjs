@@ -15,7 +15,11 @@ import { bbqrBytes, chrome, openFile, personalState, readPsbt, scriptOfAddress, 
 const one = vcase('wpkh-at-rest');
 const two = vcase('wpkh-per-cluster');
 const SIGNERS = ['coldcard-q', 'coldcard-mk4', 'keystone-3-pro', 'passport', 'jade', 'seedsigner', 'krux', 'sparrow', 'bitcoin-core'];
-const n = (x) => Number(x).toLocaleString('en-US');
+// Corrected in 0.1.3 (lot suite-b): the window writes the groups of an amount's digits apart by a narrow
+// no-break space (U+202F), never a comma; `spaced` is the same amount in a text whose white space was made
+// one space.
+const n = (x) => Number(x).toLocaleString('en-US').replace(/,/g, '\u202f');
+const spaced = (x) => n(x).replace(/\u202f/g, ' ');
 
 const win = await startWindow();
 const browser = await chrome().catch((e) => { win.stop(); throw e; });
@@ -116,15 +120,15 @@ test('DERIVED: the plan\'s card, the finalize step and the file saved name the a
   const moved = planned.inputs.reduce((m, x) => m + x.value_sats, 0);
   assert.equal(moved - out, planned.fee_sats);
   const card = (await textOf(page, 'main')).replace(/\s+/g, ' ');
-  assert.match(card, new RegExp(`Moving ${n(moved)} sats`, 'i'));
-  assert.match(card, new RegExp(`Fees ${n(planned.fee_sats)} sats at 2 sat/vB`, 'i'));
+  assert.match(card, new RegExp(`Moving ${spaced(moved)} sats`, 'i'));
+  assert.match(card, new RegExp(`Fees ${spaced(planned.fee_sats)} sats at 2 sat/vB`, 'i'));
   await toSign(page, one);
   await toFinalized(page, one);
   const done = await personalState(page, (p) => p.finalized[0]);
   assert.equal(done.hex, one.finalized[0].hex, 'the vectors\' transaction, to the byte');
   const shown = (await textOf(page, '[data-p-tx="0"]')).replace(/\s+/g, ' ');
-  assert.match(shown, new RegExp(`Sends ${n(out)} sats`, 'i'));
-  assert.match(shown, new RegExp(`Fee ${n(planned.fee_sats)} sats`, 'i'));
+  assert.match(shown, new RegExp(`Sends ${spaced(out)} sats`, 'i'));
+  assert.match(shown, new RegExp(`Fee ${spaced(planned.fee_sats)} sats`, 'i'));
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="p-save-tx-0"]')]);
   const { readFileSync } = await import('node:fs');
   assert.equal(readFileSync(await download.path(), 'utf8'), `${one.finalized[0].hex}\n`);

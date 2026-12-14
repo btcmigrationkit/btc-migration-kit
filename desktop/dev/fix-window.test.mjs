@@ -276,7 +276,8 @@ test('DERIVED: every reason the planner keeps an output for has its sentence, wi
     assert.match(said, /^[A-Z0-9].*\.$/, w);
     assert.doesNotMatch(said, /_/, w);
   }
-  assert.match(keptReason('small'), /Tick Move outputs of 10,000 sats or less too/);
+  // Corrected in 0.1.3 (lot suite-b): the amount written with a narrow no-break space between its groups of digits.
+  assert.match(keptReason('small'), /Tick Move outputs of 10\u202f000 sats or less too/);
   assert.match(keptReason('undetermined', 'mempool.space'), /no key seen by mempool\.space\. Tick Also move the Not known outputs/);
 });
 

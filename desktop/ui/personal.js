@@ -7,9 +7,9 @@ import {
   ANSWER_FILES, SIGNERS, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
   readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
-import { ACTIONS, LEVELS, afterCheck, levelName, levelTone, planNote, reportNote } from './plain.js';
+import { ACTIONS, LEVELS, SMALL, SMALL_SATS, afterCheck, formChangedNote, levelName, levelTone, lockTimeNote, planNote, reportNote } from './plain.js';
 
-export { LEVELS };
+export { LEVELS, SMALL_SATS };
 
 export const PERSONAL_STEPS = [
   ['wallet', 'Wallet', 'key-round'],
@@ -295,8 +295,21 @@ function busyBanner(text) {
   return state.busy ? banner('info', text, 'This can take a minute: each address is asked in turn, and every transaction checked against its block.', 'refresh-cw') : null;
 }
 
-// Clears what follows a step when its input changes.
-function clearFrom(step) {
+/**
+ * The files the steps after the wallet read, with the step whose data they hold (a key ending with "-"
+ * names a family of keys): cleared with that data, so that a card never shows a file open whose data
+ * the window no longer holds. The labels go with the wallet and its form, the chain data and the
+ * previous transactions with the chain read, the signer's answers with the transactions prepared, the
+ * chain data read after with the check after. The wallet's own files are the first step's input: they
+ * go only when the person removes them, or when they held a secret.
+ */
+export const STEP_FILES = [['wallet', ['p-labels']], ['chain', ['p-facts', 'p-prev']], ['migrate-sign', ['p-answer-']], ['migrate-after', ['p-facts-after']]];
+
+/**
+ * Clears what follows a step when its input changes, the files read for it included; `keep` is a
+ * file just opened, read after the clearing (the chain data's own card).
+ */
+export function clearFrom(step, keep = null) {
   const order = PERSONAL_STEPS.map(([id]) => id);
   const at = order.indexOf(step);
   if (at <= order.indexOf('chain')) { p.facts = null; p.summary = null; p.report = null; p.source = null; p.fees = null; p.earlier = []; p.raising = null; }
@@ -304,6 +317,12 @@ function clearFrom(step) {
   if (at <= order.indexOf('migrate-sign')) { p.psbts = null; p.answers = {}; p.pasted = {}; }
   if (at <= order.indexOf('migrate-finalize')) { p.finalized = {}; p.sent = {}; p.confirm = null; }
   p.after = null;
+  for (const [from, keys] of STEP_FILES) {
+    if (at > order.indexOf(from)) continue;
+    for (const k of Object.keys(state.files)) {
+      if (k !== keep && keys.some((x) => (x.endsWith('-') ? k.startsWith(x) : k === x))) delete state.files[k];
+    }
+  }
 }
 
 // ---- 1. Wallet ----------------------------------------------------------------------------------
@@ -505,7 +524,8 @@ function chainPage() {
         p.remoteRefused ? h('button', { class: 'btn', 'data-action': 'read-own-remote', onclick: () => run(() => readFacts({ kind: o.kind, address: o.address.trim(), label: o.address.trim(), agreed: true })) }, icon('eye', 16), 'It is on another machine: agree that it sees the addresses') : null)));
   } else {
     body.push(fileCard('p-facts', 'Facts file', 'chain-facts/1, written by bmk-facts (full mode, a node\'s wallet, a server)', '.json', () => run(async () => {
-      clearFrom('chain');
+      // The file just opened stays: it is what is read.
+      clearFrom('chain', 'p-facts');
       p.facts = state.files['p-facts'].text;
       p.source = { kind: 'file', label: null };
       await scan();
@@ -530,9 +550,7 @@ function chainPage() {
 /** Whether an output of the report is one the server cannot vouch for: Not known on a partial history. */
 const unknown = (o) => partial() && o.level === 'UNDETERMINED';
 
-/** The planner's limit for the small outputs it keeps unless asked (bmk-plan SMALL_OUTPUT_SATS). */
-export const SMALL_SATS = 10_000;
-/** Whether an output the report says to migrate is one the plan keeps for its size, as the form stands. */
+/** Whether an output the report says to migrate is one the plan keeps for its size (SMALL_SATS, plain.js), as the form stands. */
 const small = (o) => o.action === 'MIGRATE' && o.value_sats <= SMALL_SATS && !form().include_small;
 
 /** The outputs the plan would move as the form stands: the report's to migrate, Not known and small ones only when asked. */
@@ -544,10 +562,18 @@ function moving() {
 /** What the report says to do with an output, as the window plans it. */
 function actionOf(o) {
   if (unknown(o) && !form().move_unknown) return 'Optional';
-  if (small(o)) return 'Kept: 10,000 sats or less';
+  if (small(o)) return `Kept: ${SMALL} or less`;
   if (unknown(o)) return 'Move it (you asked)';
   return ACTIONS[o.action] ?? o.action;
 }
+
+/**
+ * Whether a transaction of this plan was sent: the plan's form then stays as the plan was made (its
+ * fields drawn disabled, makePlan refused), since a plan made again from it would forget what was sent
+ * and spend the same coins again. Raise the fee, on steps 6 and 7, is the way to make it again: it
+ * keeps what was sent with the plan it replaces.
+ */
+export const planSent = () => Object.keys(p.sent).length > 0;
 
 /** The box that moves the small outputs too, on the report, when only they hold a visible key. */
 function moveSmallBox() {
@@ -555,8 +581,8 @@ function moveSmallBox() {
   const outs = (p.report?.value?.outputs ?? []).filter((o) => o.action === 'MIGRATE' && o.value_sats <= SMALL_SATS && (!unknown(o) || f.move_unknown));
   if (!outs.length || (moving().length && !f.include_small)) return null;
   return h('div', { class: 'card mt-12', 'data-card': 'move-small' },
-    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, 'data-input': 'move-small', onchange: (e) => { f.include_small = e.target.checked; clearFrom('migrate-plan'); render(); } }),
-      `Also move the outputs of 10,000 sats or less (${count(outs.length, 'output')}, ${sats(outs.reduce((m, o) => m + o.value_sats, 0))})`),
+    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, disabled: planSent(), 'data-input': 'move-small', onchange: (e) => { f.include_small = e.target.checked; clearFrom('migrate-plan'); render(); } }),
+      `Also move the outputs of ${SMALL} or less (${count(outs.length, 'output')}, ${sats(outs.reduce((m, o) => m + o.value_sats, 0))})`),
     h('p', { class: 'dim small m-0 mt-8' }, 'They stay by default: one of them may carry an inscription or a rune, which a move could spoil, and a small output can cost most of its value in fee.'));
 }
 
@@ -567,7 +593,7 @@ function moveUnknownBox() {
   const f = form();
   const value = outs.reduce((m, o) => m + o.value_sats, 0);
   return h('div', { class: 'card mt-12', 'data-card': 'move-unknown' },
-    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.move_unknown, 'data-input': 'move-unknown', onchange: (e) => { f.move_unknown = e.target.checked; clearFrom('migrate-plan'); render(); } }),
+    h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.move_unknown, disabled: planSent(), 'data-input': 'move-unknown', onchange: (e) => { f.move_unknown = e.target.checked; clearFrom('migrate-plan'); render(); } }),
       `Also move the Not known outputs (${count(outs.length, 'output')}, ${sats(value)})`),
     h('p', { class: 'dim small m-0 mt-8' }, `${serverName()} cannot vouch for them: their key was never seen, and they read Not known even right after a migration. Moving them costs a fee each time, links these addresses on the chain, and they will read Not known again from a server.`));
 }
@@ -609,7 +635,7 @@ function reportPage() {
     h('button', { class: 'btn', 'data-action': 'save-report-pdf', onclick: () => run(async () => { const pdf = await native('report_pdf', { report: p.report.text }); await saveBytes('report.pdf', pdf.base64); }) }, icon('download', 16), 'Save the report (PDF)')));
   const visibleSmall = r.outputs.some((o) => o.level === 'EXPOSED_AT_REST' && small(o));
   if (moving().length) body.push(next('migrate-plan', 'Plan the migration'));
-  else if (visibleSmall) body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to move now', 'The outputs whose key is visible hold 10,000 sats or less: they stay unless you tick Also move the outputs of 10,000 sats or less, above.')));
+  else if (visibleSmall) body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to move now', `The outputs whose key is visible hold ${SMALL} or less: they stay unless you tick Also move the outputs of ${SMALL} or less, above.`)));
   else body.push(h('div', { class: 'mt-14' }, banner('info', 'Nothing to move now', `No output of this wallet has its key visible on chain, as far as ${p.source?.kind === 'file' || !p.source ? 'these facts show' : `${server} knows`}.`)));
   return body;
 }
@@ -651,11 +677,15 @@ export function form() {
 
 /** Makes the plan from the report and the form, as the Plan step's button does. */
 export async function makePlan() {
+  // A plan made again here would forget what this one sent: Raise the fee keeps it.
+  if (planSent()) throw new Error('A transaction of this plan was sent: to pay a higher fee, Raise the fee, on step 6 or 7, makes the plan again and keeps what was sent.');
   clearFrom('migrate-plan');
   const f = form();
   // Checked here first, as the kit reads it: a whole number or a decimal of at most three places, at least 0.1.
   const rate = readRate(f.fee_rate);
   if (!/^\d+$/.test(String(f.max_fee).trim()) || Number(f.max_fee) < 1) throw new Error('Give the most fee for one transaction as a whole number of sats, such as 20000.');
+  // What the plan is made with, for what the page says when a field changes after it (formChanges).
+  const made = madeWith(f, rate);
   const dest = singles().find((d) => d.checksum === f.destination);
   const r = await rpc('plan', {
     network: p.network,
@@ -675,7 +705,45 @@ export async function makePlan() {
   const value = JSON.parse(r.plan);
   const scripts = value.transactions.flatMap((t) => t.outputs.map((o) => o.script_pubkey));
   const addresses = await native('addresses', { network: p.network, scripts });
-  p.plan = { text: r.plan, value, freshness: r.freshness, warnings: r.warnings, addresses: Object.fromEntries(scripts.map((s, i) => [s, addresses[i]])) };
+  p.plan = { text: r.plan, value, freshness: r.freshness, warnings: r.warnings, addresses: Object.fromEntries(scripts.map((s, i) => [s, addresses[i]])), made };
+}
+
+/** The plan's form as makePlan asks the kit with it (`rate`: its fee rate as read), the labels it reads included. */
+function madeWith(f, rate) {
+  return {
+    destination: f.destination,
+    fee_rate: rate,
+    max_fee: Number(String(f.max_fee).trim()),
+    per_cluster: Boolean(f.per_cluster),
+    include_small: Boolean(f.include_small),
+    move_unknown: Boolean(f.move_unknown),
+    labels: f.per_cluster ? state.files['p-labels']?.text ?? null : null,
+  };
+}
+
+/** The names of the plan's fields, as the page names them. */
+const PLAN_FIELDS = {
+  destination: 'the new address', fee_rate: 'the fee rate', max_fee: 'the most fee for one transaction', per_cluster: 'One transaction per BIP 329 label',
+  include_small: `Move outputs of ${SMALL} or less too`, move_unknown: 'Also move the Not known outputs', labels: 'the labels',
+};
+
+/**
+ * The fields of the plan's form that changed since the plan shown was made, by their names; none when
+ * the plan says what the form says, or holds no record of it (a plan taken back after the window
+ * closed, whose transaction was sent). The plan shown stays the one made until it is made again.
+ */
+export function formChanges() {
+  const made = p.plan?.made;
+  if (!made) return [];
+  const f = form();
+  const now = madeWith(f, typedRate(f.fee_rate));
+  return Object.keys(PLAN_FIELDS).filter((k) => now[k] !== made[k]).map((k) => PLAN_FIELDS[k]);
+}
+
+/** What the page says when the form changed after the plan was made: on the plan, and before the signer. */
+function changedBanner() {
+  const note = formChangedNote(formChanges());
+  return note ? h('div', { class: 'mt-12', 'data-banner': 'form-changed' }, banner('warn', ...note)) : null;
 }
 
 /** Why an output stays, in a person's words, with what would move it. */
@@ -683,23 +751,23 @@ export function keptReason(reason, server = 'the server') {
   return {
     exposed_on_spend: 'Visible when spent: nothing to do now; when you spend from it, spend all of it.',
     not_exposed: 'Not exposed: nothing to do.',
-    small: '10,000 sats or less: kept so that a move does not spoil an inscription or a rune on it. Tick Move outputs of 10,000 sats or less too to move it.',
+    small: `${SMALL} or less: kept so that a move does not spoil an inscription or a rune on it. Tick Move outputs of ${SMALL} or less too to move it.`,
     no_descriptor: 'No descriptor of this wallet gives its address: nothing here could sign it.',
     undetermined: `Not known: no key seen by ${server}. Tick Also move the Not known outputs to move it.`,
   }[reason] ?? reason.replace(/_/g, ' ');
 }
 
-/** The fee rate as speeds from the server's estimates, and the field; a warning when the rate is far from them. */
-function feeChoice(f) {
+/** The fee rate as speeds from the server's estimates, and the field; a warning when the rate is far from them. `locked`: drawn disabled (planSent). */
+function feeChoice(f, locked = false) {
   const fees = p.fees;
   const choose = (speed) => { f.speed = speed; f.fee_rate = String(proposedRate(speed)); clearFrom('migrate-plan'); render(); };
   const rate = typedRate(f.fee_rate);
   const out = [];
   if (fees?.normal) {
-    out.push(h('div', { class: 'k dim label-sm' }, 'Fee rate'),h('div', { class: 'signers', 'data-fees': '' }, SPEEDS.filter(([s]) => fees[s]).map(([s, name, when]) => h('button', { class: f.speed === s ? 'on' : '', 'data-speed': s, title: `${fees[s].blocks} blocks`, onclick: () => choose(s) }, `${name}, ${when}: ${proposedRate(s)} sat/vB`))));
+    out.push(h('div', { class: 'k dim label-sm' }, 'Fee rate'),h('div', { class: 'signers', 'data-fees': '' }, SPEEDS.filter(([s]) => fees[s]).map(([s, name, when]) => h('button', { class: f.speed === s ? 'on' : '', 'data-speed': s, title: `${fees[s].blocks} blocks`, disabled: locked, onclick: () => choose(s) }, `${name}, ${when}: ${proposedRate(s)} sat/vB`))));
   }
   out.push(h('div', { class: 'row mt-10' },
-    h('label', { class: 'field w-220' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee-rate', oninput: (e) => { f.fee_rate = e.target.value; f.speed = SPEEDS.find(([s]) => fees?.[s] && proposedRate(s) === typedRate(e.target.value))?.[0] ?? null; } })),
+    h('label', { class: 'field w-220' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee-rate', disabled: locked, oninput: (e) => { f.fee_rate = e.target.value; f.speed = SPEEDS.find(([s]) => fees?.[s] && proposedRate(s) === typedRate(e.target.value))?.[0] ?? null; } })),
     h('p', { class: 'dim small m-0 grow' }, fees?.normal
       ? `From ${fees.server}'s estimates, read with the chain: a guess of the rate that confirms in that time, not a promise.`
       : 'No estimate from the server: this rate is a default. Take the rate your wallet proposes for a transaction that can wait a few hours.')));
@@ -730,27 +798,32 @@ function planPage() {
       : `from the chain as read at block ${p.raising.block.toLocaleString('en-US')}: the coins whose transaction still waits, and none a block already took`;
     body.push(banner('info', `Raising the fee: ${p.raising.from} to ${p.raising.to} sat/vB`, `The plan is made again ${from}, at a higher rate. Signed and sent, the new transaction replaces the one waiting (${p.raising.txids.map((t) => short(t, 6)).join(', ') || 'not sent through this window'}), as every transaction of a plan allows (BIP 125).`, 'refresh-cw'));
   }
+  // Once a transaction of the plan was sent, its form stays as the plan was made: Raise the fee makes it again.
+  const locked = planSent();
+  if (locked) body.push(h('div', { 'data-banner': 'plan-sent' }, banner('info', 'A transaction of this plan was sent', 'Its form stays as the plan was made: a plan made again here would forget what was sent, and spend the same coins again. To pay a higher fee, Raise the fee, on step 6 or 7: it makes the plan again and keeps what was sent.', 'lock')));
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Send to a new address of'),
     h('div', { class: 'signers' }, dests.map((d) => {
       // Two descriptors of the same kind and path (two accounts): told apart by the checksum their descriptor ends with.
       const name = `${typeName(d.type)}, ${pathName(d)}`;
       const twin = dests.filter((x) => `${typeName(x.type)}, ${pathName(x)}` === name).length > 1;
-      return h('button', { class: f.destination === d.checksum ? 'on' : '', 'data-destination': d.checksum, title: `${d.type} (${d.checksum})`, onclick: () => { f.destination = d.checksum; clearFrom('migrate-plan'); render(); } }, twin ? `${name}, #${d.checksum}` : name);
+      return h('button', { class: f.destination === d.checksum ? 'on' : '', 'data-destination': d.checksum, title: `${d.type} (${d.checksum})`, disabled: locked, onclick: () => { f.destination = d.checksum; clearFrom('migrate-plan'); render(); } }, twin ? `${name}, #${d.checksum}` : name);
     })),
-    h('div', { class: 'mt-14' }, feeChoice(f)),
+    h('div', { class: 'mt-14' }, feeChoice(f, locked)),
     h('div', { class: 'row mt-10' },
-      h('label', { class: 'field w-220' }, h('span', {}, 'Most fee for one transaction (sats)'), h('input', { type: 'number', min: '1', value: f.max_fee, 'data-input': 'max-fee', oninput: (e) => { f.max_fee = e.target.value; } })),
+      h('label', { class: 'field w-220' }, h('span', {}, 'Most fee for one transaction (sats)'), h('input', { type: 'number', min: '1', value: f.max_fee, 'data-input': 'max-fee', disabled: locked, oninput: (e) => { f.max_fee = e.target.value; } })),
       h('p', { class: 'dim small m-0 grow' }, 'The plan is refused rather than pay more than this for one transaction.')),
     h('div', { class: 'row mt-10' },
-      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, 'data-input': 'per-cluster', onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
-      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; } }), 'Move outputs of 10,000 sats or less too')),
-    f.per_cluster ? h('div', { class: 'mt-12' }, fileCard('p-labels', 'BIP 329 labels', 'The labels your wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null));
+      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, disabled: locked, 'data-input': 'per-cluster', onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
+      h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, disabled: locked, 'data-input': 'include-small', onchange: (e) => { f.include_small = e.target.checked; render(); } }), `Move outputs of ${SMALL} or less too`)),
+    f.per_cluster && !locked ? h('div', { class: 'mt-12' }, fileCard('p-labels', 'BIP 329 labels', 'The labels your wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null));
   const box = moveUnknownBox();
   if (box) body.push(box);
   body.push(h('div', { class: 'mt-12' }, freshnessBanner()));
-  body.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': 'make-personal-plan', onclick: () => run(makePlan) }, icon('route', 16), 'Make the plan')));
+  body.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': 'make-personal-plan', disabled: locked, onclick: () => run(makePlan) }, icon('route', 16), 'Make the plan')));
   if (!p.plan) return body;
+  const changed = changedBanner();
+  if (changed) body.push(changed);
   const v = p.plan.value;
   const moved = v.transactions.reduce((n, t) => n + t.inputs.reduce((m, i) => m + i.value_sats, 0), 0);
   const fees = v.transactions.reduce((n, t) => n + t.fee_sats, 0);
@@ -776,6 +849,9 @@ function planPage() {
     metric('coins', 'Moving', sats(moved), count(v.transactions.reduce((n, t) => n + t.inputs.length, 0), 'output')),
     metric('receipt', 'Fees', sats(fees), `at ${v.context.fee_rate_sat_vb} sat/vB`),
     metric('lock', 'Kept', String(v.kept.length), 'outputs that stay')));
+  // The lock time the kit wrote in each transaction: the chain's tip when its chain data was read.
+  const lock = lockTimeNote(v.context?.lock_time);
+  if (lock) body.push(h('p', { class: 'dim small m-0 mt-8', 'data-lock-time': String(v.context.lock_time) }, lock));
   body.push(h('div', { class: 'card mt-12' }, h('table', { 'data-plan-outputs': '' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Transaction'), h('th', {}, 'New address'), h('th', { class: 'num' }, 'Index'), h('th', { class: 'num' }, 'Receives'))),
     h('tbody', {}, v.transactions.flatMap((t, n) => t.outputs.map((o) => h('tr', {},
@@ -825,6 +901,9 @@ function mustShow(n) {
 function signPage() {
   const body = [head('qr-code', 'Sign', 'The unsigned transaction, for the signer that holds your keys; then its answer.'), errorBanner()];
   if (!p.plan) return [...body, needs('No plan yet', 'migrate-plan')];
+  // The form changed after the plan was made: what is prepared below is the plan made, not the form.
+  const changed = changedBanner();
+  if (changed) body.push(changed);
   body.push(h('div', { class: 'card' },
     h('div', { class: 'k dim label-sm' }, 'Your signer: choose yours first, each reads its own kind of code or file'),
     h('div', { class: 'signers' }, SIGNERS.map(([id, name]) => h('button', { class: p.signer === id ? 'on' : '', 'data-p-signer': id, onclick: () => { p.signer = id; p.psbts = null; render(); } }, name)))));
@@ -903,6 +982,8 @@ export async function raiseFee() {
   const txids = p.after ? p.after.waiting.flatMap((w) => w.txids) : Object.values(p.sent).map((s) => s.txid);
   if (p.plan) p.earlier.unshift({ text: p.plan.text, value: p.plan.value, addresses: p.plan.addresses, sent: { ...p.sent }, report: p.report });
   if (newer) {
+    // From a file read after, the chain data planned from is now that file's: step 2's card names it.
+    if (p.source?.kind === 'file' && state.files['p-facts-after']?.text === newer.facts) state.files['p-facts'] = state.files['p-facts-after'];
     p.facts = newer.facts;
     p.report = newer.report;
   }
