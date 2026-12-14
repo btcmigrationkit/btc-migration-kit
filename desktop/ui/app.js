@@ -8,10 +8,10 @@
 
 import { ICONS } from './icons.js';
 import {
-  PERSONAL_PAGES, PERSONAL_STEPS, keepMigration, keptReason, p as personal, personalDone, personalFrame, personalPills, rateInput, readRate, resumeBanner,
-  resumeKept, typedRate,
+  NO_LABELS, PERSONAL_PAGES, PERSONAL_STEPS, keepMigration, keptReason, p as personal, personalDone, personalFrame, personalPills, rateInput, readRate,
+  resumeBanner, resumeKept, typedRate,
 } from './personal.js';
-import { SMALL, afterCheck, amount, custodyDetail, formChangedNote, levelName, lockTimeNote, plainRefusal } from './plain.js';
+import { SMALL, afterCheck, amount, custodyDetail, formChangedNote, ignoredNotes, levelName, lockTimeNote, plainRefusal } from './plain.js';
 import qrcode from './vendor/qrcode-generator-2.0.4.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -371,7 +371,11 @@ export function errorBanner(other) {
     h('div', { class: 'grow' },
       h('b', {}, title),
       h('p', {}, e.message),
-      folded(e, e.plain)));
+      folded(e, e.plain),
+      // A server's refusal: another server may read where this one refuses.
+      other && e.kind === 'source'
+        ? h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': 'other-server', onclick: () => { state.error = null; other(); render(); } }, icon('link', 16), 'Choose another server'))
+        : null));
 }
 
 /**
@@ -603,11 +607,14 @@ function makePlanForm() {
         // Drawn again at once: a plan made before says what changed (custodyChanges).
         h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.per_cluster, onchange: (e) => { f.per_cluster = e.target.checked; render(); } }), 'One transaction per BIP 329 label'),
         h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, onchange: (e) => { f.include_small = e.target.checked; render(); } }), `Move outputs of ${SMALL} or less too`)),
+      // One transaction per label reads the wallet's labels: their file, opened here.
+      f.per_cluster ? h('div', { class: 'mt-12' }, fileCard('labels', 'BIP 329 labels', 'The labels the wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null,
       h('div', { class: 'actions' }, h('button', {
         class: 'btn primary', 'data-action': 'make-plan', disabled: !state.files.report || !state.files.facts,
         onclick: () => run(async () => {
           // The rate as typed, read as the person's own plan reads it: never the web view's number.
           const rate = readRate(f.fee_rate);
+          if (f.per_cluster && !state.files.labels) throw new Error(NO_LABELS);
           const madeWith = custodyForm(f);
           const r = await rpc('plan', {
             network: state.policy?.network ?? JSON.parse(state.files.facts.text).network,
@@ -707,7 +714,14 @@ function finalizePage() {
         }, icon('check', 16), 'Finalize')),
       done ? h('div', { class: 'mt-14' },
         banner('good', `Finalized: ${short(done.txid, 12)}`, `${count(done.checks, 'check')} held, ${count(done.signatures, 'signature')} kept.`),
-        done.ignored.length ? banner('warn', 'Ignored from the answers', done.ignored.join('; ')) : null,
+        // The inputs a signer finalized itself, the normal case, said once; a warning only for what was left out.
+        ...(() => {
+          const notes = ignoredNotes(done.ignored);
+          return [
+            notes.finalized ? h('p', { class: 'dim small m-0 mt-8', 'data-finalized-by-signer': '' }, notes.finalized) : null,
+            notes.rest.length ? banner('warn', 'Ignored from the answers', notes.rest.join('; ')) : null,
+          ];
+        })(),
         ...broadcastHelp(state.policy?.network ?? state.plan.value.context?.network, done.hex),
         h('div', { class: 'actions' }, h('button', { class: 'btn', 'data-action': `save-tx-${n}`, onclick: () => saveText(`tx-${n + 1}.hex`, `${done.hex}\n`) }, icon('download', 16), 'Save the transaction'))) : null));
   });
