@@ -19,14 +19,15 @@ the kit's test vectors with more outputs and levels than the proof's.
 
 * **The app**: see [Install](install.md).
 * **Your wallet's public data**: its output descriptors, or its export (Bitcoin Core's
-  `listdescriptors`, a Coldcard's generic JSON export, Sparrow's descriptor file), or its extended
+  `listdescriptors`, a Coldcard's generic JSON export, Sparrow's descriptor file, the parts of
+  Locker Vault's watch-only code), or its extended
   public key (`xpub`, `zpub`) with the fingerprint and the path of its origin, the
   `[fingerprint/path]` your wallet writes before it (as in `[d34db33f/84h/0h/0h]zpub...`). An
   extended public key alone is not enough for your signer to sign, and the app refuses it: the
   descriptor your wallet exports carries its origin. A list of addresses can be checked, not moved:
   the app moves the coins to a new address of the same wallet, and a list gives none.
   [Where do I find my descriptor or xpub?](find-your-public-data.md) says where Sparrow, Electrum,
-  Bitcoin Core, Coldcard, Ledger Wallet and Trezor Suite show them.
+  Bitcoin Core, Coldcard, Ledger Wallet, Trezor Suite and Locker Vault show them.
 * **Your signer**: the device or the software that holds the keys. It signs; the app never does.
 
 Never type a recovery phrase or a private key into the app: it refuses them, and needs neither.
@@ -186,10 +187,12 @@ address in full, and the fee. Compare them on the signer's screen before it sign
 address, stop. Then the signer's answer: paste its text
 or the parts of its code, or open the file it wrote. A Coldcard, once it has signed, gives back the
 signed transaction rather than a PSBT: open its `-final.txn`, or paste the hex of its QR code.
+Locker Vault reads the code with its camera (**Sign**, then **Start QR Scanner**), never a file, and
+answers with an animated code of the signed PSBT: paste its parts, one per line.
 
 ![The Sign step: the PSBT for Bitcoin Core, saved as a file](images/mainnet-proof/mainnet-10-sign-psbt.png)
 
-*Nine signers by name. Bitcoin Core reads a file; a Coldcard Q or a Keystone reads an animated QR
+*The signers by name. Bitcoin Core reads a file; a Coldcard Q or a Keystone reads an animated QR
 code. Beside it, what the signer must show: the amount, the new address in full, the fee.*
 
 ![The signer's answer added](images/mainnet-proof/mainnet-12-sign-answer-added.png)

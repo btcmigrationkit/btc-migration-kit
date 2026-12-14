@@ -26,8 +26,10 @@ bmk vectors
 `bmk scan` and `bmk-facts` take the same inputs, each option repeatable:
 
 * `--descriptor 'wpkh([fingerprint/84h/0h/0h]xpub.../<0;1>/*)'`: an output descriptor;
-* `--descriptor-file FILE`: Bitcoin Core's `listdescriptors` export, a Coldcard generic export or
-  a Coldcard multisig setup file;
+* `--descriptor-file FILE`: Bitcoin Core's `listdescriptors` export, a Coldcard generic export, a
+  Coldcard multisig setup file, or the parts of an account's `ur:crypto-account` code one per line
+  (BCR-2020-015, as Locker Vault shows it for a watch-only wallet: read as the account's descriptors,
+  receive and change);
 * `--xpub zpub...`: an extended public key (a plain `xpub` scans the four usual single-key types);
 * `--addresses FILE`: one address per line, `#` starts a comment.
 

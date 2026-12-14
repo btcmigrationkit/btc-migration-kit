@@ -2,16 +2,16 @@
 
 The app's first step asks for your wallet's public data: what shows its addresses, never what can
 spend them. Your wallet software shows it, each in its own menu: the six below were checked against
-their makers' documentation on 2026-12-13. Never give a recovery phrase or a private key instead:
-the app refuses them, and needs neither.
+their makers' documentation on 2026-12-13, and Locker Vault against its code on 2026-12-14. Never
+give a recovery phrase or a private key instead: the app refuses them, and needs neither.
 
 ## What to give
 
 * **The wallet's output descriptors, or its full export.** A descriptor names the type of the
   addresses and the key they come from, with that key's origin between brackets before it: the
   fingerprint of the master key and the path to the account, as in
-  `wpkh([d34db33f/84h/0h/0h]xpub.../<0;1>/*)`. The exports of Sparrow, Bitcoin Core and Coldcard
-  below carry the origin.
+  `wpkh([d34db33f/84h/0h/0h]xpub.../<0;1>/*)`. The exports of Sparrow, Bitcoin Core, Coldcard and
+  Locker Vault below carry the origin.
 * **An extended public key alone (`xpub`, `ypub`, `zpub`) is not enough to sign.** It shows the
   addresses, not where its key comes from: without that origin, the transaction prepared for your
   signer does not say which of the signer's keys signs each input, and a signing device does not
@@ -119,6 +119,28 @@ and click **Show public key**: the Trezor and Trezor Suite show the account's xp
 fingerprint of the master key. As with Ledger, the xpub alone is not enough for the Trezor to sign.
 Connect it to Sparrow (**File**, **New Wallet**, **Connected Hardware Wallet**, **Scan...**,
 **Import Keystore**), which reads its master fingerprint, and export the descriptor from there.
+
+## Locker Vault
+
+<!-- Source, checked on 2026-12-14. Locker Vault's code (not published): the page of an account made
+from a recovery phrase offers "Bitcoin watch-only (Sparrow / Nunchuk)", which shows the account as an
+animated code of type crypto-account, its parts drawn in a loop, and its two descriptors, payment
+(wpkh, m/84'/0'/0') and ordinals (tr, m/86'/0'/0'), each with its origin and ending /0/*; it signs
+Bitcoin on the main network only. The format of the code, BCR-2020-015,
+https://github.com/BlockchainCommons/Research/blob/master/papers/bcr-2020-015-account.md -->
+
+In Locker Vault, open **Accounts**, then the account, then **Bitcoin watch-only (Sparrow /
+Nunchuk)**: for an account made from a recovery phrase, it shows an animated code and the account's
+two descriptors, payment (`wpkh`, BIP 84) and ordinals (`tr`, BIP 86), each with its origin. Read the
+code's parts with a QR reader and paste them in the app's Wallet step, one per line, or open a text
+file of them: the app reads them as the account's receive and change addresses. The descriptors
+Locker Vault shows end with `/0/*`, the receive addresses only: if you type them instead, write
+`/<0;1>/*` in place of that ending, so that the change addresses are read too.
+
+Locker Vault signs on Bitcoin's main network only. The coins move to a new address of the same
+account (`m/84h/0h/0h/0/5`, for one): Locker Vault signs for it later when the transaction gives that
+address's derivation, as the app's transactions do, while its account page shows the first address
+of each type only.
 
 ## Another wallet
 
