@@ -1,0 +1,48 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 2,
+    "mode": "light",
+    "neighbour_scripts_asked": 16,
+    "remote": true,
+    "scripts_asked": 98,
+    "server": "electrum.bitaroo.net:50001",
+    "server_kind": "electrum",
+    "software": "Fulcrum 2.1.3",
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Electrum server electrum.bitaroo.net:50001 (Fulcrum 2.1.3), indexed by script, so the history is partial. 82 wallet scripts asked, and 16 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 117 calls, 11507 bytes received; 0 unconfirmed history entries ignored. The server saw every script asked.",
+  "tip": {
+    "hash": "000000000000000000009485c08ac05a175854c4603521587d3c22de0d4f539b",
+    "height": 980149
+  },
+  "transactions": [
+    {
+      "height": 980135,
+      "hex": "02000000000101c8157b1919ca50b4a3128c8b2538bd84ef16601d8b4febbb42bf3e4813fbe12f0200000000fdffffff04dc05000000000000225120731b28acf55f65a8b706bd1aa90d5886b96309487ba46bd16aaad7bd8e24b91fdc05000000000000225120da660fbea79e785323dcbaba1a8b67df46a050468af73b563d588834cd5728d3dc0500000000000022512002f95ac50b4a4cb6b3425a8403670c63636071cd0d0cbba1fef5ad32b91be583620300000000000016001466085eadc92fc32df7faf30397b39e75934004450247304402206b106e9dd047c9c2897749cf569af5c3276b15246ca5bdaa871ad29b48876a7a022023cafeaeea2e277d7856749ff6ea645d83acb8835e3542aeab83e4de60cf5824012102aefcad8fff49667d0f1b41b879277f8fedac253e584d1d4cdf7c886b0ee81a6300000000",
+      "prevout_scripts": [
+        "00144bfb1a7cd60a9ef6063575dd0d15e4b9cf594a86"
+      ],
+      "txid": "b16e738fb992359561a401a4b1fc09346668b1778f06d207a9bbbd7ae0a0ba41"
+    },
+    {
+      "height": 980149,
+      "hex": "0200000000010141baa0e07abdbba907d2068f77b168663409fcb1a401a461953592b98f736eb10100000000fdffffff016e0500000000000016001471b84bb6c7ad5b1b12d1621047a529fc7bf75b10014024ac77a3635ada7c245634c7bd263d7a9de317aff9126d999b961e79a8605e2b06da354ba7f4a1864b8c1aedfec85733489edf50a07c491ef748ba8061d48ed6b2f40e00",
+      "prevout_scripts": [
+        "5120da660fbea79e785323dcbaba1a8b67df46a050468af73b563d588834cd5728d3"
+      ],
+      "txid": "018652f76897bd9872cb4ce33f1756de9bfbb1834141ebc261f41beeb245aed0"
+    }
+  ],
+  "utxos": [
+    {
+      "height": 980149,
+      "outpoint": "018652f76897bd9872cb4ce33f1756de9bfbb1834141ebc261f41beeb245aed0:0",
+      "script_pubkey": "001471b84bb6c7ad5b1b12d1621047a529fc7bf75b10",
+      "value_sats": 1390
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 1,
+    "mode": "light",
+    "neighbour_scripts_asked": 17,
+    "remote": true,
+    "scripts_asked": 98,
+    "server": "https://mempool.space/api",
+    "server_kind": "esplora",
+    "software": null,
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 81 wallet scripts asked, and 17 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 134 requests, 5659 bytes received, 9 tried again after a refusal for load; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+  "tip": {
+    "hash": "0000000000000000000030ec4d8ac638dd4acf1922a1a88e71c852796d9cf4f4",
+    "height": 980151
+  },
+  "transactions": [
+    {
+      "height": 980151,
+      "hex": "020000000001019fe1758ef9f9973842371e522e9589944b7729e780459f8bbab218608caf2de10200000000fdffffff01fc0800000000000022512074ab108dd88db09e551eec8017db6e7aa31c20c0f51a77b5b3d4ebd3e4d47f8c02473044022069b155bba4ecf245ee51a1e8515e54c9e94a7fb3369c8aef1322678a87526efb0220781d62f7f36d72fa46050ae30b53ff4750a80048110aed26a795e67f3326adfa0121030d8d9bb5f356ebbda87a3b3d9ea5d327d0da890b96245d69664190791f11fc1a00000000",
+      "prevout_scripts": [
+        "00144bb6e042709859fb3b762eff917fd67331d98666"
+      ],
+      "txid": "07a9fadcd238c4ae1d28715a0b7613c02ddcd85a8dfdf8d5237aced16c59d597"
+    }
+  ],
+  "utxos": [
+    {
+      "height": 980151,
+      "outpoint": "07a9fadcd238c4ae1d28715a0b7613c02ddcd85a8dfdf8d5237aced16c59d597:0",
+      "script_pubkey": "512074ab108dd88db09e551eec8017db6e7aa31c20c0f51a77b5b3d4ebd3e4d47f8c",
+      "value_sats": 2300
+    }
+  ]
+}

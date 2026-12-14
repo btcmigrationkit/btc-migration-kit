@@ -5,7 +5,8 @@ release, each by a path [the proof of 0.1.2](../mainnet-proof-2026-12/README.md)
 address types, a 2-of-3 multisig in the custodian's mode, a Locker Vault account, three chain
 sources, the local API, the command line and the window, and a raise of the fee through the local
 API alone; then the window once more, on the code that became the release, as the proof of 0.1.2
-went; and last, the command line of the release itself, as downloaded. The guide tells what each migration found and what 0.1.3 fixed:
+went; then the command line of the release itself, as downloaded; and the hardware signers on their
+makers' emulators, with Sparrow (`signers/`). The guide tells what each migration found and what 0.1.3 fixed:
 [The matrix on the main network](../../docs/guide/mainnet-matrix.md).
 
 Public data only: the wallets' public descriptors and Locker Vault's watch-only code (they give
@@ -23,7 +24,8 @@ Version 0.1.3 of the kit, from the commits that made it: the command line, the l
 was built from `420fa58` and called the local API of the same commits; the second plan of
 `vault-account` (`vault-account/recheck/`) was made with `af0db70`, which taught `bmk plan` to read
 the account's code; the tools of `local-api` were built from `f1eaabf`; the window of
-`window-raise` was built from `8fceaa3`. Every report names version 0.1.3.
+`window-raise` was built from `8fceaa3`; the signers' migrations ran the command line of 0.1.3 built
+from `3419c15` (the crates of the release). Every report names version 0.1.3.
 
 `release-cli` ran the release itself: `bmk` and `bmk-facts` of `bmk-0.1.3-aarch64-apple-darwin.tar.gz`,
 downloaded from the release `v0.1.3` (built by its workflow from the tag, commit `b9e76f9`), nothing
@@ -82,7 +84,39 @@ The coin `release-cli` moved was what `local-api` had paid, gathered by Bitcoin 
 7,443 sats, and paid 7,183 sats to the Taproot index 22 of the matrix's wallet, 260 sats of fee. Its
 hex is `release-cli/funding.hex`. The plan's new address is index 17 of the proof wallet's receive
 chain, not 4: when the chain was read, two transactions waited in the mempool paying its indexes 10
-and 16, and a plan counts an address a waiting transaction pays as used.
+and 16 (the returns of the Coldcard Q and of the Passport, below), and a plan counts an address a
+waiting transaction pays as used.
+
+## The hardware signers, on their emulators
+
+Each signer made a new recovery phrase in its emulator, never shown and kept on the machine that
+ran it, and gave its public export; its first Taproot receive address took 1,500 sats (the
+Coldcards' first SegWit one, paid twice so that the chain shows its key, as their firmware spends
+no Taproot), and the command line moved that output to the signer's own SegWit receive chain, the
+device signing what the kit showed or handed it in its own format. The check after held, and each
+output went back to an address of the proof wallet's receive chain, made with Bitcoin Core and the
+device, not with the kit. The coins came from the proof's wallet in [2fe1fb13...15c8](https://mempool.space/tx/2fe1fb13483ebf42bbeb4f8b1d6016ef84bd38258b8c12a3b450ca19197b15c8) (the proof's wallet to three addresses of the matrix's wallet, 250 sats of fee), [e12daf8c...e19f](https://mempool.space/tx/e12daf8c6018b2ba8b9f4580e729774b9489952e521e37423897f9f98e75e19f) (the two Coldcards, 200 sats of fee), [18b51128...83a8](https://mempool.space/tx/18b51128d03b239f17979ce8131849604ded773317ddf0efa43665f01bfa83a8) (the Jade and the Keystone, 300 sats of fee), [b16e738f...ba41](https://mempool.space/tx/b16e738fb992359561a401a4b1fc09346668b1778f06d207a9bbbd7ae0a0ba41) (Krux, SeedSigner and the Passport, 290 sats of fee), [07a9fadc...d597](https://mempool.space/tx/07a9fadcd238c4ae1d28715a0b7613c02ddcd85a8dfdf8d5237aced16c59d597) (Sparrow, 156 sats of fee).
+
+| Folder | Emulator and version | Signing channel | Transactions |
+| --- | --- | --- | --- |
+| `signers/coldcard-mk4`: Coldcard Mk4 | Coinkite's simulator (`Coldcard/firmware` at `182bcbc`, `--mk4`) | microSD card: the PSBT file, then the signed transaction | key made visible [6169c811...55b6](https://mempool.space/tx/6169c811e8f93aa3c4de816cad2082a48fdbe5f070713f128efa5d6b4a0b55b6); migration [78d14969...8396](https://mempool.space/tx/78d14969997914c4bacce599a350c7466b40f390da4d3f4f9afb169c3df78396) (110 sats of fee, block 980,137); return [d20281ef...aa6f](https://mempool.space/tx/d20281efc7530c7ae2900c21d3fa8e6784b9a558007b7199d8be232190c7aa6f) |
+| `signers/coldcard-q`: Coldcard Q | Coinkite's simulator (`Coldcard/firmware` at `182bcbc`, `--q1`) | QR: the PSBT in BBQr parts to its scanner, the signed transaction in one QR | key made visible [59f10010...1ac5](https://mempool.space/tx/59f100104d2aaaf107cbb2c6d7921c675df4ac1bd0050185fc7e5839610d1ac5); migration [72b802a9...82a3](https://mempool.space/tx/72b802a99ead6ba078684a710bfeaa690b78113c1e449bc67f44350aadd182a3) (110 sats of fee, block 980,137); return [6e1fdaab...a3fe](https://mempool.space/tx/6e1fdaabdc3cb32a583a14b0056455133cbaa8fb4de4930a2a38943f770fa3fe) |
+| `signers/jade`: Jade | Blockstream's QEMU emulator (`Blockstream/Jade` at `f68906d`, after 1.0.42) | camera: `ur:crypto-psbt` parts both ways | migration [fc44c70b...3b47](https://mempool.space/tx/fc44c70be270b2c97ea413a4be445926937d9474b3c27d4d7c5f234e601b3b47) (100 sats of fee, block 980,149); return [30170416...d4c6](https://mempool.space/tx/30170416569a6e208874c281bd1d4307436b793b660cc47da3f370f933dcd4c6) |
+| `signers/keystone-3-pro`: Keystone 3 Pro | Keystone's simulator, firmware 4.0.2 BTC-only (`keystone3-firmware` at `4237f81`) | camera: `ur:crypto-psbt` parts both ways, its answer in fountain parts | migration [de6df9f7...2c0c](https://mempool.space/tx/de6df9f764e31477eb64ed8232db3c2b9979e18e71e74dde3db50a12e0422c0c) (100 sats of fee, block 980,149); return [6a379974...6654](https://mempool.space/tx/6a379974123c74027d0d1b6ac103d7abc8052a4e23d660c6542da8c9d91a6654) |
+| `signers/krux`: Krux | its simulator, `selfcustody/krux` 26.11.0, M5StickV | camera: BBQr parts both ways | migration [772cf613...f6d8](https://mempool.space/tx/772cf613ae1c93bfd1b17196a00bf1feea1577444895d3f0de66289c632ff6d8) (110 sats of fee, block 980,149); return [3237414d...f410](https://mempool.space/tx/3237414d1d3dd0e6b26ab3e8bf9861004c353f9bc3b22c7b4f09e044a767f410) |
+| `signers/passport`: Passport | Foundation's simulator, `passport2` 2.4.0 | camera: `ur:crypto-psbt` parts both ways | migration [279d12a1...500a](https://mempool.space/tx/279d12a13b74d624af0ede252ebbcf206588bd7dd8fa86c551934bf88c94500a) (110 sats of fee, block 980,137); return [abd0952d...6b48](https://mempool.space/tx/abd0952d94a3d670ca37dc86bc910a04ff2afdb309d86a10ff686dcb8e356b48) |
+| `signers/seedsigner`: SeedSigner | SeedSigner 0.8.8's own code, its camera, screen and buttons replaced (the project has no emulator) | camera: `ur:crypto-psbt` parts both ways | migration [018652f7...aed0](https://mempool.space/tx/018652f76897bd9872cb4ce33f1756de9bfbb1834141ebc261f41beeb245aed0) (110 sats of fee, block 980,149); return [2d989596...4fea](https://mempool.space/tx/2d989596c4f5b9ad7368743b0b2c751f4e845d22021f191f2423922a7f3e4fea) |
+| `signers/sparrow`: Sparrow | Sparrow 2.5.7 as released, a software signer, offline, on a virtual screen | file: the PSBT opened, the final transaction saved | migration [31045ab4...6623](https://mempool.space/tx/31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623) (100 sats of fee, block 980,154); return [1e5f01ba...092a](https://mempool.space/tx/1e5f01bad9d293b015528dafb6783023975c1c10492133a718997e851188092a) |
+
+0.1.4 reads otherwise some of these files than 0.1.3 did: the warnings on a generic JSON export's
+multisig sections no longer call it a Coldcard's (the Coldcards' and the Passport's reports), and a
+key given with its origin is read as the one script type its purpose names (Krux's reports); the
+test names each with its commit. It also reads what 0.1.3 refused: the Keystone's own export
+(`signers/keystone-3-pro/export-sparrow.ur.txt`, which the migration replaced with the four
+descriptors decoded beside the kit, `descriptors.txt`), SeedSigner's export read once its first parts
+had gone by (`signers/seedsigner/late-parts/`), and the Jade's first reading
+(`signers/jade/first-reading/`), whose plan 0.1.3 refused for a destination not scanned as a
+descriptor of its own.
 
 ## The files
 
@@ -138,6 +172,8 @@ report only).
 | `release-cli/facts.json`, `report.json`, `plan.json` | What `bmk-facts light`, `bmk scan` and `bmk plan` of the release wrote |
 | `release-cli/tx-0.psbt.txt`, `tx-0.signed.psbt.txt`, `tx.hex` | The PSBT `bmk psbt` wrote, Bitcoin Core's answer, and the transaction `bmk finalize` wrote |
 | `release-cli/after/` | The facts and the report read at six confirmations, by the same server |
+| `signers/funding-*.hex`, `signers/sparrow/funding.hex` | The fundings of the signers' coins, in the order above |
+| `signers/<signer>/` | The signer's public export as it gave it, the destination given beside it (`destination.txt`), `facts.json`, `report.json`, `plan.json`, the PSBT (`tx-0.psbt.txt`) and the code shown to the device, the device's answer, the transaction (`tx.hex`), `after/` (the facts and the report of the check after) and `return.hex`; for the Coldcards, `exposure.hex`, the transaction that made their key visible |
 | `return/tx.hex` | The return |
 | `txids.json` | The txids, their outcome and their block |
 | `replay.sh` | Every file made again with the command line, and compared |

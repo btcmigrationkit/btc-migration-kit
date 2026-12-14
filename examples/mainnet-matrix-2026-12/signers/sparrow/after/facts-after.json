@@ -1,0 +1,48 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 2,
+    "mode": "light",
+    "neighbour_scripts_asked": 16,
+    "remote": true,
+    "scripts_asked": 98,
+    "server": "https://mempool.space/api",
+    "server_kind": "esplora",
+    "software": null,
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 82 wallet scripts asked, and 16 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 130 requests, 9542 bytes received, 1 tried again after a refusal for load; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+  "tip": {
+    "hash": "00000000000000000000a4a32c86cfc93b2117fe74a446c1be3132dcc1ace459",
+    "height": 980154
+  },
+  "transactions": [
+    {
+      "height": 980154,
+      "hex": "0200000000010197d5596cd1ce7a23d5f8fd8d5ad8dc2dc013760b5a71281daec438d2dcfaa9070000000000fdffffff019808000000000000160014ffccb58079a9f7c948888d15e515d5317d9d8f1e01404fe8d67c4b77ef18cd2d9a47ffda5fad223a1bacf55b17269843c3467a5a21b7789370cc8f9aa653c7ba35bbbf3399cf4d481c91e0bdef65da80fd5c255bf5aab7f40e00",
+      "prevout_scripts": [
+        "512074ab108dd88db09e551eec8017db6e7aa31c20c0f51a77b5b3d4ebd3e4d47f8c"
+      ],
+      "txid": "31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623"
+    },
+    {
+      "height": 980151,
+      "hex": "020000000001019fe1758ef9f9973842371e522e9589944b7729e780459f8bbab218608caf2de10200000000fdffffff01fc0800000000000022512074ab108dd88db09e551eec8017db6e7aa31c20c0f51a77b5b3d4ebd3e4d47f8c02473044022069b155bba4ecf245ee51a1e8515e54c9e94a7fb3369c8aef1322678a87526efb0220781d62f7f36d72fa46050ae30b53ff4750a80048110aed26a795e67f3326adfa0121030d8d9bb5f356ebbda87a3b3d9ea5d327d0da890b96245d69664190791f11fc1a00000000",
+      "prevout_scripts": [
+        "00144bb6e042709859fb3b762eff917fd67331d98666"
+      ],
+      "txid": "07a9fadcd238c4ae1d28715a0b7613c02ddcd85a8dfdf8d5237aced16c59d597"
+    }
+  ],
+  "utxos": [
+    {
+      "height": 980154,
+      "outpoint": "31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623:0",
+      "script_pubkey": "0014ffccb58079a9f7c948888d15e515d5317d9d8f1e",
+      "value_sats": 2200
+    }
+  ]
+}

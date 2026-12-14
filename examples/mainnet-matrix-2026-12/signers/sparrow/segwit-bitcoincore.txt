@@ -1,0 +1,9 @@
+# Receive and change descriptor:
+wpkh([835f8518/84h/0h/0h]xpub6BnVK1F2qK4n4aTRPontYi9FhwfZ2FHwSH3EH1etBqPy1Q7sYKf6MCZoiwP5WVa89QX2vabgGp9oYuWwUUjk8sTa7xqx6Uo1AutfU4rVz5c/<0;1>/*)#3ksjz8pn
+
+
+# Receive descriptor:
+wpkh([835f8518/84h/0h/0h]xpub6BnVK1F2qK4n4aTRPontYi9FhwfZ2FHwSH3EH1etBqPy1Q7sYKf6MCZoiwP5WVa89QX2vabgGp9oYuWwUUjk8sTa7xqx6Uo1AutfU4rVz5c/0/*)#7xutser9
+
+# Change descriptor:
+wpkh([835f8518/84h/0h/0h]xpub6BnVK1F2qK4n4aTRPontYi9FhwfZ2FHwSH3EH1etBqPy1Q7sYKf6MCZoiwP5WVa89QX2vabgGp9oYuWwUUjk8sTa7xqx6Uo1AutfU4rVz5c/1/*)#0je2dvna

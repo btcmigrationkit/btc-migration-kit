@@ -1,0 +1,143 @@
+{
+  "format": "exposure-report/1",
+  "tool": {
+    "name": "btc-migration-kit",
+    "version": "0.1.3"
+  },
+  "standard": {
+    "bip362": "0.8.1",
+    "bip362_text_commit": "89b9ef8ea23564372654097ddc5e0618172a7a8d",
+    "bip360": "0.13.0"
+  },
+  "notice": "Levels follow BIP 362 version 0.8.1 and describe only what the chain facts show up to the tip given in this report. EXPOSED_ON_SPEND means that no exposure was found on chain; it is not evidence that a key was never disclosed elsewhere, for example in an unconfirmed or replaced transaction, on a fork, or through an extended public key given to a third party. UNDETERMINED means that the data establish no other level. Attributes never change a level. No score is computed.",
+  "network": "bitcoin",
+  "facts": {
+    "format": "chain-facts/1",
+    "sha256": "92810dd4aba8ceec4d20e0165306bd515e39ab4026e3be826dfe0301bd2314cc",
+    "tip": {
+      "height": 980146,
+      "hash": "000000000000000000003a5c52ac83428b86a6b4c8b589358432821fd0a46a33"
+    },
+    "history": "partial",
+    "bip360_active": false,
+    "source": "light mode: Electrum server electrum.bitaroo.net:50001 (Fulcrum 2.1.3), indexed by script, so the history is partial. 162 wallet scripts asked, and 16 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 199 calls, 15009 bytes received; 1 unconfirmed history entries ignored. The server saw every script asked.",
+    "counts": {
+      "utxos": 1,
+      "scripts": 0,
+      "published_keys": 0,
+      "ignored_published_keys": 0,
+      "revealed_scripts": 0,
+      "revealed_leaves": 0,
+      "transactions": 2,
+      "indexed_commitments": 0
+    },
+    "provenance": {
+      "mode": "light",
+      "server_kind": "electrum",
+      "server": "electrum.bitaroo.net:50001",
+      "software": "Fulcrum 2.1.3",
+      "remote": true,
+      "scripts_asked": 178,
+      "neighbour_scripts_asked": 16,
+      "merkle_proofs_checked": 2,
+      "unconfirmed_ignored": 1
+    }
+  },
+  "inputs": [
+    {
+      "kind": "descriptor",
+      "label": "descriptor 1",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "9k26v3q2"
+      ],
+      "key_fingerprints": [
+        "91fd76e8"
+      ],
+      "scripts": 21,
+      "scripts_with_unspent_outputs": 1
+    },
+    {
+      "kind": "descriptor_file",
+      "label": "descriptor file 2",
+      "file_sha256": "fed5181349e6587f666ac0bdcf7f6ce3cf547fe0ef3090525f81c3ac0fcc0a75",
+      "descriptor_checksums": [
+        "7lyc8cnj",
+        "nt95c5jk",
+        "mdeq3ckk",
+        "dqj73zcj"
+      ],
+      "key_fingerprints": [
+        "91fd76e8"
+      ],
+      "scripts": 162,
+      "scripts_with_unspent_outputs": 1
+    }
+  ],
+  "declarations": [],
+  "summary": {
+    "by_level": {
+      "EXPOSED_AT_REST": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "MIGRATE"
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "SWEEP_WHEN_SPENDING"
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "NONE"
+      },
+      "UNDETERMINED": {
+        "outputs": 1,
+        "value_sats": 1390,
+        "action": "MIGRATE"
+      }
+    },
+    "total": {
+      "outputs": 1,
+      "value_sats": 1390
+    },
+    "out_of_band_disclosure": {
+      "outputs": 0,
+      "value_sats": 0
+    },
+    "p2mr_pre_activation": {
+      "outputs": 0,
+      "value_sats": 0
+    }
+  },
+  "outputs": [
+    {
+      "outpoint": "279d12a13b74d624af0ede252ebbcf206588bd7dd8fa86c551934bf88c94500a:0",
+      "height": 980137,
+      "value_sats": 1390,
+      "script_pubkey": "001465644019a04548316020b879bbe265947e19796b",
+      "address": "bc1qv4jyqxdqg4yrzcpqhpumhcn9j3lpj7tt97mnjl",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 0
+      }
+    }
+  ],
+  "warnings": [
+    "descriptor file 2: the multisig section(s) bip48_1, bip48_2 of the Coldcard export name one cosigner's key, not a wallet, and were not scanned; give the wallet's Coldcard multisig setup file or its descriptor",
+    "history is partial: a hash-committed output with no positive spend count and no matching published key, script or leaf is UNDETERMINED, as BIP 362 requires; only facts checked against every confirmed transaction can establish EXPOSED_ON_SPEND",
+    "the facts come from a server on another machine (electrum, electrum.bitaroo.net:50001): it received 178 script(s) of this wallet and can link them"
+  ],
+  "digest": "sha256:1eca999b58a0cc9d06c0fe1988615ad2158c5289f88cf3c1e74b5c7cd97e229e"
+}
