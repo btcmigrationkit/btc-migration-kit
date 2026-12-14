@@ -5,8 +5,12 @@
 //! Scripts are looked up as they are derived; only those that hold unspent
 //! outputs are kept, so memory grows with the outputs found, not with the
 //! gap limit. A script that several inputs yield is reported once, under the
-//! first input that yields it, with the keys and declared disclosures of all
-//! of them.
+//! first input that yields it by a descriptor that can spend it (not `addr()`,
+//! `raw()`, `rawtr()` or an address list), else under the first of all, with
+//! the keys and declared disclosures of all of them. A script written two ways
+//! is one script: when the inputs' numbers, as a plan counts them
+//! ([`scripts_counted_by_inputs`]), are not the distinct scripts derived, the
+//! report gives that number too.
 //!
 //! No I/O, no network: inputs and facts arrive parsed.
 
@@ -26,7 +30,7 @@ use bmk_core::facts_json::{network_name, FactsMeta};
 use bmk_core::keys::XCoord;
 use bmk_core::{classify, Action, ChainFacts, Evidence, Level};
 use bmk_inputs::addresses::AddressEntry;
-use bmk_inputs::descriptors::{Deriver, ParsedDescriptor, SingleDescriptor};
+use bmk_inputs::descriptors::{Deriver, ParsedDescriptor, SingleDescriptor, SingleForm};
 use bmk_inputs::disclosure::{xkey_derivable_from, DisclosedXpub, SignedMessage};
 use bmk_inputs::xpub::XpubInput;
 use bmk_inputs::InputError;
@@ -170,9 +174,12 @@ impl From<InputError> for ScanError {
 /// A script that holds unspent outputs, with what every input that yields it
 /// knows about it.
 struct Found {
-    /// The first input that yields it, and its derivation index there.
+    /// The first input that yields it by a descriptor that can spend it, else the first of all, and
+    /// its derivation index there.
     input: usize,
     derivation_index: Option<u32>,
+    /// Whether `input` yields it by a descriptor a plan can spend it by.
+    spendable: bool,
     /// Keys of the script, from every input that yields it.
     keys: BTreeSet<XCoord>,
     /// Declared extended keys from which it derives, from every input.
@@ -198,9 +205,14 @@ impl Collector<'_> {
         derivation_index: Option<u32>,
         keys: &[XCoord],
         disclosed_by_xpub: &[usize],
+        spendable: bool,
     ) {
         self.scripts[input] += 1;
         if let Some(found) = self.found.get_mut(&script_pubkey) {
+            // A descriptor that can spend the script takes it from an input that only names it.
+            if spendable && !found.spendable {
+                (found.input, found.derivation_index, found.spendable) = (input, derivation_index, true);
+            }
             found.keys.extend(keys.iter().copied());
             found.disclosed_by_xpub.extend(disclosed_by_xpub.iter().copied());
             self.with_unspent[input].insert(script_pubkey);
@@ -216,6 +228,7 @@ impl Collector<'_> {
             Found {
                 input,
                 derivation_index,
+                spendable,
                 keys: keys.iter().copied().collect(),
                 disclosed_by_xpub: disclosed_by_xpub.iter().copied().collect(),
                 utxos,
@@ -337,6 +350,27 @@ pub fn derivation_reach<E>(
         }
     }
     Ok(DerivationReach { scripts: w.next, stopped: w.stopped })
+}
+
+/// How a plan counts the scripts of a scan from its report: the sum of each input's, but for an input
+/// whose single descriptors another input derives too (all of them and more, or the same ones before
+/// it), which adds none. `inputs` gives each input's scripts and, when it holds descriptors, their
+/// forms. A scan whose distinct scripts are another number writes it in its report
+/// (`distinct_scripts`): the same script written two ways, which the forms do not show.
+pub fn scripts_counted_by_inputs(inputs: &[(u64, Option<Vec<&SingleForm>>)]) -> u64 {
+    let derives_none_of_its_own = |n: usize, forms: &[&SingleForm]| {
+        inputs.iter().enumerate().any(|(m, (_, other))| {
+            other.as_ref().is_some_and(|other| {
+                m != n && forms.iter().all(|f| other.contains(f)) && (other.len() > forms.len() || m < n)
+            })
+        })
+    };
+    inputs
+        .iter()
+        .enumerate()
+        .filter(|(n, (_, forms))| !forms.as_ref().is_some_and(|f| derives_none_of_its_own(*n, f)))
+        .map(|(_, (scripts, _))| scripts)
+        .sum()
 }
 
 /// One item of a scan's derivation: a single descriptor of an input, or an address of a list.
@@ -516,20 +550,45 @@ pub fn scan(
     let use_of =
         |s: &ScriptBuf| ScriptUse { used: facts.script_used(s), holding: !facts.unspent_outputs(s).is_empty() };
     let max_index = options.max_derivation_index.min(MAX_DERIVATION_INDEX);
+    // The distinct scripts, as a source of facts is asked about them: each ranged chain once, known by
+    // its first script, and each script of an item that is not ranged which no ranged one derives. So
+    // memory grows with the items, not with the gap limit.
+    let mut fixed: BTreeMap<ScriptBuf, bool> = BTreeMap::new();
+    for item in &items {
+        match item {
+            Item::Single { single, label, .. } if !single.ranged => {
+                fixed.insert(deriver.derive(single, 0, label)?.script_pubkey, false);
+            }
+            Item::Address { script_pubkey, .. } => {
+                fixed.insert((*script_pubkey).clone(), false);
+            }
+            Item::Single { .. } => {}
+        }
+    }
+    let mut first_of: Vec<Option<ScriptBuf>> = vec![None; items.len()];
     let reach = derivation_reach(&ranged, options.gap_limit, max_index, &mut |k, start, end| {
         let mut uses = Vec::with_capacity((end - start) as usize);
         match &items[k] {
             Item::Single { single, input, label, disclosed_by_xpub } => {
+                let spendable = matches!(single.form, SingleForm::Miniscript(_));
                 for index in start..end {
                     let d = deriver.derive(single, index, label)?;
                     uses.push(use_of(&d.script_pubkey));
+                    if single.ranged {
+                        if index == 0 {
+                            first_of[k] = Some(d.script_pubkey.clone());
+                        }
+                        if let Some(derived) = fixed.get_mut(&d.script_pubkey) {
+                            *derived = true;
+                        }
+                    }
                     let at = if single.ranged { d.index } else { None };
-                    collector.offer(d.script_pubkey, *input, at, &d.keys, disclosed_by_xpub);
+                    collector.offer(d.script_pubkey, *input, at, &d.keys, disclosed_by_xpub, spendable);
                 }
             }
             Item::Address { script_pubkey, input } => {
                 uses.push(use_of(script_pubkey));
-                collector.offer((*script_pubkey).clone(), *input, None, &[], &[]);
+                collector.offer((*script_pubkey).clone(), *input, None, &[], &[], false);
             }
         }
         Ok::<_, ScanError>(uses)
@@ -540,6 +599,19 @@ pub fn scan(
                 .insert(format!("{label}: derivation stopped at index {max_index}; later scripts were not scanned"));
         }
     }
+    // The same chain reaches as far, whatever wrote it.
+    let chains: BTreeMap<ScriptBuf, u64> =
+        first_of.into_iter().zip(&reach.scripts).filter_map(|(first, n)| Some((first?, *n))).collect();
+    let distinct = chains.values().sum::<u64>() + fixed.values().filter(|derived| !**derived).count() as u64;
+    let mut forms: Vec<Vec<&SingleForm>> = vec![Vec::new(); inputs.len()];
+    for item in &items {
+        if let Item::Single { single, input, .. } = item {
+            forms[*input].push(&single.form);
+        }
+    }
+    let counts: Vec<(u64, Option<Vec<&SingleForm>>)> =
+        collector.scripts.iter().zip(forms).map(|(n, f)| (*n, (!f.is_empty()).then_some(f))).collect();
+    let distinct_scripts = (distinct != scripts_counted_by_inputs(&counts)).then_some(distinct);
     let mut input_reports = Vec::new();
     for (i, (kind, label, file_sha256, checksums, fingerprints)) in described.into_iter().enumerate() {
         input_reports.push(InputReport {
@@ -727,6 +799,7 @@ pub fn scan(
             }),
         },
         inputs: input_reports,
+        distinct_scripts,
         declarations: declarations_report,
         summary: Summary { by_level, total, out_of_band_disclosure: out_of_band, p2mr_pre_activation: pre_activation },
         outputs,

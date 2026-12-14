@@ -65,6 +65,8 @@ export interface ExposureReport {
   network: Network;
   facts: FactsReport;
   inputs: InputReport[];
+  /** The distinct scripts of the inputs, when their numbers count one written two ways twice. */
+  distinct_scripts?: number;
   declarations: DeclarationReport[];
   summary: ReportSummary;
   outputs: ReportOutput[];

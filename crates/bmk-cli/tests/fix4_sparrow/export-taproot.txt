@@ -1,0 +1,9 @@
+# Receive and change descriptor:
+tr([63299bf8/86h/0h/0h]xpub6DMLfFfs5P4ReAMshKb3aSUkbCLGJuTunY2zvVHEH8EkbumMbHmir2JNmpTJqqKuPUyRAiuoKZxB4P8KT5rLMJauph7ppNy3nh1CuzizPu1/<0;1>/*)#0asj5tan
+
+
+# Receive descriptor:
+tr([63299bf8/86h/0h/0h]xpub6DMLfFfs5P4ReAMshKb3aSUkbCLGJuTunY2zvVHEH8EkbumMbHmir2JNmpTJqqKuPUyRAiuoKZxB4P8KT5rLMJauph7ppNy3nh1CuzizPu1/0/*)#m4k5p03z
+
+# Change descriptor:
+tr([63299bf8/86h/0h/0h]xpub6DMLfFfs5P4ReAMshKb3aSUkbCLGJuTunY2zvVHEH8EkbumMbHmir2JNmpTJqqKuPUyRAiuoKZxB4P8KT5rLMJauph7ppNy3nh1CuzizPu1/1/*)#2pn4u6p6

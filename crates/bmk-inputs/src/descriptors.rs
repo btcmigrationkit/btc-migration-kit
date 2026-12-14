@@ -17,6 +17,7 @@
 //! here: the parser's own message is never shown, since it may quote the
 //! input, which can be a mistyped secret.
 
+use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use bitcoin::address::NetworkUnchecked;
@@ -336,6 +337,12 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
 /// lines, comment lines aside, hold a recovery phrase written across them (one
 /// word per line, numbered or not): before any line is read, and without
 /// repeating it.
+///
+/// A script described twice is one script: a descriptor whose every derivation path the file's
+/// other descriptors describe too is passed over, so that it is derived, counted and listed once.
+/// Sparrow's "Output Descriptor" export writes its wallet as `<0;1>` and then each chain again,
+/// `/0/*` and `/1/*`: it is read as its `<0;1>` line alone. The descriptors of more paths are kept
+/// first, and those kept stay in the file's order.
 pub fn parse_descriptor_file(text: &str, network: Network, label: &str) -> Result<Vec<ParsedDescriptor>, InputError> {
     parse_descriptor_file_noting(text, network, label).map(|f| f.descriptors)
 }
@@ -354,6 +361,37 @@ pub struct DescriptorFile {
 
 /// [`parse_descriptor_file`], keeping what a Coldcard file says beyond its descriptors.
 pub fn parse_descriptor_file_noting(text: &str, network: Network, label: &str) -> Result<DescriptorFile, InputError> {
+    let mut file = read_descriptor_file(text, network, label)?;
+    file.descriptors = without_repeats(file.descriptors);
+    Ok(file)
+}
+
+/// What one derivation path computes, written: two that are written alike give the same scripts.
+fn written(single: &SingleDescriptor) -> String {
+    match &single.form {
+        SingleForm::Miniscript(d) => d.to_string(),
+        SingleForm::Script(script) => format!("raw({})", script.to_hex_string()),
+        SingleForm::RawTr(key) => format!("rawtr({key})"),
+    }
+}
+
+/// `descriptors` without each one whose every derivation path those kept describe already: the ones
+/// of more paths are taken first (among as many, the first written), and those kept stay in order.
+fn without_repeats(descriptors: Vec<ParsedDescriptor>) -> Vec<ParsedDescriptor> {
+    let mut order: Vec<usize> = (0..descriptors.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(descriptors[i].singles.len()));
+    let mut described = BTreeSet::new();
+    let mut kept = vec![false; descriptors.len()];
+    for i in order {
+        for single in &descriptors[i].singles {
+            kept[i] |= described.insert(written(single));
+        }
+    }
+    descriptors.into_iter().zip(kept).filter_map(|(d, keep)| keep.then_some(d)).collect()
+}
+
+/// The descriptors of a file as it writes them, repeats included.
+fn read_descriptor_file(text: &str, network: Network, label: &str) -> Result<DescriptorFile, InputError> {
     // A text saved as "UTF-8 with BOM" starts with U+FEFF, which is not white space to `str::trim`.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if contains_private_key(text) {

@@ -51,8 +51,9 @@ unless your coins are on another account. The Coldcard writes `coldcard-export.j
 Open that file in the app: it carries the master fingerprint and the descriptor of each type of
 address, so nothing needs to be added. The file also holds the device's keys for a multisig wallet:
 the kit says it does not read them, which changes nothing for a wallet of one key. On the command
-line, give the file to `bmk-facts`, `bmk scan` and `bmk plan` with `--descriptor-file`, take as the
-destination the receive chain `bmk scan` writes under its SegWit (`wpkh`) descriptor, and sign with
+line, give the file to `bmk-facts`, `bmk scan` and `bmk plan` with `--descriptor-file`, give
+`bmk plan` as `--destination` the receive chain `bmk scan` writes under its SegWit (`wpkh`)
+descriptor (one chain, ending `/0/*`: a `<0;1>` descriptor is refused there), and sign with
 `--signer coldcard-q` or `--signer coldcard-mk4` ([Migrating your outputs](../MIGRATING.md)).
 
 The Q reads the transaction from the app's code (**Scan Any QR Code**), the Mk4 from the file
@@ -246,7 +247,13 @@ https://github.com/sparrowwallet/sparrow/blob/master/src/main/resources/com/spar
 
 Open the wallet, then **File**, **Export Wallet...**, and the **Output Descriptor** line: Sparrow
 writes a text file of the wallet's descriptors, with their origin. Open that file in the app's Wallet
-step, or paste its lines: the app skips the lines that start with `#`.
+step, or paste its lines: the app skips the lines that start with `#`. The file writes the wallet
+twice, as `<0;1>` and as `/0/*` and `/1/*`: the kit reads it once. On the command line, give the file
+to `bmk-facts`, `bmk scan` and `bmk plan` with `--descriptor-file`, give `bmk plan` as
+`--destination` the line under `# Receive descriptor:` of a Native SegWit wallet's file (one chain,
+ending `/0/*`: the `<0;1>` line is refused there), and sign with `--signer sparrow`
+([Migrating your outputs](../MIGRATING.md)). A Sparrow wallet has one type of address: for coins on a
+Taproot wallet, export a Native SegWit wallet of yours too, and give both files.
 
 The wallet's **Settings** tab shows the same parts one by one: for each keystore, its master
 fingerprint, its derivation path and its xpub.

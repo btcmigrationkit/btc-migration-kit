@@ -226,6 +226,10 @@
         "$ref": "#/$defs/input"
       }
     },
+    "distinct_scripts": {
+      "description": "The distinct scripts of the inputs, written only when it is not what their numbers give as the plan command counts them: a script written two ways, such as an address list beside the descriptor that derives its addresses.",
+      "$ref": "#/$defs/count"
+    },
     "declarations": {
       "type": "array",
       "items": {

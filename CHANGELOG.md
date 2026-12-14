@@ -57,6 +57,24 @@ its tests in the five classes):
   nothing changes. From the Krux's two keys the kit derives 81 wallet scripts and 17 neighbours
   instead of 321 and 14 (`crates/bmk-cli/tests/fix4_devices.rs`,
   `crates/bmk-sources/tests/fix4_devices.rs`).
+* **Sparrow's "Output Descriptor" export is planned** (Sparrow 2.5.7). The file writes its wallet as
+  `<0;1>` and again as `/0/*` and `/1/*`: the server was asked about each script once, the scan
+  derived each twice, and `bmk plan --accept-partial-history` refused, "asked about 81 wallet scripts
+  and the report's scan derived 162", though both had the same files. A descriptor of a file that only
+  writes again what others of the file write is now passed over: a script described twice is one
+  script, derived, counted and listed once, by `bmk-facts`, `bmk scan`, `bmk plan` and the API (the
+  window already skipped the repeats; the WebAssembly module reads no descriptor file). A report that
+  0.1.3 made of such a file holds the repeats: read the facts and scan again
+  (`crates/bmk-cli/tests/fix4_sparrow.rs`).
+* **A script written two ways is counted once** (found while fixing the one above): an address list
+  beside the descriptor that derives its addresses, an `addr()` of one of them, a chain with and
+  without its key origin. The server was asked about each script once, the scan counted each writing,
+  and `bmk plan --accept-partial-history` refused. The scan now counts the distinct scripts too, and
+  writes their number in the report (`distinct_scripts`, in its schema) only when the inputs' numbers,
+  as the plan counts them, give another one: elsewhere the report is as before. An output that an
+  `addr()` or a list names is attributed to the descriptor that derives it, the plan takes the writing
+  that names the key's origin, and it takes a chain of a file as the destination with a list among the
+  scan's inputs (`crates/bmk-cli/tests/fix4_two_ways.rs`).
 * **The Passport's file is named as what it is.** The warning on the multisig sections of a generic
   JSON export called the Passport's file a Coldcard export; `bmk scan`, `bmk-facts` and the window
   now name the format, "Coldcard's format, which a Passport writes too".
@@ -91,7 +109,7 @@ its tests in the five classes):
 
 ### The library
 
-`bmk-core` does not change, `bmk-inputs` only adds, and `bmk-scan` changes the text of a warning:
+`bmk-core` does not change, and `bmk-inputs` and `bmk-scan` only add to their interfaces:
 code written for 0.1.3 builds unchanged ([docs/API-STABILITY.md](docs/API-STABILITY.md); no public
 type is added). What they answer changes:
 
@@ -100,9 +118,12 @@ type is added). What they answer changes:
   `descriptors::parse_descriptor_file_noting` uses. `xpub::parse_xpub` reads a key whose origin's
   purpose names a script type as that type only; `parse_xpub_every_type` reads it as 0.1.3 did. The
   `crypto_account` functions of 0.1.3 read a children path's depth and rebuild a code from its mixed
-  parts.
+  parts. `descriptors::parse_descriptor_file` and `parse_descriptor_file_noting` pass over a
+  descriptor that only writes again what others of the file write.
 * `bmk-scan`: the warning on the multisig sections of a generic JSON export names its format, so a
-  report of such a file changes by that text.
+  report of such a file changes by that text. `scripts_counted_by_inputs`, and the report's
+  `distinct_scripts`, written only for a script written two ways. An output also named by `addr()`,
+  `raw()`, `rawtr()` or an address list has as its `source` the descriptor that can spend it.
 
 The other crates make no promise yet; what to change in code that uses them:
 

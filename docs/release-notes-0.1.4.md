@@ -33,8 +33,23 @@ The Coldcards' firmware, but for its EDGE version, spends no Taproot output: the
 output whose key a first spend had shown. The others moved a Taproot output. Locker Vault, the tenth signer, had signed its
 migration on the main network in [the matrix of 0.1.3](guide/mainnet-matrix.md).
 
+Sparrow 2.5.7 ran end to end on the main network too, with the command line of 0.1.3, on a virtual
+screen, not a person's desktop: two new wallets, their Output Descriptor exports, the migration of a
+Taproot output to the SegWit wallet, signed in Sparrow
+([31045ab4...6623](https://mempool.space/tx/31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623),
+block 980,154), the check after, and the coins sent back. The exports as Sparrow writes them were
+refused by the plan, the defect fixed below: the run gave the kit each file without its `<0;1>` line.
+
 ## Reading the devices' exports
 
+* **Sparrow's descriptor file is taken as it is.** It writes its wallet as `<0;1>` and again as
+  `/0/*` and `/1/*`: 0.1.3 derived each script twice, and under a partial history the plan refused,
+  81 wallet scripts asked and 162 derived. A script described twice is now one script. If 0.1.3 made
+  your report from such a file, read the facts and scan again.
+* **A script written two ways is one script.** An address list beside the wallet's descriptor, an
+  `addr()` of one of its addresses, or a chain with and without its key origin no longer stops a plan
+  under a partial history: the report then says how many distinct scripts there are
+  (`distinct_scripts`), and each output stays with the descriptor that can spend it.
 * **Every animated code is read, however late the reading begins.** After its first parts, a
   Keystone or a SeedSigner shows only parts mixed by the fountain code of BCR-2020-005. The kit now
   rebuilds the account's code from whichever parts suffice, pure or mixed, within the bounds of
@@ -70,11 +85,13 @@ migration to its own wallet, read in its maker's source at the firmware of the r
 
 ## For wallet makers: the library
 
-`bmk-core` does not change, `bmk-inputs` only adds, and `bmk-scan` changes the text of a warning:
-code written for 0.1.3 builds unchanged. `bmk-inputs` reads a key whose origin's purpose names a
-script type as that type only (`xpub::parse_xpub_every_type` reads it as 0.1.3 did), rebuilds an
-account's code from its mixed parts, and reads NGRAVE's account codes (`ur_account::is_account_code`,
-`account_code_descriptors`, `parse_account_code`).
+`bmk-core` does not change, and `bmk-inputs` and `bmk-scan` only add to their interfaces: code
+written for 0.1.3 builds unchanged. `bmk-inputs` reads a key whose origin's purpose names a script
+type as that type only (`xpub::parse_xpub_every_type` reads it as 0.1.3 did), passes over a
+descriptor of a file that only writes others again, rebuilds an account's code from its mixed parts,
+and reads NGRAVE's account codes (`ur_account::is_account_code`, `account_code_descriptors`,
+`parse_account_code`). `bmk-scan` adds `scripts_counted_by_inputs` and the report's
+`distinct_scripts`, and changes the text of a warning.
 
 The other crates make no promise yet:
 
