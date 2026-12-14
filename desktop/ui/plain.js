@@ -203,12 +203,21 @@ export function plainRefusal(method, e, params = {}, where = 'personal') {
  * addresses it spends (the window's own banner, from the plan). One the window does not know keeps the
  * kit's words.
  */
-export function planNote(w) {
+export function planNote(w, mine = []) {
   const said = String(w ?? '');
   let m;
   if ((m = /^transaction (\d+) spends (.+?), which ([0-9a-f]{64}), a transaction waiting in the mempool, already spends/.exec(said))) {
     // Whether this plan replaces it is the kit's word: it says so only when the raise is what Bitcoin Core asks.
     const own = /if it is this migration's own transaction, still waiting, (.+)$/.exec(said);
+    // A transaction this migration sent, or planned before (`mine`): the window knows it is the person's own,
+    // and says so instead of asking. What the kit says of the replacement stays its word.
+    if (mine.includes(m[3])) {
+      const outputs = m[2].split(', ');
+      const replaces = own && /^this plan replaces it \(the fee bump\): /.test(own[1]);
+      return [replaces ? 'This plan replaces your transaction' : 'Your transaction still waits',
+        `Your transaction ${shortId(m[3])} still waits for a block, and transaction ${Number(m[1]) + 1} of this plan spends the same ${outputs.length > 1 ? 'outputs' : 'output'} (${m[2]}). ${own ? `${cap(own[1])}.` : 'Signed and sent, this plan replaces it only if it pays more, at a higher rate, as Bitcoin Core asks of a replacement.'}`,
+        replaces ? 'info' : 'warn'];
+    }
     return ['A transaction waiting already spends this', `Transaction ${Number(m[1]) + 1} of the plan spends ${m[2]}, which a transaction waiting in the mempool (${shortId(m[3])}) already spends, as the server said when the chain was read. If it is a payment you made, this plan would replace it at a higher fee and the payment would not happen: wait until it confirms, then read the chain again.${own ? ` If it is this migration's own transaction, still waiting, ${own[1]}.` : ''}`];
   }
   if (/^transaction \d+ spends \d+ addresses: /.test(said)) return null;

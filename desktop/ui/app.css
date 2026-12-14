@@ -177,6 +177,8 @@ h2 { margin: 26px 0 10px; font-size: 15px; color: var(--muted); font-weight: 700
 .file .what { flex: 1; min-width: 0; }
 .file .what b { display: block; }
 .file .what span { display: block; color: var(--dim); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the card takes, before a file is opened: read whole, on as many lines as it needs, at any width. */
+.file .what span.hint { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;

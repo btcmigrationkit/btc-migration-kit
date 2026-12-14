@@ -113,6 +113,16 @@ function storage() {
 
 /** The transactions this migration sent: through this plan, or through one Raise the fee replaced. */
 const allSent = () => [...Object.values(p.sent), ...p.earlier.flatMap((e) => Object.values(e.sent ?? {}))];
+/**
+ * The transactions that are this migration's own: those it sent, those Raise the fee replaces, and those of
+ * the versions of its plan made before this one, which a txid names whoever sent them (a plan read from
+ * facts files is sent elsewhere). A waiting transaction among them is not asked about (planNote).
+ */
+export const ownTxids = () => [...new Set([
+  ...allSent().map((s) => s.txid),
+  ...(p.raising?.txids ?? []),
+  ...p.earlier.flatMap((e) => (e.value?.transactions ?? []).map((t) => t.txid)),
+].filter(Boolean))];
 
 /**
  * Whether the migration is one the window keeps: a transaction sent, the check after not complete.
@@ -299,8 +309,26 @@ export function personalPills() {
   return out;
 }
 
-function busyBanner(text) {
-  return state.busy ? banner('info', text, 'This can take a minute: each address is asked in turn, and every transaction checked against its block.', 'refresh-cw') : null;
+/**
+ * What a reading says while it runs, by where it reads (readingFrom): a public server answers at its own
+ * pace, and a reading of a whole wallet through one took ten minutes and more on the main network; a
+ * server of one's own answers faster; a file is read on this computer. Never a minute promised.
+ */
+export function readingNote(where) {
+  if (where === 'file') return 'The file is read on this computer: no server is asked.';
+  if (where === 'public') return 'This can take several minutes on a public server: each address is asked in turn, and every transaction checked against its block.';
+  return 'This can take a few minutes: each address is asked in turn, and every transaction checked against its block.';
+}
+
+/** Where a reading reads: step 2's tab while it is the one read (`tab`), else the source read before: a server of the public list, one's own, or a file. */
+export function readingFrom(tab = null) {
+  if (tab) return tab;
+  if (p.source?.kind === 'file') return 'file';
+  return (PUBLIC_SERVERS[p.network] ?? []).some(([, url]) => url === p.source?.address) ? 'public' : 'own';
+}
+
+function busyBanner(text, where = readingFrom()) {
+  return state.busy ? banner('info', text, readingNote(where), 'refresh-cw') : null;
 }
 
 /**
@@ -371,6 +399,9 @@ function whereToFind() {
     h('p', { class: 'dim small m-0 mt-8' }, 'It shows your addresses, never your keys: whoever holds it sees your balance and history, and cannot move a coin. Step by step, with sources, in the guide: ', h('span', { class: 'mono nowrap' }, PUBLIC_DATA_PAGE)));
 }
 
+/** What step 1's file card takes, read whole (app.css .file .what span.hint): the window once cut it at "Locker Vault c…". */
+export const WALLET_FILES_HINT = 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, an extended public key with its origin, the parts of a Locker Vault code or an address list';
+
 function walletPage() {
   const body = [head('key-round', 'Wallet', 'The public side of your wallet: what lets the kit see its coins, never what spends them.'), errorBanner()];
   // While a migration is kept, no other network or wallet: nothing changes before the check.
@@ -391,7 +422,9 @@ function walletPage() {
   const opened = Object.entries(state.files).filter(([k]) => k.startsWith('wallet-file'));
   body.push(h('div', { class: 'card file mt-12', 'data-card': 'wallet-files' },
     h('span', { class: 'ico' }, icon('file', 20)),
-    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), h('span', {}, opened.length ? opened.map(([, f]) => f.name).join(', ') : 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, an extended public key with its origin, the parts of a Locker Vault code or an address list')),
+    h('div', { class: 'what' }, h('b', {}, 'Or a file from your wallet'), opened.length
+      ? h('span', { title: opened.map(([, f]) => f.name).join(', ') }, opened.map(([, f]) => f.name).join(', '))
+      : h('span', { class: 'hint', 'data-hint': 'wallet-files' }, WALLET_FILES_HINT)),
     h('div', { class: 'actions' },
       opened.length ? h('button', { class: 'btn', 'data-action': 'clear-wallet-files', onclick: () => { for (const [k] of opened) delete state.files[k]; render(); } }, icon('x', 16), 'Remove') : null,
       h('button', { class: 'btn', 'data-open': 'wallet-file', onclick: () => openFile(`wallet-file-${opened.length}`, '.json,.txt,.csv') }, icon('folder', 16), 'Open'))));
@@ -574,7 +607,7 @@ function chainPage() {
     h('label', { class: 'field w-220' }, h('span', {}, 'Gap limit'),
       h('input', { type: 'number', min: '1', max: '1000', value: p.gapLimit, 'data-input': 'gap-limit', oninput: (e) => { p.gapLimit = e.target.value; }, onchange: () => { if (p.facts && !toKeep()) { clearFrom('chain'); render(); } } })),
     h('p', { class: 'dim small m-0 grow' }, 'Unused addresses read past the last used one, on each chain: 20, as most wallets count. If your wallet left more addresses unused in a row, raise it to what your wallet uses (Sparrow and Electrum call it the gap limit). The addresses a plan may take are read too, one for each address that holds coins.'))));
-  const busy = busyBanner(p.sourceTab === 'file' ? 'Reading the facts' : 'Reading the chain');
+  const busy = busyBanner(p.sourceTab === 'file' ? 'Reading the facts' : 'Reading the chain', p.sourceTab);
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
   if (!p.report) return body;
   const r = p.report.value;
@@ -814,22 +847,40 @@ export function keptReason(reason, server = 'the server') {
   }[reason] ?? reason.replace(/_/g, ' ');
 }
 
-/** The fee rate as speeds from the server's estimates, and the field; a warning when the rate is far from them. `locked`: drawn disabled (planSent). */
+/** The warnings of a fee rate far from the server's estimates, as [title, text]: below the slow one, above twice the fast one. */
+export function rateWarnings(fees, rate) {
+  const out = [];
+  if (fees?.slow && rate && rate < fees.slow.sat_vb) out.push(['Below the slow estimate', `${fees.server} expects about ${proposedRate('slow')} sat/vB to confirm within a day: at ${rate}, the transaction may wait for days. If it does, Raise the fee replaces it.`]);
+  if (fees?.fast && rate && rate > 2 * fees.fast.sat_vb) out.push(['More than twice the fast estimate', `${fees.server} expects about ${proposedRate('fast')} sat/vB for the next blocks: at ${rate}, you would pay more than needed.`]);
+  return out;
+}
+
+/**
+ * The fee rate as speeds from the server's estimates, and the field; a warning when the rate is far from
+ * them. A rate typed is said at once, without drawing the page again, which would take the field's focus:
+ * the speed it is lit alone (none when it is none of them), and the warnings of the rate as read.
+ * `locked`: drawn disabled (planSent).
+ */
 function feeChoice(f, locked = false) {
   const fees = p.fees;
   const choose = (speed) => { f.speed = speed; f.fee_rate = String(proposedRate(speed)); clearFrom('migrate-plan'); render(); };
-  const rate = typedRate(f.fee_rate);
+  const banners = () => rateWarnings(fees, typedRate(f.fee_rate)).map(([title, text]) => h('div', { class: 'mt-10' }, banner('warn', title, text)));
+  const speeds = fees?.normal ? SPEEDS.filter(([s]) => fees[s]).map(([s, name, when]) => [s, h('button', { class: f.speed === s ? 'on' : '', 'data-speed': s, title: `${fees[s].blocks} blocks`, disabled: locked, onclick: () => choose(s) }, `${name}, ${when}: ${proposedRate(s)} sat/vB`)]) : [];
+  const warnings = h('div', { 'data-rate-warnings': '' }, banners());
+  const typed = (e) => {
+    f.fee_rate = e.target.value;
+    f.speed = SPEEDS.find(([s]) => fees?.[s] && proposedRate(s) === typedRate(e.target.value))?.[0] ?? null;
+    for (const [s, b] of speeds) b.className = f.speed === s ? 'on' : '';
+    warnings.replaceChildren(...banners());
+  };
   const out = [];
-  if (fees?.normal) {
-    out.push(h('div', { class: 'k dim label-sm' }, 'Fee rate'),h('div', { class: 'signers', 'data-fees': '' }, SPEEDS.filter(([s]) => fees[s]).map(([s, name, when]) => h('button', { class: f.speed === s ? 'on' : '', 'data-speed': s, title: `${fees[s].blocks} blocks`, disabled: locked, onclick: () => choose(s) }, `${name}, ${when}: ${proposedRate(s)} sat/vB`))));
-  }
+  if (speeds.length) out.push(h('div', { class: 'k dim label-sm' }, 'Fee rate'), h('div', { class: 'signers', 'data-fees': '' }, speeds.map(([, b]) => b)));
   out.push(h('div', { class: 'row mt-10' },
-    h('label', { class: 'field w-220' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee-rate', disabled: locked, oninput: (e) => { f.fee_rate = e.target.value; f.speed = SPEEDS.find(([s]) => fees?.[s] && proposedRate(s) === typedRate(e.target.value))?.[0] ?? null; } })),
+    h('label', { class: 'field w-220' }, h('span', {}, 'Fee rate (sat/vB)'), rateInput(f.fee_rate, { 'data-input': 'fee-rate', disabled: locked, oninput: typed })),
     h('p', { class: 'dim small m-0 grow' }, fees?.normal
       ? `From ${fees.server}'s estimates, read with the chain: a guess of the rate that confirms in that time, not a promise.`
       : 'No estimate from the server: this rate is a default. Take the rate your wallet proposes for a transaction that can wait a few hours.')));
-  if (fees?.slow && rate && rate < fees.slow.sat_vb) out.push(h('div', { class: 'mt-10' }, banner('warn', 'Below the slow estimate', `${fees.server} expects about ${proposedRate('slow')} sat/vB to confirm within a day: at ${rate}, the transaction may wait for days. If it does, Raise the fee replaces it.`)));
-  if (fees?.fast && rate && rate > 2 * fees.fast.sat_vb) out.push(h('div', { class: 'mt-10' }, banner('warn', 'More than twice the fast estimate', `${fees.server} expects about ${proposedRate('fast')} sat/vB for the next blocks: at ${rate}, you would pay more than needed.`)));
+  out.push(warnings);
   return out;
 }
 
@@ -901,9 +952,12 @@ function planPage() {
     : partial() ? `The new address is new as far as ${server} knows: a server can leave a transaction out.` : 'The new address has no transaction in the complete history.')));
   for (const w of v.warnings ?? []) body.push(banner('warn', ...planWarning(w)));
   // What the kit says before signing beyond the plan's file: a payment waiting in the mempool, in plain words.
+  const mine = ownTxids();
   for (const w of p.plan.warnings ?? []) {
-    const note = planNote(w);
-    if (note) body.push(h('div', { 'data-banner': 'plan-note' }, banner('warn', ...note)));
+    const note = planNote(w, mine);
+    if (!note) continue;
+    const [title, text, kind = 'warn'] = note;
+    body.push(h('div', { 'data-banner': 'plan-note' }, banner(kind, title, text)));
   }
   // One transaction joins every address it spends: the site's words, and the way to keep groups apart.
   v.transactions.forEach((t, n) => {
@@ -1319,7 +1373,7 @@ function afterPage() {
       h('p', { class: 'dim small m-0' }, `${CONFIRMATIONS}, as the command line counts: for a while a block can be replaced by another, rarely beyond a few. Fewer is faster, not as sure.`),
       fromFile ? null : h('p', { class: 'dim small m-0 mt-8' }, `The chain is read again from ${p.source?.label ?? 'the same server'}, as agreed.`)),
     h('button', { class: 'btn primary', 'data-action': 'p-check-after', disabled: fromFile && !state.files['p-facts-after'], onclick: () => run(checkAfter) }, icon('history', 16), 'Check now'))));
-  const busy = busyBanner('Reading the chain again');
+  const busy = busyBanner(fromFile ? 'Reading the facts after' : 'Reading the chain again');
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
   if (!p.after) return body;
   const a = p.after.result;
