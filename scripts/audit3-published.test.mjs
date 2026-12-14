@@ -1,0 +1,306 @@
+// Audit 3, perimeter "publication": what the public is served is what the repository holds.
+//
+//   node --test scripts/audit3-published.test.mjs
+//
+// The network is not read here. scripts/audit3-data/ holds what crates.io, npm, GitHub, the site and
+// the documentation served on 2026-12-13 (the day after for the last ones), recorded by
+// scripts/audit3-record.mjs, whose header says how to record each file again. Each test holds a
+// record against the repository: the tag v0.1.2 read through git, the site and the documentation
+// built here. A record that no longer matches is either a publication that moved (record again and
+// look) or a real difference.
+//
+// Five classes: PASSING (what is published is the tag's), BREAKING (an altered archive, sums or
+// signature is caught by the same comparison), NEUTRAL (what an archive leaves out or adds is only
+// what cargo leaves out or writes), INVERSE (the other way: the site and the documentation built
+// here against what is served), DERIVED (the module's SHA-256 is one value from the tag to the page).
+
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA = join(ROOT, 'scripts', 'audit3-data');
+const TAG = 'v0.1.2';
+const record = (name) => JSON.parse(readFileSync(join(DATA, name), 'utf8'));
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const git = (...args) => execFileSync('git', ['-C', ROOT, ...args], { maxBuffer: 1 << 28 });
+const TAG_COMMIT = git('rev-parse', `${TAG}^{commit}`).toString().trim();
+
+/** The tag's tree under a folder: path -> { mode, read() }, a symbolic link read through to the file it names. */
+function tagTree(folder) {
+    const out = new Map();
+    for (const line of git('ls-tree', '-r', TAG, `${folder}/`).toString().trim().split('\n')) {
+        const [meta, path] = line.split('\t');
+        const mode = meta.split(' ')[0];
+        const read = () => {
+            const blob = git('show', `${TAG}:${path}`);
+            return mode === '120000' ? git('show', `${TAG}:${join(dirname(path), blob.toString()).replaceAll('\\', '/')}`) : blob;
+        };
+        out.set(path.slice(folder.length + 1), { mode, read });
+    }
+    return out;
+}
+
+/** What cargo writes into an archive itself: the normalized manifest, the lock file, the commit it packaged. */
+const CARGO_WRITES = ['Cargo.toml', 'Cargo.lock', '.cargo_vcs_info.json'];
+
+/** Every difference between a crate as crates.io serves it and the tag: an empty list means the same sources. */
+function crateDifferences(name, crate) {
+    const found = [];
+    const tree = tagTree(`crates/${name}`);
+    if (crate.registry.checksum !== crate.archive_sha256) found.push('the archive downloaded is not the one the registry lists');
+    if (crate.registry.yanked) found.push('yanked');
+    if (crate.vcs_info?.git?.sha1 !== TAG_COMMIT) found.push(`packaged from ${crate.vcs_info?.git?.sha1}, not from the tag`);
+    if (crate.vcs_info?.git?.dirty) found.push('packaged from a tree with changes not committed');
+    if (crate.vcs_info?.path_in_vcs !== `crates/${name}`) found.push(`packaged from ${crate.vcs_info?.path_in_vcs}`);
+    for (const [path, digest] of Object.entries(crate.files)) {
+        if (CARGO_WRITES.includes(path)) continue;
+        const source = tree.get(path === 'Cargo.toml.orig' ? 'Cargo.toml' : path);
+        if (!source) found.push(`${path}: not in the tag`);
+        else if (sha256(source.read()) !== digest) found.push(`${path}: differs from the tag`);
+    }
+    return found;
+}
+
+test('PASSING: the nine crates 0.1.2 of crates.io hold the sources of the tag v0.1.2, file by file, and a clean clone of the tag packages to the very archives the registry serves', () => {
+    const { crates, repackaged } = record('crates.json');
+    assert.deepEqual(Object.keys(crates), ['bmk-core', 'bmk-inputs', 'bmk-scan', 'bmk-plan', 'bmk-psbt', 'bmk-transport', 'bmk-finalize', 'bmk-custody', 'bmk-ops']);
+    for (const [name, crate] of Object.entries(crates)) {
+        assert.deepEqual(crateDifferences(name, crate), [], name);
+        assert.deepEqual(crate.top_level, [`${name}-0.1.2`], `${name}: one folder in the archive`);
+        // cargo package of a clone of the tag, by cargo 1.92.0: the same bytes as the registry's archive,
+        // its generated Cargo.toml and Cargo.lock included.
+        assert.equal(repackaged.sha256[name], crate.registry.checksum, `${name}: repackaged from the tag`);
+        const dependencyTables = crate.manifest.split(/^(?=\[)/m).filter((section) => /^\[(target\.[^\]]+\.)?(dev-|build-)?dependencies[.\]]/.test(section));
+        assert.ok(dependencyTables.length > 0, `${name}: its dependency tables are read`);
+        for (const table of dependencyTables) assert.doesNotMatch(table, /^\s*(path|git)\s*=/m, `${name}: every dependency of the published manifest is a registry one`);
+    }
+    assert.equal(repackaged.commit, TAG_COMMIT);
+});
+
+test('BREAKING: a crate whose file was changed, added, or packaged from another commit or from uncommitted changes is caught by that comparison', () => {
+    const { crates } = record('crates.json');
+    const core = () => structuredClone(crates['bmk-core']);
+    const changed = core();
+    changed.files['src/lib.rs'] = sha256('another lib.rs');
+    assert.deepEqual(crateDifferences('bmk-core', changed), ['src/lib.rs: differs from the tag']);
+    const added = core();
+    added.files['build.rs'] = sha256('fn main() {}');
+    assert.deepEqual(crateDifferences('bmk-core', added), ['build.rs: not in the tag']);
+    const elsewhere = core();
+    elsewhere.vcs_info.git.sha1 = 'b975955000000000000000000000000000000000';
+    elsewhere.vcs_info.git.dirty = true;
+    assert.equal(crateDifferences('bmk-core', elsewhere).length, 2);
+    const swapped = core();
+    swapped.archive_sha256 = sha256('another archive');
+    assert.deepEqual(crateDifferences('bmk-core', swapped), ['the archive downloaded is not the one the registry lists']);
+});
+
+test('NEUTRAL: an archive adds only what cargo writes, leaves out only the tests, and no published crate has a build script', () => {
+    const { crates } = record('crates.json');
+    for (const [name, crate] of Object.entries(crates)) {
+        const tree = tagTree(`crates/${name}`);
+        const published = Object.keys(crate.files);
+        const leftOut = [...tree.keys()].filter((path) => !published.includes(path));
+        assert.deepEqual(leftOut.filter((path) => !path.startsWith('tests/')), [], `${name}: left out of the archive`);
+        const written = published.filter((path) => !tree.has(path) && path !== 'Cargo.toml.orig');
+        assert.deepEqual(written.filter((path) => !CARGO_WRITES.includes(path)), [], `${name}: written into the archive`);
+        assert.ok(!published.includes('build.rs'), `${name}: no build script`);
+        assert.match(crate.manifest, /^build = false$/m, `${name}: build = false in the published manifest`);
+        assert.equal(crate.registry.license, 'MIT OR Apache-2.0');
+    }
+});
+
+test('PASSING: the npm package @btcmigrationkit/wasm 0.1.2 is the folder wasm/ of the tag, file by file, with no install script and no dependency', () => {
+    const npm = record('npm.json');
+    assert.equal(npm.latest, '0.1.2');
+    assert.equal(npm.dist.integrity, `sha512-${npm.archive_sha512_base64}`, 'the archive downloaded is the one the registry lists');
+    assert.equal(npm.dist.shasum, npm.archive_sha1);
+    assert.deepEqual(npm.top_level, ['package']);
+    const declared = JSON.parse(git('show', `${TAG}:wasm/package.json`).toString());
+    assert.deepEqual(Object.keys(npm.files).sort(), [...declared.files, 'package.json', 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE'].filter((v, i, a) => a.indexOf(v) === i).sort());
+    for (const [path, digest] of Object.entries(npm.files)) assert.equal(digest, sha256(git('show', `${TAG}:wasm/${path}`)), path);
+    assert.equal(npm.scripts, null, 'no script runs at install');
+    assert.equal(npm.dependencies, null);
+});
+
+test('DERIVED: the module has one SHA-256 from the tag to the browser: the manifest of the tag, its rebuild from a clean clone, the npm package, the file the site serves and the value its page checks', () => {
+    const manifest = JSON.parse(git('show', `${TAG}:wasm/pkg/manifest.json`).toString());
+    const wasm = manifest.artifacts.find((a) => a.file === 'bmk_wasm_bg.wasm').sha256;
+    assert.equal(sha256(git('show', `${TAG}:wasm/pkg/bmk_wasm_bg.wasm`)), wasm, 'the tag holds the module its manifest names');
+    const rebuild = record('wasm-rebuild.json');
+    assert.equal(rebuild.commit, TAG_COMMIT);
+    assert.equal(rebuild.status, 0, 'node wasm/build.mjs --check in a clean clone of the tag');
+    assert.equal(rebuild.last_line, 'Reproduced: every artifact matches the manifest byte for byte.');
+    assert.deepEqual(rebuild.manifest, manifest.artifacts);
+    assert.equal(record('npm.json').files['pkg/bmk_wasm_bg.wasm'], wasm, 'npm');
+    const site = record('site.json');
+    assert.equal(site.served['pkg/bmk_wasm_bg.wasm'], wasm, 'the site');
+    // The page runs the module only if its bytes have the SHA-256 written in the page (web/app.js).
+    const built = builtSite();
+    const page = readFileSync(join(built, 'index.html'), 'utf8');
+    assert.ok(page.includes(wasm), 'the page pins the module by this SHA-256');
+    assert.equal(site.served['index.html'], sha256(page), 'and the page served is that page');
+});
+
+let siteDir = null;
+/** The site built here by web/build.mjs (web/dist, which git ignores). */
+function builtSite() {
+    if (!siteDir) {
+        execFileSync('node', [join(ROOT, 'web', 'build.mjs')], { cwd: ROOT, stdio: 'ignore' });
+        siteDir = join(ROOT, 'web', 'dist');
+    }
+    return siteDir;
+}
+function walk(dir, prefix = '') {
+    const out = {};
+    for (const name of readdirSync(dir).sort()) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) Object.assign(out, walk(path, `${prefix}${name}/`));
+        else out[`${prefix}${name}`] = sha256(readFileSync(path));
+    }
+    return out;
+}
+
+test('INVERSE: every file btcmigrationkit.com serves is the one web/build.mjs writes from the commit deployed, manifest included, and nothing the build writes is missing online', () => {
+    const site = record('site.json');
+    assert.equal(site.deployed_commit, site.built_from, 'the record compares the commit GitHub Pages deployed');
+    // The record holds for this tree only while what the site is built from has not moved since.
+    assert.equal(git('diff', '--stat', site.built_from, 'HEAD', '--', 'web', 'wasm/pkg').toString(), '', 'web/ or wasm/pkg/ changed since the record: record the site again');
+    const local = walk(builtSite());
+    assert.equal(Object.keys(local).length, 264);
+    assert.deepEqual(site.served, local);
+    const manifest = JSON.parse(readFileSync(join(builtSite(), 'manifest.json'), 'utf8'));
+    for (const file of manifest.files) assert.equal(site.served[file.path], file.sha256, `${file.path}: the published manifest`);
+});
+
+test('INVERSE: the repository GitBook reads (btcmigrationkit/docs) is the tree scripts/publish-docs.mjs writes from docs/, file by file, and docs.btcmigrationkit.com serves its 28 pages', () => {
+    const docs = record('docs.json');
+    const out = mkdtempSync(join(tmpdir(), 'audit3-docs-'));
+    try {
+        execFileSync('node', [join(ROOT, 'scripts', 'publish-docs.mjs'), '--out', out], { stdio: 'ignore' });
+        assert.deepEqual(docs.files, walk(out));
+    } finally {
+        rmSync(out, { recursive: true, force: true });
+    }
+    // The rendering: each page asked as GitBook's Markdown; `held` counts the page's paragraphs found
+    // in it by their first 60 characters (tables and code are rendered otherwise, hence the half).
+    const online = record('docs-online.json');
+    assert.equal(Object.keys(online).length, 28);
+    for (const [page, seen] of Object.entries(online)) {
+        assert.equal(seen.status, 200, page);
+        assert.ok(seen.held * 2 >= seen.paragraphs, `${page}: ${seen.held} of ${seen.paragraphs} paragraphs online`);
+    }
+    // The page written last (commit b975955) is online whole: the synchronisation reached the head.
+    assert.equal(online['guide/mainnet-proof.md'].held, online['guide/mainnet-proof.md'].paragraphs);
+});
+
+test('PASSING: the release v0.1.2 holds the eight files of the convention under the SHA-256 that SHA256SUMS lists, attached by the workflow, and its text is the notes of the tag', () => {
+    const release = record('release.json');
+    assert.equal(release.tag, TAG);
+    assert.equal(release.draft, false);
+    assert.equal(release.author, 'github-actions[bot]');
+    const sums = release.signed.SHA256SUMS.trimEnd().split('\n').map((line) => line.split('  '));
+    assert.equal(sums.length, 8);
+    for (const [digest, name] of sums) {
+        const asset = release.assets.find((a) => a.name === name);
+        assert.equal(release.downloaded_sha256[name], digest, `${name}: the file downloaded`);
+        assert.equal(asset.digest, `sha256:${digest}`, `${name}: the digest GitHub states`);
+        assert.equal(asset.uploader, 'github-actions[bot]', `${name}: attached by the workflow`);
+    }
+    assert.equal(release.downloaded_sha256.SHA256SUMS, sha256(release.signed.SHA256SUMS));
+    assert.deepEqual(release.assets.map((a) => a.name).filter((n) => !sums.some(([, name]) => name === n)).sort(), ['SHA256SUMS', 'SHA256SUMS.minisig', 'SHA256SUMS.minisig2']);
+    // scripts/release-body.mjs on the notes of the tag (GitHub keeps the text with CRLF line ends).
+    const notes = git('show', `${TAG}:docs/release-notes-0.1.2.md`);
+    const expected = spawnSync('node', [join(ROOT, 'scripts', 'release-body.mjs'), 'docs/release-notes-0.1.2.md', TAG], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(sha256(readFileSync(join(ROOT, 'docs', 'release-notes-0.1.2.md'))), sha256(notes), 'the notes have not changed since the tag');
+    assert.equal(release.body.replaceAll('\r\n', '\n').trimEnd(), expected.stdout.trimEnd());
+});
+
+test('PASSING: GitHub attests each of the nine files for the release workflow run by the push of the tag v0.1.2, at the tag\'s commit, on a GitHub-hosted runner', () => {
+    const release = record('release.json');
+    const names = Object.keys(release.downloaded_sha256);
+    assert.equal(names.length, 9);
+    const workflow = `https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/${TAG}`;
+    for (const name of names) {
+        const [attestation, ...others] = release.attestations[name];
+        assert.deepEqual(others, [], `${name}: one attestation`);
+        assert.equal(attestation.predicateType, 'https://slsa.dev/provenance/v1');
+        assert.equal(attestation.subjects[name], release.downloaded_sha256[name], `${name}: the digest attested`);
+        assert.deepEqual(attestation.workflow, { path: '.github/workflows/release.yml', ref: `refs/tags/${TAG}`, repository: 'https://github.com/btcmigrationkit/btc-migration-kit' });
+        const c = attestation.certificate;
+        assert.equal(c.subjectAlternativeName, workflow);
+        assert.equal(c.buildSignerURI, workflow);
+        assert.equal(c.sourceRepositoryRef, `refs/tags/${TAG}`);
+        assert.equal(c.sourceRepositoryDigest, TAG_COMMIT);
+        assert.equal(c.githubWorkflowSHA, TAG_COMMIT);
+        assert.equal(c.buildTrigger, 'push');
+        assert.equal(c.runnerEnvironment, 'github-hosted');
+        assert.equal(attestation.resolvedDependencies[0].digest.gitCommit, TAG_COMMIT);
+    }
+    assert.equal(git('merge-base', TAG, 'HEAD').toString().trim(), TAG_COMMIT, 'the tag is in the history of this branch');
+});
+
+/**
+ * A minisign signature held to a minisign public key with node's own Ed25519 (no tool needed):
+ * the signature of the file (of its BLAKE2b-512 when the algorithm is "ED"), then the global
+ * signature of that signature and the trusted comment. Returns the trusted comment, or throws.
+ */
+function minisignVerify(message, signatureText, publicKeyText) {
+    const key = Buffer.from(publicKeyText.trim().split('\n')[1], 'base64');
+    const lines = signatureText.trim().split('\n');
+    const signature = Buffer.from(lines[1], 'base64');
+    const comment = lines[2].replace(/^trusted comment: /, '');
+    const global = Buffer.from(lines[3], 'base64');
+    assert.equal(key.subarray(0, 2).toString(), 'Ed', 'an Ed25519 minisign key');
+    assert.deepEqual(signature.subarray(2, 10), key.subarray(2, 10), 'the signature names the key');
+    const algorithm = signature.subarray(0, 2).toString();
+    assert.ok(['Ed', 'ED'].includes(algorithm), algorithm);
+    const publicKey = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), key.subarray(10)]), format: 'der', type: 'spki' });
+    const signed = algorithm === 'ED' ? createHash('blake2b512').update(message).digest() : message;
+    assert.ok(verify(null, signed, publicKey, signature.subarray(10)), 'the signature of the file');
+    assert.ok(verify(null, Buffer.concat([signature.subarray(10), Buffer.from(comment)]), publicKey, global), 'the signature of the trusted comment');
+    return comment;
+}
+
+test('PASSING: both signatures attached to the release verify on its SHA256SUMS with the maintainer\'s two public keys, and their trusted comment names 0.1.2', (t) => {
+    const { signed } = record('release.json');
+    // The two public keys as the maintainer's checkout holds them on 2026-12-13 (keys/minisign.pub
+    // and keys/minisign2.pub, not committed on main; the same bytes as on the branch lot/signpath-readiness).
+    const key = readFileSync(join(DATA, 'keys', 'minisign.pub'), 'utf8');
+    assert.equal(minisignVerify(Buffer.from(signed.SHA256SUMS), signed['SHA256SUMS.minisig'], key), 'btc-migration-kit 0.1.2 SHA256SUMS, signed by the maintainer');
+    // The SLH-DSA signature needs minisign 2.0 or later: checked when that tool is on this machine.
+    const version = spawnSync('minisign', ['-v'], { encoding: 'utf8' });
+    const major = Number((`${version.stdout}${version.stderr}`.match(/minisign (\d+)\./) ?? [])[1]);
+    if (!(major >= 2)) return t.diagnostic('minisign 2.0 or later is not on this machine: SHA256SUMS.minisig2 (SLH-DSA) not checked here');
+    const dir = mkdtempSync(join(tmpdir(), 'audit3-sig-'));
+    try {
+        for (const [name, text] of Object.entries(signed)) writeFileSync(join(dir, name), text);
+        for (const [signature, publicKey] of [['SHA256SUMS.minisig', 'minisign.pub'], ['SHA256SUMS.minisig2', 'minisign2.pub']]) {
+            const r = spawnSync('minisign', ['-Vm', join(dir, 'SHA256SUMS'), '-x', join(dir, signature), '-p', join(DATA, 'keys', publicKey)], { encoding: 'utf8' });
+            assert.equal(r.status, 0, `${signature}: ${r.stdout}${r.stderr}`);
+            assert.match(r.stdout, /Trusted comment: btc-migration-kit 0\.1\.2 SHA256SUMS, signed by the maintainer/);
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('BREAKING: sums with one digit changed, a trusted comment naming another version, or the other key: each fails the same verification', () => {
+    const { signed } = record('release.json');
+    const key = readFileSync(join(DATA, 'keys', 'minisign.pub'), 'utf8');
+    const sums = signed.SHA256SUMS;
+    const altered = sums.replace(/^./, (c) => (c === '0' ? '1' : '0'));
+    assert.notEqual(altered, sums);
+    assert.throws(() => minisignVerify(Buffer.from(altered), signed['SHA256SUMS.minisig'], key), /the signature of the file/);
+    const renamed = signed['SHA256SUMS.minisig'].replace('0.1.2', '0.1.3');
+    assert.throws(() => minisignVerify(Buffer.from(sums), renamed, key), /the signature of the trusted comment/);
+    const other = createHash('sha256').update('another key').digest();
+    const forged = `untrusted comment: x\n${Buffer.concat([Buffer.from(key.trim().split('\n')[1], 'base64').subarray(0, 10), other]).toString('base64')}\n`;
+    assert.throws(() => minisignVerify(Buffer.from(sums), signed['SHA256SUMS.minisig'], forged), /the signature of the file/);
+});

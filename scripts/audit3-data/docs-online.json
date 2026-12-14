@@ -1,0 +1,170 @@
+{
+  "guide/README.md": {
+    "url": "https://docs.btcmigrationkit.com/readme.md",
+    "status": 200,
+    "paragraphs": 8,
+    "held": 8
+  },
+  "guide/install.md": {
+    "url": "https://docs.btcmigrationkit.com/install.md",
+    "status": 200,
+    "paragraphs": 32,
+    "held": 32
+  },
+  "guide/find-your-public-data.md": {
+    "url": "https://docs.btcmigrationkit.com/find-your-public-data.md",
+    "status": 200,
+    "paragraphs": 17,
+    "held": 13
+  },
+  "guide/migrate-a-wallet.md": {
+    "url": "https://docs.btcmigrationkit.com/migrate-a-wallet.md",
+    "status": 200,
+    "paragraphs": 61,
+    "held": 61
+  },
+  "guide/mainnet-proof.md": {
+    "url": "https://docs.btcmigrationkit.com/mainnet-proof.md",
+    "status": 200,
+    "paragraphs": 53,
+    "held": 53
+  },
+  "guide/custodian-mode.md": {
+    "url": "https://docs.btcmigrationkit.com/custodian-mode.md",
+    "status": 200,
+    "paragraphs": 36,
+    "held": 36
+  },
+  "guide/levels.md": {
+    "url": "https://docs.btcmigrationkit.com/levels.md",
+    "status": 200,
+    "paragraphs": 10,
+    "held": 10
+  },
+  "guide/questions.md": {
+    "url": "https://docs.btcmigrationkit.com/questions.md",
+    "status": 200,
+    "paragraphs": 16,
+    "held": 16
+  },
+  "command-line/README.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/readme.md",
+    "status": 200,
+    "paragraphs": 8,
+    "held": 8
+  },
+  "command-line/checking-your-addresses.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/checking-your-addresses.md",
+    "status": 200,
+    "paragraphs": 29,
+    "held": 15
+  },
+  "command-line/migrating-your-outputs.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/migrating-your-outputs.md",
+    "status": 200,
+    "paragraphs": 37,
+    "held": 37
+  },
+  "command-line/custodian-mode.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/custodian-mode.md",
+    "status": 200,
+    "paragraphs": 24,
+    "held": 24
+  },
+  "command-line/tutorial-regtest.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/tutorial-regtest.md",
+    "status": 200,
+    "paragraphs": 45,
+    "held": 31
+  },
+  "command-line/reference/bmk.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk.md",
+    "status": 200,
+    "paragraphs": 41,
+    "held": 34
+  },
+  "command-line/reference/bmk-facts.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-facts.md",
+    "status": 200,
+    "paragraphs": 35,
+    "held": 31
+  },
+  "command-line/reference/bmk-custody.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-custody.md",
+    "status": 200,
+    "paragraphs": 15,
+    "held": 14
+  },
+  "command-line/reference/bmk-api.md": {
+    "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-api.md",
+    "status": 200,
+    "paragraphs": 7,
+    "held": 6
+  },
+  "developers/README.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/readme.md",
+    "status": 200,
+    "paragraphs": 3,
+    "held": 3
+  },
+  "developers/integrating.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/integrating.md",
+    "status": 200,
+    "paragraphs": 42,
+    "held": 22
+  },
+  "developers/api.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/api.md",
+    "status": 200,
+    "paragraphs": 33,
+    "held": 33
+  },
+  "developers/api-stability.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/api-stability.md",
+    "status": 200,
+    "paragraphs": 9,
+    "held": 9
+  },
+  "developers/facts-format.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/facts-format.md",
+    "status": 200,
+    "paragraphs": 34,
+    "held": 34
+  },
+  "developers/building.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/building.md",
+    "status": 200,
+    "paragraphs": 14,
+    "held": 14
+  },
+  "developers/publishing.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/releases/publishing.md",
+    "status": 200,
+    "paragraphs": 11,
+    "held": 11
+  },
+  "developers/releasing.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/releases/releasing.md",
+    "status": 200,
+    "paragraphs": 47,
+    "held": 42
+  },
+  "developers/release-notes-0.1.2.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.2.md",
+    "status": 200,
+    "paragraphs": 13,
+    "held": 13
+  },
+  "developers/release-notes-0.1.1.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.1.md",
+    "status": 200,
+    "paragraphs": 8,
+    "held": 8
+  },
+  "developers/release-notes-0.1.0.md": {
+    "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.0.md",
+    "status": 200,
+    "paragraphs": 9,
+    "held": 9
+  }
+}
