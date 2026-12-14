@@ -21,7 +21,8 @@
 //! ```
 //!
 //! Every member is required and no other is read: an unknown or misspelt member is refused, never
-//! ignored. `windows_utc` lists when a plan may run, as `Mon-Fri 08:00-18:00` or `Sat 10:00-12:00`
+//! ignored, and so is a member written twice in one object (a JSON reader keeps the last of the two,
+//! a person reading the file from its top the first). `windows_utc` lists when a plan may run, as `Mon-Fri 08:00-18:00` or `Sat 10:00-12:00`
 //! (UTC, start included, end excluded); an empty list means at any time. A destination is compared
 //! as miniscript writes it back, with its checksum, so two spellings of one descriptor match. The
 //! policy's digest is the SHA-256 of the file's exact bytes: that is what approvers sign.
@@ -211,6 +212,58 @@ pub fn normalize_descriptor(text: &str, network: Network) -> Result<String, Stri
     Ok(d.to_string())
 }
 
+/// Refuses a JSON text, already read as JSON, any object of which names a member twice: the reader
+/// keeps the last of the two, where a person reading the file from its top sees the first. Names are
+/// compared once their escapes are read (`"a\u0062"` is `"ab"`).
+fn members_once(text: &str) -> Result<(), String> {
+    let b = text.as_bytes();
+    // Each open object's names so far, or `None` for an array; and whether the next string is a name.
+    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
+    let mut name_next = false;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'{' => {
+                open.push(Some(BTreeSet::new()));
+                name_next = true;
+            }
+            b'[' => {
+                open.push(None);
+                name_next = false;
+            }
+            b'}' | b']' => {
+                open.pop();
+                name_next = false;
+            }
+            b',' => name_next = matches!(open.last(), Some(Some(_))),
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                if name_next {
+                    let literal = text.get(start..=i).ok_or_else(|| err("policy", "not JSON"))?;
+                    let name: String = serde_json::from_str(literal).map_err(|_| err("policy", "not JSON"))?;
+                    if let Some(Some(names)) = open.last_mut() {
+                        if !names.insert(name.clone()) {
+                            let line = text[..start].matches('\n').count() + 1;
+                            return Err(err(
+                                "policy",
+                                format!("the member {name:?} is written twice in one object (line {line})"),
+                            ));
+                        }
+                    }
+                    name_next = false;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 /// Parses a policy file; its digest is the SHA-256 of `bytes`.
 pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
     if bytes.len() > MAX_POLICY_BYTES {
@@ -218,6 +271,7 @@ pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
     }
     let v: Value = serde_json::from_slice(bytes)
         .map_err(|e| format!("policy refused: not JSON (line {}, column {})", e.line(), e.column()))?;
+    members_once(std::str::from_utf8(bytes).map_err(|_| err("policy", "not UTF-8 text"))?)?;
     let top = object(&v, "policy", &["format", "network", "limits", "destinations", "approvals"])?;
     if top["format"] != FORMAT {
         return Err(err("policy.format", format!("expected {FORMAT}")));
