@@ -164,8 +164,11 @@ fn key_fields(xpub: &str, purpose: u64, master: u32, name: &str) -> Vec<(u64, Ve
     ]
 }
 
+/// One output of an account: its script tags, then the key's fields.
+type AccountOutput<'a> = (&'a [u64], Vec<(u64, Vec<u8>)>);
+
 /// An account of `outputs` (each its script tags, then the key's fields).
-fn account(master: u32, outputs: &[(&[u64], Vec<(u64, Vec<u8>)>)]) -> Vec<u8> {
+fn account(master: u32, outputs: &[AccountOutput]) -> Vec<u8> {
     let outputs: Vec<Vec<u8>> = outputs
         .iter()
         .map(|(scripts, fields)| scripts.iter().rev().fold(tag(303, map(fields)), |item, t| tag(*t, item)))
