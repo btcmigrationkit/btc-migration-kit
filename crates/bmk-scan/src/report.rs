@@ -364,6 +364,11 @@ pub struct Report {
     pub facts: FactsReport,
     /// The inputs.
     pub inputs: Vec<InputReport>,
+    /// The distinct scripts of the inputs, written only when it is not what their numbers give as a
+    /// plan counts them ([`crate::scripts_counted_by_inputs`]): a script written two ways, such as an
+    /// address list beside the descriptor that derives its addresses.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distinct_scripts: Option<u64>,
     /// The declared off-chain disclosures.
     pub declarations: Vec<DeclarationReport>,
     /// Totals.
