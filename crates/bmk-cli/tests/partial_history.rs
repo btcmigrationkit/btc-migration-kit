@@ -262,17 +262,22 @@ fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_
         4,
         "declared disclosed",
     );
-    // The first fresh index past the addresses the server was asked about: a script of the wallet far
-    // past its gap (Taproot 50, paid in a transaction the server listed), beyond what the facts read.
+    // The first fresh index past the addresses the server was asked about: a script of the destination's
+    // own chain far past its gap (index 50, paid in a transaction the server listed), beyond what the
+    // facts read. (0.1.3: the destination's chain alone sets its first index; a script of another chain
+    // used that far, Taproot 50, no longer moves it, and its index 0, which the server was asked about,
+    // is taken: crates/bmk-ops/tests/fix3_funds.rs.)
     refused(
         "window",
-        Spec { extra: vec![paying(0x63, vec![(script(&tr(), 50), 5_000)])], ..Spec::default() },
+        Spec { extra: vec![paying(0x63, vec![(script(&wpkh(), 50), 5_000)])], ..Spec::default() },
         &[],
         3,
         "first 20 addresses only",
     );
-    // Another form of the destination key (its P2PKH) paid in a transaction the server listed.
-    let pkh = ScriptBuf::new_p2pkh(&dest_key(1).pubkey_hash());
+    // Another form of the key of the destination index the plan takes (its P2PKH) paid in a transaction
+    // the server listed. (0.1.3: that index is 0, the first of the destination's unused chain; it was 1,
+    // past the wallet's Taproot index 0, under the rule the third audit found wrong.)
+    let pkh = ScriptBuf::new_p2pkh(&dest_key(0).pubkey_hash());
     refused(
         "neighbour",
         Spec { extra: vec![paying(0x61, vec![(pkh, 5_000)])], ..Spec::default() },
@@ -281,7 +286,7 @@ fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_
         "another form of its key",
     );
     // The destination key itself shown in a transaction the server listed (a bare key output).
-    let bare = ScriptBuf::new_p2pk(&dest_key(1));
+    let bare = ScriptBuf::new_p2pk(&dest_key(0));
     refused(
         "key-shown",
         Spec { extra: vec![paying(0x62, vec![(bare.clone(), 5_000)])], ..Spec::default() },
@@ -290,7 +295,7 @@ fn breaking_without_the_option_or_with_each_condition_unmet_the_plan_is_refused_
         "another form of its key",
     );
     let mut push = vec![0x21];
-    push.extend_from_slice(&dest_key(1).to_bytes());
+    push.extend_from_slice(&dest_key(0).to_bytes());
     push.extend_from_slice(&[0x75, 0x51]); // the key pushed and dropped, then OP_TRUE: not a P2PK form
     let shown = ScriptBuf::from_bytes(push);
     refused(
