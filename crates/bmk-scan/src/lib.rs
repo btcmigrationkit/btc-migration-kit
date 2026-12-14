@@ -298,9 +298,9 @@ fn extend<E>(w: &mut Walk, k: usize, floor: u64, gap: u64, limit: u64, ask: &mut
 ///    unused (the first `gap_limit` when none is).
 /// 2. Then every ranged item is derived at least up to the wallet's highest used index (over all
 ///    its ranged items), plus one, plus one per script that holds unspent outputs: a migration plan
-///    gives each script it moves a new address past every index the wallet used, and finds them
-///    all among the scripts read. A script used there extends its item by the gap limit again,
-///    and the floor is computed again, until nothing grows.
+///    gives each script it moves a new address past the last index its destination's chain used, or
+///    a chain of the same keys used, and finds them all among the scripts read. A script used there
+///    extends its item by the gap limit again, and the floor is computed again, until nothing grows.
 ///
 /// `ranged[i]` says whether item `i` is ranged. `ask(i, start, end)` derives indexes `start..end`
 /// of item `i` in that order (index 0 of an item that is not ranged), and says what the facts show

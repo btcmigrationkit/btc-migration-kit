@@ -15,7 +15,10 @@
 //! moved fails the reading. For each script that holds unspent outputs, the transactions the server
 //! lists as waiting in its mempool (`/scripthash/<hash>/txs/mempool`) are fetched and checked against
 //! their txid: an unspent output one of them spends is named in the facts (`mempool_spends`), for the
-//! plan to say so, and is never counted as spent.
+//! plan to say so, and is never counted as spent. The mempool is asked too for the first unused script
+//! of each chain, and the next while each has a waiting transaction: a script one pays is named
+//! (`mempool_pays`), and a plan takes none of them as a new address. A server that does not answer
+//! that question says nothing of it.
 //!
 //! Transport: an `http://` address is read with the standard library's sockets, as the other
 //! sources do. The kit holds no TLS code: an `https://` address is read by the system's `curl`,
@@ -694,8 +697,6 @@ pub fn facts_from(
         "transactions": found.transactions,
     });
     // Only when the server lists one: facts without them are written as before.
-    if !found.mempool_spends.is_empty() {
-        facts["mempool_spends"] = json!(found.mempool_spends);
-    }
+    found.write_mempool(&mut facts);
     Ok((facts, summary))
 }

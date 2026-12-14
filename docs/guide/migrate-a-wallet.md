@@ -114,8 +114,8 @@ of your own in its `full` mode, the only one that reads the complete history.
 **Gap limit**, under the source: how many unused addresses in a row the app reads past the last used
 one, on each chain. 20 by default, as most wallets count. If your wallet left more addresses unused
 in a row (Sparrow and Electrum call this setting the gap limit too), raise it to what your wallet
-uses, up to 1,000, and read the chain again. The new addresses of the plan are read whatever the gap
-limit: past the last one the wallet used, one for each address that holds coins.
+uses, up to 1,000, and read the chain again. The addresses a plan may take are read whatever the gap
+limit: one for each address that holds coins.
 
 ![A facts file opened and scanned](images/migrate/migrate-06-chain-file-read.png)
 
@@ -163,8 +163,9 @@ transaction of the plan spends several addresses, the plan says so; **One transa
 label**, with your wallet's labels, keeps groups apart.
 
 The app checks that the new address is fresh by the server's index: the server was asked about every
-address of the wallet and the other forms of their keys, and the plan takes an address past every one
-the wallet used, that no transaction the server knows of has touched, and whose key appears in none.
+address of the wallet and the other forms of their keys, and the plan takes an address past the last
+one its chain used, that no transaction the server knows of has touched or waits to pay, and whose
+key appears in none.
 A server can leave a transaction out: the address is new as far as that server knows. With a facts
 file of the complete history, it is checked against the whole chain.
 

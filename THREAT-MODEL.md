@@ -152,13 +152,17 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   facts come from a server asked about each script and its neighbour scripts, about exactly the
   scripts the report's scan derived, the destination scanned as a descriptor of its own, and no
   extended public key of the destination was declared disclosed; the destination index is then past
-  every index the wallet used, within the addresses the server was asked about (the facts and the
-  scan read every chain that far: one address per script holding coins past the highest used index,
-  by one rule, `bmk_scan::derivation_reach`), and neither its
+  the last index its own chain used, within the addresses the server was asked about (the facts and
+  the scan read every chain that far: one address per script holding coins past the highest used
+  index, by one rule, `bmk_scan::derivation_reach`), and neither its
   address, nor another form of its key or script, nor the key itself, is in a transaction the server
   listed; the plan's context records it (`freshness`), under its digest. A destination of another
-  script type than the BIP 44, 49, 84 or 86 purpose its key origin names is refused: neither the
-  wallet nor a restore of the seed looks for it there. Each migrated script gets
+  script type than the BIP 44, 49, 84 or 86 purpose its key origin names is refused, and so is one off
+  its account's receive and change chains: neither the wallet nor a restore of the seed looks for it
+  there. Whatever the history, the new addresses follow the last one the destination's chain used
+  (or one a descriptor of the wallet with the same keys used), never 20 or more unused addresses
+  later (BIP 44's gap limit), and never one a transaction waiting in the server's mempool pays, as the
+  facts say (`mempool_pays`). Each migrated script gets
   its own destination index, with no history and no published key in the facts; `tr()` and destinations that commit to a key are
   refused; every output of one script moves together; outputs of 10,000 sats or less stay (they may
   carry an inscription), and the outputs that pay the fee come last so that the first sat of each

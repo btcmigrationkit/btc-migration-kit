@@ -11,8 +11,9 @@
 //!   unless asked, since one may carry an inscription or a rune that a consolidation would mix
 //!   with the rest or burn into the fee;
 //! * **in how many transactions**: one, or one per cluster; each cut into several, in the same
-//!   order, when it would weigh more once signed than a node relays ([`MAX_STANDARD_WEIGHT`]).
-//!   Every output of a script stays in the same transaction;
+//!   order, when it would weigh more once signed than a node relays ([`MAX_STANDARD_WEIGHT`]), or
+//!   spend scripts holding more signature operations than a node relays in one transaction
+//!   ([`MAX_STANDARD_LEGACY_SIGOPS`]). Every output of a script stays in the same transaction;
 //! * **where to**: fresh, hash-committed destinations derived from a descriptor, one per
 //!   migrated script. A `tr()` destination is refused, since a Taproot output shows its key as soon
 //!   as it is paid. No descriptor of this version expresses a witness version 2 output, which
@@ -74,6 +75,13 @@ pub const SMALL_OUTPUT_SATS: u64 = 10_000;
 /// relayed nor mined by default. The upper bound of each planned transaction's signed weight stays
 /// at or under it.
 pub const MAX_STANDARD_WEIGHT: Weight = Weight::from_wu(400_000);
+
+/// Bitcoin Core's `MAX_TX_LEGACY_SIGOPS` (src/policy/policy.h:46 at the tag v32.1): a transaction
+/// whose inputs spend scripts holding more signature operations than this, counted as BIP 54 counts
+/// them (`CheckSigopsBIP54`, src/policy/policy.cpp:170), is neither relayed nor mined by default
+/// ("bad-txns-nonstandard-inputs"). Only legacy scripts hold them: P2PK and P2PKH one each, a bare
+/// or P2SH multisig one per key; a witness program none. Each planned transaction stays at or under it.
+pub const MAX_STANDARD_LEGACY_SIGOPS: usize = 2_500;
 
 /// Every input replaceable (BIP 125), no relative lock time: the sequence of an input whose
 /// descriptor has a spending path without a lock time. An input whose every path needs a relative
@@ -222,6 +230,13 @@ pub enum Warning {
         /// The positions of those transactions in the plan.
         transactions: Vec<usize>,
     },
+    /// One transaction for these outputs would spend scripts holding more signature operations than
+    /// a node relays in one transaction ([`MAX_STANDARD_LEGACY_SIGOPS`]): the plan makes several,
+    /// each signed and broadcast on its own.
+    CutBySignatureOperations {
+        /// The positions of those transactions in the plan.
+        transactions: Vec<usize>,
+    },
     /// The fee of a transaction, the last of its sats, is at least the last input it is taken
     /// from (a fee that several outputs pay, or more than the largest output of the script that
     /// pays it): the first sat of these inputs goes to the fee, and an inscription or a rune on it
@@ -247,6 +262,16 @@ impl fmt::Display for Warning {
                 transactions.first().copied().unwrap_or_default(),
                 transactions.last().copied().unwrap_or_default(),
                 grouped(MAX_STANDARD_WEIGHT.to_wu()),
+                transactions.len()
+            ),
+            Self::CutBySignatureOperations { transactions } => write!(
+                f,
+                "transactions {} to {}: one transaction for these outputs would spend scripts holding more than \
+                 the {} signature operations a node relays in one transaction, so the plan makes {} transactions, \
+                 each signed and broadcast on its own",
+                transactions.first().copied().unwrap_or_default(),
+                transactions.last().copied().unwrap_or_default(),
+                grouped(MAX_STANDARD_LEGACY_SIGOPS as u64),
                 transactions.len()
             ),
             Self::FirstSatToFee { transaction, outpoints } => write!(
@@ -325,6 +350,17 @@ pub enum PlanError {
         /// The upper bound of the signed weight of a transaction moving them alone.
         weight: Weight,
     },
+    /// The outputs of one script hold more signature operations than a node relays in one
+    /// transaction ([`MAX_STANDARD_LEGACY_SIGOPS`]); every output of a script moves in the same
+    /// transaction, so they cannot move.
+    TooManySignatureOperations {
+        /// The script.
+        script: ScriptBuf,
+        /// How many of its outputs move.
+        outputs: usize,
+        /// The signature operations a transaction moving them alone would spend.
+        sigops: usize,
+    },
 }
 
 impl fmt::Display for PlanError {
@@ -372,6 +408,14 @@ impl fmt::Display for PlanError {
                 script.to_hex_string(),
                 grouped(weight.to_wu()),
                 grouped(MAX_STANDARD_WEIGHT.to_wu())
+            ),
+            Self::TooManySignatureOperations { script, outputs, sigops } => write!(
+                f,
+                "the {outputs} outputs of the script {} hold {} signature operations, more than the {} a node \
+                 relays in one transaction; every output of a script moves in the same transaction",
+                script.to_hex_string(),
+                grouped(*sigops as u64),
+                grouped(MAX_STANDARD_LEGACY_SIGOPS as u64)
             ),
         }
     }
@@ -511,11 +555,15 @@ pub fn plan(candidates: &[Candidate], dest: &Destination, options: &Options) -> 
     let mut warnings = Vec::new();
     for group in groups {
         let moving = group.into_iter().map(prepare).collect::<Result<Vec<_>, _>>()?;
-        let cut = cut_by_weight(moving, &sample)?;
+        let (cut, why) = cut_by_weight(moving, &sample)?;
         if cut.len() > 1 {
-            warnings.push(Warning::CutByWeight {
-                transactions: (transactions.len()..transactions.len() + cut.len()).collect(),
-            });
+            let positions: Vec<usize> = (transactions.len()..transactions.len() + cut.len()).collect();
+            if why.weight {
+                warnings.push(Warning::CutByWeight { transactions: positions.clone() });
+            }
+            if why.sigops {
+                warnings.push(Warning::CutBySignatureOperations { transactions: positions });
+            }
         }
         for scripts in cut {
             let t = transactions.len();
@@ -542,15 +590,18 @@ struct Moving {
     inputs: Vec<PlannedInput>,
     sequences: Vec<Sequence>,
     total: Amount,
+    /// The legacy signature operations its inputs spend ([`MAX_STANDARD_LEGACY_SIGOPS`]).
+    sigops: usize,
 }
 
 fn prepare((script, outs): ScriptGroup<'_>) -> Result<Moving, PlanError> {
-    let mut m = Moving { script, inputs: Vec::new(), sequences: Vec::new(), total: Amount::ZERO };
+    let mut m = Moving { script, inputs: Vec::new(), sequences: Vec::new(), total: Amount::ZERO, sigops: 0 };
     for c in outs {
         let descriptor = c.descriptor.as_ref().expect("candidates without a descriptor are kept");
         let satisfaction_weight =
             descriptor.max_weight_to_satisfy().map_err(|_| PlanError::Unsatisfiable(c.outpoint))?;
         m.sequences.push(sequence_for(descriptor, c.outpoint)?);
+        m.sigops += weight::legacy_sigops(descriptor);
         m.total += c.value;
         m.inputs.push(PlannedInput { candidate: c.clone(), satisfaction_weight });
     }
@@ -594,31 +645,56 @@ impl Shape {
     }
 }
 
+/// Why a transaction was cut into several.
+#[derive(Default)]
+struct CutReasons {
+    /// One would weigh more than [`MAX_STANDARD_WEIGHT`].
+    weight: bool,
+    /// One would spend more signature operations than [`MAX_STANDARD_LEGACY_SIGOPS`].
+    sigops: bool,
+}
+
 /// Cuts the scripts of one transaction into as many as needed, in their order, so that each one's
-/// signed weight bound stays at or under [`MAX_STANDARD_WEIGHT`]; a script whose outputs alone pass
-/// it is refused.
-fn cut_by_weight(moving: Vec<Moving>, sample: &ScriptBuf) -> Result<Vec<Vec<Moving>>, PlanError> {
+/// signed weight bound stays at or under [`MAX_STANDARD_WEIGHT`] and the signature operations it
+/// spends at or under [`MAX_STANDARD_LEGACY_SIGOPS`]; a script whose outputs alone pass either is
+/// refused.
+fn cut_by_weight(moving: Vec<Moving>, sample: &ScriptBuf) -> Result<(Vec<Vec<Moving>>, CutReasons), PlanError> {
     let mut cut: Vec<Vec<Moving>> = Vec::new();
+    let mut why = CutReasons::default();
     let mut current: Vec<Moving> = Vec::new();
     let mut shape = Shape::new();
+    let mut sigops = 0;
     for m in moving {
         shape.push(&m, sample);
-        if shape.weight() > MAX_STANDARD_WEIGHT {
+        let heavy = shape.weight() > MAX_STANDARD_WEIGHT;
+        let crowded = sigops + m.sigops > MAX_STANDARD_LEGACY_SIGOPS;
+        if heavy || crowded {
             if !current.is_empty() {
+                why.weight |= heavy;
+                why.sigops |= crowded;
                 cut.push(core::mem::take(&mut current));
                 shape = Shape::new();
                 shape.push(&m, sample);
+                sigops = 0;
             }
             if shape.weight() > MAX_STANDARD_WEIGHT {
                 return Err(PlanError::TooHeavy { script: m.script, outputs: m.inputs.len(), weight: shape.weight() });
             }
+            if m.sigops > MAX_STANDARD_LEGACY_SIGOPS {
+                return Err(PlanError::TooManySignatureOperations {
+                    script: m.script,
+                    outputs: m.inputs.len(),
+                    sigops: m.sigops,
+                });
+            }
         }
+        sigops += m.sigops;
         current.push(m);
     }
     if !current.is_empty() {
         cut.push(current);
     }
-    Ok(cut)
+    Ok((cut, why))
 }
 
 /// Plans one transaction; also returns the inputs whose first sat goes to the fee.
@@ -805,6 +881,10 @@ impl Plan {
                 Warning::CutByWeight { transactions } => json!({ "cut_by_weight": {
                     "transactions": transactions,
                     "max_weight": MAX_STANDARD_WEIGHT.to_wu(),
+                } }),
+                Warning::CutBySignatureOperations { transactions } => json!({ "cut_by_signature_operations": {
+                    "transactions": transactions,
+                    "max_sigops": MAX_STANDARD_LEGACY_SIGOPS,
                 } }),
                 Warning::FirstSatToFee { transaction, outpoints } => json!({ "first_sat_to_fee": {
                     "transaction": transaction,

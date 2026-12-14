@@ -344,7 +344,7 @@ function chainPage() {
   body.push(h('div', { class: 'card mt-12', 'data-card': 'gap-limit' }, h('div', { class: 'row' },
     h('label', { class: 'field w-220' }, h('span', {}, 'Gap limit'),
       h('input', { type: 'number', min: '1', max: '1000', value: p.gapLimit, 'data-input': 'gap-limit', oninput: (e) => { p.gapLimit = e.target.value; }, onchange: () => { if (p.facts) { clearFrom('chain'); render(); } } })),
-    h('p', { class: 'dim small m-0 grow' }, 'Unused addresses read past the last used one, on each chain: 20, as most wallets count. If your wallet left more addresses unused in a row, raise it to what your wallet uses (Sparrow and Electrum call it the gap limit). The new addresses of the plan are read too, past every one the wallet used.'))));
+    h('p', { class: 'dim small m-0 grow' }, 'Unused addresses read past the last used one, on each chain: 20, as most wallets count. If your wallet left more addresses unused in a row, raise it to what your wallet uses (Sparrow and Electrum call it the gap limit). The addresses a plan may take are read too, one for each address that holds coins.'))));
   const busy = busyBanner(p.sourceTab === 'file' ? 'Reading the facts' : 'Reading the chain');
   if (busy) body.push(h('div', { class: 'mt-14' }, busy));
   if (!p.report) return body;
@@ -541,7 +541,7 @@ function feeChoice(f) {
 function freshnessBanner() {
   const server = serverName();
   return partial()
-    ? banner('info', `The new address is checked by ${server}'s index`, `It is past every address the wallet used, and no transaction ${server} knows of touched it or shows its key: new as far as ${server} knows, as a server can leave a transaction out.`, 'shield-check')
+    ? banner('info', `The new address is checked by ${server}'s index`, `It is past the last address its chain used, and no transaction ${server} knows of touched it or shows its key: new as far as ${server} knows, as a server can leave a transaction out.`, 'shield-check')
     : banner('info', 'The new address is checked against the complete history', 'The facts cover every block of the chain: an address with no transaction in them has none.', 'shield-check');
 }
 

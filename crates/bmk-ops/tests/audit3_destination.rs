@@ -56,6 +56,9 @@ struct Chain {
     ours: BTreeSet<ScriptBuf>,
     network: &'static str,
     tip: Option<u64>,
+    /// What the server lists as waiting in its mempool for unused scripts of the wallet: the script
+    /// and the txid that pays it (`mempool_pays`, as `bmk-facts esplora` and `light` write it).
+    waiting: Vec<(ScriptBuf, Txid)>,
 }
 
 impl Chain {
@@ -125,6 +128,13 @@ impl Chain {
                 "prevout_scripts": spent.iter().map(|s| s.to_hex_string()).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
         });
+        if !self.waiting.is_empty() {
+            v["mempool_pays"] = json!(self
+                .waiting
+                .iter()
+                .map(|(s, t)| json!({ "script_pubkey": s.to_hex_string(), "txid": t.to_string() }))
+                .collect::<Vec<_>>());
+        }
         if history == "partial" {
             v["provenance"] = json!({
                 "mode": "light", "server_kind": "esplora", "server": "http://127.0.0.1:3002", "software": null,
@@ -226,25 +236,7 @@ fn taproot_wallet(used: u32) -> (Chain, Vec<String>, String) {
     (chain, vec![source, destination.clone()], destination)
 }
 
-// RED: under a partial history (a server's index: the path of a person without a node, the app's
-// default), the first new address is one past the highest index used on ANY chain of the wallet
-// (crates/bmk-ops/src/migrate.rs:406 to 412, and bmk_scan::derivation_reach, rule 2), not past the
-// last one used on the destination's own chain. A Taproot account that received on 26 addresses,
-// migrated to a SegWit account never used, is paid from index 26 of the SegWit receive chain. A wallet
-// looks at 20 unused addresses past the last used one (BIP 44, "Address gap limit": "If the software
-// hits 20 unused addresses in a row, it expects there are no used addresses beyond this point and
-// stops searching the address chain"; the kit's window says "20, as most wallets count",
-// desktop/ui/personal.js:347): it looks at indexes 0 to 19, shows a balance of zero after the
-// migration, and so does a restore of the seed. The coins are not lost (the keys are the seed's),
-// but nothing the person owns shows them, and neither the plan nor the guide says so.
-// Severity: HIGH (a real migration misleads the person about where the coins are).
-// Fix proposed: start at the first unused index of the destination's own chain, as under a complete
-// history, and skip an index only when its key or another form of it was seen (partial_index_fresh
-// already checks each index); keep the floor over the other chains only for descriptors that derive
-// the same keys. At the least, name in the plan's warnings an index more than 20 past the
-// destination's last used one. Published vectors: unchanged (none is made from a partial history).
-// API of bmk-core, bmk-inputs, bmk-scan: unchanged if the rule stays in bmk-ops; bmk_scan::
-// derivation_reach may keep reading further than needed.
+// Fixed in 0.1.3: the first new index follows the destination's own chain (bmk-ops migrate.rs, first_new, GAP_LIMIT).
 #[test]
 fn breaking_under_a_partial_history_the_new_address_stays_within_the_gap_limit_of_its_own_chain() {
     let (chain, descriptors, destination) = taproot_wallet(26);
@@ -283,22 +275,7 @@ fn neutral_under_a_complete_history_the_new_address_is_the_first_unused_one_of_i
     assert_eq!(paid_by(&p.value).into_iter().map(|(index, _)| index).min(), Some(3));
 }
 
-// RED: the facts count confirmed transactions only (bmk-sources/src/script_scan.rs:7 and :34: a
-// history entry in the mempool is "left out"; the full mode reads blocks only, bmk-sources/src/full.rs), so an address a
-// transaction waiting in the mempool already pays is still "fresh". Two plans made one after the
-// other, the first signed and sent and still waiting (hours or days at 0.1 sat/vB), that do not
-// spend the same outputs pay the same new address: here a person migrates two accounts to the same
-// SegWit account, one after the other. Both transactions confirm, and the address the kit calls
-// fresh holds two outputs: spending one shows the key of the other, EXPOSED_AT_REST until it moves
-// (the very state the migration removes).
-// Severity: MEDIUM (no coin lost; the kit's own promise of one new address per migrated script,
-// never used, is broken without a word).
-// Fix proposed: have the sources name the scripts that transactions waiting in the mempool pay
-// (as `mempool_spends` names what they spend) and count them as used when the first fresh index is
-// chosen, never as evidence; and say in the plan when the server's mempool could not be read (a
-// complete history from a node: read getrawmempool, or say that a plan still waiting must be
-// counted). Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged (a new
-// optional member of the facts, read by bmk-ops).
+// Fixed in 0.1.3: the sources name what waiting transactions pay (mempool_pays), the plan counts it (migrate.rs).
 #[test]
 fn breaking_a_plan_made_while_another_waits_in_the_mempool_never_pays_the_same_new_address() {
     let (first_account, second_account, destination) = (taproot(53), taproot(54), segwit(52));
@@ -308,8 +285,17 @@ fn breaking_a_plan_made_while_another_waits_in_the_mempool_never_pays_the_same_n
     // The first plan: its transaction is signed and sent, and waits for a block.
     let a = scan(&chain, "complete", &[first_account, destination.clone()]);
     let first = planned(&a, &destination, false).unwrap_or_else(|f| panic!("first plan: {f}"));
-    // The second plan, from facts read while the first transaction waits: the same confirmed chain.
-    let b = scan(&chain, "complete", &[second_account, destination.clone()]);
+    // The second plan, from facts read while the first transaction waits: the same confirmed chain,
+    // and what the server lists as waiting for the wallet's unused addresses: the first transaction,
+    // which pays the destination's new address. (Facts without a word of the mempool give the second
+    // plan the very inputs the first had: no plan can count what they do not say, and the plan then
+    // says so, crates/bmk-ops/tests/fix3_mempool.rs.)
+    let first_txid = Txid::from_str(first.value["transactions"][0]["txid"].as_str().expect("txid")).expect("txid");
+    let mut waits = chain.clone();
+    for (_, paid) in paid_by(&first.value) {
+        waits.waiting.push((ScriptBuf::from_hex(&paid).expect("hex"), first_txid));
+    }
+    let b = scan(&waits, "complete", &[second_account, destination.clone()]);
     let second = planned(&b, &destination, false).unwrap_or_else(|f| panic!("second plan: {f}"));
     assert!(inputs_of(&first.value).is_disjoint(&inputs_of(&second.value)), "the two transactions do not conflict");
     assert_eq!((inputs_of(&first.value).len(), inputs_of(&second.value).len()), (1, 1));
@@ -349,19 +335,7 @@ fn neutral_a_destination_on_the_receive_or_the_change_chain_of_its_account_is_ta
     }
 }
 
-// RED: the destination is held to the script type of its account's purpose (BIP 44, 49, 84, 86:
-// bmk_inputs::account::off_purpose), and to nothing else of the path. BIP 44 fixes five levels,
-// m / purpose' / coin_type' / account' / change / address_index, with change 0 (receive) or 1
-// (change): a wallet, and a restore of the seed, derive those two chains only. A destination written
-// one level short ([fp/84h/1h/0h]tpub/*, the address index straight under the account: what a
-// person gets who adds "/*" to the key the kit asked an origin for) or on another chain (/7/*) is
-// taken, and the plan pays m/84h/1h/0h/0 or m/84h/1h/0h/7/0, where no wallet looks.
-// Severity: MEDIUM (the same blindness as a destination off its purpose, audit B3, reached by a
-// hand-written descriptor only).
-// Fix proposed: in plan_keeping, beside off_purpose, refuse a single-key destination whose origin
-// names a BIP 44, 49, 84 or 86 purpose unless its path is purpose'/coin'/account'/c/* with c 0 or 1
-// (and say which path a wallet looks at). Published vectors: unchanged (their destinations have no
-// origin). API: a new function in bmk-inputs::account (addition only).
+// Fixed in 0.1.3: a destination off its account's chains 0 and 1 is refused (bmk-ops migrate.rs, off_chain).
 #[test]
 fn breaking_a_destination_off_the_receive_and_change_chains_of_its_account_is_refused() {
     let mut taken = Vec::new();
@@ -429,20 +403,7 @@ fn spend_wpkh(seed: u8, index: u32, unsigned: &Transaction, input: usize, sats: 
     Witness::p2wpkh(&bitcoin::ecdsa::Signature::sighash_all(signature), &public)
 }
 
-// RED: an output of at most 10,000 sats stays where it is (it may carry an inscription), and "the
-// other outputs of that script still move together" (crates/bmk-plan/src/lib.rs:472). When the
-// script's key is not yet on the chain (UNDETERMINED under a partial history: an address that
-// received twice and never spent), the plan's own transaction publishes that key: the small output
-// the plan left there for its safety becomes EXPOSED_AT_REST by the kit's doing. The plan says
-// nothing of it, and the kit's own check after then fails for good on "a kept output did not move
-// and kept its level".
-// Severity: MEDIUM (at most 10,000 sats by face value, more if it carries an inscription; and a
-// migration that did what its plan said is reported as not complete, for ever).
-// Fix proposed: when a script moves and leaves a small output behind while the facts do not show
-// its key yet, either keep the whole script (reason `small`) or name the output in a warning
-// ("the transaction shows the key of the address that still holds ..."); and let the check after
-// accept the level change the plan itself causes. Published vectors: unchanged (no case keeps a
-// small output on a moved script at UNDETERMINED). API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: the plan names the small output (migrate.rs, shows_key_of_kept); bmk-plan after.rs expects it.
 #[test]
 fn breaking_a_small_output_left_on_an_address_the_plan_spends_is_named_and_the_check_after_can_hold() {
     let (source, destination) = (segwit(58), segwit(52));

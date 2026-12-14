@@ -58,7 +58,7 @@ How the destination is proven fresh depends on the facts. A server's facts hold 
 the plan takes the server's index as proof when you add `--accept-partial-history`, and only when the
 server was asked about each script of the wallet and its neighbour scripts, about exactly the
 scripts the scan derived, and no extended public key of the destination was declared disclosed. The
-destination index is then past every index the wallet used, and neither its address, nor another
+destination index is then past the last index its own chain used, and neither its address, nor another
 form of its key, nor the key itself, appears in a transaction the server listed. The risk you accept:
 a server can leave a transaction out, so the destination is new as far as that server knows. The
 plan records which proof it used. Facts read from a node of your own in the `full` mode hold the
@@ -69,16 +69,28 @@ one address for each script that holds coins, whatever the gap limit. A plan tha
 address the server was not asked about is refused: read the facts and scan again with a larger
 `--gap-limit`, the same for both.
 
+Whatever the history, the new addresses follow the last one the destination's own chain used, so a
+wallet that reads 20 unused addresses past the last used one (BIP 44's gap limit, what most wallets
+and a restore of the seed do) finds them. An index that another descriptor of the wallet used with
+the same keys (the same chain under another script type) is not new either: the plan goes past it,
+and refuses a destination whose first new address would then have 20 unused ones or more before it
+on its chain. An address that a transaction waiting in the mempool pays is not new either (see
+below).
+
 The destination is of the script type its account's path names: `pkh` on `m/44h/...`, `sh(wpkh)` on
 `m/49h/...`, `wpkh` on `m/84h/...`. Another type on that path is refused, since neither the wallet
 nor a restore of the seed looks for it there; take a descriptor of the account's own type, or of
-another account of the wallet.
+another account of the wallet. So is a destination whose origin names one of these purposes off its
+account's receive or change chain (`[fingerprint/84h/0h/0h]xpub/*` one level short, or `/7/*`): a
+wallet derives `m/84h/0h/0h/0/*` and `m/84h/0h/0h/1/*` only.
 
 What moves and in what order: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output
 of one script together (spending one shows the key of the others). What stays: outputs at
 `EXPOSED_ON_SPEND`, outputs of 10,000 sats or less (they may carry an inscription; `--include-small`
-moves them) and outputs no descriptor derives. Each migrated script gets its own fresh destination
-index, checked in the facts: no history and no published key. The fee is computed on an upper bound
+moves them) and outputs no descriptor derives. A small output left on an address whose other outputs
+move is exposed at rest once the transaction shows the address's key: `bmk plan` names it when the
+facts do not show that key yet, and `bmk after` expects that level for it. Each migrated script gets
+its own fresh destination index, checked in the facts: no history and no published key. The fee is computed on an upper bound
 of the signed weight, and no transaction pays more than `--max-fee`. The largest output pays it;
 what that output cannot pay and stay at or above the dust threshold, the next largest pays. The
 outputs that pay come last in the transaction, so that the first sat of each input, where an
@@ -86,9 +98,11 @@ inscription sits, stays in a new output; when the fee is too large for that, `bm
 inputs whose first sat goes to the fee.
 
 A wallet with many addresses may need more than one transaction: one for everything would weigh
-more than the 400,000 weight units a node relays, and no node would take it. The plan then makes
-several, in order, each within that weight, every output of a script in the same one; `bmk plan`
-says how many and why. Sign, finalize and broadcast each one (`tx-0`, `tx-1`, ...); `bmk after`
+more than the 400,000 weight units a node relays, or spend scripts holding more than the 2,500
+signature operations a node relays in one transaction (Bitcoin Core's `MAX_TX_LEGACY_SIGOPS`: one
+for each P2PK or P2PKH output, one per key of a bare or P2SH multisig), and no node would take it.
+The plan then makes several, in order, each within both limits, every output of a script in the same
+one; `bmk plan` says how many and why. Sign, finalize and broadcast each one (`tx-0`, `tx-1`, ...); `bmk after`
 checks them all.
 
 Each transaction's lock time is the height of the facts' tip, as Bitcoin Core, Sparrow and Electrum
@@ -102,11 +116,24 @@ holds coins moves and the whole wallet goes together. With BIP 329 labels (`--la
 labels.jsonl`), a transaction that spends outputs of several labels links them: the plan warns, and
 `--per-cluster` makes one transaction per label instead.
 
-Facts read through an Esplora server also name the outputs that a transaction waiting in the
-server's mempool already spends (`mempool_spends`), and `bmk plan` says which of them it spends
-again. A payment you made that still waits would be replaced by the plan at a higher fee, and would
-not happen: wait until it confirms, then read the facts again. The migration's own transaction,
-still waiting, is replaced on purpose by a plan made again at a higher rate.
+Facts read through an Esplora or an Electrum server also name the outputs that a transaction
+waiting in the server's mempool already spends (`mempool_spends`), and `bmk plan` says which of them
+it spends again. A payment you made that still waits would be replaced by the plan at a higher fee,
+and would not happen: wait until it confirms, then read the facts again. The migration's own
+transaction, still waiting, is replaced on purpose by a plan made again at a higher rate, but only if
+that plan pays at least the waiting transaction's fee plus 0.1 sat/vB of its own size, at a higher
+rate: what Bitcoin Core 32.1 asks of a replacement (rules 3 and 4 of `src/policy/rbf.cpp`; a node
+older than 29.1 asks 1 sat/vB). When the facts give the waiting fee and size (the server's waiting
+transaction spends the wallet's outputs only), `bmk plan` says whether it replaces it, and the rate
+that would; otherwise it gives the rule. A transaction waiting that spends the outputs of the one
+replaced would ask its fee too.
+
+Those facts also name the unused addresses of each chain that a transaction waiting in the mempool
+pays (`mempool_pays`): a migration made earlier and not confirmed yet, or a payment to you. The plan
+counts them as used, so two plans made one after the other to the same destination never pay the
+same address, unless the second replaces the first. Facts read from a node's blocks (`bmk-facts
+full`), or by a wallet of Bitcoin Core (`bmk-facts wallet`), say nothing of the mempool: `bmk plan`
+says so, and a migration still waiting must confirm before the next plan.
 
 The plan is a JSON file with its own digest: a changed plan is refused by every later step. Read it
 before going on: the outputs moved, the outputs kept and why, each fee.

@@ -68,12 +68,25 @@ struct FactsDoc {
     provenance: Option<ProvenanceDoc>,
     #[serde(default)]
     mempool_spends: Vec<MempoolSpendDoc>,
+    #[serde(default)]
+    mempool_pays: Vec<MempoolPayDoc>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MempoolSpendDoc {
     outpoint: String,
+    txid: String,
+    #[serde(default)]
+    fee_sats: Option<u64>,
+    #[serde(default)]
+    vsize: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MempoolPayDoc {
+    script_pubkey: String,
     txid: String,
 }
 
@@ -312,8 +325,15 @@ const PROVENANCE: Shape = Shape::Object(&[
     ("merkle_proofs_checked", true, COUNT),
     ("unconfirmed_ignored", true, COUNT),
 ]);
-const MEMPOOL_SPEND: Shape = Shape::Object(&[("outpoint", true, TEXT), ("txid", true, TEXT)]);
+const MEMPOOL_SPEND: Shape = Shape::Object(&[
+    ("outpoint", true, TEXT),
+    ("txid", true, TEXT),
+    ("fee_sats", false, COUNT),
+    ("vsize", false, COUNT),
+]);
 const MEMPOOL_SPENDS: Shape = Shape::List(&MEMPOOL_SPEND);
+const MEMPOOL_PAY: Shape = Shape::Object(&[("script_pubkey", true, TEXT), ("txid", true, TEXT)]);
+const MEMPOOL_PAYS: Shape = Shape::List(&MEMPOOL_PAY);
 const INDEXED_LIST: Shape = Shape::List(&INDEXED);
 const OPT_PROVENANCE: Shape = Shape::OrNull(&PROVENANCE);
 const UTXOS: Shape = Shape::List(&UTXO);
@@ -338,6 +358,7 @@ const DOCUMENT: Shape = Shape::Object(&[
     ("indexed_commitments", false, INDEXED_LIST),
     ("provenance", false, OPT_PROVENANCE),
     ("mempool_spends", false, MEMPOOL_SPENDS),
+    ("mempool_pays", false, MEMPOOL_PAYS),
 ]);
 
 fn member_path(at: &str, name: &str) -> String {
@@ -450,6 +471,9 @@ pub struct FactsCounts {
     /// Unspent outputs a transaction waiting in the mempool spends, as the server said: never
     /// evidence (no proof of a mempool exists), read by the plan to name them.
     pub mempool_spends: usize,
+    /// Unused scripts of the wallet a transaction waiting in the mempool pays, as the server said:
+    /// never evidence, read by the plan, which takes none of them as a new address.
+    pub mempool_pays: usize,
 }
 
 /// What a facts document says about itself.
@@ -483,6 +507,10 @@ pub struct ParsedFacts {
     /// What the document says about itself.
     pub meta: FactsMeta,
 }
+
+/// The largest virtual size a waiting transaction of `mempool_spends` may have: four million weight
+/// units, the most a block holds (BIP 141), in virtual bytes.
+const MAX_WAITING_VSIZE: u64 = 1_000_000;
 
 fn hex_bytes(at: &str, s: &str) -> Result<Vec<u8>, FactsError> {
     Vec::<u8>::from_hex(s).map_err(|_| err(at, "not an even-length hexadecimal string"))
@@ -628,6 +656,7 @@ pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
     // What a server said waits in the mempool: never evidence of anything, only read by the plan to
     // name the outputs a waiting transaction already spends. Each names an output of utxos[], once.
     let mut pending = BTreeSet::new();
+    let mut said: BTreeMap<Txid, (u64, u64)> = BTreeMap::new();
     for (i, m) in doc.mempool_spends.iter().enumerate() {
         let at = format!("mempool_spends[{i}]");
         let outpoint = OutPoint::from_str(&m.outpoint)
@@ -638,8 +667,43 @@ pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
         if !pending.insert(outpoint) {
             return Err(err(format!("{at}.outpoint"), "listed twice"));
         }
-        txid(&format!("{at}.txid"), &m.txid)?;
+        let spender = txid(&format!("{at}.txid"), &m.txid)?;
+        // The fee and the virtual size of the waiting transaction, given together, the same for each
+        // output it spends.
+        match (m.fee_sats, m.vsize) {
+            (None, None) => {}
+            (Some(fee), Some(vsize)) => {
+                if Amount::from_sat(fee) > Amount::MAX_MONEY {
+                    return Err(err(format!("{at}.fee_sats"), "more than 21,000,000 BTC"));
+                }
+                if vsize == 0 || vsize > MAX_WAITING_VSIZE {
+                    return Err(err(format!("{at}.vsize"), format!("must be from 1 to {MAX_WAITING_VSIZE}")));
+                }
+                if let Some(&(f, v)) = said.get(&spender) {
+                    if (f, v) != (fee, vsize) {
+                        return Err(err(
+                            format!("{at}.fee_sats"),
+                            "another fee or size than an entry of the same txid",
+                        ));
+                    }
+                }
+                said.insert(spender, (fee, vsize));
+            }
+            (Some(_), None) => return Err(err(format!("{at}.vsize"), "required with fee_sats")),
+            (None, Some(_)) => return Err(err(format!("{at}.fee_sats"), "required with vsize")),
+        }
         counts.mempool_spends += 1;
+    }
+    // The unused scripts of the wallet a waiting transaction pays: each pair once.
+    let mut paid = BTreeSet::new();
+    for (i, m) in doc.mempool_pays.iter().enumerate() {
+        let at = format!("mempool_pays[{i}]");
+        let script = hex_bytes(&format!("{at}.script_pubkey"), &m.script_pubkey)?;
+        let spender = txid(&format!("{at}.txid"), &m.txid)?;
+        if !paid.insert((script, spender)) {
+            return Err(err(at, "listed twice"));
+        }
+        counts.mempool_pays += 1;
     }
 
     let mut declared = Vec::with_capacity(doc.scripts.len());
