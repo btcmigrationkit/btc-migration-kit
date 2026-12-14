@@ -33,7 +33,11 @@ fn witness() -> String {
     format!("wsh(multi(1,{}/8/*,{}/8/*,{}/8/*))", tpub(11), tpub(12), tpub(13))
 }
 
-/// `count` outputs of 12,000 sats on each `(index, count)` script of `template`, each its own outpoint.
+/// `count` outputs of 200,000 sats on each `(index, count)` script of `template`, each its own outpoint:
+/// more than the fee of a transaction near 400,000 weight units at 0.25 sat per unit (about 96,000
+/// sats), so the fee is taken from the last input alone and the plan names no first sat going to the
+/// fee (`Warning::FirstSatToFee`, which outputs of 12,000 sats would give): the warnings left are the
+/// cut's own.
 fn coins(template: &str, scripts: &[(u32, usize)]) -> Vec<Candidate> {
     let d = Descriptor::<DescriptorPublicKey>::from_str(template).expect("descriptor");
     let mut out = Vec::new();
@@ -45,7 +49,7 @@ fn coins(template: &str, scripts: &[(u32, usize)]) -> Vec<Candidate> {
             id[8..12].copy_from_slice(&index.to_le_bytes());
             out.push(Candidate {
                 outpoint: OutPoint { txid: Txid::from_byte_array(id), vout: 0 },
-                value: Amount::from_sat(12_000),
+                value: Amount::from_sat(200_000),
                 script_pubkey: definite.script_pubkey(),
                 level: Level::ExposedAtRest,
                 descriptor: Some(definite.clone()),
