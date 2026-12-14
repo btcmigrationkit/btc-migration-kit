@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -164,7 +164,9 @@ test('DERIVED: the module has one SHA-256 from its tag to npm, the manifest of t
 const trees = new Map();
 function treeAt(commit) {
     if (!trees.has(commit)) {
-        const dir = mkdtempSync(join(tmpdir(), 'audit3-tree-'));
+        // Its real path: on macOS the temporary folder is behind a link (/var is /private/var), and a
+        // script that runs only when it is the program run compares the two.
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), 'audit3-tree-')));
         git('worktree', 'add', '--detach', '--quiet', dir, commit);
         trees.set(commit, dir);
     }

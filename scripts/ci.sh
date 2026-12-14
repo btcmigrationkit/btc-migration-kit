@@ -57,7 +57,10 @@
 #            file attested, each signing step under its settings, the release unchanged without
 #            them: scripts/release-signing.test.mjs) and the signature of SHA256SUMS
 #            (scripts/sign-sums.test.mjs), the third audit's checks of the workflows and its fixes of the
-#            release (scripts/audit3-workflows.test.mjs, scripts/fix3-*.test.mjs),
+#            release (scripts/audit3-workflows.test.mjs, scripts/fix3-*.test.mjs), what is published
+#            (crates.io, npm, the release, the site, the documentation, GitHub's settings) held against
+#            the records of scripts/audit3-data/ and the commits it was made from
+#            (scripts/audit3-claims.test.mjs, scripts/audit3-published.test.mjs),
 #            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), the tree
 #            of the documentation site written from docs/ (scripts/publish-docs.test.mjs), the
 #            third-party components of each program as the lock files give them
@@ -146,7 +149,8 @@ step_repo() {
         node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
         node --test scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
-            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs
+            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs &&
+        node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then

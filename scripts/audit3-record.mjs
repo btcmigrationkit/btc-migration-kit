@@ -212,7 +212,7 @@ async function docsOnline() {
             const g = /^## (.+)$/.exec(line);
             if (g) group = g[1].trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
             const m = /^\* \[[^\]]*\]\(([^)]+\.md)\)$/.exec(line.trim());
-            if (!m) continue;
+            if (!m || /^https?:/.test(m[1])) continue;
             const file = m[1];
             const url = `https://docs.btcmigrationkit.com${space === 'guide' ? '' : `/${space}`}${group ? `/${group}` : ''}/${file.split('/').pop().replace(/^README\.md$/, 'readme.md')}`;
             const text = readFileSync(join(out, space, file), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
