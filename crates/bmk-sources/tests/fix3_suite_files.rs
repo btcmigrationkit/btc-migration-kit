@@ -61,8 +61,10 @@ fn build(index: &Path, out: &Path, fp_bits: &str) -> Output {
 
 /// The names in `folder`, sorted.
 fn names(folder: &Path) -> Vec<String> {
-    let mut v: Vec<String> =
-        std::fs::read_dir(folder).expect("folder").map(|e| e.expect("entry").file_name().to_string_lossy().into_owned()).collect();
+    let mut v: Vec<String> = std::fs::read_dir(folder)
+        .expect("folder")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
     v.sort();
     v
 }
@@ -128,7 +130,17 @@ fn inverse_two_writes_at_once_of_one_stem_each_hold_their_own_filter() {
         let (a, b) = (pair.join(format!("a{round}.bmkbf")), pair.join(format!("a{round}.bin")));
         let spawn = |out: &Path, bits: &str| {
             Command::new(BIN)
-                .args(["filter-build", "--index-dir", &s(&index), "--network", "regtest", "--out", &s(out), "--fp-bits", bits])
+                .args([
+                    "filter-build",
+                    "--index-dir",
+                    &s(&index),
+                    "--network",
+                    "regtest",
+                    "--out",
+                    &s(out),
+                    "--fp-bits",
+                    bits,
+                ])
                 .output()
         };
         let (first, second) = std::thread::scope(|scope| {
@@ -136,7 +148,13 @@ fn inverse_two_writes_at_once_of_one_stem_each_hold_their_own_filter() {
             let two = scope.spawn(|| spawn(&b, "16"));
             (one.join().expect("thread").expect("run"), two.join().expect("thread").expect("run"))
         });
-        assert_eq!((first.status.code(), second.status.code()), (Some(0), Some(0)), "{} {}", said(&first), said(&second));
+        assert_eq!(
+            (first.status.code(), second.status.code()),
+            (Some(0), Some(0)),
+            "{} {}",
+            said(&first),
+            said(&second)
+        );
         assert_eq!(std::fs::read(&a).expect("a"), std::fs::read(alone.join("x8.bmkbf")).expect("alone"));
         assert_eq!(std::fs::read(&b).expect("b"), std::fs::read(alone.join("x16.bmkbf")).expect("alone"));
     }
@@ -159,7 +177,15 @@ fn derived_an_argument_bmk_facts_cannot_use_is_named_by_position_and_its_paths_f
     let xprv = bitcoin::bip32::Xpriv::new_master(bitcoin::NetworkKind::Test, &[41; 32]).expect("master").to_string();
     for (option, path) in [("--index-dir", base.join(PHRASE)), ("--out", base.join(format!("{xprv}.json")))] {
         assert!(bmk_inputs::secrets::path_holds_secret(&path));
-        let o = facts(&["index-sync", "--rest", "http://127.0.0.1:1", option, &s(&path), "--index-dir", &s(&base.join("i"))]);
+        let o = facts(&[
+            "index-sync",
+            "--rest",
+            "http://127.0.0.1:1",
+            option,
+            &s(&path),
+            "--index-dir",
+            &s(&base.join("i")),
+        ]);
         assert_eq!(o.status.code(), Some(2), "{}", said(&o));
         assert!(said(&o).contains(&format!("refused {option}: its path looks like")), "{}", said(&o));
         assert!(!path.exists() && !base.join("i").exists(), "nothing made");

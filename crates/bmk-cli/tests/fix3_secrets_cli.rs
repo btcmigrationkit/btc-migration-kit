@@ -253,7 +253,9 @@ fn inverse_a_path_the_command_cannot_write_is_named_by_its_option_too() {
     ]));
     assert_eq!(o.status.code(), Some(2), "{}", said(&o));
     assert!(
-        said(&o).starts_with("error: refused (path of --out no. 1): it looks like private key material or a recovery phrase"),
+        said(&o).starts_with(
+            "error: refused (path of --out no. 1): it looks like private key material or a recovery phrase"
+        ),
         "{}",
         said(&o)
     );

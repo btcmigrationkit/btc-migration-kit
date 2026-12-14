@@ -249,11 +249,9 @@ fn derived_the_rules_of_every_gate_agree_and_a_path_is_read_component_by_compone
     for a in ADDRESSES {
         assert!(!path_holds_secret(&Path::new("/tmp").join(format!("{a}.json"))));
     }
-    let wif = bitcoin::PrivateKey::new(
-        bitcoin::secp256k1::SecretKey::from_slice(&[3; 32]).expect("key"),
-        NetworkKind::Main,
-    )
-    .to_wif();
+    let wif =
+        bitcoin::PrivateKey::new(bitcoin::secp256k1::SecretKey::from_slice(&[3; 32]).expect("key"), NetworkKind::Main)
+            .to_wif();
     assert!(path_holds_secret(&Path::new("/tmp").join(&wif)));
     for p in [Path::new("/"), Path::new(""), Path::new("."), Path::new("../report.json"), Path::new("-")] {
         assert!(!path_holds_secret(p), "{}", p.display());

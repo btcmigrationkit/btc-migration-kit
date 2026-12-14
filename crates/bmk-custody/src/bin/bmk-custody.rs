@@ -22,9 +22,9 @@ use std::process::ExitCode;
 
 use bitcoin::hex::DisplayHex;
 use bmk_custody::approval::{parse_file, Subject};
-use bmk_inputs::secrets::path_holds_secret;
 use bmk_custody::key::ApproverKey;
 use bmk_custody::{engine, export, log, policy};
+use bmk_inputs::secrets::path_holds_secret;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 

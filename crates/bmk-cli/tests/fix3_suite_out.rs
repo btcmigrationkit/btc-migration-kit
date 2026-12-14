@@ -171,14 +171,19 @@ fn neutral_a_deep_path_of_plain_words_an_address_and_standard_output_are_written
     let deep = d.join("home/user/documents/wallets/cold/storage/backup/reports/today/final/check/plan");
     std::fs::create_dir_all(&deep).expect("folders");
     let (facts, list) = (kit("examples/regtest-facts.json"), kit("examples/regtest-addresses.txt"));
-    let scan = |out: &str| bmk(&["scan", "--network", "regtest", "--facts", &facts, "--addresses", &list, "--out", out]);
+    let scan =
+        |out: &str| bmk(&["scan", "--network", "regtest", "--facts", &facts, "--addresses", &list, "--out", out]);
     let to_stdout = scan("-");
     assert_eq!(to_stdout.status.code(), Some(0), "{}", said(&to_stdout));
     for path in [deep.join("report.json"), d.join("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080.json")] {
         assert!(!path_holds_secret(&path), "{}", path.display());
         let o = scan(&s(&path));
         assert_eq!(o.status.code(), Some(0), "{}", said(&o));
-        assert!(String::from_utf8_lossy(&o.stderr).contains(&format!("report: {} (digest ", path.display())), "{}", said(&o));
+        assert!(
+            String::from_utf8_lossy(&o.stderr).contains(&format!("report: {} (digest ", path.display())),
+            "{}",
+            said(&o)
+        );
         assert_eq!(std::fs::read(&path).expect("written"), to_stdout.stdout, "the same report as on standard output");
     }
 }
@@ -191,7 +196,9 @@ fn inverse_a_secret_as_an_input_path_cannot_be_opened_and_the_output_is_checked_
         let input = s(&d.join(format!("{secret}.json")));
         let o = bmk(&["scan", "--network", "regtest", "--facts", &input, "--addresses", &list, "--out", "-"]);
         assert_eq!(o.status.code(), Some(4), "{}", said(&o));
-        assert!(String::from_utf8_lossy(&o.stderr).starts_with("error: cannot open the facts file (path of --facts no. 1)"));
+        assert!(
+            String::from_utf8_lossy(&o.stderr).starts_with("error: cannot open the facts file (path of --facts no. 1)")
+        );
         assert_eq!(repeated(&said(&o), &secret), None);
         // The same input with a secret as the output: refused for the output, before the input.
         let out = s(&d.join(format!("{secret}.out")));
@@ -217,7 +224,10 @@ fn derived_one_fixed_refusal_for_every_option_exactly_when_the_rule_names_a_comp
         let refused = o.status.code() == Some(2);
         assert_eq!(refused, path_holds_secret(&path), "{}: {}", path.display(), said(&o));
         if refused {
-            assert_eq!(String::from_utf8_lossy(&o.stderr), format!("error: refused (path of --out no. 1): {REFUSED}\n"));
+            assert_eq!(
+                String::from_utf8_lossy(&o.stderr),
+                format!("error: refused (path of --out no. 1): {REFUSED}\n")
+            );
         } else {
             assert_eq!(o.status.code(), Some(0), "{}", said(&o));
         }
@@ -262,12 +272,16 @@ fn breaking_a_plan_or_a_report_that_writes_a_member_twice_is_refused_by_bmk() {
     let twice = plan.replacen("{\n", &format!("{{\n  \"digest\": \"{}\",\n", "0".repeat(64)), 1);
     let dup = d.join("plan.json");
     std::fs::write(&dup, &twice).expect("plan");
-    let after = |plan: &str| bmk(&["after", "--plan", plan, "--before", &proof("report.json"), "--after", &proof("after/report-after.json")]);
+    let after = |plan: &str| {
+        bmk(&["after", "--plan", plan, "--before", &proof("report.json"), "--after", &proof("after/report-after.json")])
+    };
     let o = after(&proof("2-raised/plan.json"));
     assert_eq!(o.status.code(), Some(0), "the proof's plan as written: {}", said(&o));
     let o = after(&s(&dup));
     assert_eq!(o.status.code(), Some(3), "{}", said(&o));
-    let line = twice.lines().position(|l| l.trim_start().starts_with("\"digest\"") && !l.contains("00000000")).expect("line") + 1;
+    let line =
+        twice.lines().position(|l| l.trim_start().starts_with("\"digest\"") && !l.contains("00000000")).expect("line")
+            + 1;
     assert!(said(&o).contains(&format!("the plan names a member twice in one object (line {line})")), "{}", said(&o));
     let out = d.join("psbts");
     let o = bmk(&["psbt", "--plan", &s(&dup), "--signer", "bitcoin-core", "--out-dir", &s(&out)]);
@@ -275,8 +289,17 @@ fn breaking_a_plan_or_a_report_that_writes_a_member_twice_is_refused_by_bmk() {
     assert!(!out.exists(), "nothing written");
     let report = std::fs::read_to_string(proof("report.json")).expect("report");
     let report_twice = d.join("report.json");
-    std::fs::write(&report_twice, report.replacen("{\n", "{\n  \"format\": \"exposure-report/0\",\n", 1)).expect("report");
-    let o = bmk(&["after", "--plan", &proof("2-raised/plan.json"), "--before", &s(&report_twice), "--after", &proof("after/report-after.json")]);
+    std::fs::write(&report_twice, report.replacen("{\n", "{\n  \"format\": \"exposure-report/0\",\n", 1))
+        .expect("report");
+    let o = bmk(&[
+        "after",
+        "--plan",
+        &proof("2-raised/plan.json"),
+        "--before",
+        &s(&report_twice),
+        "--after",
+        &proof("after/report-after.json"),
+    ]);
     assert_eq!(o.status.code(), Some(3), "{}", said(&o));
     assert!(said(&o).contains("the report before names a member twice in one object"), "{}", said(&o));
 }

@@ -124,7 +124,8 @@ fn neutral_the_methods_and_parameters_the_api_has_answer_as_before() {
     assert_eq!(e.code, bmk_api::INVALID_PARAMS);
     assert!(!e.message.contains("unknown parameter"), "{}", e.message);
     // The codes of the envelope stay the standard ones.
-    let answer = bmk_api::handle(br#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#, |m, p| bmk_api::call(m, p, &server()).result);
+    let answer =
+        bmk_api::handle(br#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#, |m, p| bmk_api::call(m, p, &server()).result);
     assert_eq!(answer["error"]["code"], bmk_api::METHOD_NOT_FOUND);
     assert_eq!(answer["id"], 3);
 }
@@ -161,7 +162,12 @@ fn inverse_the_server_s_command_line_names_by_position_refuses_secret_paths_and_
             let o = api(&args);
             assert_eq!(o.status.code(), Some(2), "{option}: {o:?}");
             let err = String::from_utf8_lossy(&o.stderr).into_owned();
-            assert!(err.contains(&format!("refused {option}: its path looks like private key material or a recovery phrase")), "{err}");
+            assert!(
+                err.contains(&format!(
+                    "refused {option}: its path looks like private key material or a recovery phrase"
+                )),
+                "{err}"
+            );
             assert!(!path.exists() && !cookie.exists(), "{option}: no file made, not even the cookie");
             assert_eq!(repeated(&err, &secret), None, "{err}");
         }
@@ -170,7 +176,14 @@ fn inverse_the_server_s_command_line_names_by_position_refuses_secret_paths_and_
     let folder = d.join("a-folder-named-plainly-but-not-repeated");
     std::fs::create_dir_all(&folder).expect("folder");
     let cookie = d.join("cookie");
-    let o = api(&["--listen", "127.0.0.1:0", "--cookie-file", cookie.to_str().expect("path"), "--log", folder.to_str().expect("path")]);
+    let o = api(&[
+        "--listen",
+        "127.0.0.1:0",
+        "--cookie-file",
+        cookie.to_str().expect("path"),
+        "--log",
+        folder.to_str().expect("path"),
+    ]);
     assert_eq!(o.status.code(), Some(5), "{o:?}");
     let err = String::from_utf8_lossy(&o.stderr).into_owned();
     assert!(err.contains("(the path of --log, not repeated here)") && !err.contains("a-folder-named-plainly"), "{err}");
@@ -179,12 +192,19 @@ fn inverse_the_server_s_command_line_names_by_position_refuses_secret_paths_and_
 #[test]
 fn derived_the_names_listed_are_exactly_the_methods_and_the_documented_parameters() {
     let e = error("no-such-method", &json!({}));
-    assert_eq!(listed(&e.message, "the methods are "), bmk_api::METHODS.iter().map(|m| m.to_string()).collect::<Vec<_>>());
+    assert_eq!(
+        listed(&e.message, "the methods are "),
+        bmk_api::METHODS.iter().map(|m| m.to_string()).collect::<Vec<_>>()
+    );
     let schema: Value = serde_json::from_str(&read("schema/bmk-api-1.json")).expect("schema");
     for m in schema["methods"].as_array().expect("methods") {
         let name = m["name"].as_str().expect("name");
-        let mut documented: Vec<String> =
-            m["params"].as_array().expect("params").iter().map(|p| p["name"].as_str().expect("param").to_string()).collect();
+        let mut documented: Vec<String> = m["params"]
+            .as_array()
+            .expect("params")
+            .iter()
+            .map(|p| p["name"].as_str().expect("param").to_string())
+            .collect();
         let e = error(name, &json!({ "not_a_parameter_of_any_method": 1 }));
         assert_eq!(e.code, bmk_api::INVALID_PARAMS, "{name}");
         let mut said = listed(&e.message, "this method takes ");
@@ -243,8 +263,12 @@ fn breaking_a_plan_or_a_report_that_writes_a_member_twice_is_refused_at_the_api(
 #[test]
 fn breaking_the_api_appends_no_line_before_the_log_s_last_one() {
     let key = SecretKey::from_slice(&[11; 32]).expect("key");
-    let xonly = Keypair::from_secret_key(&Secp256k1::new(), &key).x_only_public_key().0.serialize().to_lower_hex_string();
-    let tpub = bitcoin::bip32::Xpub::from_priv(&Secp256k1::new(), &Xpriv::new_master(NetworkKind::Test, &[5; 32]).expect("master"));
+    let xonly =
+        Keypair::from_secret_key(&Secp256k1::new(), &key).x_only_public_key().0.serialize().to_lower_hex_string();
+    let tpub = bitcoin::bip32::Xpub::from_priv(
+        &Secp256k1::new(),
+        &Xpriv::new_master(NetworkKind::Test, &[5; 32]).expect("master"),
+    );
     let policy = serde_json::to_vec(&json!({
         "format": "custody-policy/1",
         "network": "regtest",
@@ -254,7 +278,10 @@ fn breaking_the_api_appends_no_line_before_the_log_s_last_one() {
     }))
     .expect("policy");
     let policy = bmk_custody::policy::parse(&policy).expect("policy");
-    let ahead = format!("{}\n", bmk_custody::log::next_line("", 4_102_444_800, &policy.digest, &json!({ "kind": "x" })).expect("line"));
+    let ahead = format!(
+        "{}\n",
+        bmk_custody::log::next_line("", 4_102_444_800, &policy.digest, &json!({ "kind": "x" })).expect("line")
+    );
     let events: bmk_api::LogEvents = Some((policy, vec![json!({ "kind": "plan-checked" })]));
     let e = bmk_api::log_lines(&ahead, 1_797_000_000, &events).expect_err("refused");
     assert!(e.contains("before the time of the log's last line (4102444800)"), "{e}");

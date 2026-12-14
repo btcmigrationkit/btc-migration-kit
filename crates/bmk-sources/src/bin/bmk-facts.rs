@@ -35,10 +35,10 @@ use std::time::Duration;
 use bitcoin::{BlockHash, Network};
 use bmk_core::facts_json::{parse_facts, parse_network};
 use bmk_inputs::addresses::parse_address_list;
-use bmk_inputs::secrets::path_holds_secret;
 use bmk_inputs::descriptors::{
     parse_descriptor, parse_descriptor_file_noting, resolve_cosigner_sections, ParsedDescriptor,
 };
+use bmk_inputs::secrets::path_holds_secret;
 use bmk_inputs::xpub::parse_xpub;
 use bmk_sources::tables::{self, lookup_kind, IndexTables};
 use bmk_sources::{
@@ -81,7 +81,8 @@ impl Args {
             // An argument that cannot be used is named by its position on the command line (the
             // subcommand is argument 1), never repeated: it may be a secret typed in the wrong place.
             let at = format!("argument {} of the command line, not repeated here", i + 2);
-            let k = items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
+            let k =
+                items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
             if matches!(k, "no-neighbours" | "allow-remote" | "need") {
                 flags.push(k.to_string());
                 i += 1;

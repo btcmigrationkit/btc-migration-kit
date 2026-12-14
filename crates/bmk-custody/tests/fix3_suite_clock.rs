@@ -235,10 +235,13 @@ fn breaking_an_approval_or_a_plan_that_writes_a_member_twice_is_refused_by_the_c
     );
     let d = dir("twice");
     let (_, key, _) = files(&d, 1);
-    let plan = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mainnet-proof-2026-12/2-raised/plan.json"))
-        .expect("plan");
+    let plan = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mainnet-proof-2026-12/2-raised/plan.json"),
+    )
+    .expect("plan");
     let plan_twice = d.join("plan.json");
-    std::fs::write(&plan_twice, plan.replacen("{\n", &format!("{{\n  \"digest\": \"{}\",\n", "0".repeat(64)), 1)).expect("plan");
+    std::fs::write(&plan_twice, plan.replacen("{\n", &format!("{{\n  \"digest\": \"{}\",\n", "0".repeat(64)), 1))
+        .expect("plan");
     let approvals = d.join("approvals.txt");
     let o = run(&["approve", "--plan", &s(&plan_twice), "--secret-key-file", &s(&key), "--approvals", &s(&approvals)]);
     assert_eq!(o.status.code(), Some(3), "{}", said(&o));
@@ -253,7 +256,10 @@ fn breaking_an_argument_bmk_custody_cannot_use_is_named_by_its_position_never_re
     let option = format!("--{phrase}");
     for (args, says) in [
         (vec!["check", option.as_str()], "an option needs a value (argument 2 of the command line, not repeated here)"),
-        (vec!["check", phrase, "x"], "an argument must start with -- (argument 2 of the command line, not repeated here)"),
+        (
+            vec!["check", phrase, "x"],
+            "an argument must start with -- (argument 2 of the command line, not repeated here)",
+        ),
         (
             vec!["check", option.as_str(), "a", option.as_str(), "b"],
             "an option is given twice (argument 4 of the command line, not repeated here)",

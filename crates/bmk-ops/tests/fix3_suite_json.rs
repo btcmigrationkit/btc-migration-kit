@@ -34,7 +34,9 @@ fn repeats() -> Vec<(String, usize)> {
 
 #[test]
 fn passing_every_json_the_kit_writes_is_read_as_before() {
-    for (name, text) in [("plan", PLAN), ("report", REPORT), ("facts", FACTS), ("after", AFTER), ("regtest", REGTEST_FACTS)] {
+    for (name, text) in
+        [("plan", PLAN), ("report", REPORT), ("facts", FACTS), ("after", AFTER), ("regtest", REGTEST_FACTS)]
+    {
         let v = json_text(text, name, EXIT_INPUT).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(v, serde_json::from_str::<serde_json::Value>(text).expect("json"), "{name}");
     }
@@ -65,7 +67,8 @@ fn neutral_one_name_in_two_objects_and_member_like_text_in_a_string_are_no_repea
     ] {
         assert!(json_text(text, "report", EXIT_INPUT).is_ok(), "{text}");
     }
-    let labels = "{\"type\":\"addr\",\"ref\":\"r1\",\"label\":\"a\"}\n{\"type\":\"addr\",\"ref\":\"r2\",\"label\":\"a\"}\n";
+    let labels =
+        "{\"type\":\"addr\",\"ref\":\"r1\",\"label\":\"a\"}\n{\"type\":\"addr\",\"ref\":\"r2\",\"label\":\"a\"}\n";
     let (by_address, _) = bmk_ops::migrate::clusters(labels).expect("labels");
     assert_eq!(by_address.len(), 2);
 }

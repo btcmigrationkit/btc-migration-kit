@@ -219,7 +219,7 @@ fn decimal(s: &str) -> Option<usize> {
 /// and taken off.
 fn bytewords(body: &str) -> Option<Vec<u8>> {
     let letters = body.as_bytes();
-    if letters.len() % 2 != 0 || letters.len() < 10 {
+    if !letters.len().is_multiple_of(2) || letters.len() < 10 {
         return None;
     }
     let mut bytes = letters.chunks_exact(2).map(word_byte).collect::<Option<Vec<u8>>>()?;
