@@ -131,7 +131,7 @@ step_desktop() {
     BMK_BIN_DIR="$TARGET_DIR/debug" BMK_NATIVE="${CARGO_TARGET_DIR:-desktop/src-tauri/target}/debug/bmk-window-native" \
         node --test desktop/dev/window.test.mjs desktop/dev/audit-ux.test.mjs desktop/dev/fix-window.test.mjs \
         desktop/dev/fix3-rate.test.mjs desktop/dev/fix3-page.test.mjs desktop/dev/fix3-funds.test.mjs \
-        desktop/dev/fix3-suite-page.test.mjs || return 1
+        desktop/dev/fix3-suite-page.test.mjs desktop/dev/fix3-vault.test.mjs || return 1
     if [ -z "${CHROME_BIN:-}" ] || [ -z "${AUDIT3_NODE_MODULES:-}" ]; then
         echo "desktop: CHROME_BIN and AUDIT3_NODE_MODULES are not set: the window's tests in a browser need a Chrome and a node_modules holding playwright-core and @ngraveio/bc-ur" >&2
         return 1
@@ -147,7 +147,7 @@ step_repo() {
         node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
         node --test scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
-            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs
+            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then
