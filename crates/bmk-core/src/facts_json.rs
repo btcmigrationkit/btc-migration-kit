@@ -905,6 +905,13 @@ pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
         }
     }
     for utxo in utxos {
+        // BIP 362, "Published": a key in a scriptPubKey of a confirmed transaction. An unspent
+        // output of P2PK, bare multisig or P2TR shows its keys itself: they are published by the
+        // transaction that created it, at its height, whether that transaction is listed or not.
+        let at = Some(TxRef { txid: utxo.outpoint.txid, height: utxo.height });
+        for x in crate::extract::output_script_keys(utxo.script_pubkey.as_bytes()) {
+            index.publish_x(&x, at);
+        }
         index.add_utxo(utxo);
     }
 

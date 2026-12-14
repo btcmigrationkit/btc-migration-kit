@@ -66,7 +66,9 @@ the evidence establishes it (a positive spend count, or a matching key, script o
 | `height` | integer | Height of the block that created the output, not above the tip. |
 
 Only the outputs whose `scriptPubKey` the scan derives or lists are reported; the report warns
-about the others.
+about the others. The keys an output's `scriptPubKey` shows (the key of a P2PK output, the keys of
+a bare multisig, the output key of a P2TR output) count as published by the transaction that
+created it, at its `height`, whether or not `transactions[]` lists that transaction.
 
 ### `scripts[]`
 

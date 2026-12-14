@@ -193,6 +193,18 @@ pub fn revealed_by_script_path(kind: ScriptPath, witness: &[&[u8]]) -> Option<Sc
     Some(ScriptPathReveal { leaf, internal_key, argument_keys })
 }
 
+/// The keys the `scriptPubKey` of an output shows: its pushes that are valid
+/// SEC keys (P2PK, bare multisig, a key pushed anywhere else in it) and, for
+/// P2TR, its output key. Read for the outputs of a listed transaction, and for
+/// the unspent outputs of a facts document whose transaction is not listed.
+pub(crate) fn output_script_keys(script_pubkey: &[u8]) -> Vec<XCoord> {
+    let mut keys: Vec<XCoord> = pushes(script_pubkey).filter_map(sec_key_x).collect();
+    if let ScriptType::P2tr { output_key } = recognize(script_pubkey) {
+        keys.extend(xonly_key_x(&output_key));
+    }
+    keys
+}
+
 /// Extracts the published keys, revealed scripts and revealed leaves of one
 /// confirmed transaction. `prevout_scripts[i]` is the `scriptPubKey` spent by
 /// input `i`; it may be `None` only for a coinbase input.
@@ -202,11 +214,7 @@ pub fn extract(tx: &Transaction, prevout_scripts: &[Option<&Script>]) -> Result<
     }
     let mut out = Extracted::default();
     for output in &tx.output {
-        let spk = output.script_pubkey.as_bytes();
-        out.direct_keys.extend(pushes(spk).filter_map(sec_key_x));
-        if let ScriptType::P2tr { output_key } = recognize(spk) {
-            out.direct_keys.extend(xonly_key_x(&output_key));
-        }
+        out.direct_keys.extend(output_script_keys(output.script_pubkey.as_bytes()));
     }
     for (index, (input, prevout)) in tx.input.iter().zip(prevout_scripts).enumerate() {
         let script_sig = input.script_sig.as_bytes();

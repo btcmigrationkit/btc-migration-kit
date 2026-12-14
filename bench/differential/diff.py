@@ -7,8 +7,10 @@
     python3 -I bench/differential/diff.py --reference DIR facts FACTS.json REPORT.json [...]
         For every output of each report that `bmk scan` wrote from FACTS.json, the level the
         reference gives to the same scriptPubKey under the same evidence: the facts' published keys,
-        revealed scripts and leaves, the evidence it extracts itself from the listed transactions,
-        the script's confirmed spend count, and the history coverage. Any difference fails.
+        revealed scripts and leaves, the evidence it extracts itself from the listed transactions and
+        from the unspent outputs (each in a transaction that creates it: BIP 362 counts a key in a
+        confirmed scriptPubKey as published, whether or not the facts list that transaction), the
+        script's confirmed spend count, and the history coverage. Any difference fails.
 
     python3 -I bench/differential/diff.py --reference DIR migration VECTORS.json
         The same comparison for every report of the kit's end-to-end migration vectors
@@ -52,6 +54,11 @@ def evidence_for(ref, facts, script_hex):
         scripts.extend(e.revealed_scripts)
         leaves.extend(e.revealed_leaves)
         listed_spends += sum(1 for p in t["prevout_scripts"] if p == script_hex)
+    # The keys an unspent output shows, as the reference reads them in a transaction that creates
+    # it (a coinbase input, which reveals nothing).
+    for u in facts.get("utxos", []):
+        created = ref._serialize_tx([(True, b"", [])], [bytes.fromhex(u["script_pubkey"])])
+        keys.extend(ref.extract_evidence(created, [None], active).published_keys)
     declared = next((s for s in facts.get("scripts", []) if s["script_pubkey"] == script_hex), None)
     if declared is not None and declared.get("spend_count") is not None:
         count = declared["spend_count"]
