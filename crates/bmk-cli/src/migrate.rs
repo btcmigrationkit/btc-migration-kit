@@ -174,7 +174,8 @@ fn custody_gate(c: &CustodyArgs, plan: &Value, step: &str) -> Result<Option<bmk_
     let approvals = read_text(approvals_path, MAX_LIST_BYTES, "approvals file", EXIT_INPUT)?.0;
     let (policy, e) = bmk_ops::custody::check(&bytes, &approvals, plan, now()).map_err(ops)?;
     let mut err = std::io::stderr();
-    for line in bmk_ops::custody::report_lines(&e) {
+    // Every check, held or not, as `bmk-custody check` prints them (THREAT-MODEL.md).
+    for line in bmk_ops::custody::check_lines(&e) {
         let _ = writeln!(err, "{line}");
     }
     custody_log(c, &policy, bmk_ops::custody::checked_event(&e, step))?;
