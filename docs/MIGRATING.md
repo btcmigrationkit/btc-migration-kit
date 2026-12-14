@@ -21,7 +21,9 @@ the fresh address shows its own key the day it is spent.
   destination fresh from those facts (see below).
 * A destination: a ranged descriptor of your wallet that hides its key behind a hash (`wpkh`,
   `sh(wpkh)`, `wsh`, `sh(wsh)` or `pkh`), scanned in the same report so that the facts cover its
-  window. `tr()` is refused: a Taproot output shows its key as soon as it is paid.
+  window: another account, or the receive chain (`.../0/*`) of the wallet's own `<0;1>` descriptor,
+  given on its own beside it (the scripts both derive are counted once). `tr()` is refused: a Taproot
+  output shows its key as soon as it is paid.
 * The full previous transaction of each output to move, except for Taproot outputs: a signer proves
   each amount with it. The same server gives it (section 3); so does a node of your own.
 
