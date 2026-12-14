@@ -40,7 +40,7 @@ import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plai
 import { SERVERS, serverOrigins } from './model.js';
 import { checkCensus, figures, loadCensus, renderBand, renderCensus } from './census.mjs';
 import { AUTHORS, footerLine } from './authors.mjs';
-import { ATTESTATION_COMMAND, AUDIT3, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
+import { ATTESTATION_COMMAND, AUDIT3, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_MATRIX, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
 import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
@@ -543,7 +543,7 @@ ${crumbs(dict, [[BRAND, v.home], [d.nav, null]])}
 <section class="dl-sec" id="app" aria-labelledby="app-title">
 <h2 id="app-title">${escapeHtml(d.shots_title)}</h2>
 <div class="shots">${shots}</div>
-${MAINNET_PROOF.live ? `<p class="dl-proof">${iconSvg('bitcoin', 17)}<span>${proofSaid(d.mainnet_text, lang)} ${out(MAINNET_PROOF.url, `${escapeHtml(dict.custody.mainnet_link)} ${arrow(14)}`)}</span></p>` : ''}
+${MAINNET_PROOF.live ? `<p class="dl-proof">${iconSvg('bitcoin', 17)}<span>${proofSaid(d.mainnet_text, lang).replace('{matrix}', out(MAINNET_MATRIX.url, escapeHtml(d.matrix_link)))} ${out(MAINNET_PROOF.url, `${escapeHtml(dict.custody.mainnet_link)} ${arrow(14)}`)}</span></p>` : ''}
 </section>
 <section class="dl-sec" id="uses" aria-labelledby="uses-title">
 <h2 id="uses-title">${escapeHtml(d.uses_title)}</h2>
@@ -631,9 +631,10 @@ ${toCheck(dict, `${v.home}#check`)}
 }
 
 /** A sentence on the proof on the main chain, in one language: {version} the app's, {txid} the
- * transaction that confirmed (a code that may break anywhere), {height} its block. */
+ * transaction that confirmed (a code that may break anywhere), {height} its block; {release} the
+ * version the matrix on the main network played, whose link ({matrix}) the download page sets. */
 function proofSaid(text, lang) {
-  return said(text, { version: MAINNET_PROOF.version, height: numberIn(lang, MAINNET_PROOF.height) }).replace('{txid}', `<code class="txid">${MAINNET_PROOF.txid}</code>`);
+  return said(text, { version: MAINNET_PROOF.version, height: numberIn(lang, MAINNET_PROOF.height), release: MAINNET_MATRIX.version }).replace('{txid}', `<code class="txid">${MAINNET_PROOF.txid}</code>`);
 }
 
 /** A whole number as a language writes it (Arabic with the digits its other texts use). */
