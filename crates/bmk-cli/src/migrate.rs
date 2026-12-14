@@ -264,12 +264,13 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
     Ok(())
 }
 
-/// A signer's answer, from a file: a PSBT in binary, base64 or hex, the transaction the signer
-/// finalized in hex or binary, or the parts of a UR or BBQr code one per line; always given back as
-/// a version 0 PSBT.
-fn read_answer(path: &std::path::Path) -> Result<bitcoin::psbt::Psbt, Failure> {
-    let bytes = crate::read_limited(path, MAX_FACTS_BYTES, "answer", EXIT_INPUT)?;
-    bmk_ops::migrate::answer(&bytes).map_err(|e| fail(EXIT_INPUT, format!("answer {} refused: {e}", shown(path))))
+/// A signer's answer, or the PSBT `bmk psbt` wrote, from a file: a PSBT in binary, base64 or hex,
+/// the transaction the signer finalized in hex or binary, or the parts of a UR or BBQr code one per
+/// line; always given back as a version 0 PSBT. `what` names the file in a refusal: "the PSBT" for
+/// --psbt, "the answer" for --answer (0.1.2 called both the answer).
+fn read_answer(path: &std::path::Path, what: &str) -> Result<bitcoin::psbt::Psbt, Failure> {
+    let bytes = crate::read_limited(path, MAX_FACTS_BYTES, what, EXIT_INPUT)?;
+    bmk_ops::migrate::answer(&bytes).map_err(|e| fail(EXIT_INPUT, format!("{what} {} refused: {e}", shown(path))))
 }
 
 #[derive(Args)]
@@ -307,8 +308,8 @@ pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
         return Err(fail(EXIT_USAGE, "give at least one --answer"));
     }
     let custody = custody_gate(&args.custody, &plan.value, "finalize")?;
-    let ours = read_answer(&args.psbt)?;
-    let answers = args.answers.iter().map(|a| read_answer(a)).collect::<Result<Vec<_>, _>>()?;
+    let ours = read_answer(&args.psbt, "PSBT")?;
+    let answers = args.answers.iter().map(|a| read_answer(a, "answer")).collect::<Result<Vec<_>, _>>()?;
     let mut err = std::io::stderr();
     let done = bmk_ops::migrate::finalize(&plan, args.transaction, &ours, &answers).map_err(ops)?;
     let hex = format!("{}\n", bitcoin::consensus::encode::serialize_hex(&done.tx));
