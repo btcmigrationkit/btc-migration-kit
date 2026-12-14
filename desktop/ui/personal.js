@@ -383,25 +383,36 @@ async function readWallet() {
   }
 }
 
-/** Where each wallet shows its public data: the ways of the guide's page, each checked against its maker's pages. */
+/**
+ * Where each wallet shows its public data, one line each, as the guide's page says it under the same
+ * name (docs/guide/find-your-public-data.md): the signing devices first, in the order of the guide and
+ * of the window's signers, then the wallets. The guide's page is named once below: the window opens no
+ * link, and a page's sections have no address a link of the guide's own may rely on (publish-docs.mjs).
+ */
+export const WAYS = [
+  ['Coldcard', 'Advanced/Tools, Export Wallet, then Generic JSON: open coldcard-export.json here.'],
+  ['Keystone 3 Pro', 'Its menu (...), Connect Software Wallet, then Sparrow: paste here the parts of its animated code, one per line, read with a QR reader. Not Show/Export xPub, which leaves out the master fingerprint.'],
+  ['Passport', 'Manage Account, Connect Wallet, Sparrow, Single-sig, then microSD: open here the <fingerprint>-sparrow.json it writes on its card. Not QR Code: that code is the same file packed as bytes.'],
+  ['Jade', 'Options, Wallet, then Export Xpub: an animated code of one type of address, Native Segwit first, Taproot by Options, then Script. Save each code\'s parts in a text file of its own and open the files here, the Native Segwit one in any case.'],
+  ['SeedSigner', 'Seeds, the seed, Export xpub, Single Sig, Native Segwit or Taproot, then Animated (default): save each code\'s parts in a text file of its own and open the files here, the Native Segwit one in any case. Not Static.'],
+  ['Krux', 'Wallet, Customize, Script Type for the type of address, then Extended Public Key, then XPUB - QR Code: paste here the key it shows with its origin, [fingerprint/path]xpub..., for each type, the Native Segwit one in any case.'],
+  ['NGRAVE ZERO', 'Settings, then Sync, then LIQUID by NGRAVE: paste here the parts of its animated code, one per line, read with a QR reader. Its Bitcoin accounts are read, the other coins passed over.'],
+  ['Sparrow', 'File, Export Wallet..., then Output Descriptor: a text file of the wallet\'s descriptors, with their origin. Open it here, or paste its lines.'],
+  ['Bitcoin Core', 'Window, then Console: type listdescriptors, and paste the whole answer. Never add true after it: that shows the private keys.'],
+  ['Locker Vault', 'Accounts, the account, then Bitcoin watch-only (Sparrow / Nunchuk): paste here the parts of its animated code, one per line, read with a QR reader. Or type its two descriptors with /<0;1>/* in place of their /0/* ending, so that the change addresses are read too.'],
+  ['Electrum', 'Wallet, then Information: the Master Public Key, its Derivation path and its BIP32 root fingerprint. Paste them as [fingerprint/path]zpub..., the path without its m/.'],
+  ['Ledger Wallet, Trezor Suite', 'They show the xpub without the master fingerprint, which is not enough to sign: connect the device to Sparrow (File, New Wallet, Connected Hardware Wallet), then export the descriptor from Sparrow.'],
+];
+
 function whereToFind() {
-  const ways = [
-    ['Sparrow', 'File, Export Wallet..., then Output Descriptor: a text file of the wallet\'s descriptors, with their origin. Open it here, or paste its lines.'],
-    ['Electrum', 'Wallet, then Information: the Master Public Key, its Derivation path and its BIP32 root fingerprint. Paste them as [fingerprint/path]zpub..., the path without its m/.'],
-    ['Bitcoin Core', 'Window, then Console: type listdescriptors, and paste the whole answer. Never add true after it: that shows the private keys.'],
-    ['Coldcard', 'Advanced/Tools, Export Wallet, then Generic JSON: open coldcard-export.json here.'],
-    ['Ledger Wallet, Trezor Suite', 'They show the xpub without the master fingerprint, which is not enough to sign: connect the device to Sparrow (File, New Wallet, Connected Hardware Wallet), then export the descriptor from Sparrow.'],
-    ['NGRAVE ZERO', 'Settings, then Sync, then LIQUID by NGRAVE: paste here the parts of its animated code, one per line, read with a QR reader. Its Bitcoin accounts are read, the other coins passed over.'],
-    ['Locker Vault', 'Accounts, the account, then Bitcoin watch-only (Sparrow / Nunchuk): paste here the parts of its animated code, one per line, read with a QR reader. Or type its two descriptors with /<0;1>/* in place of their /0/* ending, so that the change addresses are read too.'],
-  ];
   return h('details', { class: 'fold mt-10', 'data-fold': 'where-to-find' },
     h('summary', {}, 'Where do I find it?'),
-    h('ul', { class: 'ways' }, ways.map(([name, way]) => h('li', {}, h('b', {}, `${name}:`), ' ', way))),
-    h('p', { class: 'dim small m-0 mt-8' }, 'It shows your addresses, never your keys: whoever holds it sees your balance and history, and cannot move a coin. Step by step, with sources, in the guide: ', h('span', { class: 'mono nowrap' }, PUBLIC_DATA_PAGE)));
+    h('ul', { class: 'ways' }, WAYS.map(([name, way]) => h('li', { 'data-way': name }, h('b', {}, `${name}:`), ' ', way))),
+    h('p', { class: 'dim small m-0 mt-8' }, 'It shows your addresses, never your keys: whoever holds it sees your balance and history, and cannot move a coin. Step by step, with sources, in the guide, a section under each name above: ', h('span', { class: 'mono nowrap' }, PUBLIC_DATA_PAGE)));
 }
 
-/** What step 1's file card takes, read whole (app.css .file .what span.hint): the window once cut it at "Locker Vault c…". */
-export const WALLET_FILES_HINT = 'A Coldcard export, Bitcoin Core listdescriptors, a descriptor file, an extended public key with its origin, the parts of a Locker Vault code or an address list';
+/** What step 1's file card takes, read whole (app.css .file .what span.hint), the devices named as "Where do I find it?" names them. */
+export const WALLET_FILES_HINT = 'A Coldcard or Passport export, Bitcoin Core listdescriptors, a descriptor file, an extended public key with its origin (Krux), a text file of an animated code\'s parts (Keystone 3 Pro, Jade, SeedSigner, NGRAVE ZERO, Locker Vault), or an address list';
 
 function walletPage() {
   const body = [head('key-round', 'Wallet', 'The public side of your wallet: what lets the kit see its coins, never what spends them.'), errorBanner()];

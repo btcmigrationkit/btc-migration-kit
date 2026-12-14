@@ -192,7 +192,7 @@ test('PASSING: step 1\'s card says every file it takes, whole, on as many lines 
   const hint = all(page('wallet')).find((n) => n.attrs?.['data-hint'] === 'wallet-files');
   assert.equal(hint.className, 'hint');
   assert.equal(hint.textContent, WALLET_FILES_HINT);
-  assert.match(WALLET_FILES_HINT, /the parts of a Locker Vault code or an address list$/);
+  assert.match(WALLET_FILES_HINT, /NGRAVE ZERO, Locker Vault\), or an address list$/, 'its last words, which the window once cut');
   assert.match(rule('.file .what span.hint'), /white-space: normal;/);
 });
 
