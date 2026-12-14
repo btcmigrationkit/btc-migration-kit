@@ -1,0 +1,1 @@
+wpkh([225f6be8/84'/0'/0']xpub6CycLydhrpPKaQBw3RMvxNvP8tptCECXSuh7kCs7xWBtA9Uk5ejvZu1xfEJeTaPv9WQ38YEKh3vYWomUacuEBhiL8a4xGUWaGxiN2mC4L2F/0/*)

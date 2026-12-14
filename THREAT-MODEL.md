@@ -184,7 +184,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   whole chain proves a destination fresh, unless the user accepts a server's index of a partial
   history (`--accept-partial-history`, the window's way through a public server): then only when the
   facts come from a server asked about each script and its neighbour scripts, about exactly the
-  scripts the report's scan derived, the destination scanned as a descriptor of its own, and no
+  scripts the report's scan derived, the destination scanned as a descriptor of its own or a chain
+  of one the scan was given (its addresses derived again by the scan's rule), and no
   extended public key of the destination was declared disclosed; the destination index is then past
   the last index its own chain used, within the addresses the server was asked about (the facts and
   the scan read every chain that far: one address per script holding coins past the highest used

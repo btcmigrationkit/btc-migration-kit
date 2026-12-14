@@ -1,0 +1,24 @@
+{
+  "bip360_active": false,
+  "format": "chain-facts/1",
+  "history": "partial",
+  "network": "bitcoin",
+  "provenance": {
+    "merkle_proofs_checked": 0,
+    "mode": "light",
+    "neighbour_scripts_asked": 0,
+    "remote": true,
+    "scripts_asked": 80,
+    "server": "https://mempool.space/api",
+    "server_kind": "esplora",
+    "software": null,
+    "unconfirmed_ignored": 0
+  },
+  "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 80 wallet scripts asked, and 0 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 98 requests, 2668 bytes received, 4 tried again after a refusal for load; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+  "tip": {
+    "hash": "00000000000000000000739c203988136103283cc8293d52e65c5672bd3ed8a1",
+    "height": 980134
+  },
+  "transactions": [],
+  "utxos": []
+}
