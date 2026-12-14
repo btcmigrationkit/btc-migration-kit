@@ -6,7 +6,7 @@
 import init, { kit_info, scan_address_list } from '@btcmigrationkit/wasm';
 
 /** The SHA-256 of pkg/bmk_wasm_bg.wasm at the version this page was written for (pkg/manifest.json). */
-export const MODULE_SHA256 = 'a4673347c58c7e6f09f66b4f3ca941cca1c958a3de0ee328985ea1ec4bba4c00';
+export const MODULE_SHA256 = 'e0b5c8e6b6b7f36d775c6338fe60c6543a8f30f562d07792dd6580121fc1f23a';
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
 

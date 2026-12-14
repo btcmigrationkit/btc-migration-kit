@@ -101,9 +101,19 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
     ] {
         assert!(api.contains(line), "bmk-api: {line}");
     }
-    says(tm, "is asked again four times, waiting 1, 2, 4 and 8 seconds; then the reading fails and nothing is written");
+    says(
+        tm,
+        "is asked again four times, waiting 1, 2, 4 and 8 seconds, or the wait its `Retry-After` asks when that is a \
+         minute or less; then the reading fails and nothing is written. A `Retry-After` of more than a minute ends the \
+         reading at once",
+    );
     let esplora = include_str!("../../bmk-sources/src/esplora.rs");
-    for line in ["pub const MAX_RETRIES: u32 = 4;", "retry_delay: Duration::from_secs(1),", "wait *= 2;"] {
+    for line in [
+        "pub const MAX_RETRIES: u32 = 4;",
+        "retry_delay: Duration::from_secs(1),",
+        "wait *= 2;",
+        "pub const MAX_RETRY_AFTER: u64 = 60;",
+    ] {
         assert!(esplora.contains(line), "esplora: {line}");
     }
     says(tm, "A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a script with more than 100,000 transactions in its history fails an Esplora reading");
