@@ -142,10 +142,11 @@ app has replaced since, and `main` and the release tags are not protected on Git
     of mempool.space no longer pours its HTML into the sentence (low); a transaction a block already
     holds, sent again, is "Already in a block" and leads to the check after, no longer a refusal
     (low); a 2xx answer other than 200 that carries the txid is taken (low).
-  * **Raise the fee after a first confirmation ends** (medium): on a plan of two transactions whose
-    first had confirmed, Raise the fee made the whole plan again, its spent coins included, and the
-    last step said "Not complete yet" for good. It plans again only what still waits, from the chain
-    read last, and the check after holds each transaction to whichever of its versions arrived.
+  * **After a first confirmation, Raise the fee reaches "complete"** (medium): on a plan of two
+    transactions whose first had confirmed, Raise the fee made the whole plan again, its spent coins
+    included, and the last step said "Not complete yet" for good. It plans again only what still
+    waits, from the chain read last, and the check after holds each transaction to whichever of its
+    versions arrived.
   * **Closing the window no longer loses the migration** (medium): after a transaction was sent,
     nothing survived the window, so the arrival could no longer be checked nor the fee raised. The
     migration is kept, public data only, from the first transaction sent until its check after says
@@ -183,7 +184,7 @@ app has replaced since, and `main` and the release tags are not protected on Git
     size (5.2 s for 16,000 empty lines), and the line after the largest sequence number panicked:
     the log is its owner's only, checked in time linear in its size, and that line is refused. An
     export cut short left a truncated file where a whole one was: it is written beside, then renamed
-    over it, as `bmk`'s reports, plans, PSBTs and transactions now are. A plan stating an input
+    over it, as `bmk`'s report, PDF, plan, PSBTs and transaction now are. A plan stating an input
     above 21 million bitcoin was read: such an amount, any sum above it and an output index past
     2^32, which was cut, are refused, and `bmk finalize` adds amounts with a check. The release
     build did not check integer overflows: it does, and so does the WebAssembly module's.
