@@ -231,7 +231,9 @@ test('BREAKING: on a plan of two transactions, a fee raised after the first conf
   // every coin planned is at its new address.
   await page.click('[data-step="migrate-after"]');
   await openFile(page, '[data-open="p-facts-after"]', 'after-2.json', factsAfter(two, 311, [kept, arrived(first, 0, 305), arrived(second, second.transactions.length - 1, 306)]));
-  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after'].name === 'after-2.json');
+  // Corrected in 0.1.3: the facts read after go with the plan they were checked against (lot suite-b,
+  // personal.js STEP_FILES): made again, the plan's card is empty until the file opened here is read.
+  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after']?.name === 'after-2.json');
   await page.click('[data-action="p-check-after"]');
   await page.waitForFunction(() => window.kitWindow.personal.after);
   const said = (await textOf(page, 'main')).replace(/\s+/g, ' ');

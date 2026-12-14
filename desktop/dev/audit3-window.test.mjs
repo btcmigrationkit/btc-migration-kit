@@ -232,7 +232,10 @@ test('PASSING: what is sent is the plan\'s finalized transaction, to the byte, o
   assert.equal(server.seen.filter((x) => x.method === 'POST').length, 0, 'nothing is sent before the yes');
   const plan = JSON.parse(c.plan.text).transactions[0];
   const out = plan.outputs.reduce((n, o) => n + o.value_sats, 0);
-  assert.match(await textOf(page, '[data-confirm="0"]'), new RegExp(`${out.toLocaleString('en-US')} sats to your new address, ${plan.fee_sats.toLocaleString('en-US')} sats of fee`));
+  // Corrected in 0.1.3 (lot suite-b): the window writes the groups of an amount's digits apart by a narrow
+  // no-break space (U+202F), never a comma, so that no amount reads as a decimal (plain.js, amount).
+  const amount = (x) => Number(x).toLocaleString('en-US').replace(/,/g, '\u202f');
+  assert.match(await textOf(page, '[data-confirm="0"]'), new RegExp(`${amount(out)} sats to your new address, ${amount(plan.fee_sats)} sats of fee`));
   await page.click('[data-action="p-broadcast-yes-0"]');
   await page.waitForSelector('[data-action="raise-fee-finalize-0"]');
   const posts = server.seen.filter((x) => x.method === 'POST');
