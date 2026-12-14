@@ -4,7 +4,7 @@
 //
 //   node --test scripts/audit3-workflows.test.mjs
 //
-// Three of these tests are RED on b975955: each starts with its RED comment. The workflows are read
+// Three of these tests were RED on b975955; each now starts with what 0.1.3 fixed. The workflows are read
 // with the reader of scripts/release-signing.mjs; nothing is run on GitHub.
 
 import assert from 'node:assert/strict';
@@ -21,45 +21,30 @@ const workflowText = (name) => readFileSync(join(ROOT, '.github', 'workflows', `
 const workflow = (name) => parseYaml(workflowText(name));
 const record = (name) => JSON.parse(readFileSync(join(ROOT, 'scripts', 'audit3-data', name), 'utf8'));
 
-// RED: release.yml checks the tag out by its bare name (`ref: ${{ env.TAG }}`, that is "v0.1.3").
-// actions/checkout, at the commit the workflow pins (d23441a, src/ref-helper.ts), fetches for a bare
-// name both `+refs/heads/<name>*` and `+refs/tags/<name>*` (lines 119 to 124) and then checks out the
-// BRANCH when one exists: `if (await git.branchExists(true, `origin/${ref}`)) { ... } else if (await
-// git.tagExists(ref))` (lines 52 to 58). A branch named like the tag is therefore what the three jobs
-// build, while the attestation names refs/tags/<tag> and the tag's commit: the files published and
-// attested are not built from the tag, against CODE-SIGNING-POLICY.md ("Never signed: ... anything
-// the workflow did not build from the tag"). It needs the right to push a branch (today the
-// maintainer alone has it), so: MEDIUM.
-// Fix, the smallest: `ref: refs/tags/${{ env.TAG }}` in the three checkouts of release.yml (jobs release, cli, window).
-// Vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: every checkout of release.yml names the tag in full, `ref: refs/tags/${{ env.TAG }}`
+// (jobs release, cli-build, window-build, and window for the signed packaging of the macOS window), and
+// scripts/release-signing.mjs refuses any other (rule `checkout`). actions/checkout, at the commit the
+// workflow pins (d23441a, src/ref-helper.ts, lines 52 to 58 and 119 to 124), took a branch named like
+// the tag before the tag. The jobs that read the sources are four since the builds left the jobs that
+// sign (finding "no job that compiles holds a token that can write" below): the count is now their list.
 test('BREAKING: the release workflow checks out the tag by its full name, so that a branch of the same name is never what it builds', () => {
     const refs = [];
     for (const [name, job] of Object.entries(workflow('release').jobs)) {
         for (const step of job.steps) if (/^actions\/checkout@/.test(step.uses ?? '')) refs.push(`${name}: ${step.with?.ref}`);
     }
-    assert.equal(refs.length, 3, 'the three jobs that read the sources');
+    assert.deepEqual(refs.map((ref) => ref.split(':')[0]), ['release', 'cli-build', 'window-build', 'window'], 'the jobs that read the sources: the release, the two builds, the signed packaging of the window');
     assert.deepEqual(refs.filter((ref) => !/: refs\/tags\//.test(ref)), [], 'checked out by a bare name, which actions/checkout resolves to a branch first');
 });
 
-// RED: the jobs `cli` and `window` of release.yml compile every crate of the kit and of Tauri (their
-// build scripts and procedural macros run: 23 and 6 crates for the command line, 95 and 36 for the
-// window, scripts/audit3-data/deps.json; `cargo install tauri-cli` compiles more) with a token that
-// can write the repository (`contents: write`), and they are the jobs whose later steps receive the
-// signing secrets. The workflow keeps the token and the secrets out of the compiling steps'
-// environment, and its header, CODE-SIGNING-POLICY.md and the notes of 0.1.2 ("no signing secret
-// within reach") rest on that. GitHub does not hold a step to be a boundary: "the GITHUB_TOKEN and
-// any referenced secrets can be harvested by a determined attacker" who runs commands on the runner,
-// and "GitHub-hosted runners do not scan for malicious code downloaded by a user during their job,
-// such as a compromised third party library"
+// Fixed in 0.1.3: release.yml builds in jobs that read no secret and whose token can only read
+// (cli-build, window-build, `contents: read`; tauri-cli, no permission), which hand their files on as
+// artifacts of the run; the jobs that read a signing secret or write the release (release, cli, window,
+// sums) compile nothing, take from an artifact only the plain files they expect, and run Tauri's
+// command line only under the SHA-256 the job tauri-cli wrote. scripts/release-signing.mjs refuses a
+// job that compiles with a secret or a token that can write (rule `isolated`, which refuses the
+// workflow of v0.1.2). GitHub, as quoted when this was found: "the GITHUB_TOKEN and any referenced
+// secrets can be harvested by a determined attacker"
 // (https://docs.github.com/en/actions/concepts/security/compromised-runners, read on 2026-12-13).
-// A build script gone bad could thus take a token that pushes to main (not protected: the site is
-// deployed from it), moves a tag or replaces the files of a release, and, once the signing settings
-// exist, the Developer ID certificate. HIGH (no secret is set today: the write token is the exposure).
-// The harvest itself was not tried: no workflow may be run in this audit.
-// Fix: build in jobs with `contents: read` and no secret (they upload their files as artifacts of the
-// run); attach, sign and notarize in jobs that compile nothing. pages.yml already does this (build,
-// then deploy).
-// Vectors: unchanged. API: unchanged.
 test('BREAKING: no job that compiles holds a token that can write, nor a job where a signing secret is read', () => {
     const found = [];
     for (const name of ['release', 'ci', 'pages']) {
@@ -130,18 +115,10 @@ test('NEUTRAL: run again on a release signed with the one key the workflow knows
     assert.match(run.sums, /^[0-9a-f]{64}  btc-migration-kit_0\.1\.2_macos_universal\.dmg$/m);
 });
 
-// RED: the release v0.1.2 carries two signatures of its sums since 2026-12-13 22:42 UTC,
-// SHA256SUMS.minisig and SHA256SUMS.minisig2 (scripts/audit3-data/release.json), and the workflow of
-// main knows the first only. Run again on such a release, the sums step downloads both, takes the
-// first off, then stops on the second: "not of the convention: SHA256SUMS.minisig2". By then the jobs
-// `cli` and `window` have replaced the eight files (`gh release upload --clobber`): the release is
-// left with new files, the sums of the old ones, no first signature, and a second signature of sums
-// that no longer match. docs/RELEASING.md tells never to run the workflow on a published version, and
-// nothing in the workflow refuses it. LOW (a maintainer's action against the guide), MEDIUM for what
-// it leaves behind: every download then fails its documented SHA-256 check.
-// Fix: take SHA256SUMS.minisig2 off as SHA256SUMS.minisig is (the branch lot/signpath-readiness,
-// commit 540f940, does it and is not merged), and refuse a run by hand on a release that is not a draft.
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: the sums step takes SHA256SUMS.minisig2 off as it does SHA256SUMS.minisig (540f940,
+// merged by 36bd3ee), and the job release refuses a release already published, before anything is
+// built: a run, by hand or by a tag pushed again, never replaces its files
+// (scripts/fix3-release-runs.test.mjs).
 test('BREAKING: run again on a release that carries both signatures, as v0.1.2 does, the sums step takes both off and writes the sums again', (t) => {
     const attached = record('release.json').assets.map((a) => a.name).filter((n) => n.startsWith('SHA256SUMS.'));
     assert.deepEqual(attached, ['SHA256SUMS.minisig', 'SHA256SUMS.minisig2'], 'what v0.1.2 carries');

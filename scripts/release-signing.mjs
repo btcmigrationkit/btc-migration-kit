@@ -8,16 +8,20 @@
 //               WINDOWS_SIGNING), on the system it signs for, and no condition lets it run otherwise;
 //   neutral     with no signing setting the release receives the files of the convention, under their
 //               names, and no step that signs runs;
-//   isolated    no step that compiles sees a signing secret: the build scripts and procedural macros
-//               of every crate it compiles run there, so a secret is given only to steps after the
-//               last one that compiles in its job (a step that receives a secret can leave it in
-//               $GITHUB_ENV, in a file or in a keychain for every later step); the window is built
-//               with no secret (cargo tauri build --no-bundle) and packaged, signed and notarized
-//               by Tauri in a step that compiles nothing (cargo tauri bundle);
+//   isolated    no job that compiles reads a secret or holds a token that can write: the build scripts
+//               and procedural macros of every crate it compiles run on its runner, where a step is
+//               no boundary (the job's token and every secret the job reads "can be harvested",
+//               docs.github.com/en/actions/concepts/security/compromised-runners, as quoted by
+//               scripts/audit3-workflows.test.mjs); the jobs that compile hand
+//               their files on as artifacts of the run, and the jobs that sign or write the release
+//               compile nothing (the window built by cargo tauri build --no-bundle in one job, then
+//               packaged, signed and notarized by Tauri's cargo tauri bundle in another);
+//   checkout    every checkout names the tag in full (refs/tags/...): by a bare name, actions/checkout
+//               takes a branch of that name first, and the files would be attested as the tag's;
 //   pinned      every action is pinned to a commit, the version it is named in a comment;
-//   permissions each job may do only what it needs: write the release, read the run's artifacts for
-//               SignPath, and, in the job that attests and in no other, the OIDC token and the
-//               attestations.
+//   permissions each job may do only what it needs: read the source, write the release, read the
+//               run's artifacts for SignPath, and, in the job that attests and in no other, the OIDC
+//               token and the attestations.
 //
 //   node scripts/release-signing.mjs     every finding, one line each (exit 1 if any)
 //
@@ -371,20 +375,48 @@ export function conjuncts(condition) {
  * built), the installation of a crate, and npm's installs and scripts. */
 export const COMPILES = /\bcargo\s+(build|b|check|c|test|t|run|r|install|clippy|doc|package|publish|bench|rustc|tauri\s+(build|dev))\b|\bnpm\s+(ci|install|i|run|test|exec)\b|\bnpx\b|\bwasm-pack\b/;
 
-/** Where a job's steps compile with a signing secret in reach: in the step itself, or after a step that
- * received one (and could have written it to $GITHUB_ENV, to a file or to a keychain). */
+/** The secrets a job names anywhere (its variables, its steps, its conditions): a runner receives every
+ * secret its job names, so even a test of whether one is set counts. */
+export const secretsRead = (job) => [...new Set([...JSON.stringify(job ?? {}).matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1]))];
+
+/** The scopes a job's token may write (write-all as itself); null when the repository's default decides. */
+function writableScopes(permissions) {
+    if (permissions === undefined || permissions === null) return null;
+    if (typeof permissions === 'string') return /write/.test(permissions) ? [permissions] : [];
+    return Object.entries(permissions).filter(([, level]) => level === 'write').map(([scope]) => `${scope}: write`);
+}
+
+/** The jobs that compile with a secret or a token that can write within reach. On a runner a step is
+ * no boundary: the build scripts and procedural macros a build runs can read the job's token and every
+ * secret the job reads, in any of its steps. So a job that compiles reads no secret and holds a token
+ * that can only read; a secret given to the whole workflow reaches every job. */
 export function isolationFindings(doc) {
     const out = [];
+    for (const [k, v] of Object.entries(doc.env ?? {})) if (/\bsecrets\./.test(String(v))) out.push(`isolated: the workflow gives ${k}, read from a secret, to every job`);
     for (const [id, job] of Object.entries(doc.jobs ?? {})) {
-        const held = [];
+        const steps = job.steps ?? [];
+        const k = steps.findIndex((s) => COMPILES.test(s.run ?? ''));
+        if (k < 0) continue;
+        const where = `${id} compiles ("${stepName(steps[k], k)}")`;
+        const scopes = writableScopes(job.permissions ?? doc.permissions);
+        if (scopes === null) out.push(`isolated: ${where} with the repository's default token, which may write`);
+        else if (scopes.length > 0) out.push(`isolated: ${where} with a token that can write (${scopes.join(', ')})`);
+        const secrets = secretsRead(job);
+        if (secrets.length > 0) out.push(`isolated: ${where} in a job that reads the secret${secrets.length > 1 ? 's' : ''} ${secrets.join(', ')}`);
+    }
+    return out;
+}
+
+/** The checkouts that do not name a tag in full: by a bare name, actions/checkout takes a branch of that
+ * name before the tag (src/ref-helper.ts at the commit the workflow pins), and with no name at all the
+ * commit of the event, a branch's head when the workflow is run by hand. */
+export function checkoutFindings(doc) {
+    const out = [];
+    for (const [id, job] of Object.entries(doc.jobs ?? {})) {
         (job.steps ?? []).forEach((step, k) => {
-            const name = `${id}: "${stepName(step, k)}"`;
-            const secrets = secretValues(step);
-            if (COMPILES.test(step.run ?? '')) {
-                if (secrets.length > 0) out.push(`isolated: ${name} compiles with the secret ${secrets.join(', ')} in its environment`);
-                for (const h of held) out.push(`isolated: ${name} compiles after "${h.name}" received ${h.secrets.join(', ')}, which a step can leave in $GITHUB_ENV, a file or a keychain`);
-            }
-            if (secrets.length > 0) held.push({ name: stepName(step, k), secrets });
+            if (!/^actions\/checkout@/.test(step.uses ?? '')) return;
+            const ref = String(step.with?.ref ?? '');
+            if (!/^refs\/tags\/\S/.test(ref)) out.push(`checkout: ${id}: "${stepName(step, k)}" checks out ${ref === '' ? 'the commit of the event' : ref}, not a tag named in full (refs/tags/...)`);
         });
     }
     return out;
@@ -430,14 +462,40 @@ const assignments = (text) => Object.fromEntries([...text.matchAll(/^\s*([A-Z_][
 /** A shell word with $NAME and ${NAME} replaced from `values`. */
 const expand = (word, values) => word.replace(/\$\{([A-Z_][A-Z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g, (all, a, b) => values[a ?? b] ?? all);
 
-/** The files a simulated run gives the release: each `gh release upload` of a step that runs, `dist/*` read as the files copied into dist/. */
+/** A run's scripts as they run, its variables, and the files it copies into dist/ (`cp ... "dist/NAME"`). */
+function distOf(run) {
+    const texts = run.steps.map(({ step }) => interpolate(step.run ?? '', run.ctx));
+    const values = { ...run.ctx.env };
+    for (const t of texts) Object.assign(values, assignments(t));
+    const copied = texts.flatMap((t) => [...t.matchAll(/\bcp\s[^\n]*?"dist\/([^"/*]+)"/g)].map((m) => expand(m[1], values)));
+    return { texts, values, copied };
+}
+/** Whether a step runs the action actions/<name>, pinned to anything. */
+const runsAction = (step, name) => typeof step.uses === 'string' && step.uses.startsWith(`actions/${name}@`);
+/** A field of an action's inputs as the run gives it. */
+const input = (step, field, run) => interpolate(String(step.with?.[field] ?? ''), run.ctx).trim();
+
+/** The artifacts of the runs that hold a folder dist/ (path dist/* or dist), by name: the files their run copied there. */
+export function distArtifacts(runs) {
+    const out = new Map();
+    for (const run of runs) {
+        for (const { step } of run.steps) {
+            if (runsAction(step, 'upload-artifact') && ['dist/*', 'dist'].includes(input(step, 'path', run))) out.set(input(step, 'name', run), distOf(run).copied);
+        }
+    }
+    return out;
+}
+
+/** The files a simulated run gives the release: each `gh release upload` of a step that runs, `dist/*`
+ * read as the files copied into dist/ and those an artifact of another run brings there. */
 export function publishedFiles(runs) {
+    const artifacts = distArtifacts(runs);
     const out = new Set();
     for (const run of runs) {
-        const texts = run.steps.map(({ step }) => interpolate(step.run ?? '', run.ctx));
-        const values = { ...run.ctx.env };
-        for (const t of texts) Object.assign(values, assignments(t));
-        const copied = texts.flatMap((t) => [...t.matchAll(/\bcp\s[^\n]*?"dist\/([^"/*]+)"/g)].map((m) => expand(m[1], values)));
+        const { texts, values, copied } = distOf(run);
+        for (const { step } of run.steps) {
+            if (runsAction(step, 'download-artifact') && input(step, 'path', run) === 'dist') copied.push(...(artifacts.get(input(step, 'name', run)) ?? []));
+        }
         for (const t of texts) {
             for (const m of t.matchAll(/gh release upload "\$TAG" (.+?) (?:--repo "\$GITHUB_REPOSITORY" )?--clobber/g)) {
                 for (const arg of m[1].match(/"[^"]*"|\S+/g)) {
@@ -601,6 +659,7 @@ export function releaseFindings(text) {
     }
 
     out.push(...isolationFindings(doc));
+    out.push(...checkoutFindings(doc));
     out.push(...permissionFindings(doc));
     return out;
 }
@@ -641,6 +700,6 @@ export const readWorkflow = (root = ROOT) => readFileSync(join(root, RELEASE_WOR
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = releaseFindings(readWorkflow());
     for (const f of found) console.error(`release-signing: ${f}`);
-    if (found.length === 0) console.log(`release-signing: ${RELEASE_WORKFLOW}: every file attested, every signing step under its settings, no secret where code compiles, the release unchanged without them, the actions pinned, the permissions as needed`);
+    if (found.length === 0) console.log(`release-signing: ${RELEASE_WORKFLOW}: every file attested, every signing step under its settings, no secret and no token that writes where code compiles, every checkout on the tag, the release unchanged without them, the actions pinned, the permissions as needed`);
     process.exit(found.length === 0 ? 0 : 1);
 }

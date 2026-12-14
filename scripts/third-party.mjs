@@ -3,6 +3,12 @@
 //
 //   node scripts/third-party.mjs           writes THIRD-PARTY-NOTICES.md
 //   node scripts/third-party.mjs --check   exit 1 if THIRD-PARTY-NOTICES.md is not the one the lock files give
+//   node scripts/third-party.mjs --licences cli|window FILE
+//                                          writes FILE, the THIRD-PARTY-LICENSES.txt a release puts in
+//                                          each command-line archive (cli) or each bundle of the window
+//                                          (window, a resource of the app): every crate of the section
+//                                          with each licence and notice file its package carries, as
+//                                          the package carries it (.github/workflows/release.yml)
 //
 // For each program (the command line's four, the window, the WebAssembly module), the crates compiled
 // into it on at least one target of the release: `cargo tree --locked -e normal,no-proc-macro
@@ -17,8 +23,8 @@
 // carry) are listed from OTHER_COMPONENTS, each file checked to be there.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -82,9 +88,10 @@ export function treeOf(manifest, crate, target, root = ROOT) {
  * Every program's crates, by system: { section: Map(`name@version` -> { name, version, license,
  * programs: Set, systems: Set }) }. `tree(manifest, crate, target)` gives what treeOf gives.
  */
-export function collect(tree = treeOf) {
+export function collect(tree = treeOf, only = null) {
     const sections = {};
     for (const p of PROGRAMS) {
+        if (only && !only.includes(p.section)) continue;
         const rows = (sections[p.section] ??= new Map());
         for (const [system, targets] of Object.entries(p.systems)) {
             for (const target of targets) {
@@ -185,7 +192,120 @@ export function findings({ sections = collect(), read = (f) => (existsSync(join(
     return [...new Set(out)];
 }
 
+// ---- THIRD-PARTY-LICENSES.txt: the texts themselves, for the files of a release.
+
+/** The name of the file each command-line archive and each bundle of the window carries. */
+export const LICENCES = 'THIRD-PARTY-LICENSES.txt';
+/** A file at the root of a package that carries its licence or its notices. */
+export const LICENCE_FILE = /^(licen[cs]e|copying|notice|copyright|unlicense)/i;
+/** What each section's file covers, and where the kit's own licence is for it. */
+export const LICENCE_SECTIONS = {
+    cli: { title: 'the command line: bmk, bmk-facts, bmk-custody and bmk-api', own: 'LICENSE-MIT and LICENSE-APACHE, beside this file in the archive' },
+    window: { title: 'the window: BTC Migration Kit', own: 'its two texts end this file' },
+};
+const RULE = '='.repeat(100);
+
+/** Every package of a manifest's lock file, by `name@version`: its folder, its authors, its repository and the licence file its Cargo.toml names (`cargo metadata --locked`). */
+export function packagesOf(manifest, root = ROOT) {
+    const meta = JSON.parse(
+        execFileSync('cargo', ['metadata', '--locked', '--format-version', '1', '--manifest-path', join(root, manifest)], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }),
+    );
+    return new Map(meta.packages.map((p) => [`${p.name}@${p.version}`, { dir: dirname(p.manifest_path), authors: p.authors ?? [], repository: p.repository ?? null, licenseFile: p.license_file ?? null }]));
+}
+
+/** A text as this file writes it: line ends as LF, no trailing space at its end, one final line end. */
+const asText = (bytes) => `${String(bytes).replace(/\r\n?/g, '\n').replace(/\s+$/, '')}\n`;
+
+/** The licence and notice files of a package's folder, [{ name, text }] by name: those at its root, and the file its Cargo.toml names. */
+export function licenceFilesOf(dir, licenseFile = null) {
+    const names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && LICENCE_FILE.test(e.name)).map((e) => e.name);
+    if (licenseFile && !names.includes(licenseFile) && existsSync(join(dir, licenseFile))) names.push(licenseFile);
+    return [...new Set(names)].sort().map((name) => ({ name, text: asText(readFileSync(join(dir, name), 'utf8')) }));
+}
+
+/**
+ * The text of THIRD-PARTY-LICENSES.txt for one section (cli or window): every crate compiled into its
+ * programs on at least one target of the release, with the licence its Cargo.toml declares, then every
+ * licence and notice file its package carries, as the package carries it; a text several packages
+ * carry is written once, under all of their names. A crate whose package carries none is named with
+ * its licence, its authors and its repository, never with a text it does not carry. For the window,
+ * the other components it carries and the kit's own two licences follow. Throws when a crate has no
+ * folder or declares no licence: a file that leaves one out is not written.
+ */
+export function licencesText(section, { sections = collect(treeOf, [section]), packages, files = licenceFilesOf, read = (f) => readFileSync(join(ROOT, f), 'utf8') } = {}) {
+    const about = LICENCE_SECTIONS[section];
+    if (!about) throw new Error(`no such section: ${section} (cli or window)`);
+    const manifest = PROGRAMS.find((p) => p.section === section).manifest;
+    const known = packages ?? packagesOf(manifest);
+    const rows = sorted(sections[section] ?? new Map());
+    const faults = licenceFaults(rows);
+    const texts = new Map();
+    const bare = [];
+    for (const r of rows) {
+        const id = `${r.name}@${r.version}`;
+        const pkg = known.get(id);
+        if (!pkg) {
+            faults.push(`${r.name} ${r.version} has no folder in the lock file's packages`);
+            continue;
+        }
+        const found = files(pkg.dir, pkg.licenseFile);
+        if (found.length === 0) bare.push({ ...r, ...pkg });
+        for (const f of found) {
+            if (!texts.has(f.text)) texts.set(f.text, []);
+            texts.get(f.text).push(`${r.name} ${r.version} (${f.name})`);
+        }
+    }
+    if (faults.length > 0) throw new Error(faults.join('; '));
+    const systems = Object.keys(SYSTEMS);
+    const lines = [
+        `Third-party licences of the BTC Migration Kit: ${about.title}`,
+        '',
+        `Written when the release was built, by "node scripts/third-party.mjs --licences ${section}", from the`,
+        `lock file of its tag (${manifest.replace('Cargo.toml', 'Cargo.lock')}). Each crate compiled into it on at least one system`,
+        'of the release is listed with the licence its Cargo.toml declares; then come the licence and notice',
+        'files each package carries, as the package carries them. A text that several packages carry is',
+        'written once, under all of their names. A crate whose package carries no such file is named with',
+        'its licence, its authors and its repository.',
+        `The kit's own licence is MIT OR Apache-2.0: ${about.own}.`,
+        '',
+        `${rows.length} CRATES`,
+        '',
+        ...rows.map((r) => `  ${r.name} ${r.version}  ${r.license}  (${systemsOf(r, systems)})`),
+        '',
+        `${texts.size} TEXTS`,
+    ];
+    const groups = [...texts].map(([text, names]) => ({ text, names })).sort((a, b) => a.names[0].localeCompare(b.names[0]) || a.text.localeCompare(b.text));
+    for (const g of groups) lines.push('', RULE, g.names.join(', '), RULE, '', g.text.replace(/\n$/, ''));
+    lines.push('', RULE, `${bare.length} CRATES WHOSE PACKAGE CARRIES NO LICENCE FILE`, RULE, '');
+    for (const b of bare) lines.push(`  ${b.name} ${b.version}: ${b.license}; authors: ${b.authors.length ? b.authors.join(', ') : 'none declared'}; repository: ${b.repository ?? 'none declared'}`);
+    if (section === 'window') {
+        for (const c of OTHER_COMPONENTS.filter((x) => /the window/.test(x.in))) {
+            for (const f of c.files.filter((x) => /LICENSE/.test(x) && x.startsWith('desktop/'))) lines.push('', RULE, `${c.name} ${c.version === 'not recorded' ? '' : `${c.version} `}(${c.license}): ${f}`, RULE, '', asText(read(f)).replace(/\n$/, ''));
+        }
+        for (const f of ['LICENSE-MIT', 'LICENSE-APACHE']) lines.push('', RULE, `The BTC Migration Kit (MIT OR Apache-2.0): ${f}`, RULE, '', asText(read(f)).replace(/\n$/, ''));
+    }
+    return `${lines.join('\n')}\n`;
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+    const at = process.argv.indexOf('--licences');
+    if (at >= 0) {
+        const [section, out] = process.argv.slice(at + 1, at + 3);
+        if (!LICENCE_SECTIONS[section] || !out) {
+            console.error('usage: node scripts/third-party.mjs --licences cli|window FILE');
+            process.exit(2);
+        }
+        try {
+            const text = licencesText(section);
+            mkdirSync(dirname(resolve(out)), { recursive: true });
+            writeFileSync(resolve(out), text);
+            console.log(`third-party: ${out}: ${section}, ${text.length} bytes`);
+            process.exit(0);
+        } catch (e) {
+            console.error(`third-party: ${e.message}`);
+            process.exit(1);
+        }
+    }
     const check = process.argv.includes('--check');
     const sections = collect();
     if (!check) writeFileSync(join(ROOT, NOTICES), render(sections));

@@ -6,6 +6,7 @@
 //   AUDIT3_SCRATCH=... node scripts/audit3-record.mjs repackage wasm rebuild   (a clone of the tag: cargo package, wasm/build.mjs --check, bmk built again)
 //   AUDIT3_SCRATCH=... AUDIT3_RELEASE_DIR=... node scripts/audit3-record.mjs binaries   (macOS: strings, codesign, hdiutil)
 //   CARGO_DENY=/path/to/cargo-deny node scripts/audit3-record.mjs deps
+//   AUDIT3_VERSION=0.1.3 ...           any of the above for another release than 0.1.2
 //
 // Each word refreshes one file of scripts/audit3-data/. Nothing is written elsewhere in the
 // repository; downloads go to AUDIT3_SCRATCH (each archive unpacked in a folder of its own) and web
@@ -23,7 +24,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'scripts', 'audit3-data');
 const SCRATCH = process.env.AUDIT3_SCRATCH;
 const UA = 'audit-script/1.0 (generic client)';
-const VERSION = '0.1.2';
+// The release recorded: 0.1.2, the one this audit read, unless AUDIT3_VERSION names another
+// (AUDIT3_VERSION=0.1.3 once that release is published).
+const VERSION = process.env.AUDIT3_VERSION ?? '0.1.2';
+if (!/^\d+\.\d+\.\d+$/.test(VERSION)) throw new Error(`AUDIT3_VERSION is not a version: ${VERSION}`);
 const REPO = 'btcmigrationkit/btc-migration-kit';
 const CRATES = ['bmk-core', 'bmk-inputs', 'bmk-scan', 'bmk-plan', 'bmk-psbt', 'bmk-transport', 'bmk-finalize', 'bmk-custody', 'bmk-ops'];
 
@@ -293,7 +297,7 @@ function authenticodeBytes(file) {
 function binaries() {
     const rel = process.env.AUDIT3_RELEASE_DIR;
     if (!rel) throw new Error('AUDIT3_RELEASE_DIR is not set');
-    const out = { recorded: new Date().toISOString().slice(0, 10), programs: {}, windows: {}, macos_app: {}, linux: {} };
+    const out = { recorded: new Date().toISOString().slice(0, 10), version: VERSION, programs: {}, windows: {}, macos_app: {}, linux: {} };
     for (const [target, kind] of [['aarch64-apple-darwin', 'tar.gz'], ['x86_64-apple-darwin', 'tar.gz'], ['x86_64-unknown-linux-gnu', 'tar.gz'], ['x86_64-pc-windows-msvc', 'zip']]) {
         const dir = freshDir('bin', target);
         const archive = join(rel, `bmk-${VERSION}-${target}.${kind}`);
