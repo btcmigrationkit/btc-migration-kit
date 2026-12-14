@@ -1,0 +1,12 @@
+{
+  "about": "Locker Vault's watch-only export of the account of the public test phrase of BIP 84 and BIP 86, made once on 2026-12-14 by Locker Vault's own code and libraries: the two descriptors its screen shows, and the account's CBOR (crypto-account) whose parts vault-account.ur.txt (200-byte fragments, as its screen draws them) and vault-account-single.ur.txt (one part) carry.",
+  "descriptors": {
+    "payment": "wpkh([73c5da0a/84'/0'/0']xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V/0/*)",
+    "ordinals": "tr([73c5da0a/86'/0'/0']xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ/0/*)"
+  },
+  "stored": [
+    "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+    "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
+  ],
+  "cbor": "a2011a73c5da0a0282d90194d9012fa603582102707a62fdacc26ea9b63b1c197906f56ee0180d0bcf1966e1a2da34f5f3a09a9b0458204a53a0ab21b9dc95869c4e92a161194e03c0ef3ff5014ac692f433c4765490fc06d90130a301861854f500f500f5021a73c5da0a030307d90130a1018400f480f4081a7ef32bdb096a4254432d503257504b48d90199d9012fa603582103418278a2885c8bb98148158d1474634097a179c642f23cf1cc04da629ac6f0fb045820c61a8f27e98182314d2444da3e600eb5836ec8ad183c86c311f95df8082b18aa06d90130a301861856f500f500f5021a73c5da0a030307d90130a1018400f480f4081a035270da09684254432d50325452"
+}

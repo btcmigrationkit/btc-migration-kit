@@ -230,8 +230,8 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   destination's address or key cannot be caught by the kit (a Merkle proof shows that a listed
   transaction is in a block, never that none is missing); a full history from the user's own node
   closes that, and `bmk after` reports any payment the plan did not make. The QR formats of Keystone,
-  Passport, Jade and SeedSigner follow the vendors' documentation and have not been tried on the
-  devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
+  Passport, Jade and SeedSigner follow the vendors' documentation, and Locker Vault's its code (not
+  published); none has been tried on the devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
   signing; `bmk after` then finds the outputs by script and amount.
 
 ## Custodian mode (`bmk-custody`)

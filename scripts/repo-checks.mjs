@@ -72,12 +72,20 @@ export const NAMES = /\blocker\b/i;
  * 2026-12-13): web/authors.mjs, from which the site writes one line under every page's footer and the
  * section "Who we are" of its page for custodians. It may name the project only in its spellings
  * (the project, its wallet, its offline signer), each whole, never the first word alone; the app,
- * the crates, the command line and the documentation name none of it. */
+ * the crates, the command line and the documentation name none of it, but for the offline signer
+ * among the kit's signers (SIGNER_NAMES, below). */
 export const AUTHORS_FILE = 'web/authors.mjs';
 export { ALLOWED_NAMES as AUTHORS_NAMES } from '../web/authors.mjs';
+/** The one product of the kit's authors any file of the kit may name, and only as one of the signers
+ * the kit prepares its transactions for, beside the others (the owner's decision of 2026-12-14): the
+ * offline signer, by its name and by its name on the command line, each whole, in this spelling (the
+ * two words of its name may be cut by the end of a line, as Markdown wraps them). The first word
+ * alone, the project and its wallet stay out of every file but web/authors.mjs. */
+export const SIGNER_NAMES = /\bLocker\s+Vault\b|\blocker-vault\b/g;
 /** Whether a file names a product of the kit's authors where it must not. */
 export function namesProduct(file, text) {
-    const rest = file === AUTHORS_FILE ? ALLOWED_NAMES.reduce((t, n) => t.split(n).join(''), text) : text;
+    const signers = text.replace(SIGNER_NAMES, '');
+    const rest = file === AUTHORS_FILE ? ALLOWED_NAMES.reduce((t, n) => t.split(n).join(''), signers) : signers;
     return NAMES.test(rest) || NAMES.test(file);
 }
 /** No em dash and no emoji anywhere. */

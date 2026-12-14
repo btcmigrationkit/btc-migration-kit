@@ -198,7 +198,7 @@ pub(crate) struct PsbtArgs {
     #[arg(long, value_name = "PATH")]
     facts: Option<PathBuf>,
     /// The signer: coldcard-q, coldcard-mk4, keystone-3-pro, passport, jade, seedsigner, krux,
-    /// sparrow or bitcoin-core. It decides the PSBT version and the QR code written.
+    /// sparrow, bitcoin-core or locker-vault. It decides the PSBT version and the QR code written.
     #[arg(long, value_name = "NAME")]
     signer: String,
     /// The directory to write tx-N.psbt (binary), tx-N.psbt.txt (base64) and the QR parts in.

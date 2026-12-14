@@ -163,7 +163,7 @@ signer that reads QR codes, the parts to show it:
 | `--signer` | What it reads |
 | --- | --- |
 | `coldcard-q`, `krux` | BBQr parts (`tx-N.bbqr.txt`) |
-| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
+| `keystone-3-pro`, `passport`, `jade`, `seedsigner`, `sparrow`, `locker-vault` | UR `crypto-psbt` parts (`tx-N.ur.txt`) |
 | `coldcard-mk4`, `bitcoin-core` | the file |
 
 Every PSBT is version 0 (Bitcoin Core writes version 2, which part of the signers do not read), with
@@ -173,7 +173,14 @@ given without its origin `[fingerprint/path]` (a `zpub` pasted alone) is refused
 written, since a signer that holds the seed would find no key of its own and sign nothing. Give the
 descriptor your wallet exports, which carries the origin, then scan and plan again (the facts stay
 valid). For Keystone, Passport, Jade and SeedSigner the QR format is the vendors' documented one,
-not yet tried on the devices themselves.
+and for Locker Vault the one its code reads (not published); none has yet been tried on the devices
+themselves.
+
+Locker Vault signs on Bitcoin's main network only, for the accounts `m/84h/0h/0h` (P2WPKH) and
+`m/86h/0h/0h` (P2TR) of its recovery phrase: the first address of each by its address alone, and any
+other address of their receive and change chains, up to index 999, by the derivation the PSBT gives
+for it, as the kit writes it. It reads the PSBT only as the parts of a UR code, shown to its camera
+(Sign, then Start QR Scanner): no file.
 
 ## 4. Sign, then finalize
 
@@ -203,6 +210,7 @@ devices themselves):
 | `krux` | The signed PSBT in the form it read (BBQr `P`, UR `crypto-psbt`, base64); on SD, `-signed.psbt` | [Krux v26.11.0](https://github.com/selfcustody/krux/blob/v26.11.0/src/krux/psbt.py), `src/krux/psbt.py` (`sign`, `psbt_qr`) |
 | `sparrow` | Once the signatures are complete, the transaction: by QR, UR `bytes` (its default), BBQr `T` or hex; as a file, `.txn` in hex. Before, the PSBT, UR `crypto-psbt` | [Sparrow 2.5.7](https://github.com/sparrowwallet/sparrow/blob/2.5.7/src/main/java/com/sparrowwallet/sparrow/transaction/HeadersController.java), `HeadersController.java` (`showTransaction`, `saveFinalTransaction`) |
 | `bitcoin-core` | `walletprocesspsbt`: the PSBT, finalized unless `finalize=false`, and from version 26 the transaction's `hex` once complete | [Bitcoin Core 26.0 release notes](https://github.com/bitcoin/bitcoin/blob/master/doc/release-notes/release-notes-26.0.md), `src/wallet/rpc/spend.cpp` |
+| `locker-vault` | The signed PSBT, every field of the request kept and its signatures added, never finalized: UR `crypto-psbt`, its parts shown in a loop | Locker Vault's code (not published), read on 2026-12-14 |
 
 The kit reads every one of these forms. A transaction is decoded only as one whole transaction of at
 most 4,000,000 bytes; it must be the plan's once its scriptSigs and witnesses are set aside, and only
