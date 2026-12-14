@@ -930,11 +930,12 @@ fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
 ///    kit knows which of the destination's addresses the server was asked about (the returned
 ///    window): the destination was scanned as a descriptor of its own, or it is a chain of a
 ///    descriptor the scan was given, the receive chain `/0/*` of a wallet read as `<0;1>` from a
-///    device's export, whose chains the plan derives again as the scan did ([`chain_window`]). A
-///    script two inputs of the scan
-///    derive is counted once, as the server was asked about it once: an input whose single
-///    descriptors (`given`, by checksum) another input derives too, such as the destination given
-///    beside the `<0;1>` wallet whose receive chain it is, adds none.
+///    device's export or from an extended public key, whose chains the plan derives again as the scan
+///    did ([`chain_window`]). A script two inputs of the scan derive is counted once, as the server
+///    was asked about it once: an input whose single descriptors (`given`, by checksum) another input
+///    derives too, such as the destination given beside the `<0;1>` wallet whose receive chain it is,
+///    adds none. When the numbers differ, the refusal names the inputs the plan was not given, if any,
+///    before it says that the facts and the scan read different scripts.
 /// 3. The user declared no disclosure of the destination's extended public key (`bmk scan
 ///    --disclosed-xpub`): a key given to a third party lets it see, or pay, every address.
 ///
@@ -999,9 +1000,32 @@ pub fn partial_freshness(
         .map(|(_, (scripts, _))| scripts)
         .sum();
     if asked.checked_sub(neighbours) != Some(derived) {
+        // An input of the scan whose descriptors the plan was not given: the plan cannot tell which of
+        // its scripts another input derives too, and counts them all. Say so before blaming the facts.
+        let not_given: Vec<&str> = report["inputs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .zip(&inputs)
+            .filter(|(i, (_, forms))| {
+                forms.is_none() && i["descriptor_checksums"].as_array().is_some_and(|c| !c.is_empty())
+            })
+            .filter_map(|(i, _)| i["label"].as_str())
+            .collect();
+        if !not_given.is_empty() {
+            return Err(refuse(format!(
+                "the server was asked about {} wallet scripts and the report's scan derived {derived}, counted \
+                 without knowing which scripts of {} (not given to bmk plan) another input derives too: give bmk \
+                 plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
+                 --descriptor-file, --xpub), so that it counts once a script two of them derive",
+                asked.saturating_sub(neighbours),
+                not_given.join(", ")
+            )));
+        }
         return Err(refuse(format!(
-            "the server was asked about {} wallet scripts and the report's scan derived {derived}: read the facts \
-             and scan the wallet with the same descriptors and the same gap limit",
+            "the server was asked about {} wallet scripts and the report's scan derived {derived}, with every \
+             input of the scan given to bmk plan: the facts and the scan read different scripts; read the facts and \
+             scan the wallet with the same inputs and the same gap limit",
             asked.saturating_sub(neighbours)
         )));
     }
@@ -1015,10 +1039,10 @@ pub fn partial_freshness(
         .ok_or_else(|| {
             refuse(
                 "the kit cannot tell which of the destination's addresses the server was asked about: give bmk \
-                 plan every descriptor and descriptor file given to bmk scan (--descriptor, --descriptor-file), \
-                 the destination among them or a chain of one of them, such as the receive chain .../0/* of a \
-                 <0;1> descriptor; or scan the destination as a descriptor of its own (--descriptor, for bmk-facts \
-                 and bmk scan alike)"
+                 plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
+                 --descriptor-file, --xpub), the destination among them or a chain of one of them, such as the \
+                 receive chain .../0/* of a <0;1> descriptor; or scan the destination as a descriptor of its own \
+                 (--descriptor, for bmk-facts and bmk scan alike)"
                     .to_string(),
             )
         })?;

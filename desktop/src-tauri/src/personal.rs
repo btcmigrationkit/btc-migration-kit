@@ -623,7 +623,7 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     for ((file, label), left_out) in parsed_files.iter().zip(&labels).zip(uncovered) {
         if !left_out.is_empty() {
             notes.push(format!(
-                "{label}: the multisig section(s) {} were not read: give the wallet's Coldcard multisig setup file or its descriptor",
+                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
                 left_out.join(", ")
             ));
         }

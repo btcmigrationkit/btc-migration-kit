@@ -157,7 +157,7 @@ fn breaking_without_every_file_the_scan_was_given_or_with_a_destination_no_scan_
     assert!(written.is_none(), "nothing written");
     let said = stderr(&o);
     assert!(
-        said.contains("give bmk plan every descriptor and descriptor file given to bmk scan")
+        said.contains("give bmk plan every descriptor, descriptor file and extended public key given to bmk scan")
             && said.contains("or scan the destination as a descriptor of its own"),
         "{said}"
     );

@@ -54,10 +54,15 @@ pub(crate) struct PlanArgs {
     #[arg(long = "descriptor", value_name = "DESCRIPTOR")]
     descriptors: Vec<String>,
     /// A file of the wallet's descriptors, as given to `bmk scan` and read as it reads it (repeatable):
-    /// one descriptor per line, Bitcoin Core's listdescriptors export, a Coldcard export, or the parts
-    /// of an account's ur:crypto-account code.
+    /// one descriptor per line, Bitcoin Core's listdescriptors export, a generic JSON export (Coldcard,
+    /// Passport), or the parts of an account's ur:crypto-account code.
     #[arg(long = "descriptor-file", value_name = "PATH")]
     descriptor_files: Vec<PathBuf>,
+    /// An extended public key of the wallet, as given to `bmk scan` and read as it reads it (repeatable):
+    /// with an origin whose purpose names a script type (44h pkh, 49h sh(wpkh), 84h wpkh, 86h tr), that
+    /// type, else every single-key type its version allows.
+    #[arg(long = "xpub", value_name = "KEY")]
+    xpubs: Vec<String>,
     /// The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that
     /// the same scan derived, or the receive chain of one given as <0;1>: bmk scan writes each
     /// descriptor it read and each of its chains (lines read: and receive chain:), a device's export
@@ -142,9 +147,13 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
 }
 
 /// The wallet's descriptors for the plan: each `--descriptor` as given, then the descriptors of each
-/// `--descriptor-file`, read by the reader `bmk scan` reads them with, in the public form the kit
-/// writes (the same descriptor, under the same checksum). A descriptor of a file the report's scan was
-/// not given is refused by its file.
+/// `--descriptor-file` and of each `--xpub`, read by the readers `bmk scan` reads them with, in the
+/// public form the kit writes (the same descriptor, under the same checksum). A descriptor of a file or
+/// of a key the report's scan was not given is refused by its file or its key. A key is read as `bmk
+/// scan` reads it, by the purpose of its origin ([`bmk_inputs::xpub::parse_xpub`]); the report of a
+/// scan of the kit before 0.1.4, which read a key whose version names no script type as the four
+/// whatever its origin, records the four: those the report records stand for the key too, as they
+/// stood for it in that scan.
 fn plan_descriptors(args: &PlanArgs, network: bitcoin::Network, report: &Value) -> Result<Vec<String>, Failure> {
     let scanned: std::collections::BTreeSet<&str> = report["inputs"]
         .as_array()
@@ -173,6 +182,27 @@ fn plan_descriptors(args: &PlanArgs, network: bitcoin::Network, report: &Value) 
             }
             descriptors.push(d.text);
         }
+    }
+    for (k, key) in args.xpubs.iter().enumerate() {
+        let label = format!("extended public key {}", k + 1);
+        let read = bmk_inputs::xpub::parse_xpub(key, network, &label).map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
+        for (name, d) in &read.descriptors {
+            if !scanned.contains(d.checksum.as_str()) {
+                return Err(fail(
+                    EXIT_INPUT,
+                    format!(
+                        "{label}: its {name} descriptor (checksum {}) is not one the report's scan derived: give bmk \
+                         plan the descriptors, the files and the keys given to bmk scan",
+                        d.checksum
+                    ),
+                ));
+            }
+        }
+        let every = bmk_inputs::xpub::parse_xpub_every_type(key, network, &label)
+            .map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
+        descriptors.extend(
+            every.descriptors.into_iter().filter(|(_, d)| scanned.contains(d.checksum.as_str())).map(|(_, d)| d.text),
+        );
     }
     Ok(descriptors)
 }

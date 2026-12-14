@@ -1,9 +1,12 @@
 //! Extended public keys, in BIP 32 form or with SLIP-132 version bytes, turned
 //! into the usual single-key descriptors.
 //!
-//! * `xpub` / `tpub` (no script type in the version): `pkh`, `sh(wpkh)`,
-//!   `wpkh` and `tr` descriptors, since the key alone does not tell which one
-//!   the wallet used;
+//! * `xpub` / `tpub` (no script type in the version): the type the purpose
+//!   of its origin names, the first step of `[fingerprint/purpose/...]`
+//!   (BIP 43: `44h` `pkh`, `49h` `sh(wpkh)`, `84h` `wpkh`, `86h` `tr`);
+//!   without an origin, or under another purpose, `pkh`, `sh(wpkh)`, `wpkh`
+//!   and `tr` descriptors, since the key alone does not tell which one the
+//!   wallet used;
 //! * `ypub` / `upub`: `sh(wpkh)` (BIP 49);
 //! * `zpub` / `vpub`: `wpkh` (BIP 84);
 //! * `Ypub`, `Zpub`, `Upub`, `Vpub` (multisig): refused, since the other keys
@@ -14,7 +17,7 @@
 use std::str::FromStr;
 
 use bitcoin::base58;
-use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::{Network, NetworkKind};
 
 use crate::descriptors::{parse_descriptor, ParsedDescriptor};
@@ -133,25 +136,69 @@ pub struct XpubInput {
     pub descriptors: Vec<(&'static str, ParsedDescriptor)>,
 }
 
-/// Parses an extended public key and builds its single-key descriptors.
-pub fn parse_xpub(text: &str, network: Network, label: &str) -> Result<XpubInput, InputError> {
-    let key = parse_extended_key(text, network, label)?;
-    let templates: &[(&str, &str, &str)] = match key.kind {
-        XpubKind::AnySingleKey => {
-            &[("pkh", "pkh(", ")"), ("sh_wpkh", "sh(wpkh(", "))"), ("wpkh", "wpkh(", ")"), ("tr", "tr(", ")")]
-        }
-        XpubKind::NestedSegwit => &[("sh_wpkh", "sh(wpkh(", "))")],
-        XpubKind::NativeSegwit => &[("wpkh", "wpkh(", ")")],
-        XpubKind::Multisig => return Err(InputError::new(
+/// The single-key script types, by name, with the text around the key of each one's descriptor.
+const SINGLE_KEY: [(&str, &str, &str); 4] =
+    [("pkh", "pkh(", ")"), ("sh_wpkh", "sh(wpkh(", "))"), ("wpkh", "wpkh(", ")"), ("tr", "tr(", ")")];
+
+/// The script type the purpose of a key's origin names, the first step of its path (BIP 43): `44h`
+/// `pkh` (BIP 44), `49h` `sh(wpkh)` (BIP 49), `84h` `wpkh` (BIP 84), `86h` `tr` (BIP 86). None
+/// without an origin, or under another purpose (`48h` of a multisig cosigner, an unhardened step).
+fn purpose_type(key: &ExtendedKey) -> Option<&'static str> {
+    let (_, path) = key.origin.as_ref()?;
+    match path.into_iter().next()? {
+        ChildNumber::Hardened { index: 44 } => Some("pkh"),
+        ChildNumber::Hardened { index: 49 } => Some("sh_wpkh"),
+        ChildNumber::Hardened { index: 84 } => Some("wpkh"),
+        ChildNumber::Hardened { index: 86 } => Some("tr"),
+        _ => None,
+    }
+}
+
+/// The script types the key's version allows: every single-key type for a plain BIP 32 version, the
+/// one a SLIP-132 version names; a multisig version is refused.
+fn version_types(key: &ExtendedKey, label: &str) -> Result<&'static [&'static str], InputError> {
+    match key.kind {
+        XpubKind::AnySingleKey => Ok(&["pkh", "sh_wpkh", "wpkh", "tr"]),
+        XpubKind::NestedSegwit => Ok(&["sh_wpkh"]),
+        XpubKind::NativeSegwit => Ok(&["wpkh"]),
+        XpubKind::Multisig => Err(InputError::new(
             label,
             "is a SLIP-132 multisig key; the other keys and the threshold are needed, so give the wallet's descriptor",
         )),
-    };
+    }
+}
+
+/// The key's descriptors of the script types `types`, each over its receive and change chains.
+fn descriptors_of(key: ExtendedKey, types: &[&str], network: Network, label: &str) -> Result<XpubInput, InputError> {
     let expression = format!("{}{}/<0;1>/*", key.origin_text, key.xpub);
     let mut descriptors = Vec::new();
-    for (name, open, close) in templates {
+    for (name, open, close) in SINGLE_KEY.iter().filter(|(name, _, _)| types.contains(name)) {
         let text = format!("{open}{expression}{close}");
         descriptors.push((*name, parse_descriptor(&text, network, &format!("{label} ({name})"))?));
     }
     Ok(XpubInput { key, descriptors })
+}
+
+/// Parses an extended public key and builds its single-key descriptors: the script type its origin's
+/// purpose names, for a key whose version names none (`[d34db33f/86h/0h/0h]xpub...` is read as `tr`
+/// only, as the wallet that exported it uses it); else every type its version allows. The other forms
+/// of the key's scripts stay what they are for any key: neighbour scripts a source asks about, as
+/// proofs that a key was shown, not scripts of the wallet.
+pub fn parse_xpub(text: &str, network: Network, label: &str) -> Result<XpubInput, InputError> {
+    let key = parse_extended_key(text, network, label)?;
+    let allowed = version_types(&key, label)?;
+    match (key.kind, purpose_type(&key)) {
+        (XpubKind::AnySingleKey, Some(named)) => descriptors_of(key, &[named], network, label),
+        _ => descriptors_of(key, allowed, network, label),
+    }
+}
+
+/// Parses an extended public key and builds every single-key descriptor its version allows, whatever
+/// the purpose of its origin: the four types for a key whose version names none. A scan of the kit
+/// before 0.1.4 read such a key so; `bmk plan` matches these against the report of such a scan, which
+/// records their checksums. [`parse_xpub`] is how the kit reads a key.
+pub fn parse_xpub_every_type(text: &str, network: Network, label: &str) -> Result<XpubInput, InputError> {
+    let key = parse_extended_key(text, network, label)?;
+    let allowed = version_types(&key, label)?;
+    descriptors_of(key, allowed, network, label)
 }
