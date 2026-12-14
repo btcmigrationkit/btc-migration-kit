@@ -467,12 +467,20 @@ export function proposedRate(speed = 'normal') {
 }
 
 async function readFacts(source) {
-  const asked = { kind: source.kind, address: source.address };
-  if (toKeep()) {
-    // A migration that sent a transaction is not read anew: the chain read now is its check after, which
-    // Raise the fee plans again from; its plan, the transactions sent and the chain data read before stay.
-    // The server read becomes the one the window sends through, as the window's own command holds it.
-    const r = await native('facts', { network: p.network, descriptors: singles().map((d) => d.descriptor), source: asked, allow_remote: Boolean(source.agreed), gap_limit: gapLimit() });
+  // A migration that sent a transaction is not read anew: the chain read now is its check after.
+  const kept = toKeep();
+  if (!kept) clearFrom('chain');
+  const r = await native('facts', {
+    network: p.network,
+    descriptors: singles().map((d) => d.descriptor),
+    source: { kind: source.kind, address: source.address },
+    allow_remote: Boolean(source.agreed),
+    gap_limit: gapLimit(),
+  });
+  if (kept) {
+    // The check after of what was sent, which Raise the fee plans again from; its plan, the transactions
+    // sent and the chain data read before stay. The server read becomes the one the window sends through,
+    // as the window's own command holds it.
     p.source = { ...source, remote: Boolean(r.remote) };
     try {
       p.fees = await native('fees', {});
@@ -483,14 +491,6 @@ async function readFacts(source) {
     p.step = 'migrate-after';
     return;
   }
-  clearFrom('chain');
-  const r = await native('facts', {
-    network: p.network,
-    descriptors: singles().map((d) => d.descriptor),
-    source: { kind: source.kind, address: source.address },
-    allow_remote: Boolean(source.agreed),
-    gap_limit: gapLimit(),
-  });
   p.facts = r.facts;
   p.summary = r.summary;
   p.source = { ...source, remote: Boolean(r.remote) };

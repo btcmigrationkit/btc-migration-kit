@@ -264,7 +264,8 @@ test('BREAKING: once a transaction of the plan was sent, no field can make the p
   assert.equal(planSent(), true);
   const drawn = page('migrate-plan');
   assert.match(textOf(drawn), /A transaction of this plan was sent/);
-  const controls = all(drawn).filter((n) => n.attrs['data-destination'] || n.attrs['data-speed'] || ['make-personal-plan'].includes(n.attrs['data-action']) || ['fee-rate', 'max-fee', 'per-cluster', 'include-small', 'move-unknown'].includes(n.attrs['data-input']));
+  // Text nodes carry no attributes: read them as absent.
+  const controls = all(drawn).filter((n) => n.attrs?.['data-destination'] || n.attrs?.['data-speed'] || ['make-personal-plan'].includes(n.attrs?.['data-action']) || ['fee-rate', 'max-fee', 'per-cluster', 'include-small', 'move-unknown'].includes(n.attrs?.['data-input']));
   assert.ok(controls.length >= 9, `${controls.length} controls`);
   for (const c of controls) assert.equal(c.attrs.disabled, '', JSON.stringify(c.attrs));
   await assert.rejects(makePlan(), /A transaction of this plan was sent: to pay a higher fee, Raise the fee/);
@@ -421,7 +422,10 @@ test('BREAKING: a plan without a lock time shows no lock line, whatever its cont
   for (const lock of [0, -1, 1.5, null, undefined, 'x']) {
     assert.equal(lockTimeNote(lock), null, String(lock));
     atPlan();
-    const value = planValue(2, lock);
+    // The context as written, its lock time absent for undefined (planValue's default would put 300 there).
+    const value = planValue(2);
+    if (lock === undefined) delete value.context.lock_time;
+    else value.context.lock_time = lock;
     p.plan = { text: JSON.stringify(value), value, freshness: 'complete history', warnings: [], addresses: { '0014bb': 'bcrt1qnew' } };
     assert.equal(all(page('migrate-plan')).filter((n) => n.attrs?.['data-lock-time'] !== undefined).length, 0, String(lock));
   }
