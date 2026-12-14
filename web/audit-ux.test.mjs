@@ -152,11 +152,18 @@ test('DERIVED: the download page says that a custodian\'s approvals are signed w
 
 const LEARN_TEMPLATE = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
 const PUBLIC_DATA = 'guide/find-your-public-data.md';
-/** The wallets the page on public data gives the way for, each checked against its maker's pages. */
-const WALLETS = ['Sparrow', 'Electrum', 'Bitcoin Core', 'Coldcard', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite', 'NGRAVE ZERO', 'Locker Vault'];
-/** The day each wallet's way was checked, as the page's first lines say it: the six on 2026-12-13, the NGRAVE ZERO
- * (against NGRAVE's support and published format) and Locker Vault (against its code) on 2026-12-14. */
-const CHECKED_ON = Object.fromEntries(WALLETS.map((w) => [w, ['NGRAVE ZERO', 'Locker Vault'].includes(w) ? '2026-12-14' : '2026-12-13']));
+/** The wallets the page on public data gives the way for, each checked against its maker's pages: the signers
+ * first, in the order the app lists them (desktop/ui/app.js, SIGNERS; the two Coldcards share a section), then the
+ * wallets it does not list among its signers. */
+const WALLETS = ['Coldcard', 'Keystone 3 Pro', 'Passport', 'Jade', 'SeedSigner', 'Krux', 'NGRAVE ZERO', 'Sparrow', 'Bitcoin Core', 'Locker Vault', 'Electrum', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite'];
+/** The signing devices whose way was read in their makers' source and tried on Bitcoin's main network with the kit,
+ * each run without the device, and the firmware each section names. */
+const DEVICES = { Coldcard: ['1.5.3Q', '5.6.3'], 'Keystone 3 Pro': ['4.0.2'], Passport: ['v2.4.0'], Jade: ['1.0.42'], SeedSigner: ['0.8.8'], Krux: ['v26.11.0'] };
+/** The day each wallet's way was checked, as the page's first lines say it: five on 2026-12-13; the six devices, the
+ * NGRAVE ZERO (against NGRAVE's support and published format) and Locker Vault (against its code) on 2026-12-14. */
+const CHECKED_ON = Object.fromEntries(WALLETS.map((w) => [w, [...Object.keys(DEVICES), 'NGRAVE ZERO', 'Locker Vault'].includes(w) ? '2026-12-14' : '2026-12-13']));
+/** The first lines' sentence on the days. */
+const CHECKED_SENTENCE = "Sparrow, Electrum, Bitcoin Core, Ledger Wallet and Trezor Suite were checked against their makers' documentation on 2026-12-13; on 2026-12-14, the Coldcard, the Keystone 3 Pro, the Passport, the Jade, SeedSigner and the Krux against their makers' source, run without the device to try the kit with each on Bitcoin's main network, the NGRAVE ZERO against NGRAVE's support and published format, and Locker Vault against its code.";
 const sectionsOf = (md) => md.split('\n## ').slice(1).map((x) => ({ title: x.split('\n')[0], body: x.slice(x.indexOf('\n') + 1) }));
 /** The sections of the page on public data that name a wallet and carry no source checked on a date,
  * with an https:// address. */
@@ -204,7 +211,7 @@ test('BREAKING: a section of the page on public data without its checked source 
   assert.deepEqual(unsourced(md), []);
   // Each wallet's way cites at least one page of its maker, or of the source it is read from, checked on the day the
   // page's first lines give for it.
-  assert.ok(flat(PUBLIC_DATA).includes("the six below were checked against their makers' documentation on 2026-12-13, and on 2026-12-14 the NGRAVE ZERO against NGRAVE's support and published format, and Locker Vault against its code."));
+  assert.ok(flat(PUBLIC_DATA).includes(CHECKED_SENTENCE));
   for (const x of sectionsOf(md).filter((y) => WALLETS.includes(y.title))) {
     assert.ok(x.body.trimStart().startsWith(`<!-- Source, checked on ${CHECKED_ON[x.title]}. `), x.title);
   }
@@ -241,6 +248,121 @@ test('BREAKING: the page on public data refuses an extended public key alone for
   assert.match(md.replace(/\s+/g, ' '), /Never give a recovery phrase or a private key/);
   assert.match(md, /Never add `true` after `listdescriptors`/);
   assert.doesNotMatch(md, /listdescriptors true/);
+});
+
+// ---- The signing devices on the page on public data (0.1.4) ---------------------------------------
+
+/** What each device shows when it signs a migration to its own wallet, which its section tells, so that the person
+ * is not alarmed: the words read in its source and on its screen. */
+const SIGNING_WORDS = {
+  Coldcard: ['**Consolidating**', '**within wallet**', '**Change back**'],
+  'Keystone 3 Pro': ['**Confirm Transaction**', 'amount of 0 BTC'],
+  Passport: ['**Self-Send**', '**Big Fee**'],
+  Jade: ['**Verified wallet output**'],
+  SeedSigner: ['**Full Spend!**', '**Will Send**'],
+  Krux: ['**Path mismatch**', '**Proceed?**', '**Spend**'],
+};
+/** The export each device's section leaves aside, and says why. */
+const LEFT_ASIDE = {
+  Coldcard: 'the kit says it does not read them',
+  'Keystone 3 Pro': 'Not **Show/Export xPub**',
+  Passport: 'not **QR Code**',
+  Jade: 'a Taproot code alone',
+  SeedSigner: 'Not **Static**',
+  Krux: 'Not **XPUB - Text**',
+};
+/** The signers the app lists (desktop/ui/app.js, SIGNERS), as its source writes them: [name, label]. */
+function appSigners() {
+  const js = readFileSync(join(KIT, 'desktop/ui/app.js'), 'utf8');
+  const block = js.slice(js.indexOf('export const SIGNERS = ['), js.indexOf('];', js.indexOf('export const SIGNERS = [')));
+  return [...block.matchAll(/\['([a-z0-9-]+)', '([^']+)'\]/g)].map((m) => [m[1], m[2]]);
+}
+/** The page's section of a signer of the app: the two Coldcards share one. */
+const sectionOfSigner = (label) => (label.startsWith('Coldcard ') ? 'Coldcard' : label);
+/** The faults of the device sections of a page on public data: each names its menus, the export to take and the one
+ * not to, how to give it to the app and to the command line, its --signer, what it shows on signing, the firmware
+ * read, and that the device itself has not been tried. */
+function deviceFaults(md) {
+  const faults = [];
+  const sections = new Map(sectionsOf(md).map((x) => [x.title, x.body]));
+  for (const [title, firmware] of Object.entries(DEVICES)) {
+    const body = sections.get(title);
+    if (!body) { faults.push(`${title}: no section`); continue; }
+    const [comment, text] = [body.slice(0, body.indexOf('-->')), body.slice(body.indexOf('-->') + 3)];
+    const flatText = text.replace(/\s+/g, ' ');
+    if ((text.match(/\*\*[^*]+\*\*/g) ?? []).length < 3) faults.push(`${title}: no path through its menus`);
+    if (!flatText.includes(LEFT_ASIDE[title])) faults.push(`${title}: no export to leave aside`);
+    if (!/the app's Wallet step|Open that file in the app/.test(flatText)) faults.push(`${title}: no way into the app`);
+    if (!/`--descriptor-file`|`--descriptor`/.test(flatText)) faults.push(`${title}: no way into the command line`);
+    const signers = appSigners().filter(([, label]) => sectionOfSigner(label) === title).map(([name]) => name);
+    for (const name of signers) if (!flatText.includes(`\`--signer ${name}\``)) faults.push(`${title}: no --signer ${name}`);
+    for (const words of SIGNING_WORDS[title]) if (!flatText.includes(words)) faults.push(`${title}: does not say ${words}`);
+    for (const v of firmware) if (!comment.includes(v) || !flatText.includes(v)) faults.push(`${title}: does not name the firmware ${v}`);
+    if (!/on Bitcoin's main network; not yet on the devices? itself|on Bitcoin's main network; not yet on the devices themselves/.test(flatText)) faults.push(`${title}: does not say the device itself is not tried`);
+  }
+  return faults;
+}
+
+test('PASSING: each signing device has its section on the page on public data: its menus, the export to take and the one to leave, the app and the command line, what it shows on signing, the firmware read', () => {
+  assert.deepEqual(deviceFaults(doc(PUBLIC_DATA)), []);
+  // The exports that carry the origin name each device whose way gives it.
+  const give = sectionsOf(doc(PUBLIC_DATA))[0].body.replace(/\s+/g, ' ');
+  for (const name of ['Coldcard', 'Keystone 3 Pro', 'Passport', 'Jade', 'SeedSigner', 'Krux']) assert.match(give, new RegExp(`The exports of [^.]*\\b${name}\\b[^.]*carry the origin`), name);
+});
+
+test('BREAKING: a device section without its firmware, its words on signing, its --signer or its way into the app is caught', () => {
+  const md = doc(PUBLIC_DATA);
+  const cut = (title, from, to) => {
+    const at = md.indexOf(`\n## ${title}\n`);
+    const end = md.indexOf('\n## ', at + 4);
+    const part = md.slice(at, end);
+    assert.ok(part.includes(from), `${title}: ${from}`);
+    return md.slice(0, at) + part.split(from).join(to) + md.slice(end);
+  };
+  assert.deepEqual(deviceFaults(cut('Passport', 'v2.4.0', 'v2.x')), ['Passport: does not name the firmware v2.4.0']);
+  assert.deepEqual(deviceFaults(cut('SeedSigner', '**Full Spend!**', 'a warning')), ['SeedSigner: does not say **Full Spend!**']);
+  assert.deepEqual(deviceFaults(cut('Krux', '`--signer krux`', '`--signer`')), ['Krux: no --signer krux']);
+  assert.deepEqual(deviceFaults(cut('Coldcard', '`--signer coldcard-mk4`', 'the Mk4')), ['Coldcard: no --signer coldcard-mk4']);
+  assert.deepEqual(deviceFaults(cut('Jade', "and open the files in the app's", 'and keep them for the')), ['Jade: no way into the app']);
+  assert.deepEqual(deviceFaults(cut('Keystone 3 Pro', 'Not **Show/Export xPub**', 'Not the other one')), ['Keystone 3 Pro: no export to leave aside']);
+  assert.deepEqual(deviceFaults(cut('Krux', 'not yet on the', 'and on the')), ['Krux: does not say the device itself is not tried']);
+  const at = md.indexOf('\n## Krux\n');
+  assert.deepEqual(deviceFaults(md.slice(0, at) + md.slice(md.indexOf('\n## ', at + 4))), ['Krux: no section']);
+});
+
+test('NEUTRAL: the ways that were on the page keep their words, the section of Locker Vault is still found where the window\'s test reads it, and no section asks for a secret', () => {
+  const md = doc(PUBLIC_DATA);
+  const body = (title) => sectionsOf(md).find((x) => x.title === title).body.replace(/\s+/g, ' ');
+  assert.match(body('Sparrow'), /\*\*File\*\*, \*\*Export Wallet\.\.\.\*\*, and the \*\*Output Descriptor\*\* line/);
+  assert.match(body('Bitcoin Core'), /Type `listdescriptors`/);
+  assert.match(body('Electrum'), /\*\*Wallet\*\*, then \*\*Information\*\*/);
+  assert.match(body('NGRAVE ZERO'), /sign with `--signer ngrave-zero`/);
+  assert.match(body('Locker Vault'), /\*\*Bitcoin watch-only \(Sparrow \/ Nunchuk\)\*\*/);
+  assert.match(body('Coldcard'), /\*\*Advanced\/Tools\*\*, then \*\*Export Wallet\*\*, then \*\*Generic JSON\*\*; for the account number, keep 0/);
+  assert.match(body('Coldcard'), /so nothing needs to be added/);
+  // desktop/dev/fix3-vault.test.mjs reads the section of Locker Vault up to the next one.
+  const vault = md.split('\n## Locker Vault\n')[1];
+  assert.ok(vault && vault.includes('\n## '), 'a section follows Locker Vault');
+  for (const title of Object.keys(DEVICES)) assert.doesNotMatch(body(title), /type (your|its) (recovery phrase|words|seed) (in|into) the app|paste (your|its) (recovery phrase|seed)/i, title);
+});
+
+test('INVERSE: every signer the app lists has its section on the page, and every --signer the page names is one the app lists', () => {
+  const titles = sectionsOf(doc(PUBLIC_DATA)).map((x) => x.title);
+  const signers = appSigners();
+  assert.equal(signers.length, 11);
+  for (const [name, label] of signers) assert.ok(titles.includes(sectionOfSigner(label)), `${name}: ${label}`);
+  const named = new Set([...doc(PUBLIC_DATA).matchAll(/--signer ([a-z0-9-]+)/g)].map((m) => m[1]));
+  for (const name of named) assert.ok(signers.some(([n]) => n === name), name);
+  // A signer the app would list without a section on the page is caught.
+  assert.ok(!titles.includes(sectionOfSigner('Some Signer')));
+});
+
+test('DERIVED: the page gives the signers first, in the order the app lists them, then the wallets it does not list', () => {
+  const titles = sectionsOf(doc(PUBLIC_DATA)).map((x) => x.title);
+  const order = [...new Set(appSigners().map(([, label]) => sectionOfSigner(label)))];
+  assert.deepEqual(titles.slice(1, 1 + order.length), order);
+  assert.deepEqual(titles.slice(1 + order.length), ['Electrum', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite', 'Another wallet']);
+  assert.deepEqual(WALLETS.slice(0, order.length), order);
 });
 
 test('BREAKING: a learn link to a page the site does not hold is refused; the download page is held', () => {
