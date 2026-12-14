@@ -124,6 +124,10 @@ export function plainRefusal(method, e, params = {}, where = 'personal') {
   if ((m = /transaction (\d+): a fee of (\d+) sats is more than its outputs can pay/.exec(said))) {
     return out('No plan', `Transaction ${Number(m[1]) + 1} would pay ${amount(m[2])} sats of fee, more than its coins can pay: lower the fee rate.`);
   }
+  if ((m = /nothing to move: the (\d+) output\(s\) exposed at rest or undetermined are of 10,000 sats or less/.exec(said))) {
+    const n = Number(m[1]);
+    return out('Nothing to move', `${n === 1 ? 'The output' : `The ${n} outputs`} whose key is visible on chain or not known ${n === 1 ? 'is' : 'are'} ${SMALL} or less, and ${n === 1 ? 'stays' : 'stay'} unless you tick Move outputs of ${SMALL} or less too.`);
+  }
   if (/nothing to move: no output is exposed at rest or undetermined/.test(said)) {
     return out('Nothing to move', params.keep_undetermined
       ? 'No output of this wallet has its key visible on chain. To move the Not known ones anyway, tick Also move the Not known outputs.'

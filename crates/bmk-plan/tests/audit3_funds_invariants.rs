@@ -354,6 +354,23 @@ fn breaking_every_refusal_on_generated_wallets_names_a_cause_that_holds() {
                 assert!(moving.is_empty(), "wallet {n}: something could move");
                 "nothing to move"
             }
+            // Since the matrix on the main network (0.1.3): nothing moves and k outputs exposed at
+            // rest or undetermined stay only for being small; the same cause, its count checked.
+            PlanError::OnlySmallOutputs(k) => {
+                assert!(moving.is_empty(), "wallet {n}: something could move");
+                let small = w
+                    .candidates
+                    .iter()
+                    .filter(|c| {
+                        matches!(c.level, Level::ExposedAtRest | Level::Undetermined)
+                            && c.descriptor.is_some()
+                            && !w.options.include_small
+                            && c.value.to_sat() <= bmk_plan::SMALL_OUTPUT_SATS
+                    })
+                    .count();
+                assert_eq!(k, small, "wallet {n}: the small outputs kept");
+                "nothing to move"
+            }
             PlanError::FeeOverCap { fee, cap, .. } => {
                 assert!(fee > cap && cap == w.options.max_fee, "wallet {n}: {fee} against {cap}");
                 "fee over the cap"

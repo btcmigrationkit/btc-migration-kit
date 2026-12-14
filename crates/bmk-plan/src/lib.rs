@@ -301,6 +301,10 @@ pub struct Plan {
 pub enum PlanError {
     /// No output moves.
     NothingToMove,
+    /// No output moves, and that many outputs exposed at rest or undetermined stay only because they
+    /// are of at most [`SMALL_OUTPUT_SATS`] (found by the matrix on the main network: "nothing to
+    /// move: no output is exposed at rest or undetermined" was false for them).
+    OnlySmallOutputs(usize),
     /// A `tr()` destination: a Taproot output shows its key as soon as it is paid.
     DestinationExposedOnReceipt,
     /// A destination that commits to a key, not to a hash (`pk()`, bare multisig).
@@ -367,6 +371,11 @@ impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NothingToMove => write!(f, "nothing to move: no output is exposed at rest or undetermined"),
+            Self::OnlySmallOutputs(n) => write!(
+                f,
+                "nothing to move: the {n} output(s) exposed at rest or undetermined are of 10,000 sats or less, \
+                 which stay unless the small outputs are included (--include-small)"
+            ),
             Self::DestinationExposedOnReceipt => {
                 write!(f, "a tr() destination is refused: a Taproot output shows its key as soon as it is paid")
             }
@@ -516,7 +525,8 @@ pub fn plan(candidates: &[Candidate], dest: &Destination, options: &Options) -> 
     // An output kept for being small stays on its script; the other outputs of that script still
     // move together.
     if scripts.is_empty() {
-        return Err(PlanError::NothingToMove);
+        let small = kept.iter().filter(|k| k.reason == KeptReason::Small).count();
+        return Err(if small > 0 { PlanError::OnlySmallOutputs(small) } else { PlanError::NothingToMove });
     }
     let mut ordered: Vec<ScriptGroup<'_>> = scripts.into_iter().collect();
     for (_, outs) in &mut ordered {
