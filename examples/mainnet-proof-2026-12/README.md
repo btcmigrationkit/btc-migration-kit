@@ -72,10 +72,14 @@ hex is `1-first/tx-1.hex`. `txids.json` holds the same, for programs.
 ## Check it yourself
 
 * Each txid on mempool.space.
-* With the command line of a release: `BMK=/path/to/bmk sh examples/mainnet-proof-2026-12/replay.sh`.
-  It writes the report, both plans, both PSBTs, both transactions and the report after again, offline,
-  compares each with the file here, then runs `bmk after`: every file the same, the migration
-  complete.
-* From the source: `cargo test -p bmk-cli --test mainnet_proof` does the same, and checks that an
-  altered signature, facts that are not the report's and a rewritten plan are refused.
+* With the command line of the release 0.1.2:
+  `BMK=/path/to/bmk sh examples/mainnet-proof-2026-12/replay.sh`. It writes the report, both plans,
+  both PSBTs, both transactions and the report after again, offline, compares each with the file
+  here, then runs `bmk after`: every file the same, the migration complete.
+* From the source as it is now: `cargo test -p bmk-cli --test mainnet_proof` replays the same steps,
+  and checks that an altered signature, facts that are not the report's and a rewritten plan are
+  refused. A later version writes the same PSBTs from these plans and the same transactions from these
+  answers, byte for byte; its reports differ only by the version they name and the digest over it,
+  and its plans only by the new address: from 0.1.3, index 0 of the SegWit receive path, the first
+  unused one of the destination's own chain, where 0.1.2 took index 1.
 * `shasum -a 256 -c SHA256SUMS`, in this folder.
