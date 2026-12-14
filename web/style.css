@@ -681,6 +681,8 @@ html:lang(de) .cu :is(pre, code, .cu-address, bdi) { hyphens: none; }
 .cu-audits-head h3 { margin-bottom: 6px; }
 .cu-audits-head p { margin: 0 0 18px; font-size: 15px; line-height: 1.6; color: var(--muted); }
 .cu-audit-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+/* The third security audit's three figures, side by side; under 760 px, one under the other. */
+.cu-audit-list.cu-audit-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cu-audit { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--night); min-width: 0; }
 .cu-audit-name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 750; color: var(--orange-soft); }
 .cu-audit-figure { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 0; }
@@ -833,6 +835,7 @@ html:lang(ar) .menu-panel a { font-size: 17px; }
   .cu-stats li { padding: 16px; }
   .cu-stats b { font-size: 30px; }
   .cu-audit-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cu-audit-list.cu-audit-three { grid-template-columns: minmax(0, 1fr); }
   .cu-audit-figure b { font-size: 30px; }
   .cu-compare, .cu-compare tbody, .cu-compare tr, .cu-compare th, .cu-compare td { display: block; width: auto; }
   .cu-compare thead { display: none; }

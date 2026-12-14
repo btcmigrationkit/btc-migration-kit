@@ -451,7 +451,13 @@ The other crates make no promise yet; what to change in code that uses them:
   language button shows its code under 1240 px and the five buttons fold under 1180 px), and the home
   page names it under its counters. `web/custody.test.mjs` (step `web`) holds the page in five
   classes: no client, no certification and no external audit claimed, and the author of BIP 362
-  named only in that one sentence.
+  named only in that one sentence. Its evidence opens with the third security audit, of 2026-12-14:
+  208 verdicts, each a test; 63 defects found, the 2 critical and the 16 high ones among them all
+  fixed in 0.1.3; 3,000 generated wallets, on each of which, as on every transaction Bitcoin Core
+  32.1 judged, no sat went anywhere but to the destination or to the fee the plan states. Each figure
+  is read from its sentence in [docs/release-notes-0.1.3.md](docs/release-notes-0.1.3.md) when the
+  site is built (`web/custody.mjs`, `AUDIT3`); the four audits of 2026-12-13 follow, linked to the
+  notes of 0.1.2.
 * **Who makes the kit, on the site only.** Under every page's footer, one discreet line names the
   team behind the authors' project, linked to its site, in the 16 languages; the page for
   custodians says who we are, the same project, and names its wallet once. The names are written

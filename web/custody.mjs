@@ -9,8 +9,9 @@
 //     exposure census (web/data/exposure-census.json, as every page), the tests the public CI runs
 //     (counted in the repository: the Rust tests of the workspace and of the app, the JavaScript
 //     tests of every file scripts/ci.sh runs), the vectors (vectors/), the crates published
-//     (`publish = true`), and the audits of 2026-12-13, each figure tied to the public sentence or
-//     the tests that state it;
+//     (`publish = true`), the audits of 2026-12-13, each figure tied to the public sentence or the
+//     tests that state it, and the third security audit of 2026-12-14, each figure read from the
+//     sentence of the release notes of 0.1.3 that states it;
 //   * the links: the documentation, the repository's files, the registries, the mail address;
 //   * the one sentence on the review of BIP 362, in the exact words the owner gave, never
 //     paraphrased and never translated;
@@ -47,13 +48,16 @@ export const LINKS = Object.freeze({
   ci: `${REPO}/actions/workflows/ci.yml`,
   threat: `${REPO}/blob/main/THREAT-MODEL.md`,
   notes: `${REPO}/blob/main/docs/release-notes-${RELEASE.version}.md`,
+  // The notes of 0.1.2, the release that fixed the audits of 2026-12-13 (the code audit's are those of
+  // 0.1.1, which these lead to).
+  audits: `${REPO}/blob/main/docs/release-notes-0.1.2.md`,
   crates: 'https://crates.io/crates/bmk-custody',
   npm: 'https://www.npmjs.com/package/@btcmigrationkit/wasm',
   bip362: 'https://github.com/bitcoin/bips/pull/2294',
 });
 
 /** The files of the repository the links above lead into, which must exist. */
-export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md', 'docs/guide/mainnet-proof.md', 'keys/minisign.pub', 'keys/minisign2.pub'];
+export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, 'docs/release-notes-0.1.2.md', '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md', 'docs/guide/mainnet-proof.md', 'keys/minisign.pub', 'keys/minisign2.pub'];
 export { MINISIGN_COMMAND };
 
 /** The review of BIP 362, in the owner's exact words: shown as it is, in English, on every language's
@@ -133,6 +137,37 @@ export const AUDITS = [
 /** The words of the sentences above, as numbers. */
 export const NUMBER_WORDS = { three: 3, five: 5, six: 6, eleven: 11, sixteen: 16 };
 
+/** The third security audit, of 2026-12-14, on the code of 0.1.2: each figure with the sentences of the
+ * release notes of 0.1.3 that state it, its numbers read from them. Its verdicts, each held by a test;
+ * the defects it found, the critical and the high ones among them, all fixed in 0.1.3; and the wallets
+ * generated to hold where the coins go, beside every transaction Bitcoin Core judged (the notes keep the
+ * two apart: Core judged the transactions it was given, not the generated wallets). */
+export const AUDIT3 = Object.freeze({
+  date: '2026-12-14',
+  source: 'docs/release-notes-0.1.3.md',
+  core: 'Bitcoin Core 32.1',
+  figures: [
+    { key: 'verdicts', icon: 'list-checks', figure: 208, sentences: ['Of its 208 verdicts, each held by a test'] },
+    {
+      key: 'defects',
+      icon: 'shield-check',
+      figure: 63,
+      critical: 2,
+      high: 16,
+      sentences: ['63 found a defect: 2 critical, 16 high', 'The 2 critical defects and the 16 high ones are all fixed in this release'],
+    },
+    {
+      key: 'funds',
+      icon: 'bitcoin',
+      figure: 3000,
+      sentences: ['on 3,000 generated wallets, and on every transaction that Bitcoin Core 32.1 judged, no sat went anywhere but to the destination or to the fee the plan states'],
+    },
+  ],
+});
+
+/** The numbers a sentence writes in digits, in order: "3,000" is 3000, "32.1" is 32.1. */
+export const numbersIn = (sentence) => [...sentence.matchAll(/\d{1,3}(?:,\d{3})+(?!\d)|\d+(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, '')));
+
 /** The team, by name (never translated), each with the keys of their words. */
 export const TEAM = [
   { name: "Mounir R'Quiba", role: 'who_mounir_role', text: 'who_mounir', icon: 'code-xml' },
@@ -203,9 +238,25 @@ export function auditSources(audits = AUDITS) {
   });
 }
 
+/** The third audit's figures recounted from its notes: every sentence found there, its numbers read in
+ * order (the defects: found, critical, high; then the critical and the high ones fixed), and the version
+ * of Bitcoin Core its sentence names. */
+export function audit3Sources(audit = AUDIT3) {
+  const text = read(audit.source).replace(/\s+/g, ' ');
+  return audit.figures.map((f) => {
+    const sentences = f.sentences.map((s) => s.replace(/\s+/g, ' '));
+    const missing = sentences.find((s) => !text.includes(s));
+    if (missing) return { key: f.key, figure: null, missing: `${audit.source} no longer says "${missing}"` };
+    const [first, ...more] = sentences.map(numbersIn);
+    if (f.key === 'defects') return { key: f.key, figure: first[0], critical: first[1], high: first[2], fixed: more[0] };
+    if (f.key === 'funds') return { key: f.key, figure: first[0], core: sentences[0].includes(audit.core) ? audit.core : null };
+    return { key: f.key, figure: first[0] };
+  });
+}
+
 /** Everything the page states as a number, read from the repository. */
 export function kitFacts() {
-  return { tests: testCounts(), vectors: vectorCounts(), crates: publishedCrates().length, audits: AUDITS };
+  return { tests: testCounts(), vectors: vectorCounts(), crates: publishedCrates().length, audits: AUDITS, audit3: AUDIT3 };
 }
 
 /** What is wrong with the pictures: missing, another size, another hash, too heavy, not WebP. */
@@ -275,7 +326,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(faults.length ? 1 : 0);
   }
   const f = kitFacts();
-  console.log(JSON.stringify({ tests: f.tests, vectors: f.vectors, crates: f.crates, audits: auditSources() }, null, 2));
+  console.log(JSON.stringify({ tests: f.tests, vectors: f.vectors, crates: f.crates, audits: auditSources(), audit3: audit3Sources() }, null, 2));
 }
 
 export { sha256 };
