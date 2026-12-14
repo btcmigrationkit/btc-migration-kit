@@ -68,11 +68,16 @@ fn totals(r: &Value) -> Value {
     )
 }
 
-/// A CSV field: quoted when it holds a comma, a quote or a line break, and never read by a
-/// spreadsheet as a formula.
+/// A CSV field, never read by a spreadsheet as a formula: one that starts with a character that
+/// opens a formula (`=`, `+`, `-`, `@`, a tab or a carriage return, the list of OWASP's "CSV
+/// Injection"), or with white space before one, starts with an apostrophe; and one that holds a
+/// separator a spreadsheet may split at (a comma, or the semicolon of many locales, or a tab), a
+/// quote or a line break is quoted, so that no cell starts inside it.
 pub fn csv_field(s: &str) -> String {
-    let s = if s.starts_with(['=', '+', '-', '@']) { format!("'{s}") } else { s.to_string() };
-    if s.contains([',', '"', '\n', '\r']) {
+    let opens = |t: &str| t.starts_with(['=', '+', '-', '@', '\t', '\r']);
+    let s =
+        if opens(s) || opens(s.trim_start_matches([' ', '\t', '\r', '\n'])) { format!("'{s}") } else { s.to_string() };
+    if s.contains([',', ';', '\t', '"', '\n', '\r']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
         s

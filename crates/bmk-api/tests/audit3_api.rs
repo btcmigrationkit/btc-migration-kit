@@ -3,16 +3,16 @@
 //!
 //!   PASSING   the cookie is made owner-only in place of whatever was at its path (a link, a file
 //!             open to all), and the socket is owner-only, whatever the umask
-//!   BREAKING  two servers that write one log leave a chain that no longer verifies (RED); a call
-//!             that panics takes one of the server's connections for good (RED); the log the
-//!             server makes is readable by every user of the machine (RED)
+//!   BREAKING  two servers that write one log leave a chain that no longer verifies (fixed in 0.1.3); a call
+//!             that panics takes one of the server's connections for good (fixed in 0.1.3); the log the
+//!             server makes is readable by every user of the machine (fixed in 0.1.3)
 //!   NEUTRAL   without `--log` the server writes no file, whatever is called; request bodies of
 //!             arbitrary JSON are answered, never a panic; a descriptor nested as deep as its
 //!             parser allows does not bring the server down
 //!   INVERSE   with the cookie, a request that names another origin is answered without any grant a
 //!             browser would need to read it
 //!   DERIVED   the log two writers broke stays broken: what the kit appends next does not mend it,
-//!             and no export is made from it (same RED as the two writers, its consequence)
+//!             and no export is made from it (the consequence of the two writers, fixed with them)
 
 #![cfg(unix)]
 
@@ -306,15 +306,8 @@ fn inverse_with_the_cookie_a_request_naming_another_origin_is_answered_without_a
     }
 }
 
-// RED: the audit log the server makes (`local::append`: `OpenOptions::new().create(true)
-// .append(true)`, no mode) is readable by every user of the machine under the usual umask, 022,
-// while the cookie and the socket are made owner-only whatever the umask. The log names every plan
-// checked, the transactions finalized (txid) and the approvers.
-// Severity: LOW (another user of the machine reads what the custodian did and when; nothing lets
-// them write it). `bmk` and `bmk-custody` make the log the same way.
-// Proposed fix: create the log with `.mode(0o600)` (`OpenOptionsExt`) at the three places that
-// append to it (bmk-api local.rs, bmk-cli migrate.rs `custody_log`, bmk-custody `append`).
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: the log is made with the mode 0o600 by its three writers (bmk-api src/local.rs, bmk-cli
+// src/files.rs, bmk-custody src/bin/bmk-custody.rs).
 #[test]
 fn breaking_the_audit_log_the_server_makes_is_readable_by_its_owner_only() {
     let d = dir("logmode");
@@ -328,19 +321,9 @@ fn breaking_the_audit_log_the_server_makes_is_readable_by_its_owner_only() {
     assert_eq!(mode(&log) & 0o077, 0, "the log's mode is {:o}: other users of the machine read it", mode(&log));
 }
 
-// RED: a call that panics takes one of the server's 32 connections for good. `dispatch` counts a
-// connection down only after `serve` returns (`mine.open.fetch_sub` on the line after it), so a
-// thread that unwinds never gives its place back; the lock of the calls is taken over when it is
-// poisoned, the count is not. One panic is known today, and it needs no overflow: `log_verify` and
-// `custody_export` on a log one line of which has no `event` (bmk-custody log.rs:158, held by
-// bmk-custody tests/audit3_custody.rs, `breaking_a_log_line_without_its_event_is_named_not_a_panic`).
-// Whoever can write that line into the log (an operator, any process of the same user) makes the
-// server answer no one after 32 such calls, the cookie's holder included, until it is started again.
-// Severity: MEDIUM (the API of a custodian stops for good from one line of a file).
-// Proposed fix, the smallest that holds: count the connection down in the `Drop` of a guard held by
-// the thread, and answer -32603 for a call that panicked (`catch_unwind` around `handle`); fix the
-// panic itself in `log::verify`.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: a connection's place is a `bmk_api::Slot` its thread holds and gives back when it is
+// dropped, a panic included (bmk-api src/lib.rs, src/bin/bmk-api.rs); a call that panics answers -32603
+// (`handle`, `local::call`); and `log::verify` no longer panics on that line (bmk-custody src/log.rs).
 #[test]
 fn breaking_a_call_the_server_could_not_answer_gives_its_connection_back() {
     let d = dir("slots");
@@ -432,19 +415,8 @@ fn two_writers(name: &str, rounds: usize) -> (Value, String, usize) {
     (report, std::fs::read_to_string(&log).expect("log"), written)
 }
 
-// RED: every writer of the audit log reads it, computes the next line from its last one, and
-// appends, with nothing that keeps another writer out between the read and the append
-// (`bmk_api::local::append`, `bmk`'s `custody_log`, `bmk-custody`'s `append`; the server's own lock
-// holds its own calls only). Two programs that log at the same moment (two servers here; a server
-// and the command line, or the window and either, as well) both chain to the same line: the log
-// then holds two lines of one sequence number and `log_verify` refuses it from there on. Each call
-// answered `ok` and returned its result: no writer saw anything.
-// Severity: MEDIUM (the custodian's record stops verifying without anyone acting against it, and
-// what comes after the break is no longer checked; no export is made from it: see the next test).
-// Proposed fix, the smallest that holds: take an exclusive lock on the log file (`File::lock`,
-// std since Rust 1.89, no unsafe; the workspace asks for 1.92) around the read and the append, in
-// the three writers.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: each writer holds an exclusive lock on the log file (`File::lock`) from its reading to
+// its append (bmk-api src/local.rs, bmk-cli src/files.rs, bmk-custody src/bin/bmk-custody.rs).
 #[test]
 fn breaking_two_servers_that_write_one_log_leave_a_chain_that_verifies() {
     let (report, log, written) = two_writers("twowriters", 60);
@@ -459,11 +431,8 @@ fn breaking_two_servers_that_write_one_log_leave_a_chain_that_verifies() {
     );
 }
 
-// RED, the consequence of the test above (same cause, same fix): once two writers broke the chain,
-// what the kit appends next chains to the last line and does not mend it, and `custody_export`
-// refuses the log for good. The custodian is left to rewrite the log by hand, which is what the
-// chain exists to show.
-// Severity: MEDIUM (with the test above). Published vectors and API: unchanged.
+// Fixed in 0.1.3, with the test above (same cause, same fix): two servers on one log leave a chain that
+// verifies, and the export is made from it.
 #[test]
 fn derived_a_log_two_writers_shared_still_gives_an_export() {
     let (report, log, _) = two_writers("twowriters-export", 60);

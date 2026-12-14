@@ -46,14 +46,18 @@ pub fn head_of(text: &str) -> [u8; 32] {
 }
 
 /// The next line to append to `text` (the log so far): its sequence number follows the last one,
-/// its `prev` is the head.
+/// its `prev` is the head. Refused after a line of the largest sequence number, which none follows.
 pub fn next_line(text: &str, time: u64, policy: &[u8; 32], event: &Value) -> Result<String, String> {
     let last = text.lines().rfind(|l| !l.is_empty());
     let seq = match last {
         None => 0,
         Some(l) => {
             let v: Value = serde_json::from_str(l).map_err(|_| "the log's last line is not JSON".to_string())?;
-            v["seq"].as_u64().ok_or("the log's last line has no seq")? + 1
+            v["seq"]
+                .as_u64()
+                .ok_or("the log's last line has no seq")?
+                .checked_add(1)
+                .ok_or("the log's last line has no next seq: its seq is the largest there is")?
         }
     };
     Ok(line(seq, time, &head_of(text), policy, event))
@@ -101,16 +105,21 @@ impl LogReport {
     }
 }
 
-/// Verifies a log against the approvers who may sign its checkpoints.
+/// The members of every line, each one required: an entry has these five and no other.
+const MEMBERS: [&str; 5] = ["event", "policy", "prev", "seq", "time"];
+
+/// Verifies a log against the approvers who may sign its checkpoints, in time linear in its size.
 pub fn verify(text: &str, approvers: &[Approver]) -> LogReport {
     let mut report =
         LogReport { entries: 0, head: GENESIS, checkpoints: Vec::new(), policies: Vec::new(), problems: Vec::new() };
     let mut prev = GENESIS;
     let mut last_time = 0;
     let mut last_policy = String::new();
+    // The piece after the last line break: empty when every line ends with one, as the kit writes.
+    let end = text.matches('\n').count();
     for (n, l) in text.split('\n').enumerate() {
         if l.is_empty() {
-            if n + 1 != text.split('\n').count() {
+            if n != end {
                 report.problems.push(format!("line {}: empty", n + 1));
             }
             continue;
@@ -123,10 +132,11 @@ pub fn verify(text: &str, approvers: &[Approver]) -> LogReport {
                 break;
             }
         };
+        // Each member read by its name: a line that lacks one is named, never read as a default.
         let o: &Map<String, Value> = match v.as_object() {
-            Some(o) if o.len() == 5 => o,
+            Some(o) if o.len() == MEMBERS.len() && MEMBERS.iter().all(|k| o.contains_key(*k)) => o,
             _ => {
-                report.problems.push(format!("line {}: not an entry of five members", n + 1));
+                report.problems.push(format!("line {}: not an entry of five members ({})", n + 1, MEMBERS.join(", ")));
                 break;
             }
         };
@@ -144,18 +154,28 @@ pub fn verify(text: &str, approvers: &[Approver]) -> LogReport {
             report.problems.push(format!("line {}: its prev is not the SHA-256 of the line before it", n + 1));
             break;
         }
-        let time = o.get("time").and_then(Value::as_u64).unwrap_or(0);
+        let Some(time) = o.get("time").and_then(Value::as_u64) else {
+            report.problems.push(format!("line {}: its time is not a Unix time", n + 1));
+            break;
+        };
         if time < last_time {
             report.problems.push(format!("line {}: its time is before the previous entry's", n + 1));
             break;
         }
         last_time = time;
-        let policy = o.get("policy").and_then(Value::as_str).unwrap_or_default().to_string();
+        let Some(policy) = o.get("policy").and_then(Value::as_str).filter(|p| <[u8; 32]>::from_hex(p).is_ok()) else {
+            report.problems.push(format!("line {}: its policy is not a SHA-256 digest", n + 1));
+            break;
+        };
+        let policy = policy.to_string();
         if policy != last_policy {
             report.policies.push((seq, policy.clone()));
             last_policy = policy;
         }
-        let event = &o["event"];
+        let Some(event) = o.get("event").filter(|e| e.is_object()) else {
+            report.problems.push(format!("line {}: its event is not an object", n + 1));
+            break;
+        };
         if event["kind"] == "checkpoint" {
             let key = <[u8; 32]>::from_hex(event["key"].as_str().unwrap_or_default())
                 .ok()

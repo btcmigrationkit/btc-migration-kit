@@ -75,7 +75,9 @@ once the person confirms it.
   only for an `https://` Esplora. The page connects only to the public server the visitor picks.
 * Use unconfirmed transactions, stale blocks or the mempool for a level.
 * Write any file other than the paths the user gives (`--out`, `--out-dir`, `--approvals`, `--log`,
-  `--cookie-file`; `bmk-facts` also keeps its index in `--index-dir`).
+  `--cookie-file`; `bmk-facts` also keeps its index in `--index-dir`). `bmk` and `bmk-custody` write
+  a report, a plan, a PSBT, a transaction or an export into a file of their own beside its path first,
+  renamed over it once whole: a write cut short leaves the file that was there.
 
 ## What a report cannot say
 
@@ -207,7 +209,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   must be the plan's once its scriptSigs and witnesses are set aside, and only its signatures, each
   verified, are kept; the kit rebuilds its scriptSigs and witnesses from its own PSBT. Every QR
   decoder is bounded before it allocates: a UR frame is held to the PSBT limit and to fragments that
-  split the message it announces, before anything of it is kept, and the message is assembled once;
+  split the message it announces, before anything of it is kept, the mixed frames kept weigh at most
+  four times that message (4 MiB at least), each combining at most 1,024 fragments not yet known,
+  and the message is assembled once;
   a PSBT too large for its signer's QR
   codes is still written as a file, with a warning. `bmk after`
   checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
@@ -242,11 +246,21 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   plan's digest, the kind signed too, so an approval of one never counts for the other. With
   `--policy`, `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless the plan holds to
   every limit at the time of the run and both quorums are met; every check is printed and a refusal
-  is logged. Each line of the log carries the SHA-256 of the line before it and the policy's digest;
-  checkpoints signed by an approver vouch for everything before them, and
-  `bmk-custody log-verify` names the first line that breaks the chain. An export's JSON carries its
-  own digest, every CSV row the plan's digest and the log's head, which must verify, and no CSV
-  field can be read as a spreadsheet formula. An approver's secret key is read from a file only its
+  is logged. The limits bind the transactions, not what the plan says of them: each transaction's
+  inputs, outputs and fee are held to the ones the plan lists, and the fee rate held to the limit is
+  the one it pays, its fee over the most it can weigh once signed (its unsigned weight and each
+  input's largest satisfaction, by the descriptor that gives the input's script: the bound `bmk plan`
+  sets its fee by, so a signature shorter than the largest pays a little more per virtual byte), as
+  well as the rate the plan states. Each line of the log carries the SHA-256 of the line before it
+  and the policy's digest; checkpoints signed by an approver vouch for everything before them, and
+  `bmk-custody log-verify` names the first line that breaks the chain. The log is made readable by
+  its owner only, and each program of the kit that appends to it (`bmk`, `bmk-custody`, `bmk-api`,
+  the window) holds an exclusive lock on the file from its reading to its append, so that two of them
+  logging at once chain their lines. An export's JSON carries its own digest, every CSV row the
+  plan's digest and the log's head, which must verify, and no CSV field can be read as a spreadsheet
+  formula: one that starts with `=`, `+`, `-`, `@`, a tab or a carriage return (OWASP's list), or
+  with white space before a formula, takes an apostrophe, and one that holds a comma, a semicolon or
+  a tab is quoted. An approver's secret key is read from a file only its
   owner can read (refused otherwise, and above 1 KiB, which no key file reaches), never printed,
   and moves no coin; the key, the file's bytes and the key pair of each signature are overwritten
   once used (`zeroize` and the secp256k1 library's erasure: the compiler may still have copied the
@@ -283,8 +297,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   the cookie is checked from the headers too, compared in time that does not depend on where it
   differs, and the body of a client without it is never kept: up to 64 KiB is read and dropped, so
   that the client reads its 401, and a larger one is not read at all. Each connection is read in a thread
-  of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other; the
-  calls are answered one at a time.
+  of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other, and a
+  thread gives its place back when it ends, by a panic too; the calls are answered one at a time,
+  and one that stops on a defect of the kit answers -32603 and writes nothing.
 * **What it does not.** It does not tell apart the processes of the same user: any of them can read
   the cookie and call the API.
 * **Residual risks.** Any user of the machine, not only its owner, can open connections to the

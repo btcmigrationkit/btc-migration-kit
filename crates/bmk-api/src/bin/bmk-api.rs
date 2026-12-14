@@ -28,7 +28,6 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -225,12 +224,12 @@ fn now() -> u64 {
 }
 
 /// What every connection's thread shares: the credential, the log, the lock that makes the calls
-/// one at a time, and the count of connections being read.
+/// one at a time, and the places of the connections being read.
 struct Shared {
     credential: String,
     log: Option<String>,
     calls: Mutex<()>,
-    open: AtomicUsize,
+    slots: Arc<bmk_api::Slots>,
 }
 
 /// Serves one connection: read and authenticated in its own thread, within [`READ_TIMEOUT`], the
@@ -247,28 +246,22 @@ fn serve<S: Connection>(stream: &mut S, shared: &Shared) {
     let response = {
         let _one_at_a_time = shared.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         handle(&body, |method, params| {
-            bmk_api::local::call(method, params, shared.log.as_deref().map(Path::new), now())
+            bmk_api::local::call_at(method, params, shared.log.as_deref().map(Path::new), now)
         })
     };
     respond(stream, 200, "OK", response.to_string().as_bytes());
 }
 
 /// Hands a connection to a thread of its own, unless MAX_CONNECTIONS are already being read: then it
-/// is closed at once.
+/// is closed at once. The thread holds its place until it ends, by returning or by a panic (the place
+/// is given back when it is dropped); a thread that could not be made gives it back with it.
 fn dispatch<S: Connection + Send + 'static>(mut stream: S, shared: &Arc<Shared>) {
-    if shared.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-        shared.open.fetch_sub(1, Ordering::SeqCst);
-        return;
-    }
+    let Some(slot) = shared.slots.take() else { return };
     let mine = Arc::clone(shared);
-    let spawned = std::thread::Builder::new().spawn(move || {
+    let _ = std::thread::Builder::new().spawn(move || {
+        let _slot = slot;
         serve(&mut stream, &mine);
-        mine.open.fetch_sub(1, Ordering::SeqCst);
     });
-    if spawned.is_err() {
-        // The thread could not be made: the connection is closed with it, and counted no more.
-        shared.open.fetch_sub(1, Ordering::SeqCst);
-    }
 }
 
 fn run(argv: &[String]) -> Result<(), Failure> {
@@ -298,7 +291,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 credential: cookie(cookie_path)?,
                 log: log.map(str::to_string),
                 calls: Mutex::new(()),
-                open: AtomicUsize::new(0),
+                slots: bmk_api::Slots::new(MAX_CONNECTIONS),
             });
             let listener = TcpListener::bind(sock).map_err(|e| Failure(5, format!("cannot listen on {sock}: {e}")))?;
             let bound = listener.local_addr().map_err(|e| Failure(5, e.to_string()))?;
@@ -322,7 +315,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                     credential: cookie(cookie_path)?,
                     log: log.map(str::to_string),
                     calls: Mutex::new(()),
-                    open: AtomicUsize::new(0),
+                    slots: bmk_api::Slots::new(MAX_CONNECTIONS),
                 });
                 let listener =
                     UnixListener::bind(path).map_err(|e| Failure(5, format!("cannot bind the socket: {e}")))?;

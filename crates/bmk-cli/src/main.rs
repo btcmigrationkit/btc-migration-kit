@@ -22,6 +22,7 @@
 
 #![forbid(unsafe_code)]
 
+mod files;
 mod migrate;
 
 use std::ffi::{OsStr, OsString};
@@ -398,7 +399,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
     let json = report.to_json_pretty();
     let destination = match args.out.as_deref() {
         Some(path) if path != Path::new("-") => {
-            std::fs::write(path, json.as_bytes())
+            files::write_whole(path, json.as_bytes())
                 .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the report to {}: {e}", shown(path))))?;
             written(path)
         }
@@ -471,7 +472,7 @@ fn run_report_pdf(args: ReportPdfArgs) -> Result<(), Failure> {
     let value: serde_json::Value = serde_json::from_str(&text)
         .map_err(|e| fail(EXIT_INPUT, format!("the report is not JSON (line {}, column {})", e.line(), e.column())))?;
     let pdf = bmk_scan::pdf::report_pdf(&value).map_err(|e| fail(EXIT_INPUT, format!("report refused: {e}")))?;
-    std::fs::write(&args.out, &pdf)
+    files::write_whole(&args.out, &pdf)
         .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the PDF to {}: {e}", shown(&args.out))))?;
     let _ = writeln!(std::io::stderr(), "PDF: {} ({} bytes)", written(&args.out), pdf.len());
     Ok(())

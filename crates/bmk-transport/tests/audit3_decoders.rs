@@ -4,11 +4,11 @@
 //!   PASSING   every form of a PSBT and of a finalized transaction the kit reads (binary, base64,
 //!             hex, UR `psbt` / `crypto-psbt` / `bytes`, BBQr `P` / `T` in its three encodings)
 //!             decodes back to its bytes; with `AUDIT3_SEED_DIR` set they are written as seeds
-//!   BREAKING  UR frames none of whose fragments is known are kept without bound (RED); a BBQr
+//!   BREAKING  UR frames none of whose fragments is known are kept without bound (fixed in 0.1.3); a BBQr
 //!             code that inflates past its limit is refused
 //!   NEUTRAL   a BBQr code that inflates to a PSBT above the transport's limit is refused by size
 //!   INVERSE   the same unusable frames after the message is complete cost nothing more
-//!   DERIVED   the time of a frame does not grow with the frames kept before it (RED, same cause)
+//!   DERIVED   the time of a frame does not grow with the frames kept before it (fixed in 0.1.3, same cause)
 
 use std::time::Instant;
 
@@ -216,21 +216,10 @@ fn measured_alone(test: &str, what: &str) -> std::collections::BTreeMap<String, 
         .collect()
 }
 
-// RED: the UR decoder keeps every mixed frame it cannot reduce to one fragment, twice (the set of
-// the indexes it combines in `seen`, and again as the key of `mixed`), with no bound on their
-// number. A frame of about 60 characters that announces the 10,000 fragments the decoder accepts
-// (UR_MAX_PARTS) combines about a thousand of them on average (ur 0.5.2, fountain.rs
-// `choose_fragments`, degree drawn with weights 1/d), so each frame makes the decoder keep about
-// 16 KB: two thousand frames, 120 KB of text, hold tens of megabytes, and an answer file of the
-// 256 MiB `bmk finalize --answer` reads (bmk-cli main.rs MAX_FACTS_BYTES) holds what no machine
-// has. The crate's documentation says "Every decoder is bounded before it allocates".
-// Severity: MEDIUM (the tool that reads a signer's or a cosigner's answer is killed for its
-// memory; no fund or secret at stake).
-// Proposed fix, the smallest that holds: refuse a frame once the decoder holds more unreduced
-// mixed frames than the message has fragments (a fountain code needs about `count` of them), and
-// do not compute a frame's indexes once the message is complete.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged (bmk-transport
-// gains one error variant, its enum is already non-exhaustive or gains the attribute).
+// Fixed in 0.1.3: the mixed frames the fountain decoder keeps weigh at most four times the message
+// they announce (4 MiB at least), each combining at most 1,024 fragments not yet known (a frame past
+// a bound is set aside as a lost one), their indexes kept once, on 16 bits (bmk-transport
+// src/ur_qr.rs, `Fountain::receive`).
 #[test]
 fn breaking_frames_no_fragment_of_which_is_known_are_not_kept_without_bound() {
     if measuring("unusable") {
@@ -256,11 +245,8 @@ fn breaking_frames_no_fragment_of_which_is_known_are_not_kept_without_bound() {
     );
 }
 
-// RED: same cause as the test above, seen by the clock. Each pure fragment that arrives is looked
-// for in every mixed frame kept (`Fountain::solve`: `self.mixed.keys().filter(|k| k.contains(&i))`),
-// so the time of a frame grows with the number of frames kept before it: after 1,500 unusable
-// frames, the first hundred pure fragments take many times what they take alone.
-// Severity: LOW (time only; the memory is the MEDIUM above). Same fix. Vectors and API: unchanged.
+// Fixed in 0.1.3: the frames kept are bounded (above), their fragments sorted and found by a binary
+// search, and a frame read once the message is complete computes no index (bmk-transport src/ur_qr.rs).
 #[test]
 fn derived_the_time_of_a_frame_does_not_grow_with_the_frames_kept_before_it() {
     let count = UR_MAX_PARTS as u32;

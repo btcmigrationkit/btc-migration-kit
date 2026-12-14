@@ -8,7 +8,7 @@
 //! shows a finalized transaction that way by default. [`UrDecoder::for_answers`] reads it, a PSBT
 //! by its magic, else a transaction.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::text::{checked, checked_answer};
 use crate::{Answer, Progress, TransportError, MAX_PSBT_BYTES};
@@ -171,7 +171,9 @@ struct FountainPart {
     message_length: usize,
     checksum: u32,
     data: Vec<u8>,
-    indexes: Vec<usize>,
+    /// The same part as the `ur` crate reads it, which gives the fragments it combines: computed
+    /// only when the decoder still needs them ([`Fountain::receive`]).
+    read: ur::fountain::Part,
 }
 
 /// One unsigned integer of at most 32 bits, as CBOR writes it (major type 0).
@@ -217,11 +219,31 @@ fn fountain_part(cbor: &[u8]) -> Result<FountainPart, TransportError> {
     if data.len() != message_length.div_ceil(count) {
         return Err(bad("fragments that do not split the message it announces"));
     }
-    // The fragments a mixed part combines, chosen by the sequence number and the checksum: the
-    // `ur` crate computes them, from the same bytes.
-    let indexes = minicbor::decode::<ur::fountain::Part>(cbor).map_err(|e| bad(&e.to_string()))?.indexes();
-    Ok(FountainPart { sequence, count, message_length, checksum, data, indexes })
+    // The fragments a mixed part combines are chosen by the sequence number and the checksum: the
+    // `ur` crate computes them, from the same bytes, when they are needed.
+    let read = minicbor::decode::<ur::fountain::Part>(cbor).map_err(|e| bad(&e.to_string()))?;
+    Ok(FountainPart { sequence, count, message_length, checksum, data, read })
 }
+
+/// The most fragments not yet known a mixed frame may combine and be kept. A frame of a fountain
+/// code combines `d` fragments with a probability that falls as `1 / d` (ur 0.5.2, `choose_degree`),
+/// so that most frames combine few; one that combines more than this many unknown fragments is set
+/// aside, as a lost frame, and the frames that follow make up for it: once most fragments are known,
+/// even a frame of many combines few unknown ones. A message of at most this many fragments loses
+/// no frame to this bound.
+const UR_MAX_UNKNOWN_PER_FRAME: usize = 1_024;
+
+/// What the mixed frames kept may weigh, at least: four times the message they announce, and never
+/// less than this. A frame that would weigh past it is set aside, as a lost one.
+const UR_MIXED_FLOOR: usize = 4 << 20;
+
+/// What a mixed frame kept weighs: its data, its fragments' indexes (16 bits each), and its entry.
+fn kept_weight(unknown: usize, data: usize) -> usize {
+    data + 2 * unknown + 64
+}
+
+// The fragments' indexes are kept on 16 bits.
+const _: () = assert!(UR_MAX_PARTS <= u16::MAX as usize);
 
 fn xor_into(target: &mut [u8], other: &[u8]) {
     for (t, o) in target.iter_mut().zip(other) {
@@ -231,18 +253,26 @@ fn xor_into(target: &mut [u8], other: &[u8]) {
 
 /// The fountain decoder of BCR-2020-005: pure fragments are kept, mixed ones reduced by the
 /// fragments known until one fragment is left. The message is assembled once, in one buffer.
+///
+/// What it keeps of the mixed frames is bounded: they weigh at most four times the message they
+/// announce ([`UR_MIXED_FLOOR`] at least), each combining at most [`UR_MAX_UNKNOWN_PER_FRAME`]
+/// fragments not yet known, and each set of unknown fragments is kept once. A frame past a bound is
+/// set aside as a lost one. A fragment is looked for in the frames kept by a binary search of their
+/// sorted indexes, so that the time of a frame grows little with the frames kept before it.
 #[derive(Default)]
 struct Fountain {
     count: usize,
     message_length: usize,
     checksum: u32,
     fragment_length: usize,
-    /// The index sets already received: a repeated frame is ignored.
-    seen: BTreeSet<Vec<usize>>,
     fragments: Vec<Option<Vec<u8>>>,
     known: usize,
-    /// Mixed parts not yet reduced to one fragment, by the fragments they still combine.
-    mixed: BTreeMap<Vec<usize>, Vec<u8>>,
+    /// Mixed parts not yet reduced to one fragment, by the fragments they still combine, sorted. A
+    /// frame repeated, or another that combines the same unknown fragments, finds its key here and
+    /// is not kept twice.
+    mixed: BTreeMap<Vec<u16>, Vec<u8>>,
+    /// What the frames of `mixed` weigh ([`kept_weight`]).
+    held: usize,
 }
 
 impl Fountain {
@@ -258,48 +288,60 @@ impl Fountain {
         {
             return Err(TransportError::UrMixedFrames);
         }
-        if self.complete() || !self.seen.insert(part.indexes.clone()) {
+        // Once the message is complete, a frame is read for its header only.
+        if self.complete() {
             return Ok(());
         }
         let mut data = part.data;
-        let mut left = Vec::with_capacity(part.indexes.len());
-        for i in part.indexes {
+        let mut left = Vec::new();
+        for i in part.read.indexes() {
             match self.fragments.get(i).ok_or_else(|| TransportError::Ur("fountain part: an index".to_string()))? {
                 Some(known) => xor_into(&mut data, known),
-                None => left.push(i),
+                None => left.push(i as u16),
             }
         }
+        left.sort_unstable();
+        left.dedup();
         match left.as_slice() {
             [] => {}
             [one] => self.solve(*one, data),
             _ => {
-                self.mixed.insert(left, data);
+                let weight = kept_weight(left.len(), data.len());
+                let room = (4 * self.message_length).max(UR_MIXED_FLOOR).saturating_sub(self.held);
+                if left.len() <= UR_MAX_UNKNOWN_PER_FRAME && weight <= room && !self.mixed.contains_key(&left) {
+                    left.shrink_to_fit();
+                    self.held += weight;
+                    self.mixed.insert(left, data);
+                }
             }
         }
         Ok(())
     }
 
     /// Fragment `index` is `data`: so are the fragments it lets the mixed parts give.
-    fn solve(&mut self, index: usize, data: Vec<u8>) {
+    fn solve(&mut self, index: u16, data: Vec<u8>) {
         let mut queue = vec![(index, data)];
         while let Some((i, data)) = queue.pop() {
-            if self.fragments[i].is_some() {
+            if self.fragments[usize::from(i)].is_some() {
                 continue;
             }
-            let reducible: Vec<Vec<usize>> = self.mixed.keys().filter(|k| k.contains(&i)).cloned().collect();
+            let reducible: Vec<Vec<u16>> = self.mixed.keys().filter(|k| k.binary_search(&i).is_ok()).cloned().collect();
             for k in reducible {
                 let mut combined = self.mixed.remove(&k).expect("a key just listed");
+                self.held = self.held.saturating_sub(kept_weight(k.len(), combined.len()));
                 xor_into(&mut combined, &data);
-                let rest: Vec<usize> = k.into_iter().filter(|&j| j != i).collect();
+                let rest: Vec<u16> = k.into_iter().filter(|&j| j != i).collect();
                 match rest.as_slice() {
                     [] => {}
                     [one] => queue.push((*one, combined)),
+                    _ if self.mixed.contains_key(&rest) => {}
                     _ => {
+                        self.held += kept_weight(rest.len(), combined.len());
                         self.mixed.insert(rest, combined);
                     }
                 }
             }
-            self.fragments[i] = Some(data);
+            self.fragments[usize::from(i)] = Some(data);
             self.known += 1;
         }
     }
@@ -332,7 +374,10 @@ impl Fountain {
 /// Reads the frames of a UR QR code, in any order, duplicates and losses included, and gives back
 /// the PSBT. Each frame is checked before anything of it is kept: its type, the number of fragments
 /// it announces, the size of the message, and fragments that split that message as an encoder
-/// does. The message is assembled once, in time linear in its size.
+/// does. The mixed frames kept are bounded: they weigh at most four times the message they announce
+/// (4 MiB at least), each combining at most 1,024 fragments not yet known (a frame past a bound is
+/// set aside as a lost one, which the next frames make up for). The message is assembled once, in
+/// time linear in its size.
 #[derive(Default)]
 pub struct UrDecoder {
     fountain: Fountain,

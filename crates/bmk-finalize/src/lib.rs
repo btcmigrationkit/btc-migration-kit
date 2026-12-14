@@ -593,13 +593,22 @@ fn hold_to_plan(final_tx: &Transaction, expected: &Expected, prevouts: &[TxOut],
         final_tx.output == plan.output,
         format!("{} outputs", final_tx.output.len()),
     );
-    let sum_in: Amount = prevouts.iter().map(|p| p.value).sum();
-    let sum_out: Amount = final_tx.output.iter().map(|o| o.value).sum();
-    let fee = sum_in.checked_sub(sum_out);
+    // Sums that cannot overflow: amounts read from a file are added with a check, and a sum past
+    // what 64 bits hold is no fee.
+    fn sum(mut amounts: impl Iterator<Item = Amount>) -> Option<Amount> {
+        amounts.try_fold(Amount::ZERO, Amount::checked_add)
+    }
+    let sum_in = sum(prevouts.iter().map(|p| p.value));
+    let sum_out = sum(final_tx.output.iter().map(|o| o.value));
+    let fee = sum_in.zip(sum_out).and_then(|(i, o)| i.checked_sub(o));
     add(
         checks,
         "fee equals the plan's and is under its cap",
         fee == Some(expected.fee) && expected.fee <= expected.max_fee,
-        format!("{} sats", fee.map(|f| f.to_sat()).unwrap_or(0)),
+        match fee {
+            Some(f) => format!("{} sats", f.to_sat()),
+            None if sum_in.is_none() || sum_out.is_none() => "amounts that add up past what 64 bits hold".to_string(),
+            None => "0 sats".to_string(),
+        },
     );
 }

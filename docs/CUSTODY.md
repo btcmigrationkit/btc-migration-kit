@@ -69,6 +69,9 @@ bmk-custody check --policy policy.json --approvals approvals.jsonl --plan plan.j
 `check` prints every check of the policy and both quorums. Then the gate: with `--policy`,
 `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless the plan holds to every limit at
 the time of the run and both quorums are met; each check, refusals included, is appended to the log.
+The limits bind the transactions themselves: the fee rate held to `max_feerate_sat_vb` is the one
+each transaction pays, its fee over the most it can weigh once signed (as `bmk plan` sets the fee),
+and the rate the plan states is held to it too.
 
 ```
 bmk psbt --plan plan.json --prev-txs prev.txt --signer coldcard-q --out-dir psbt/ \
@@ -83,7 +86,9 @@ The hours are those of the machine's clock: whoever sets the clock sets the hour
 
 Each line carries the SHA-256 of the line before it and the policy's digest. An approver's checkpoint
 vouches for everything before it; `log-verify` redoes the chain and names the first line that breaks
-it:
+it. The log is made readable by its owner only, and every program of the kit that appends to it
+(`bmk`, `bmk-custody`, `bmk-api`, the window) holds an exclusive lock on the file from its reading to
+its append, so that two of them logging at once chain their lines one after the other:
 
 ```
 bmk-custody log-checkpoint --log audit.log --policy policy.json --secret-key-file approver.key

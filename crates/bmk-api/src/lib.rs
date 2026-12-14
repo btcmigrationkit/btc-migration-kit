@@ -38,6 +38,60 @@ pub const PARSE_ERROR: i64 = -32700;
 pub const INVALID_REQUEST: i64 = -32600;
 pub const METHOD_NOT_FOUND: i64 = -32601;
 pub const INVALID_PARAMS: i64 = -32602;
+/// A call that stopped on a defect of the kit (a panic): it answers this, and nothing is written.
+pub const INTERNAL_ERROR: i64 = -32603;
+
+/// The result of `f`, or [`INTERNAL_ERROR`] when it panics: a defect of the kit stops the call, never
+/// the program that answers it.
+pub(crate) fn caught<T>(f: impl FnOnce() -> Result<T, RpcError>) -> Result<T, RpcError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+        Err(RpcError {
+            code: INTERNAL_ERROR,
+            message: "internal error: the call stopped on a defect of the kit, and nothing was written".to_string(),
+        })
+    })
+}
+
+/// The connections a server reads at once, at most a number. A place is held by a [`Slot`] and given
+/// back when the slot is dropped, whether the thread that holds it returns or unwinds: a call that
+/// stops on a panic takes no place for good.
+#[derive(Debug)]
+pub struct Slots {
+    open: std::sync::atomic::AtomicUsize,
+    max: usize,
+}
+
+impl Slots {
+    /// No place taken, `max` in all.
+    pub fn new(max: usize) -> std::sync::Arc<Slots> {
+        std::sync::Arc::new(Slots { open: std::sync::atomic::AtomicUsize::new(0), max })
+    }
+
+    /// A place, or none when `max` are taken.
+    pub fn take(self: &std::sync::Arc<Self>) -> Option<Slot> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.open.fetch_add(1, SeqCst) >= self.max {
+            self.open.fetch_sub(1, SeqCst);
+            return None;
+        }
+        Some(Slot(std::sync::Arc::clone(self)))
+    }
+
+    /// How many places are taken.
+    pub fn taken(&self) -> usize {
+        self.open.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// A place among [`Slots`], given back when dropped.
+#[derive(Debug)]
+pub struct Slot(std::sync::Arc<Slots>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.open.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 /// A JSON-RPC error.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -522,7 +576,7 @@ fn bmk_transport_base64(bytes: &[u8]) -> String {
 }
 
 /// Answers a JSON-RPC 2.0 request body: the envelope read here, the call made by `answer`
-/// ([`local::call`] in the server).
+/// ([`local::call`] in the server). A call that panics answers [`INTERNAL_ERROR`].
 pub fn handle(body: &[u8], answer: impl FnOnce(&str, &Value) -> Result<Value, RpcError>) -> Value {
     let error = |id: Value, e: RpcError| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.code, "message": e.message } });
     let Ok(req) = serde_json::from_slice::<Value>(body) else {
@@ -540,7 +594,7 @@ pub fn handle(body: &[u8], answer: impl FnOnce(&str, &Value) -> Result<Value, Rp
         }
     };
     let params = req.get("params").cloned().unwrap_or(Value::Null);
-    match answer(method, &params) {
+    match caught(|| answer(method, &params)) {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
         Err(e) => error(id, e),
     }

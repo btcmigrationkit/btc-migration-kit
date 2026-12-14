@@ -56,6 +56,9 @@ unsafe_code = "forbid"
 
 [profile.release]
 codegen-units = 1
+# An integer that overflows stops the program, in what is shipped as in the tests: it never wraps in
+# silence. Inherited by wasm-release below.
+overflow-checks = true
 
 # The WebAssembly module of crates/bmk-wasm (wasm/build.mjs): small, one unit, no unwinding. Its own
 # profile, so that the command line keeps the release profile above.
