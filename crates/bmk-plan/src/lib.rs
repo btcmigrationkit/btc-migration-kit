@@ -160,6 +160,11 @@ pub enum KeptReason {
     /// migrated included, and moving it again would only cost a fee (`bmk_ops::migrate::plan_keeping`).
     /// The planner never keeps an output for this reason by itself.
     Undetermined,
+    /// On an address a transaction of an earlier version of this migration's plan pays: one of the
+    /// migration's own new addresses, whose coins are already migrated, whatever level a server's
+    /// partial history gives them (`bmk_ops::migrate::PlanRequest::earlier_plans`). The planner never
+    /// keeps an output for this reason by itself.
+    PaidByThisMigration,
 }
 
 /// An output that stays where it is.
@@ -877,6 +882,7 @@ impl Plan {
                     KeptReason::Small => "small",
                     KeptReason::NoDescriptor => "no_descriptor",
                     KeptReason::Undetermined => "undetermined",
+                    KeptReason::PaidByThisMigration => "paid_by_this_migration",
                 };
                 json!({ "outpoint": k.outpoint.to_string(), "reason": reason })
             })

@@ -247,6 +247,12 @@ pub struct PlanRequest<'a> {
     /// Accept facts with a partial history as proof that the destination is fresh, under the
     /// conditions of [`partial_freshness`]; without it, only a complete history is.
     pub accept_partial_history: bool,
+    /// The texts of the earlier versions of this migration's plan (`migration-plan/1`), when it is
+    /// made again once a transaction was sent: a fee bump, or the rest of a plan. Read from a
+    /// server's partial history, the outputs the migration itself paid are `UNDETERMINED` like any
+    /// other; every output on an address a transaction of these plans pays stays where it is, kept
+    /// with the reason `paid_by_this_migration`. Each must hold its digest and be of the same network.
+    pub earlier_plans: &'a [String],
 }
 
 /// A plan and what `bmk plan` says of it.
@@ -353,6 +359,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
 /// API's `keep_undetermined`); `bmk plan` moves them.
 pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
     let network = precheck_plan(r.network, r.fee_rate)?;
+    let earlier = read_earlier(r.earlier_plans, &network.to_string())?;
     let report = r.report;
     if bmk_scan::canonical::report_digest(report) != report["digest"].as_str().unwrap_or_default() {
         return Err(fail(EXIT_INPUT, "report refused: its digest is not the SHA-256 of its content"));
@@ -517,13 +524,18 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
         tip_height,
     };
     // A script moves whole: it stays as undetermined only when none of its outputs is at another level.
-    let held: BTreeSet<&ScriptBuf> = if keep_undetermined {
+    let mut held: BTreeSet<&ScriptBuf> = if keep_undetermined {
         let elsewhere: BTreeSet<&ScriptBuf> =
             candidates.iter().filter(|c| c.level != Level::Undetermined).map(|c| &c.script_pubkey).collect();
         candidates.iter().map(|c| &c.script_pubkey).filter(|s| !elsewhere.contains(s)).collect()
     } else {
         BTreeSet::new()
     };
+    // The migration's own new addresses: a transaction of an earlier version of this plan pays them.
+    // Every output on one stays, whatever its level, and whichever transaction paid it.
+    let ours: BTreeSet<&ScriptBuf> =
+        earlier.iter().flat_map(|e| &e.txs).flat_map(|t| t.unsigned.output.iter().map(|o| &o.script_pubkey)).collect();
+    held.extend(candidates.iter().map(|c| &c.script_pubkey).filter(|s| ours.contains(s)));
     let moving: Vec<Candidate> = candidates.iter().filter(|c| !held.contains(&c.script_pubkey)).cloned().collect();
     let plan_from = |first_fresh_index: u32| {
         bmk_plan::plan(&moving, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
@@ -562,14 +574,21 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
         ));
     }
     if !held.is_empty() {
-        // Every kept output in the report's order: the planner's own reasons, and the undetermined.
+        // Every kept output in the report's order: the planner's own reasons, the migration's own
+        // addresses, and the undetermined.
         let mut by_outpoint: BTreeMap<OutPoint, Kept> = planned.kept.drain(..).map(|k| (k.outpoint, k)).collect();
         planned.kept = candidates
             .iter()
             .filter_map(|c| {
                 by_outpoint.remove(&c.outpoint).or_else(|| {
-                    held.contains(&c.script_pubkey)
-                        .then_some(Kept { outpoint: c.outpoint, reason: KeptReason::Undetermined })
+                    held.contains(&c.script_pubkey).then(|| Kept {
+                        outpoint: c.outpoint,
+                        reason: if ours.contains(&c.script_pubkey) {
+                            KeptReason::PaidByThisMigration
+                        } else {
+                            KeptReason::Undetermined
+                        },
+                    })
                 })
             })
             .collect();
@@ -1446,6 +1465,33 @@ pub fn after(
     after: &Value,
     min_confirmations: u64,
 ) -> Result<bmk_plan::after::After, Failure> {
+    after_versions(plan, &[], before, after, min_confirmations)
+}
+
+/// The name of the line that says a planned output will not arrive because another version of its
+/// transaction arrived in its place, its inputs spent by that one.
+pub const REPLACED: &str = "a planned output was replaced";
+
+/// The check after a migration whose plan was made again once a transaction was sent (a fee bump, or
+/// the rest of a plan): `plan` is the newest version, made from `before`; `earlier`, the versions it
+/// followed ([`read_earlier`]), whose texts the plan was given ([`PlanRequest::earlier_plans`]).
+/// Without them it is the check of one plan ([`bmk_plan::after::verify_value`]).
+///
+/// The transactions of every version that spend an output in common are one transaction made again:
+/// whichever of them arrived counts for it. The migration is complete when each transaction arrived,
+/// in one of its versions, with the asked confirmations; when every output a version spends is gone;
+/// when the outputs the newest version keeps did not move; and when nothing was paid to an address
+/// a version migrated. The window holds the same rule (desktop/ui/personal.js, `holdVersions`). A
+/// version replaced by one that arrived is said so, output by output, with the transaction that
+/// spent its inputs. The levels are those of `before` and `after`.
+pub fn after_versions(
+    plan: &PlanFile,
+    earlier: &[PlanFile],
+    before: &Value,
+    after: &Value,
+    min_confirmations: u64,
+) -> Result<bmk_plan::after::After, Failure> {
+    use bmk_plan::after::{transactions_after, verify_value, AfterCheck, ARRIVED, GONE};
     for (r, what) in [(before, "report before"), (after, "report after")] {
         if bmk_scan::canonical::report_digest(r) != r["digest"].as_str().unwrap_or_default() {
             return Err(fail(EXIT_INPUT, format!("{what} refused: its digest is not the SHA-256 of its content")));
@@ -1454,5 +1500,126 @@ pub fn after(
     if plan.value["context"]["report_digest"] != before["digest"] {
         return Err(fail(EXIT_INPUT, "report before refused: the plan was not made from it"));
     }
-    Ok(bmk_plan::after::verify_value(&plan.value, before, after, min_confirmations))
+    let newest = verify_value(&plan.value, before, after, min_confirmations);
+    if earlier.is_empty() {
+        return Ok(newest);
+    }
+    let network = plan.value["context"]["network"].as_str().unwrap_or_default();
+    for (n, e) in earlier.iter().enumerate() {
+        let theirs = e.value["context"]["network"].as_str().unwrap_or_default();
+        if theirs != network {
+            return Err(fail(
+                EXIT_INPUT,
+                format!("earlier plan {} refused: it is of the network {theirs}, the plan of {network}", n + 1),
+            ));
+        }
+    }
+    let versions: Vec<&PlanFile> = std::iter::once(plan).chain(earlier).collect();
+    // Every transaction of every version, newest version first, each in its plan's order.
+    let all: Vec<bmk_plan::after::TransactionAfter> =
+        versions.iter().flat_map(|v| transactions_after(&v.value, after, min_confirmations)).collect();
+    // One transaction made again: those that spend an output in common.
+    let mut root: Vec<usize> = (0..all.len()).collect();
+    fn top(root: &mut [usize], i: usize) -> usize {
+        let mut r = i;
+        while root[r] != r {
+            r = root[r];
+        }
+        let mut j = i;
+        while root[j] != r {
+            (root[j], j) = (r, root[j]);
+        }
+        r
+    }
+    let mut spender: BTreeMap<&str, usize> = BTreeMap::new();
+    for (i, t) in all.iter().enumerate() {
+        for input in &t.inputs {
+            match spender.get(input.as_str()) {
+                Some(&j) => {
+                    let (a, b) = (top(&mut root, i), top(&mut root, j));
+                    root[a] = b;
+                }
+                None => {
+                    spender.insert(input, i);
+                }
+            }
+        }
+    }
+    let mut families: Vec<(usize, Vec<usize>)> = Vec::new();
+    for i in 0..all.len() {
+        let r = top(&mut root, i);
+        match families.iter_mut().find(|(x, _)| *x == r) {
+            Some((_, members)) => members.push(i),
+            None => families.push((r, vec![i])),
+        }
+    }
+    let arrived = |i: usize| all[i].arrived.iter().all(|c| c.ok);
+    let mut checks: Vec<AfterCheck> = newest.checks.iter().filter(|c| c.name == TIP).cloned().collect();
+    for (_, members) in &families {
+        // The version that arrived, confirmed enough; else one whose outputs are on the chain; else the newest.
+        let pick = members
+            .iter()
+            .copied()
+            .find(|&i| arrived(i))
+            .or_else(|| members.iter().copied().find(|&i| all[i].found))
+            .unwrap_or(members[0]);
+        // Every output any version spends, once each, then what arrived.
+        let mut gone: Vec<&AfterCheck> = Vec::new();
+        for c in members.iter().flat_map(|&i| &all[i].gone) {
+            if !gone.iter().any(|g| g.detail == c.detail) {
+                gone.push(c);
+            }
+        }
+        checks.extend(gone.into_iter().cloned());
+        checks.extend(all[pick].arrived.iter().cloned());
+        if arrived(pick) {
+            let by = all[pick].txid.clone().unwrap_or_else(|| {
+                let head = all[pick].arrived.first().map_or("", |c| c.detail.as_str());
+                head.split([':', ' ']).next().unwrap_or_default().to_string()
+            });
+            for &i in members.iter().filter(|&&i| i != pick && !arrived(i)) {
+                for c in &all[i].arrived {
+                    let head = &c.detail[..c.detail.find(" sats").map_or(c.detail.len(), |at| at + 5)];
+                    checks.push(AfterCheck {
+                        name: REPLACED,
+                        ok: true,
+                        detail: format!("{head}, will not arrive: its inputs were spent by {by}, which replaced it"),
+                    });
+                }
+            }
+        }
+    }
+    checks.extend(newest.checks.iter().filter(|c| c.name != TIP && c.name != GONE && c.name != ARRIVED).cloned());
+    let mut deposits: Vec<String> = Vec::new();
+    for v in &versions {
+        for d in verify_value(&v.value, before, after, min_confirmations).deposits_on_migrated_scripts {
+            if !deposits.contains(&d) {
+                deposits.push(d);
+            }
+        }
+    }
+    Ok(bmk_plan::after::After { checks, levels: newest.levels, deposits_on_migrated_scripts: deposits })
+}
+
+/// The name of the check of the tip, the first of every check after.
+const TIP: &str = "the second report was read at a later tip";
+
+/// The earlier versions of a migration's plan, from their texts: each a `migration-plan/1` file that
+/// holds its digest ([`read_plan`]), of the `network` given (as a plan's context names it).
+pub fn read_earlier(texts: &[String], network: &str) -> Result<Vec<PlanFile>, Failure> {
+    let mut out = Vec::new();
+    for (n, text) in texts.iter().enumerate() {
+        let what = format!("earlier plan {}", n + 1);
+        let value = crate::json_text(text, &what, EXIT_INPUT)?;
+        let file = read_plan(value).map_err(|f| fail(f.code, format!("{what}: {}", f.message)))?;
+        let theirs = file.value["context"]["network"].as_str().unwrap_or_default();
+        if theirs != network {
+            return Err(fail(
+                EXIT_INPUT,
+                format!("{what} refused: it is of the network {theirs}, the plan of {network}"),
+            ));
+        }
+        out.push(file);
+    }
+    Ok(out)
 }

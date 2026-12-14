@@ -107,6 +107,7 @@ export function afterCheck(c) {
     'a spent output is gone': 'An old output is spent',
     'a planned output arrived, script and amount, confirmed enough': 'The coins arrived at the new address, the planned amount, confirmed enough',
     'a kept output did not move and kept its level': 'A kept output stayed where it was, at the same level',
+    'a planned output was replaced': 'Another version of its transaction arrived in its place',
   };
   let detail = namedLevels(c.detail ?? '');
   const tips = /^(\d+) then (\d+)$/.exec(detail);

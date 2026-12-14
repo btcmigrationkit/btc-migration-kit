@@ -98,6 +98,7 @@ bmk plan: the migration plan from a report and the facts it was computed from.
 | `labels` | no | text | A BIP 329 labels file's text. |
 | `accept_partial_history` | no | true or false | Accept facts with a partial history (a server's index, read with the neighbour scripts) as proof that the destination is fresh, as bmk plan --accept-partial-history does; a server can leave a transaction out. |
 | `keep_undetermined` | no | true or false | Keep where they are the outputs at UNDETERMINED (every output of a script all of whose outputs are at that level), each listed in the plan's kept with the reason undetermined: read from a server's partial history, a coin just migrated reads so. The app sets it by default on a partial history; bmk plan moves them. |
+| `earlier_plans` | no | list of texts | The texts of the plans of this migration made before, when it is made again once a transaction was sent (a fee bump, or the rest of a plan): every output on an address a transaction of these plans pays stays where it is, listed in the plan's kept with the reason paid_by_this_migration. Read from a server's partial history, the outputs the migration paid are UNDETERMINED like any other, and would otherwise move again. Each must hold its digest and be of the same network. The app gives every version it made. |
 
 Result: an object with `plan`, `digest`, `transactions`, `moving`, `kept`, `warnings`, `freshness`.
 
@@ -141,6 +142,7 @@ bmk after: the check after the migration, from the reports before and after it.
 | `before` | yes | text |  |
 | `after` | yes | text |  |
 | `min_confirmations` | no | integer | Default 6. |
+| `earlier_plans` | no | list of texts | The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; every output any version spends must be gone; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced). |
 
 Result: an object with `ok`, `checks`, `levels`, `deposits_on_migrated_scripts`.
 

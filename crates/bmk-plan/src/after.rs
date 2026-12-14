@@ -6,7 +6,10 @@
 //!   confirmations; every spent output is gone; the kept outputs did not move and kept their level,
 //!   but for one the plan itself exposes: an output kept on an address the plan's transaction spends
 //!   from (a small one, which may carry an inscription) is at `EXPOSED_AT_REST` once that transaction
-//!   shows the address's key, as the plan said before signing;
+//!   shows the address's key, as the plan said before signing. A planned transaction whose spent
+//!   outputs are all gone while none of its own is at the tip read will not arrive (another
+//!   transaction spent them): its outputs say so ([`transactions_after`]). The check of a migration
+//!   whose plan was made again, across its versions, is `bmk_ops::migrate::after_versions`;
 //! * **the levels**: the totals per level, before and after;
 //! * **the deposits**: any output found on a migrated script, other than the plan's own inputs and the
 //!   outputs it kept there, is an alert: a deposit to an address the plan left, which is exposed.
@@ -85,36 +88,48 @@ pub fn verify(plan: &Plan, before: &Value, after: &Value, min_confirmations: u64
     verify_value(&plan.to_value(), before, after, min_confirmations)
 }
 
-/// Verifies the migration of a plan given as the JSON [`Plan::to_value`] writes (`migration-plan/1`).
-pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmations: u64) -> After {
-    let mut checks = Vec::new();
-    let mut add = |name: &'static str, ok: bool, detail: String| checks.push(AfterCheck { name, ok, detail });
-    let (tip_before, tip_after) = (tip(before), tip(after));
-    add("the second report was read at a later tip", tip_after > tip_before, format!("{tip_before} then {tip_after}"));
-    let outs_before = outputs(before);
+/// One planned transaction as the check after finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransactionAfter {
+    /// The txid the plan fixed before signing; none for a transaction with a legacy input.
+    pub txid: Option<String>,
+    /// The outputs it spends (`<txid>:<vout>`), in its order.
+    pub inputs: Vec<String>,
+    /// "a spent output is gone", one for each output it spends, in its order.
+    pub gone: Vec<AfterCheck>,
+    /// "a planned output arrived, script and amount, confirmed enough", one for each output it pays.
+    pub arrived: Vec<AfterCheck>,
+    /// Each output it pays: its outpoint (its place, when no txid was fixed) and its amount.
+    pub outputs: Vec<(String, u64)>,
+    /// Whether every output it pays is among the outputs after, by script and amount, confirmed or not.
+    pub found: bool,
+}
+
+/// Each planned transaction of `plan` (`migration-plan/1`) against the report `after`: the outputs it
+/// spends are gone, and the outputs it pays arrived, with their script and amount, at least
+/// `min_confirmations` deep. A transaction whose spent outputs are all gone while none of its own
+/// is at the tip read will not arrive (another transaction spent them, such as a replacement): its
+/// outputs say so, and name a transaction that pays the same address in their place, if the report
+/// shows one, instead of counting confirmations as for a transaction that waits for a block.
+pub fn transactions_after(plan: &Value, after: &Value, min_confirmations: u64) -> Vec<TransactionAfter> {
+    let tip_after = tip(after);
     let outs_after = outputs(after);
     let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
-
-    let mut migrated = BTreeSet::new();
-    // The plan's own inputs: still there while its transaction waits for a block, which the check
-    // "a spent output is gone" says; never a deposit.
-    let mut planned_inputs = BTreeSet::new();
-    // The scripts the plan's transactions spend from: once one confirms, the key of each is on the chain.
-    let mut spent_scripts = BTreeSet::new();
+    let mut out = Vec::new();
     for t in list(&plan["transactions"]) {
         // The txid the plan fixed before signing; without one (a legacy input, whose scriptSig
         // holds its signature), a planned output is found by its script, fresh when planned, and
         // its exact amount.
         let txid = t["txid"].as_str().map(str::to_string);
-        for i in list(&t["inputs"]) {
-            let op = i["outpoint"].as_str().unwrap_or_default().to_string();
-            add("a spent output is gone", !outs_after.contains_key(&op), op.clone());
-            planned_inputs.insert(op);
-            if let Some(s) = i["script_pubkey"].as_str() {
-                spent_scripts.insert(s.to_string());
-            }
-        }
-        for (vout, o) in list(&t["outputs"]).iter().enumerate() {
+        let inputs: Vec<String> =
+            list(&t["inputs"]).iter().map(|i| i["outpoint"].as_str().unwrap_or_default().to_string()).collect();
+        let gone: Vec<AfterCheck> = inputs
+            .iter()
+            .map(|op| AfterCheck { name: GONE, ok: !outs_after.contains_key(op), detail: op.clone() })
+            .collect();
+        let planned = list(&t["outputs"]);
+        let mut seen = Vec::new();
+        for (vout, o) in planned.iter().enumerate() {
             let want_value = o["value_sats"].as_u64().unwrap_or(0);
             let (op, got) = match &txid {
                 Some(id) => {
@@ -141,15 +156,83 @@ pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmatio
                     }
                 }
             };
-            let script_ok = got.and_then(|g| g["script_pubkey"].as_str()) == o["script_pubkey"].as_str();
-            let value_ok = got.and_then(|g| g["value_sats"].as_u64()) == Some(want_value);
+            seen.push((op, got, want_value));
+        }
+        // Spent elsewhere: every output it spends is gone, and none of its own is at the tip read.
+        let elsewhere = !inputs.is_empty() && gone.iter().all(|c| c.ok) && seen.iter().all(|(_, g, _)| g.is_none());
+        let mut arrived = Vec::new();
+        for ((op, got, want_value), o) in seen.iter().zip(&planned) {
             let height = got.and_then(|g| g["height"].as_u64()).unwrap_or(0);
             let confirmations = if height == 0 || height > tip_after { 0 } else { tip_after - height + 1 };
-            add(
-                "a planned output arrived, script and amount, confirmed enough",
-                script_ok && value_ok && confirmations >= min_confirmations,
-                format!("{op}: {want_value} sats, {confirmations} confirmation(s), {min_confirmations} asked"),
-            );
+            let detail = if elsewhere {
+                let instead = outs_after.iter().find(|(other, g)| {
+                    other.as_str() != op.as_str()
+                        && o["script_pubkey"].is_string()
+                        && g["script_pubkey"] == o["script_pubkey"]
+                });
+                match instead {
+                    Some((other, _)) => format!(
+                        "{op}: {want_value} sats, will not arrive: the outputs its transaction spends are gone, and {} \
+                         pays this address in its place",
+                        other.split(':').next().unwrap_or_default()
+                    ),
+                    None => format!(
+                        "{op}: {want_value} sats, will not arrive: the outputs its transaction spends are gone, and it \
+                         is not at the tip read"
+                    ),
+                }
+            } else {
+                format!("{op}: {want_value} sats, {confirmations} confirmation(s), {min_confirmations} asked")
+            };
+            let script_ok = got.and_then(|g| g["script_pubkey"].as_str()) == o["script_pubkey"].as_str();
+            let value_ok = got.and_then(|g| g["value_sats"].as_u64()) == Some(*want_value);
+            arrived.push(AfterCheck {
+                name: ARRIVED,
+                ok: script_ok && value_ok && confirmations >= min_confirmations,
+                detail,
+            });
+        }
+        let found = planned.iter().all(|o| {
+            outs_after.values().any(|g| g["script_pubkey"] == o["script_pubkey"] && g["value_sats"] == o["value_sats"])
+        });
+        let outputs = seen.into_iter().map(|(op, _, v)| (op, v)).collect();
+        out.push(TransactionAfter { txid, inputs, gone, arrived, outputs, found });
+    }
+    out
+}
+
+/// The name of the check that an output a planned transaction spends is gone.
+pub const GONE: &str = "a spent output is gone";
+/// The name of the check that a planned output arrived.
+pub const ARRIVED: &str = "a planned output arrived, script and amount, confirmed enough";
+
+/// Verifies the migration of a plan given as the JSON [`Plan::to_value`] writes (`migration-plan/1`).
+pub fn verify_value(plan: &Value, before: &Value, after: &Value, min_confirmations: u64) -> After {
+    let mut checks = Vec::new();
+    let mut add = |name: &'static str, ok: bool, detail: String| checks.push(AfterCheck { name, ok, detail });
+    let (tip_before, tip_after) = (tip(before), tip(after));
+    add("the second report was read at a later tip", tip_after > tip_before, format!("{tip_before} then {tip_after}"));
+    let outs_before = outputs(before);
+    let outs_after = outputs(after);
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+
+    let mut migrated = BTreeSet::new();
+    // The plan's own inputs: still there while its transaction waits for a block, which the check
+    // "a spent output is gone" says; never a deposit.
+    let mut planned_inputs = BTreeSet::new();
+    // The scripts the plan's transactions spend from: once one confirms, the key of each is on the chain.
+    let mut spent_scripts = BTreeSet::new();
+    for (t, found) in list(&plan["transactions"]).iter().zip(transactions_after(plan, after, min_confirmations)) {
+        for c in found.gone.into_iter().chain(found.arrived) {
+            add(c.name, c.ok, c.detail);
+        }
+        for i in list(&t["inputs"]) {
+            planned_inputs.insert(i["outpoint"].as_str().unwrap_or_default().to_string());
+            if let Some(s) = i["script_pubkey"].as_str() {
+                spent_scripts.insert(s.to_string());
+            }
+        }
+        for o in list(&t["outputs"]) {
             if let Some(from) = o["from_script"].as_str() {
                 migrated.insert(from.to_string());
             }

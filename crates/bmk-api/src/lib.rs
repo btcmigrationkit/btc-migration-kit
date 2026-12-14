@@ -318,6 +318,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                     "labels",
                     "accept_partial_history",
                     "keep_undetermined",
+                    "earlier_plans",
                 ],
             )?;
             let network = p.text("network")?;
@@ -325,6 +326,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
             bmk_ops::migrate::precheck_plan(network, fee_rate)?;
             let report = json_param(p.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
             let descriptors = p.texts("descriptors")?;
+            let earlier_plans = p.texts("earlier_plans")?;
             let r = bmk_ops::migrate::plan_keeping(
                 &PlanRequest {
                     network,
@@ -338,6 +340,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                     include_small: p.flag("include_small")?,
                     labels: p.opt_text("labels")?,
                     accept_partial_history: p.flag("accept_partial_history")?,
+                    earlier_plans: &earlier_plans,
                 },
                 p.flag("keep_undetermined")?,
             )?;
@@ -421,11 +424,19 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
             Ok(Answer { result: Ok(result), log_event })
         }
         "after" => {
-            let p = Params::new(params, &["plan", "before", "after", "min_confirmations"])?;
+            let p = Params::new(params, &["plan", "before", "after", "min_confirmations", "earlier_plans"])?;
             let plan = bmk_ops::migrate::read_plan(json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?)?;
+            let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
+            let earlier = bmk_ops::migrate::read_earlier(&p.texts("earlier_plans")?, &network)?;
             let before = json_param(p.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
             let after = json_param(p.text("after")?, "report after", bmk_ops::EXIT_INPUT)?;
-            let v = bmk_ops::migrate::after(&plan, &before, &after, p.number("min_confirmations", Some(6))?)?;
+            let v = bmk_ops::migrate::after_versions(
+                &plan,
+                &earlier,
+                &before,
+                &after,
+                p.number("min_confirmations", Some(6))?,
+            )?;
             Ok(answer(json!({
                 "ok": v.ok(),
                 "checks": v.checks.iter().map(|c| json!({ "name": c.name, "ok": c.ok, "detail": c.detail })).collect::<Vec<_>>(),

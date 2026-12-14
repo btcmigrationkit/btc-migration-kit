@@ -31,7 +31,10 @@
 //!               and the command line makes the same reports, plans, PSBTs and transactions from the
 //!               folder's files. Each plan is made as it was, without the plan before it: the second
 //!               and the third each hold a second transaction that moves the first one's output again,
-//!               never signed, and so the check after of any of the three says not complete;
+//!               never signed, and so the check after of any of the three says not complete; since
+//!               ee9ef91 the check after says that a transaction whose inputs another one spent will
+//!               not arrive, where the kit of the migration counted its outputs' confirmations, 0 of 6,
+//!               as if it waited;
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
 //!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
 //!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
@@ -385,6 +388,36 @@ fn report_at_this_version(report: &str) -> String {
     text.replace(old, &digest)
 }
 
+/// The commit that changed what the check after says of a planned output that will not arrive (the
+/// third gap the migration through the local API found).
+const GAP3_FIX: &str = "ee9ef91";
+
+/// An answer of the local API's check after, as this version gives it: since `GAP3_FIX`, a planned output
+/// whose transaction's spent outputs are all gone while none of its own is at the tip read says it will
+/// not arrive, naming a transaction that pays its address in its place when the report after shows
+/// one, where the kit of the migration counted its confirmations, 0 of 6, as for a transaction waiting
+/// for a block. Here: the first plan's transaction 0, never sent, whose inputs the raise spent; and the
+/// second plan's transaction 0, sent, which the raise replaced and which pays the same two addresses.
+fn after_at_this_version(mut answered: Value) -> (Value, usize) {
+    let never_sent =
+        json(&matrix("local-api/1-first/plan.json"))["transactions"][0]["txid"].as_str().unwrap().to_string();
+    let (replaced, raise) = (txid_of("local-api/2-rest"), txid_of("local-api/3-raised"));
+    let mut changed = 0;
+    for c in answered["checks"].as_array_mut().unwrap() {
+        let detail = c["detail"].as_str().unwrap().to_string();
+        let Some(head) = detail.strip_suffix(", 0 confirmation(s), 6 asked") else { continue };
+        let gone = "will not arrive: the outputs its transaction spends are gone";
+        if head.starts_with(&format!("{never_sent}:")) {
+            c["detail"] = json!(format!("{head}, {gone}, and it is not at the tip read"));
+            changed += 1;
+        } else if head.starts_with(&format!("{replaced}:")) {
+            c["detail"] = json!(format!("{head}, {gone}, and {raise} pays this address in its place"));
+            changed += 1;
+        }
+    }
+    (answered, changed)
+}
+
 /// Asserts that `made`, which the replay wrote, is the folder's `file` to the byte.
 fn same(made: &Path, file: &str, what: &str) {
     assert_eq!(read(made), read(&matrix(file)), "{what}");
@@ -711,6 +744,7 @@ fn passing_the_vault_account_is_made_again_from_its_code_and_from_the_parts_of_i
 fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_the_same_files() {
     // Each call made again gives the answer it gave: a getinfo names this version, and a scan's report
     // is as this version writes it.
+    let mut said_otherwise = Vec::new();
     for (name, method, params, mut answered) in local_api_calls() {
         if method == "getinfo" {
             answered["version"] = Value::from(KIT_VERSION);
@@ -718,8 +752,19 @@ fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_
         if method == "scan" {
             answered["report"] = Value::from(report_at_this_version(answered["report"].as_str().unwrap()));
         }
+        if method == "after" {
+            let (now, changed) = after_at_this_version(answered);
+            said_otherwise.push((name.clone(), changed));
+            answered = now;
+        }
         assert_eq!(call(&method, params), answered, "{name}");
     }
+    // The outputs said otherwise since GAP3_FIX: the first plan's two, never sent; the second plan's two,
+    // replaced. The third plan's transaction that arrived, and its transaction never signed, are as said.
+    let expected: Vec<(String, usize)> = [("14-after-plan-1", 2), ("15-after-plan-2", 2), ("16-after-plan-3", 0)]
+        .map(|(n, c)| (n.to_string(), c))
+        .into();
+    assert_eq!(said_otherwise, expected, "{GAP3_FIX}");
 
     // Its answers are the folder's files: the report, the plan, the PSBTs and the transaction sent of
     // each step, in the order of the calls, then the report after.

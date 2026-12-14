@@ -220,6 +220,7 @@ fn plan_at(s: &Scanned, destination: &str, rate: FeeRate, include_small: bool) -
             include_small,
             labels: None,
             accept_partial_history: true,
+            earlier_plans: &[],
         },
         false,
     )
