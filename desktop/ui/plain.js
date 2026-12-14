@@ -114,6 +114,10 @@ export function afterCheck(c) {
   if (tips) detail = `Block ${n(tips[1])}, then block ${n(tips[2])}`;
   const arrived = /^(\S+): (\d+) sats, (\d+) confirmation\(s\), (\d+) asked$/.exec(detail);
   if (arrived) detail = `${shortId(arrived[1].split(':')[0])}:${arrived[1].split(':')[1] ?? ''}: ${amount(arrived[2])} sats, ${n(arrived[3])} of ${n(arrived[4])} confirmations`;
+  // A planned output that will not arrive, another version of its transaction or another transaction having
+  // spent its inputs: its amount and its txids as the page writes them beside it (it read "17318 sats").
+  const elsewhere = /^([0-9a-f]{64}):(\d+): (\d+) sats, will not arrive: (.+)$/.exec(detail);
+  if (elsewhere) detail = `${shortId(elsewhere[1])}:${elsewhere[2]}: ${amount(elsewhere[3])} sats, will not arrive: ${elsewhere[4].replace(/\b[0-9a-f]{64}\b/g, shortId)}`;
   return { ...c, name: names[c.name] ?? cap(namedLevels(c.name)), detail };
 }
 
