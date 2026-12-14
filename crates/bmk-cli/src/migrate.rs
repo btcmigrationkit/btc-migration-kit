@@ -97,7 +97,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
     .map_err(ops)?;
     let mut text = serde_json::to_string_pretty(&result.value).expect("a plan always serializes");
     text.push('\n');
-    std::fs::write(&args.out, text)
+    crate::files::write_whole(&args.out, text.as_bytes())
         .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the plan to {}: {e}", shown(&args.out))))?;
     let mut err = std::io::stderr();
     let _ = writeln!(
@@ -139,20 +139,19 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Appends an event to the custodian's log, if one was given.
+/// Appends an event to the custodian's log, if one was given: read and appended under the log's
+/// lock (`crate::files::HeldLog`), the log made readable by its owner only when it is new.
 fn custody_log(c: &CustodyArgs, policy: &bmk_custody::policy::Policy, event: Value) -> Result<(), Failure> {
     let Some(path) = &c.log else { return Ok(()) };
-    let current = match std::fs::metadata(path) {
-        Ok(_) => read_text(path, MAX_FACTS_BYTES, "log", EXIT_INPUT)?.0,
-        Err(_) => String::new(),
-    };
-    let line = bmk_custody::log::next_line(&current, now(), &policy.digest, &event).map_err(|e| fail(EXIT_INPUT, e))?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot open the log {}: {e}", shown(path))))?;
-    writeln!(f, "{line}").map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the log {}: {e}", shown(path))))
+    let mut held = crate::files::HeldLog::open(path, MAX_FACTS_BYTES).map_err(|e| {
+        // A log too large or not text is an input refused, as before; one that cannot be opened is not
+        // written.
+        let code = if e.kind() == std::io::ErrorKind::InvalidData { EXIT_INPUT } else { EXIT_OUTPUT };
+        fail(code, format!("cannot open the log {}: {e}", shown(path)))
+    })?;
+    let line =
+        bmk_custody::log::next_line(&held.text, now(), &policy.digest, &event).map_err(|e| fail(EXIT_INPUT, e))?;
+    held.append(&line).map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the log {}: {e}", shown(path))))
 }
 
 /// Holds the plan to the custodian's policy, when one is given: every check, the policy's quorum
@@ -227,7 +226,8 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
         .map_err(|e| fail(EXIT_OUTPUT, format!("cannot create {}: {e}", shown(&args.out_dir))))?;
     let write = |name: String, bytes: &[u8]| {
         let path = args.out_dir.join(&name);
-        std::fs::write(&path, bytes).map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&path))))
+        crate::files::write_whole(&path, bytes)
+            .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&path))))
     };
     for (n, w) in written.iter().enumerate() {
         write(format!("tx-{n}.psbt"), &w.bytes)?;
@@ -302,7 +302,8 @@ pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
     let mut err = std::io::stderr();
     let done = bmk_ops::migrate::finalize(&plan, args.transaction, &ours, &answers).map_err(ops)?;
     let hex = format!("{}\n", bitcoin::consensus::encode::serialize_hex(&done.tx));
-    std::fs::write(&args.out, hex).map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&args.out))))?;
+    crate::files::write_whole(&args.out, hex.as_bytes())
+        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&args.out))))?;
     let _ = writeln!(
         err,
         "finalized: txid {}, {} checks held, {} signature(s) kept",

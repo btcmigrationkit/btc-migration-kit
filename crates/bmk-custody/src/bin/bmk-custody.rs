@@ -154,22 +154,124 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// Appends `line` and a newline to the log at `path`.
-fn append(path: &str, line: &str) -> Result<(), Failure> {
+/// The text of an open file, at most [`MAX_FILE`] bytes of UTF-8.
+fn text_of(f: &std::fs::File, what: &str) -> Result<String, Failure> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| input(format!("cannot read the {what}: {}", e.kind())))?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(input(format!("the {what} is larger than {} MiB", MAX_FILE >> 20)));
+    }
+    String::from_utf8(bytes).map_err(|_| input(format!("the {what} is not UTF-8 text")))
+}
+
+/// Appends `line` and a line break to the approvals file at `path`, in one write and under the
+/// file's lock: two approvers who append at once leave two whole lines.
+fn append_approval(path: &str, line: &str) -> Result<(), Failure> {
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .map_err(|e| Failure(5, format!("cannot open the log: {e}")))?;
-    writeln!(f, "{line}").map_err(|e| Failure(5, format!("cannot write the log: {e}")))
+        .map_err(|e| Failure(5, format!("cannot open the approvals file: {e}")))?;
+    f.lock().map_err(|e| Failure(5, format!("cannot lock the approvals file: {e}")))?;
+    f.write_all(format!("{line}\n").as_bytes()).map_err(|e| Failure(5, format!("cannot write the approvals file: {e}")))
 }
 
-fn log_text(path: &str) -> Result<String, Failure> {
-    match std::fs::metadata(path) {
-        Ok(_) => text(path, "log"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(input(format!("cannot read the log: {}", e.kind()))),
+/// The audit log, held by one writer from its reading to its append: opened for both, made readable
+/// by its owner only when it is new, and under an exclusive lock on the file until this is dropped.
+/// `bmk`, `bmk-api` and the window take the same lock before they read the log to append to it, so
+/// two programs that log at once chain their lines one after the other.
+struct HeldLog {
+    file: std::fs::File,
+    text: String,
+}
+
+impl HeldLog {
+    fn open(path: &str) -> Result<HeldLog, Failure> {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).append(true).create(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(path).map_err(|e| Failure(5, format!("cannot open the log: {e}")))?;
+        file.lock().map_err(|e| Failure(5, format!("cannot lock the log: {e}")))?;
+        let text = text_of(&file, "log")?;
+        Ok(HeldLog { file, text })
     }
+
+    /// Appends `line` and a line break, in one write.
+    fn append(&mut self, line: &str) -> Result<(), Failure> {
+        self.file
+            .write_all(format!("{line}\n").as_bytes())
+            .map_err(|e| Failure(5, format!("cannot write the log: {e}")))
+    }
+}
+
+/// The log's text, read under a shared lock, so that no line is read while it is being appended;
+/// a log not made yet is empty.
+fn log_text(path: &str) -> Result<String, Failure> {
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(e) => return Err(input(format!("cannot read the log: {}", e.kind()))),
+    };
+    file.lock_shared().map_err(|e| input(format!("cannot read the log: {}", e.kind())))?;
+    text_of(&file, "log")
+}
+
+/// Writes `bytes` at `path` whole or not at all: into a file beside it first, renamed over it once
+/// written, so that a write cut short (a full disk, a size limit, the process stopped) leaves the
+/// file that was there. A file there that cannot be written is not replaced, and the new one keeps
+/// its permissions; a link is followed, and a device or a pipe is written to as before.
+fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
+    let path = std::path::Path::new(path);
+    // A link is followed, as a plain write follows it: the file it names is the one replaced.
+    let target = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_symlink() => match std::fs::canonicalize(path) {
+            Ok(t) => t,
+            // A link to no file yet: written through, as before.
+            Err(_) => return std::fs::write(path, bytes),
+        },
+        _ => path.to_path_buf(),
+    };
+    let kept = match std::fs::metadata(&target) {
+        // A device or a pipe (`/dev/stdout`) is written to as before; a directory is refused by it.
+        Ok(m) if !m.is_file() => return std::fs::write(&target, bytes),
+        // A file there that cannot be written is not replaced; the new one keeps its permissions.
+        Ok(m) => {
+            std::fs::OpenOptions::new().write(true).open(&target)?;
+            Some(m.permissions())
+        }
+        Err(_) => None,
+    };
+    let name = target.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    // A name of its own beside the file (`.NAME.<time>.tmp`), made new: never a file or a link
+    // already there.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let (mut tmp, mut file) = (target.clone(), Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
+    for attempt in 0..8u32 {
+        let mut beside = std::ffi::OsString::from(".");
+        beside.push(name);
+        beside.push(format!(".{:x}.tmp", stamp.wrapping_add(u128::from(attempt))));
+        tmp = target.with_file_name(beside);
+        file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp);
+        if !matches!(&file, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
+            break;
+        }
+    }
+    let mut file = file?;
+    let written = file.write_all(bytes);
+    // Closed before it is renamed.
+    drop(file);
+    let written = written
+        .and_then(|()| kept.map_or(Ok(()), |p| std::fs::set_permissions(&tmp, p)))
+        .and_then(|()| std::fs::rename(&tmp, &target));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 fn run(argv: &[String]) -> Result<(), Failure> {
@@ -198,7 +300,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let sk = secret_key(get(&a, "secret-key-file")?)?;
             let line = sk.approve(subject).to_line();
             match a.get("approvals") {
-                Some(path) => append(path, &line)?,
+                Some(path) => append_approval(path, &line)?,
                 None => println!("{line}"),
             }
             Ok(())
@@ -242,8 +344,9 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 if a.contains_key("at") {
                     event["at"] = json!(at);
                 }
-                let line = log::next_line(&log_text(path)?, now(), &p.digest, &event).map_err(input)?;
-                append(path, &line)?;
+                let mut held = HeldLog::open(path)?;
+                let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
+                held.append(&line)?;
             }
             if e.ok() {
                 let _ = writeln!(err, "plan {}: held to the policy {}", e.plan_digest, p.digest.to_lower_hex_string());
@@ -260,14 +363,15 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             if !p.approvers.iter().any(|x| x.key == key) {
                 return Err(input("this key is no approver's in the policy: its checkpoint would not count"));
             }
-            let current = log_text(path)?;
-            let report = log::verify(&current, &p.approvers);
+            // The checkpoint vouches for the log as it is when appended: read and appended under one lock.
+            let mut held = HeldLog::open(path)?;
+            let report = log::verify(&held.text, &p.approvers);
             if !report.ok() {
                 return Err(Failure(7, format!("the log does not hold, no checkpoint added: {}", report.problems[0])));
             }
             let event = sk.checkpoint(&report.head);
-            let line = log::next_line(&current, now(), &p.digest, &event).map_err(input)?;
-            append(path, &line)?;
+            let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
+            held.append(&line)?;
             let _ =
                 writeln!(err, "checkpoint over {} entries, head {}", report.entries, report.head.to_lower_hex_string());
             Ok(())
@@ -313,24 +417,27 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 None => 6,
             };
             let (out_json, out_csv) = (get(&a, "out-json")?, get(&a, "out-csv")?);
-            let current = log_text(log_path)?;
+            // The export is tied to the log's head, and its event chained to it: one lock for both.
+            let mut held = HeldLog::open(log_path)?;
             let e = export::export(&export::ExportInput {
                 plan: &plan,
                 before: &before,
                 after: after.as_ref().map(|v| (v, min)),
                 policy: &p,
-                log_text: &current,
+                log_text: &held.text,
                 at: now(),
             })
             .map_err(|e| Failure(7, e))?;
             let mut text = serde_json::to_string_pretty(&e.json).expect("an export always serializes");
             text.push('\n');
-            std::fs::write(out_json, text).map_err(|e| Failure(5, format!("cannot write the JSON export: {e}")))?;
-            std::fs::write(out_csv, &e.csv).map_err(|e| Failure(5, format!("cannot write the CSV export: {e}")))?;
+            write_whole(out_json, text.as_bytes())
+                .map_err(|e| Failure(5, format!("cannot write the JSON export: {e}")))?;
+            write_whole(out_csv, e.csv.as_bytes())
+                .map_err(|e| Failure(5, format!("cannot write the CSV export: {e}")))?;
             let digest = e.json["digest"].as_str().unwrap_or_default().to_string();
             let event = json!({ "kind": "exported", "export": digest, "plan": e.json["plan_digest"] });
-            let line = log::next_line(&current, now(), &p.digest, &event).map_err(input)?;
-            append(log_path, &line)?;
+            let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
+            held.append(&line)?;
             let _ = writeln!(
                 err,
                 "export {digest}: {} transaction(s), {} kept, tied to the log's head {}",

@@ -5,17 +5,17 @@
 //!
 //!   PASSING   a field that starts with `=`, `+`, `-` or `@` reaches no cell as a formula, through
 //!             the export of a plan whose texts an operator wrote
-//!   BREAKING  a plan that states a low fee rate and pays a high one (RED); a policy member written
-//!             twice (RED); a CSV field that starts with a tab or a carriage return (RED)
+//!   BREAKING  a plan that states a low fee rate and pays a high one (fixed in 0.1.3); a policy member written
+//!             twice (fixed in 0.1.3); a CSV field that starts with a tab or a carriage return (fixed in 0.1.3)
 //!   NEUTRAL   policies and windows made of arbitrary text are refused or read, never a panic
 //!   INVERSE   an approval of a plan under one policy counts under another policy that lists the
 //!             same approver: the plan's approval names no policy (a limit, held as it is)
-//!   DERIVED   the verifier's time on a log of empty lines (RED); the line after the largest
-//!             sequence number (RED); the release profile and integer overflows (RED); an export
-//!             that cannot be written whole and the one that was there (RED)
+//!   DERIVED   the verifier's time on a log of empty lines (fixed in 0.1.3); the line after the largest
+//!             sequence number (fixed in 0.1.3); the release profile and integer overflows (fixed in 0.1.3); an export
+//!             that cannot be written whole and the one that was there (fixed in 0.1.3)
 //!
 //! One more BREAKING, found by the NEUTRAL test's generated texts: a log line without its `event`
-//! makes the verifier panic (RED).
+//! made the verifier panic (fixed in 0.1.3).
 
 use std::str::FromStr;
 use std::time::{Duration, Instant};
@@ -151,22 +151,10 @@ fn rate_paid(plan: &Value) -> f64 {
     t["fee_sats"].as_u64().expect("fee") as f64 / (weight as f64 / 4.0)
 }
 
-// RED: the gate's check "the fee rate is under the policy's" reads `context.fee_rate_sat_vb`, a
-// number the plan states and nothing holds to its transactions (engine.rs: the one check that holds
-// a plan's statements to its transactions, `transactions_as_stated`, holds inputs, outputs and the
-// fee in sats, not the rate). A plan whose transaction pays 1,000 sat/vB and whose context says 2
-// passes a policy of 50 sat/vB at most, with every check held and both quorums met: the limit
-// `max_feerate_sat_vb` binds only the plans that tell the truth. THREAT-MODEL.md says: "With
-// `--policy`, `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless the plan holds to
-// every limit".
-// Severity: HIGH by the audit's scale (a public statement on security that is false; a policy
-// limit an operator who writes the plan file walks around). What is lost is bounded by the other
-// fee limit, `max_fee_sats_per_tx`, which is held to the transaction.
-// Proposed fix, the smallest that holds: in `evaluate`, compute each transaction's rate from its
-// fee and its weight (unsigned weight plus each input's largest satisfaction, from its descriptor)
-// and hold that to `max_feerate_sat_vb`; keep the context's number for the report only.
-// Published vectors: unchanged (their plans state the rate they pay). API of bmk-core, bmk-inputs,
-// bmk-scan: unchanged.
+// Fixed in 0.1.3: the check holds to the limit the rate each transaction pays, its fee over the most it
+// can weigh once signed (its unsigned weight and each input's largest satisfaction, by the descriptor
+// that gives the input's script), as well as the rate the context states (bmk-custody src/engine.rs,
+// `paid` and `rate_check`); THREAT-MODEL.md and docs/CUSTODY.md say so.
 #[test]
 fn breaking_a_plan_that_states_a_low_fee_rate_and_pays_a_high_one_is_refused_for_its_rate() {
     let policy_bytes = bytes(&policy_json());
@@ -223,16 +211,8 @@ fn inverse_an_approval_of_a_plan_counts_under_another_policy_that_lists_its_appr
     assert!(!e.plan_quorum.met() && e.plan_quorum.approved_by.is_empty());
 }
 
-// RED: a policy file that writes a member twice is read with the last one, in silence
-// (`serde_json` keeps the last of two members of one name), while the file's own documentation says
-// "an unknown or misspelt member is refused, never ignored". The digest approvers sign is the
-// file's bytes: a reader that shows the first of the two (or a person reading the file from the
-// top) approves a limit of 100,000 sats and the gate applies 21 million BTC.
-// Severity: LOW (`bmk-custody policy` and the API's `custody_policy` print the limits the gate
-// applies, so an approver who reads them there sees the true ones).
-// Proposed fix: refuse a policy any object of which names a member twice (a `Deserialize` visitor
-// that fails on a repeated key, before `parse` reads the value).
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: a policy any object of which names a member twice is refused, names compared once
+// their escapes are read (bmk-custody src/policy.rs, `members_once`).
 #[test]
 fn breaking_a_policy_that_writes_a_member_twice_is_refused() {
     let text = String::from_utf8(bytes(&policy_json())).expect("text");
@@ -348,15 +328,10 @@ fn neutral_policies_windows_approvals_and_logs_of_arbitrary_text_are_refused_or_
             let a = mutated(&approvals_text, &mut r);
             read += u32::from(bmk_custody::approval::parse_file(&a).is_ok());
             let l = mutated(&log, &mut r);
-            // But for the one panic this generator found, held by its own RED test below
-            // (`breaking_a_log_line_without_its_event_is_named_not_a_panic`): a line that is an
-            // object without `event` is left out here, so that this test holds every other text.
-            let without_event = l.lines().any(|x| {
-                serde_json::from_str::<Value>(x).is_ok_and(|v| v.as_object().is_some_and(|o| !o.contains_key("event")))
-            });
-            if !without_event {
-                read += u32::from(verify(&l, &policy.approvers).ok());
-            }
+            // The one panic this generator found (a line that is an object without `event`, held by
+            // `breaking_a_log_line_without_its_event_is_named_not_a_panic`) was left out here until
+            // 0.1.3 fixed it: every text is verified now.
+            read += u32::from(verify(&l, &policy.approvers).ok());
             // The line the kit would append to that log: refused or made.
             let _ = next_line(&l, 200, &policy.digest, &json!({ "kind": "x" }));
             // A plan file of arbitrary text held to the policy, and exported.
@@ -377,19 +352,8 @@ fn neutral_policies_windows_approvals_and_logs_of_arbitrary_text_are_refused_or_
     assert!(read >= 20 && refused > 4_000, "{read} read, {refused} refused");
 }
 
-// RED: `log::verify` reads a line's event as `o["event"]` on the line's JSON object (log.rs:158),
-// which panics when the object has no such member: a line of five members in canonical form, with
-// the right `seq` and `prev`, none of them named `event`, stops the verifier with "no entry found
-// for key" in place of a problem that names the line. Found by the generated texts of the test
-// above (round 206). This is no overflow: the release build panics the same.
-// Severity: MEDIUM (what checks a log handed over by the party it audits crashes on one line that
-// party wrote: `bmk-custody log-verify` and `export`, the window, and the API's `log_verify` and
-// `custody_export`, whose server then loses a connection for good at each call: bmk-api
-// tests/audit3_api.rs, `breaking_a_call_the_server_could_not_answer_gives_its_connection_back`).
-// Proposed fix: read the five members by name with `get` (`event`, `policy`, `prev`, `seq`,
-// `time`) and report "line N: not an entry of five members" when one is missing; today a line
-// without `time` or `policy` is read with 0 or an empty digest.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `log::verify` requires the five members by name and refuses a time, a policy or an
+// event of another type, each as a problem of its line (bmk-custody src/log.rs).
 #[test]
 fn breaking_a_log_line_without_its_event_is_named_not_a_panic() {
     let line = format!(
@@ -411,16 +375,7 @@ fn breaking_a_log_line_without_its_event_is_named_not_a_panic() {
     }
 }
 
-// RED: `log::verify` counts the lines of the whole log again at every empty line it meets
-// (`text.split('\n').count()` inside the loop), so a log of N empty lines costs N * N: four times
-// the lines take sixteen times the time, and the megabyte of line breaks an operator can hand to an
-// auditor (or append to the log the API reads at every `log_verify` and `custody_export`) holds
-// the verifier for hours.
-// Severity: LOW (the verifier hangs on a file anyone who holds the log can write; nothing is
-// accepted that should not be).
-// Proposed fix: count the lines once before the loop, and stop at the first empty line that is not
-// the last (one problem, as for every other broken line).
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: the line breaks are counted once, before the loop (bmk-custody src/log.rs, `verify`).
 #[test]
 fn derived_a_log_of_empty_lines_is_verified_in_time_linear_in_its_size() {
     let time = |lines: usize| {
@@ -438,14 +393,8 @@ fn derived_a_log_of_empty_lines_is_verified_in_time_linear_in_its_size() {
     );
 }
 
-// RED: `log::next_line` adds one to the sequence number it reads from the log's last line without
-// checking: after a line whose `seq` is 18446744073709551615 it panics in a build that checks
-// overflows (this test's) and writes `seq` 0 in the release build, whose profile does not check
-// them (see the test below). The API's server reads the log's last line at every call that logs.
-// Severity: LOW (the last line must already be one the verifier refuses; the release build does
-// not panic).
-// Proposed fix: `checked_add(1)` and the error "the log's last line has no next seq".
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `next_line` adds one with `checked_add`, and refuses the line after the largest
+// sequence number (bmk-custody src/log.rs).
 #[test]
 fn derived_the_line_after_the_largest_sequence_number_is_refused_not_a_panic() {
     let last = bmk_custody::log::line(u64::MAX, 100, &[0; 32], &[1; 32], &json!({ "kind": "x" }));
@@ -457,18 +406,9 @@ fn derived_the_line_after_the_largest_sequence_number_is_refused_not_a_panic() {
     }
 }
 
-// RED: the release profile (`[profile.release]` of the workspace's Cargo.toml, which the published
-// command-line tools, the window and the WebAssembly module are built with) does not ask for
-// `overflow-checks`: an integer overflow that panics in the tests wraps in silence in what is
-// shipped. Two places add numbers read from a file without checking: `log::next_line` (above) and
-// the fee of `bmk_finalize` (`Amount::sum` of the plan's stated input values, bitcoin-units
-// 0.1.102 amount.rs:1204, a plain `u64` sum; `read_plan` holds no value to 21 million BTC).
-// Severity: LOW (hardening; no wrap found that lets a wrong transaction through: a signature
-// commits to its input's amount, and the gate's own sums are checked or saturating).
-// Proposed fix: `overflow-checks = true` under `[profile.release]` (inherited by
-// `wasm-release`), and checked sums at the two places.
-// Published vectors: unchanged (the WebAssembly module's bytes and its manifest change).
-// API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `overflow-checks = true` under `[profile.release]` of the workspace's Cargo.toml,
+// inherited by `wasm-release` (the WebAssembly module's bytes change at its next build); the two sums are
+// checked too (bmk-custody src/log.rs `next_line`, bmk-finalize src/lib.rs).
 #[test]
 fn derived_the_release_profile_checks_integer_overflows() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
@@ -563,20 +503,9 @@ fn passing_a_text_that_starts_as_a_formula_reaches_no_cell_of_the_export_as_one(
     assert_eq!(csv_field("05e0dcde:1"), "05e0dcde:1");
 }
 
-// RED: `csv_field` holds off a formula for a field that starts with `=`, `+`, `-` or `@`, and not
-// for the two other characters OWASP's CSV Injection page lists as starting one in a spreadsheet,
-// the tab and the carriage return (https://owasp.org/www-community/attacks/CSV_Injection: "Tab
-// (0x09)", "Carriage return (0x0D)"); and a field that holds a semicolon is not quoted, so a
-// spreadsheet that splits at semicolons (the list separator of many locales) starts a cell at
-// what follows it. A plan's `txid`, an input's `level` and a kept output's `outpoint` are copied
-// from the plan file into the CSV unread (`export` checks the plan's digest, which whoever writes
-// the file makes again). THREAT-MODEL.md says: "no CSV field can be read as a spreadsheet formula".
-// Severity: LOW (what a spreadsheet does with such a cell was not run here: NOT VERIFIED on Excel
-// or LibreOffice; the test holds the export to OWASP's list and to its own statement).
-// Proposed fix: in `csv_field`, add the tab and the carriage return to the characters that take the
-// leading apostrophe, quote every field, and do the same after a leading white space; or refuse in
-// `export` a plan whose txid, outpoints and levels are not what `bmk plan` writes.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `csv_field` puts an apostrophe before a field that starts with a tab or a carriage
+// return, or with white space before a formula, and quotes a field that holds a semicolon or a tab
+// (bmk-custody src/export.rs).
 #[test]
 fn breaking_a_text_that_starts_with_a_tab_or_a_carriage_return_or_follows_a_semicolon_starts_no_cell_as_a_formula() {
     let mut found = Vec::new();
@@ -590,17 +519,9 @@ fn breaking_a_text_that_starts_with_a_tab_or_a_carriage_return_or_follows_a_semi
     assert!(found.is_empty(), "cells a spreadsheet takes for formulas:\n{}", found.join("\n"));
 }
 
-// RED: `bmk-custody export` writes its two files with `std::fs::write` (bmk-custody.rs:328-329),
-// which empties the file at the path before writing into it: when the write stops part of the way
-// (here a file size limit of one block, `ulimit -f 1`: 512 or 1,024 bytes by the shell; a full
-// disk or a killed process do the same), the whole export that was at that path is gone and a
-// piece of the new one is in its place. `bmk` writes the plan, the PSBTs and the finalized transaction the same way
-// (bmk-cli migrate.rs:100, 230, 305). The JSON carries its digest, a PSBT and a transaction do not
-// decode when cut; a CSV cut at the end of a row reads as a whole one, with fewer rows.
-// Severity: LOW (no wrong transaction comes of it; an auditor may read a CSV that misses rows).
-// Proposed fix: write beside the path and rename over it, as `bmk-facts` already does for the
-// facts (bmk-facts.rs:609-610).
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `bmk-custody export` writes each file beside its path and renames it over it once
+// written (bmk-custody src/bin/bmk-custody.rs, `write_whole`); `bmk` writes its report, PDF, plan, PSBTs
+// and transaction the same way (bmk-cli src/files.rs).
 #[cfg(unix)]
 #[test]
 fn derived_an_export_that_cannot_be_written_whole_leaves_the_one_that_was_there() {

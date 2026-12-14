@@ -63,7 +63,7 @@ fn now() -> u64 {
 
 /// A call of the kit's API, answered here: its result, or its error as `{ code, message }`.
 pub fn answer(custody: &Custody, method: &str, params: &Value) -> Result<Value, Value> {
-    bmk_api::local::call(method, params, custody.log().as_deref(), now())
+    bmk_api::local::call_at(method, params, custody.log().as_deref(), now)
         .map_err(|e| json!({ "code": e.code, "message": e.message }))
 }
 

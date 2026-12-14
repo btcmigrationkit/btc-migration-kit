@@ -21,7 +21,9 @@ bmk-api --socket ~/.bmk/api.sock --cookie-file ~/.bmk/api.cookie --log audit.log
   exist and hold `user:secret`.
 * `--log`: the custodian's audit log. Without it the server writes nothing; with it, it appends the
   custodian's events (checks, refusals included, PSBTs written, transactions finalized, exports) to
-  that file and to no other.
+  that file and to no other. A log it makes is readable by its owner only, and a call holds an
+  exclusive lock on the file from its reading to its append, as `bmk` and `bmk-custody` do: two
+  programs that log at once chain their lines.
 
 One request per connection, `POST /`, headers of 16 KiB and bodies of 300 MiB at most. The server
 connects nowhere and runs no program.
@@ -43,6 +45,7 @@ A refusal of the kit has the code `-32000` minus the exit code `bmk` would give,
 | -32005 | the audit log could not be read or written: the call returns nothing |
 | -32007 | a check before or after the broadcast failed, or the custodian's policy refused the plan |
 | -32700, -32600, -32601, -32602 | not JSON, not a JSON-RPC 2.0 request, no such method, a parameter missing, unknown or of another type |
+| -32603 | the call stopped on a defect of the kit: nothing written, the server goes on |
 
 ## Methods
 
