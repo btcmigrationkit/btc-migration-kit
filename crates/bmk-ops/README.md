@@ -53,6 +53,7 @@ let planned = plan(&PlanRequest {
     labels: None,
     // A complete history here; facts read from a server need the person's acceptance.
     accept_partial_history: false,
+    earlier_plans: &[],
 })?;
 ```
 

@@ -148,7 +148,7 @@ test('BREAKING: an earlier plan changed after it was made is refused, and no pla
   const changed = JSON.parse(read('1-first/plan.json'));
   changed.transactions[0].fee_sats += 1;
   atPlan('2-rest', [{ text: JSON.stringify(changed), value: changed, addresses: {}, sent: {}, report: null }]);
-  await assert.rejects(makePlan(), (e) => /earlier plan 1: plan refused: its digest is not the SHA-256 of its content/.test(e.message ?? JSON.stringify(e)));
+  await assert.rejects(makePlan(), (e) => /^Earlier plan 1: plan refused: its digest is not the SHA-256 of its content/.test(e.message) && /^earlier plan 1: plan refused: /.test(e.detail));
   assert.equal(p.plan, null);
 });
 

@@ -10,6 +10,8 @@
 //!   the same verdict);
 //! * a planned transaction whose inputs another transaction spent says it will not arrive.
 //!
+//! In the five classes:
+//!
 //!   PASSING   the second and the third plan made again with the plans before them move no output of
 //!             the migration: each is its one transaction that was sent, to the byte, the first
 //!             plan's output kept; the check after of the three versions says complete;
