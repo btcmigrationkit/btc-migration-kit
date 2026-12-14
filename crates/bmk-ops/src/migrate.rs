@@ -341,8 +341,8 @@ pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failur
     Ok(network)
 }
 
-/// Makes the plan (`bmk plan`): every output the report says to migrate moves, those at
-/// `UNDETERMINED` included ([`plan_keeping`] with `keep_undetermined` false).
+/// Makes the plan as `bmk plan` makes it without `--keep-undetermined`: every output the report says
+/// to migrate moves, those at `UNDETERMINED` included ([`plan_keeping`] with `keep_undetermined` false).
 pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
     plan_keeping(r, false)
 }
@@ -356,7 +356,7 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
 /// moving them by default would never end, each time at a fee, each time linking the wallet's
 /// addresses. The outputs whose key the facts show (`EXPOSED_AT_REST`) move either way. The app
 /// keeps them by default on a partial history, and moves them when the person asks (the local
-/// API's `keep_undetermined`); `bmk plan` moves them.
+/// API's `keep_undetermined`); `bmk plan` moves them unless given `--keep-undetermined`.
 pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
     let network = precheck_plan(r.network, r.fee_rate)?;
     let earlier = read_earlier(r.earlier_plans, &network.to_string())?;

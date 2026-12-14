@@ -105,8 +105,11 @@ wallet derives `m/84h/0h/0h/0/*` and `m/84h/0h/0h/1/*` only.
 What moves and in what order: outputs at `EXPOSED_AT_REST` first, then `UNDETERMINED`, every output
 of one script together (spending one shows the key of the others). What stays: outputs at
 `EXPOSED_ON_SPEND`, outputs of 10,000 sats or less (they may carry an inscription; `--include-small`
-moves them) and outputs no descriptor derives. A small output left on an address whose other outputs
-move is exposed at rest once the transaction shows the address's key: `bmk plan` names it when the
+moves them) and outputs no descriptor derives. Read through a server, every output whose spend no
+server showed is `UNDETERMINED`, the coins already on your destination's own chain included:
+`--keep-undetermined` keeps them where they are, each listed among the kept with the reason
+`undetermined`, and moves only the outputs whose key the facts show, as the app does by default.
+A small output left on an address whose other outputs move is exposed at rest once the transaction shows the address's key: `bmk plan` names it when the
 facts do not show that key yet, and `bmk after` expects that level for it. Each migrated script gets
 its own fresh destination index, checked in the facts: no history and no published key. The fee is computed on an upper bound
 of the signed weight, and no transaction pays more than `--max-fee`. The largest output pays it;
