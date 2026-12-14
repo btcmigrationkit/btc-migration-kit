@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 
 use crate::rpc::{valid_wallet_name, Rpc};
 use crate::script_scan::{scan, History, ScriptIndex};
-use crate::{network_of_chain, Provenance};
+use crate::{counted, network_of_chain, Provenance};
 
 /// The wallet's name when none is given.
 pub const DEFAULT_WALLET: &str = "bmk-facts-watch";
@@ -583,17 +583,17 @@ fn facts_from(cw: &mut CoreWallet, parsed: &[ParsedDescriptor], o: &WalletOption
         found.unconfirmed
     );
     let summary = format!(
-        "wallet {}: tip {} ({}); {} wallet scripts, {} neighbour scripts ({} imported now, {} rescan(s)), {} transactions listed and checked by Merkle proof, {} unspent outputs; {} calls",
+        "wallet {}: tip {} ({}); {}, {} ({} imported now, {}), {} listed and checked by Merkle proof, {}; {}",
         o.wallet,
         tip.height,
         tip.hash,
-        found.wallet_scripts,
-        found.neighbour_scripts,
+        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
+        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
         cw.imported_now,
-        cw.rescans,
-        found.transactions.len(),
-        found.utxos.len(),
-        cw.calls()
+        counted(cw.rescans as u64, "rescan", "rescans"),
+        counted(found.transactions.len() as u64, "transaction", "transactions"),
+        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
+        counted(cw.calls() as u64, "call", "calls")
     );
     let facts = json!({
         "format": "chain-facts/1",

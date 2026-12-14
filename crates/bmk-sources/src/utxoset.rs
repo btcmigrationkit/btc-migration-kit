@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::derive::derive_wallet;
 use crate::rpc::Rpc;
-use crate::{network_of_chain, Provenance};
+use crate::{counted, network_of_chain, Provenance};
 
 /// Satoshis of an amount in bitcoins as Bitcoin Core writes it (8 decimals). Every valid amount
 /// (at most 21 million coins, 2.1e15 satoshis) is below 2^53, so the conversion is exact.
@@ -156,9 +156,10 @@ pub fn facts(
         asked.len()
     );
     let summary = format!(
-        "utxo-set: tip {height} ({hash}); {} scripts asked in {scans} scan(s), {} unspent outputs",
-        asked.len(),
-        utxos.len()
+        "utxo-set: tip {height} ({hash}); {} asked in {}, {}",
+        counted(asked.len() as u64, "script", "scripts"),
+        counted(scans as u64, "scan", "scans"),
+        counted(utxos.len() as u64, "unspent output", "unspent outputs")
     );
     let facts = json!({
         "format": "chain-facts/1",

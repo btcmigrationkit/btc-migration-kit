@@ -114,8 +114,10 @@ Pointed at a server that is not on this machine, `light`, `esplora`, `utxos` and
 `--allow-remote`, and print a warning that the server will see every script of the wallet. A public
 Esplora may refuse you for load after a few hundred requests (the kit waits and asks again four
 times, or waits what the server asks when that is a minute or less, then stops and writes nothing;
-blockstream.info's free use is limited by the hour). A server can also leave a transaction out: a Merkle proof
-shows that a transaction is in a block, never that no other one is. Only `full` closes that.
+after a refusal it spaces its requests by a second, until 30 answers in a row come without one;
+blockstream.info's free use is limited by the hour). A server can also leave a transaction out: a
+Merkle proof shows that a transaction is in a block, never that no other one is. Only `full` closes
+that.
 
 The facts format is described in [FACTS-FORMAT.md](FACTS-FORMAT.md).
 
