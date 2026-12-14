@@ -299,6 +299,10 @@ classes:
   did; and a planned output whose inputs another transaction spent says that it will not arrive,
   where it read "0 confirmation(s), 6 asked" (`crates/bmk-cli/tests/fix3_m5.rs`,
   `desktop/dev/fix3-m5.test.mjs`).
+* **`bmk plan --keep-undetermined`**: on a partial history, the command line can keep the Not known
+  outputs, as the local API's `keep_undetermined` and the window by default do, and move only those
+  whose key the chain shows; without it, the plan is the same as before
+  (`crates/bmk-cli/tests/fix3_keep_undetermined.rs`).
 
 ### Added
 

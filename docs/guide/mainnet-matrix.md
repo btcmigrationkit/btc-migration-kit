@@ -2,7 +2,8 @@
 
 Before its release, version 0.1.3 moved real bitcoin on Bitcoin's main network in several
 migrations, each a different path through the kit: other address types, a 2-of-3 multisig, a Locker
-Vault account, three chain sources, three ways to use the kit and two kinds of signer. The
+Vault account, three chain sources, four ways to use the kit (the command line, the local API, the
+window, the custodian's mode) and two kinds of signer. The
 [proof of 0.1.2](mainnet-proof.md) had taken one path: one Taproot output, one server, one signer,
 the window. Every gap a path showed became a test, then a fix in 0.1.3, listed below.
 
