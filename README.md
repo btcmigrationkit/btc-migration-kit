@@ -272,13 +272,16 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   key or a recovery phrase. The one key any of its commands reads is a custodian approver's, by
   `bmk-custody`, to sign approvals and log checkpoints, and a filter publisher's, by
   `bmk-facts filter-manifest`, to sign a manifest: neither moves a coin. Input that carries private
-  key material (an extended private key or a WIF key) is refused before parsing, and so is what looks like a recovery phrase (12 or more words of 3 to 8
-  letters in a row) where a descriptor, an extended key, an address or a signature is expected.
-  Error messages are fixed texts: they name the input and at most a position in it, never repeat
-  it, and never show a parser's own message, which may quote it. A command line that cannot be read
-  is shown back only when no argument looks like a secret, and a file path that does is not shown.
-  Comment lines and the text of a signed message are prose: they are not checked for a phrase, and
-  are never repeated either.
+  key material (an extended private key, a WIF key or a mini key) is refused before parsing, and so
+  is what looks like a recovery phrase (12 or more words in a row, in the forms of the ten BIP 39
+  word lists: accented, Japanese, Korean and Chinese words included) where a descriptor, an
+  extended key, an address or a signature is expected, and so are 64 hexadecimal digits where an
+  address or an extended key is expected. Error messages are fixed texts: they name the input and
+  at most a position in it, never repeat it, and never show a parser's own message, which may quote
+  it. The command line repeats no text it could not use, whether or not it looks like a secret: a
+  path it cannot open is named by its option and its rank, an argument it cannot read by its
+  position. Comment lines and the text of a signed message are prose: they are not checked for a
+  phrase, and are never repeated either.
 * **No signing of a transaction.** `bmk psbt` writes unsigned PSBTs for the person's own signers,
   and `bmk finalize` only verifies the signatures they return. (`bmk-custody` signs a custodian's
   approvals and log checkpoints, never a transaction.)
