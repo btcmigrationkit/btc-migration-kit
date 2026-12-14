@@ -2,9 +2,10 @@
 // lot W1). Port of the reader the kit's prototype page used (POC-R3) with the checks added since:
 // every answer bounded, everything read at one tip, the tip read again at the end.
 //
-// Per address: its confirmed statistics, its confirmed unspent outputs, the raw transactions that
-// fund them (at most MAX_FUNDING) and at most MAX_SPENDS confirmed spends of its script from the
-// newest page of its history. History is always "partial": an address-indexed server cannot show a
+// Per address: its confirmed statistics, every confirmed unspent output the server lists, the raw
+// transactions that fund the first MAX_FUNDING of them (the kit's facts take an unspent output
+// without its transaction) and at most MAX_SPENDS confirmed spends of its script from the newest
+// page of its history. History is always "partial": an address-indexed server cannot show a
 // key published under another script it is not asked about (BIP 362, "Classification Under Partial
 // History"), so the kit never says more than the transactions listed show.
 //
@@ -104,12 +105,14 @@ export async function esploraFacts({ fetchFn, base, network, entries, readAt = n
       counts = { script_pubkey: spk, tx_count: txCount, spend_count: spendCount };
       const unspent = await json(`address/${a}/utxo`, 'unspent outputs');
       if (!Array.isArray(unspent)) throw new FactsUnreadable('unspent outputs: not a list');
-      for (const u of unspent.filter((x) => confirmed(x?.status)).slice(0, MAX_FUNDING)) {
+      // Every confirmed unspent output is listed, so that the coins at stake are all counted; only
+      // the transactions read are bounded.
+      for (const [k, u] of unspent.filter((x) => confirmed(x?.status)).entries()) {
         if (typeof u.txid !== 'string' || !TXID.test(u.txid) || !Number.isSafeInteger(u.vout) || !Number.isSafeInteger(u.value)) {
           throw new FactsUnreadable('unspent outputs: an entry of another shape');
         }
         own.utxos.push({ outpoint: `${u.txid}:${u.vout}`, script_pubkey: spk, value_sats: u.value, height: u.status.block_height });
-        own.listed.push(u.txid);
+        if (k < MAX_FUNDING) own.listed.push(u.txid);
       }
       if (txCount > 0) {
         // Esplora's confirmed history; a mempool instance on an Electrum backend has no such route

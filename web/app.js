@@ -7,7 +7,7 @@
 import init, { classify_address, kit_info, parse_addresses, scan_address_list } from './pkg/bmk_wasm.js';
 import { esploraFacts } from './esplora-facts.js';
 import { iconSvg } from './icons.js';
-import { GROUPS, btc, chainRows, counts, emptyFacts, fill, offlineRows, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
+import { GROUPS, btc, chainRows, counts, emptyFacts, fill, keptInField, offlineRows, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
 
 const data = JSON.parse(document.getElementById('page-data').textContent);
 const { lang, wizard: t, levels: lv, dyn: d } = data;
@@ -136,9 +136,8 @@ function stepOne() {
   input.addEventListener('input', detect);
   const commit = (text) => {
     const added = add(text);
-    // One line refused stays in the field to be corrected, unless it looked like a secret: that is
-    // never kept on the page.
-    state.typed = added === 0 && !/\n/.test(text.trim()) && !state.refusals.secret ? text.trim() : '';
+    // A secret, or a refused text of more than one word, is never kept on the page (keptInField).
+    state.typed = keptInField(text, added, state.refusals);
     render();
     document.querySelector('.field input')?.focus();
   };

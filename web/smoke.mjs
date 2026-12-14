@@ -11,9 +11,11 @@
 //            depth;
 //   BREAKING  a request to an origin the CSP does not list is refused by the browser; an Ethereum
 //            address is refused with its network named, a near miss with the plain refusal; a recovery
-//            phrase pasted one word per line is named a secret and adds nothing;
+//            phrase pasted one word per line is named a secret and adds nothing; a phrase of the French
+//            list typed on one line is named a secret and not kept in the field;
 //   NEUTRAL   the check on this computer sends no request beyond the site's own files; a Bitcoin
-//            address typed after them is still read as Bitcoin;
+//            address typed after them is still read as Bitcoin; an address typed in capitals is the
+//            address of the list;
 //   INVERSE  a private key typed as an address is refused, and the page does not repeat it; in
 //            the sixteen languages the module loads, Arabic and Hebrew run right to left;
 //   DERIVED   a new step takes the focus to its heading and brings the wizard on screen; no page
@@ -337,6 +339,18 @@ await evaluate(`(() => { const i = document.querySelector('.field input'); i.val
 await sleep(200);
 const phrase = await evaluate(`[document.querySelectorAll('#wizard-body .card').length, [...document.querySelectorAll('.refusal')].map((r) => r.textContent), document.querySelector('.field input').value, document.body.innerText.includes('abandon')]`);
 check('BREAKING: a recovery phrase pasted one word per line is named a secret, once, adds no line and leaves nothing of itself on the page', phrase[0] === 2 && phrase[1].join('|') === t.dyn.secret && phrase[2] === '' && phrase[3] === false, JSON.stringify(phrase));
+// A phrase of the French list typed on one line, then Enter (audit 3, n° 5): named a secret, not
+// kept in the field, nothing of it on the page.
+const FRENCH = JSON.parse(readFileSync(new URL('../crates/bmk-inputs/tests/audit3_secrets/phrases.json', import.meta.url), 'utf8')).french.nfc[0];
+await evaluate(`(() => { const i = document.querySelector('.field input'); i.value = ${JSON.stringify(FRENCH)}; i.dispatchEvent(new Event('input')); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+await sleep(200);
+const french = await evaluate(`[[...document.querySelectorAll('.refusal')].map((r) => r.textContent), document.querySelector('.field input').value, document.body.innerText.includes(${JSON.stringify(FRENCH.split(' ')[1])})]`);
+check('BREAKING: a phrase of the French list typed on one line is named a secret, not kept in the field, not shown', french[0].join('|') === t.dyn.secret && french[1] === '' && french[2] === false, JSON.stringify(french));
+// The same address in capitals (the form of a QR code, BIP 173), then Enter: read as the address the list holds.
+await evaluate(`(() => { const i = document.querySelector('.field input'); i.value = 'BC1QCR8TE4KR609GCAWUTMRZA0J4XV80JY8Z306FYU'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); return true; })()`);
+await sleep(200);
+const capitals = await evaluate(`[document.querySelectorAll('#wizard-body .card').length, [...document.querySelectorAll('.refusal')].map((r) => r.textContent)]`);
+check('NEUTRAL: an address of the list typed in capitals is the same address: named a duplicate, nothing added', capitals[0] === 2 && capitals[1].join('|') === t.dyn.duplicate, JSON.stringify(capitals));
 
 // Every language: its module loads, it runs in its direction, and with the example addresses in
 // step one it is no wider than a desktop window or a phone.
