@@ -227,4 +227,32 @@ for dir in 1-first 2-rest 3-raised; do
     echo "same: the local API, $dir: the check after says not complete, as it did then"
 done
 
+# The window once more, on the code that became the release, as the proof of 0.1.2 went: the wallet
+# as it was pasted, the destination its third descriptor (the proof wallet's SegWit receive chain).
+D=$HERE/window-raise
+O=$OUT/window-raise
+mkdir -p "$O/1-first" "$O/2-raised"
+set --
+while IFS= read -r line; do
+    if [ -n "$line" ]; then set -- "$@" --descriptor "$line"; fi
+done < "$D/wallet-input.txt"
+run "$BMK" scan --facts "$D/facts.json" --network bitcoin "$@" --out "$O/report.json"
+same "$O/report.json" "$D/report.json" "the window once more: the report"
+run "$BMK" plan --report "$D/report.json" --facts "$D/facts.json" --accept-partial-history --network bitcoin "$@" \
+    --destination "$(sed -n 3p "$D/wallet-input.txt")" --fee-rate 0.1 --max-fee 300 --out "$O/1-first/plan.json"
+same "$O/1-first/plan.json" "$D/1-first/plan.json" "the window once more: the first plan at 0.1 sat/vB"
+# The raised plan was made from facts the window did not keep: its PSBT and its transaction are made
+# again from it, the previous transaction of its input (the funding) read from the facts before.
+for step in 1-first 2-raised; do
+    run "$BMK" psbt --plan "$D/$step/plan.json" --facts "$D/facts.json" --signer bitcoin-core --out-dir "$O/$step"
+    same "$O/$step/tx-0.psbt.txt" "$D/$step/tx-1.psbt.txt" "the window once more, $step: the PSBT"
+    run "$BMK" finalize --plan "$D/$step/plan.json" --psbt "$D/$step/tx-1.psbt.txt" \
+        --answer "$D/$step/tx-1.signed.psbt.txt" --out "$O/$step/tx.hex"
+    same "$O/$step/tx.hex" "$D/$step/tx-1.hex" "the window once more, $step: the finalized transaction"
+done
+complete "the window once more" --plan "$D/2-raised/plan.json" --before "$D/2-raised/report.json" \
+    --after "$D/after/report-after.json"
+complete "the window once more, both versions of its plan" --plan "$D/2-raised/plan.json" \
+    --earlier-plan "$D/1-first/plan.json" --before "$D/2-raised/report.json" --after "$D/after/report-after.json"
+
 echo "replay: every file the same, every check after as it was"

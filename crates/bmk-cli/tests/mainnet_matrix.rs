@@ -35,6 +35,12 @@
 //!               ee9ef91 the check after says that a transaction whose inputs another one spent will
 //!               not arrive, where the kit of the migration counted its outputs' confirmations, 0 of 6,
 //!               as if it waited;
+//!             * the window once more, on the code that became the release, as the proof of 0.1.2
+//!               went: the report and the first plan from the wallet as it was pasted, the PSBT and the
+//!               transaction of both versions (the raised plan, made from facts the window did not
+//!               keep, is held to its report by DERIVED); the check after of the raised plan, alone or
+//!               with the first one before it, says complete at six confirmations, and not yet at two,
+//!               nor while the first transaction waited;
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
 //!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
 //!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
@@ -48,6 +54,8 @@
 //!             transaction; each raise spends what the transaction it replaces spent, pays the same
 //!             addresses, at a higher rate, and its own size on top of the replaced fee (BIP 125); the
 //!             return spends exactly what the migrations it names paid, and pays the proof's wallet;
+//!             the funding of the window's last migration spends the return's output and the first
+//!             funding's change, both the proof wallet's, and pays the output the migration moved;
 //!             Locker Vault's code, its four chains and Bitcoin Core's descriptors of the account find
 //!             the same output;
 //!   DERIVED   the guide's page on the matrix and the folder's README cite exactly the txids the chain
@@ -313,6 +321,19 @@ fn local_api(rate: &'static str, max_fee: &'static str) -> Planned {
             "--labels".to_string(),
             s(&matrix("local-api/labels.jsonl")),
         ],
+    }
+}
+
+/// The window's last migration's first plan, as the window called it: the wallet as it was pasted,
+/// the destination its third descriptor (the proof wallet's SegWit receive chain), 0.1 sat/vB under 300
+/// sats.
+fn window_raise() -> Planned {
+    Planned {
+        wallet: descriptor_args("window-raise/wallet-input.txt"),
+        destination: nth_line("window-raise/wallet-input.txt", 3),
+        rate: "0.1",
+        max_fee: "300",
+        options: Vec::new(),
     }
 }
 
@@ -608,6 +629,43 @@ fn replay_local_api(dir: &Path) {
     }
 }
 
+/// The window's last migration made again in `dir`: the report and the first plan; the PSBT and the
+/// transaction of both versions, the raised plan's input read from the facts before (the window did
+/// not keep those it was made from); then the window's checks after: complete with the raised plan,
+/// alone or with the first one before it (`--earlier-plan`), not yet at two confirmations, nor for the
+/// first plan while its transaction waited.
+fn replay_window_raise(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let at = |f: &str| matrix(&format!("window-raise/{f}"));
+    let wallet = descriptor_args("window-raise/wallet-input.txt");
+    ok(&scan(&at("facts.json"), &wallet, &dir.join("report.json")), "the report");
+    same_report(&dir.join("report.json"), "window-raise/report.json", "the report");
+    ok(&window_raise().run(&at("report.json"), &at("facts.json"), &dir.join("plan.json")), "the first plan");
+    same(&dir.join("plan.json"), "window-raise/1-first/plan.json", "the first plan, at 0.1 sat/vB");
+    for step in ["1-first", "2-raised"] {
+        let made = dir.join(step);
+        let plan = at(&format!("{step}/plan.json"));
+        ok(&psbt(&plan, &at("facts.json"), "bitcoin-core", &made, &[]), step);
+        let file = |f: &str| format!("window-raise/{step}/{f}");
+        same(&made.join("tx-0.psbt.txt"), &file("tx-1.psbt.txt"), &format!("{step}: the PSBT"));
+        let answer = at(&format!("{step}/tx-1.signed.psbt.txt"));
+        let o = finalize(&plan, &at(&format!("{step}/tx-1.psbt.txt")), &[answer], &made.join("tx.hex"), &[]);
+        ok(&o, step);
+        same(&made.join("tx.hex"), &file("tx-1.hex"), &format!("{step}: the transaction"));
+        finalized(&o, &format!("window-raise/{step}"));
+    }
+    let raised = (at("2-raised/plan.json"), at("2-raised/report.json"));
+    ok(&after(&raised.0, &raised.1, &at("after/report-after.json"), "6"), "the raised plan, six confirmations");
+    let mut both = strings(&["after", "--plan"]);
+    both.extend([s(&raised.0), "--earlier-plan".to_string(), s(&at("1-first/plan.json"))]);
+    both.extend(["--before".to_string(), s(&raised.1), "--after".to_string(), s(&at("after/report-after.json"))]);
+    ok(&bmk(&both), "both versions of the plan, six confirmations");
+    let o = after(&raised.0, &raised.1, &at("after/report-confirming.json"), "6");
+    assert_eq!(code(&o), 7, "two confirmations of six, not yet: {}", stderr(&o));
+    let o = after(&at("1-first/plan.json"), &at("report.json"), &at("2-raised/report.json"), "6");
+    assert_eq!(code(&o), 7, "the first transaction waiting, not yet: {}", stderr(&o));
+}
+
 /// Every call the local API was made in the migration through it, in its order: its name, its method
 /// and its parameters, and the result it answered.
 fn local_api_calls() -> Vec<(String, String, Value, Value)> {
@@ -809,6 +867,13 @@ fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_
 }
 
 #[test]
+fn passing_the_windows_last_migration_is_made_again_and_both_versions_of_its_plan_say_it_complete() {
+    let dir = scratch("window-raise");
+    replay_window_raise(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn breaking_a_signature_changed_in_each_signers_answer_is_refused_and_no_transaction_is_written() {
     let dir = scratch("signatures");
     let write = |name: &str, answer: &Psbt| {
@@ -925,6 +990,7 @@ fn breaking_facts_that_are_not_the_reports_are_refused_by_every_plan_and_no_plan
             "local-api/3-raised/report.json",
             "local-api/3-raised/facts.json",
         ),
+        ("the window once more", window_raise(), "window-raise/report.json", "window-raise/facts.json"),
     ]
     .into_iter()
     .enumerate()
@@ -967,6 +1033,12 @@ fn breaking_a_plan_whose_fee_was_rewritten_is_refused_and_no_transaction_is_writ
             "local-api/3-raised/plan.json",
             "local-api/3-raised/tx-0.psbt.txt",
             "local-api/3-raised/tx-0.signed.psbt.txt",
+        ),
+        (
+            "the window's raise",
+            "window-raise/2-raised/plan.json",
+            "window-raise/2-raised/tx-1.psbt.txt",
+            "window-raise/2-raised/tx-1.signed.psbt.txt",
         ),
     ]
     .into_iter()
@@ -1032,6 +1104,7 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
     replay_small_taproot(&dir.join("taproot"));
     replay_vault_account(&dir.join("vault"));
     replay_local_api(&dir.join("local-api"));
+    replay_window_raise(&dir.join("window-raise"));
 
     // The gate appending to a copy of the custodian's log: its lines first and unchanged, then the
     // replay's four (the gate of bmk psbt, the PSBT written, the gate of bmk finalize, the transaction
@@ -1117,7 +1190,7 @@ fn inverse_each_raise_spends_what_it_replaces_spent_pays_the_same_addresses_and_
         .collect();
     let sent = migrations();
     let replaced: Vec<usize> = (0..sent.len()).filter(|&n| sent[n].outcome == "replaced").collect();
-    assert_eq!(replaced.len(), 2, "the window's raise and the local API's");
+    assert_eq!(replaced.len(), 3, "the two raises in the window and the local API's");
     for n in replaced {
         // The raise is the next transaction sent, in the same migration, and it confirmed.
         let (old, new) = (&sent[n], &sent[n + 1]);
@@ -1173,6 +1246,62 @@ fn inverse_the_return_spends_exactly_what_the_migrations_it_names_paid_and_pays_
 }
 
 #[test]
+fn inverse_the_funding_of_the_windows_last_migration_spends_the_proofs_two_outputs_and_pays_the_one_it_moved() {
+    let ids = txids();
+    let fundings = ids["fundings"].as_array().unwrap();
+    let funding = fundings.iter().find(|f| f["for"] == "window-raise").expect("the funding of window-raise");
+    let tx: Transaction = deserialize_hex(read(&matrix(funding["hex"].as_str().unwrap())).trim()).unwrap();
+    let txid = tx.compute_txid().to_string();
+    assert_eq!(txid, funding["txid"].as_str().unwrap(), "its txid");
+
+    // What it spends, as txids.json names it: the return's only output, and the first funding's change,
+    // read from the facts of the migration, which list that transaction.
+    let spends: Vec<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
+    let named: Vec<String> =
+        funding["spends"].as_array().unwrap().iter().map(|o| o.as_str().unwrap().to_string()).collect();
+    assert_eq!(spends, named, "what it spends");
+    let returned: Transaction = deserialize_hex(read(&matrix("return/tx.hex")).trim()).unwrap();
+    assert_eq!(spends[0], format!("{}:0", returned.compute_txid()), "the return's output");
+    let first_txid = fundings[0]["txid"].as_str().unwrap();
+    let facts = json(&matrix("window-raise/facts.json"));
+    let listed = facts["transactions"].as_array().unwrap().iter().find(|t| t["txid"] == first_txid).unwrap();
+    let first: Transaction = deserialize_hex(listed["hex"].as_str().unwrap()).unwrap();
+    let (_, change) = spends[1].split_once(':').unwrap();
+    assert_eq!(spends[1], format!("{first_txid}:{change}"), "the first funding's change");
+    let spent = [&returned.output[0], &first.output[change.parse::<usize>().unwrap()]];
+
+    // Both the proof wallet's: index 2 of its SegWit receive chain, index 0 of its SegWit change chain.
+    let proof = read(&Path::new(ROOT).join("examples/mainnet-proof-2026-12/descriptors.txt"));
+    let chain = |line: usize, index: u32| {
+        let descriptor = proof.lines().nth(line).unwrap().trim();
+        Descriptor::<DescriptorPublicKey>::from_str(descriptor)
+            .unwrap()
+            .at_derivation_index(index)
+            .unwrap()
+            .script_pubkey()
+    };
+    assert_eq!(spent[0].script_pubkey, chain(2, 2), "the proof wallet's receive index 2");
+    assert_eq!(spent[1].script_pubkey, chain(3, 0), "the proof wallet's change index 0");
+
+    // What it pays: one output, the Taproot index 21 of the matrix's wallet, the one both versions of the
+    // migration's plan spend, and at its fee.
+    let window = nth_line("window-raise/wallet-input.txt", 1);
+    let taproot =
+        Descriptor::<DescriptorPublicKey>::from_str(&window).unwrap().at_derivation_index(21).unwrap().script_pubkey();
+    assert_eq!(tx.output.len(), 1, "one output");
+    assert_eq!(tx.output[0].script_pubkey, taproot, "the Taproot index 21 of the matrix's wallet");
+    let moved = format!("{txid}:0");
+    for step in ["1-first", "2-raised"] {
+        let plan = json(&matrix(&format!("window-raise/{step}/plan.json")));
+        let input = &plan["transactions"][0]["inputs"][0];
+        assert_eq!(input["outpoint"].as_str(), Some(moved.as_str()), "{step}: the output it moves");
+        assert_eq!(input["value_sats"].as_u64(), Some(tx.output[0].value.to_sat()), "{step}: its amount");
+    }
+    let fee = spent.iter().map(|o| o.value.to_sat()).sum::<u64>() - tx.output[0].value.to_sat();
+    assert_eq!(fee, funding["fee_sats"].as_u64().unwrap(), "its fee");
+}
+
+#[test]
 fn inverse_the_vault_accounts_code_its_four_chains_and_bitcoin_cores_descriptors_find_the_same_outputs() {
     let reports: Vec<Value> = ["report.json", "report-singles.json", "report-mirror.json"]
         .iter()
@@ -1218,7 +1347,9 @@ fn inverse_the_vault_accounts_code_its_four_chains_and_bitcoin_cores_descriptors
 fn derived_the_guide_and_the_readme_cite_exactly_the_txids_the_chain_holds_and_the_sums_hold_for_every_file() {
     let ids = txids();
     let mut want: BTreeSet<String> = BTreeSet::new();
-    want.insert(ids["funding"]["txid"].as_str().unwrap().to_string());
+    for f in ids["fundings"].as_array().unwrap() {
+        want.insert(f["txid"].as_str().unwrap().to_string());
+    }
     for k in ids["keys_made_visible"].as_array().unwrap() {
         want.insert(k["txid"].as_str().unwrap().to_string());
     }
@@ -1351,6 +1482,10 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("local-api/2-rest/report.json", Some("local-api/2-rest/facts.json")),
         ("local-api/3-raised/report.json", Some("local-api/3-raised/facts.json")),
         ("local-api/after/report-after.json", Some("local-api/after/facts-after.json")),
+        ("window-raise/report.json", Some("window-raise/facts.json")),
+        ("window-raise/2-raised/report.json", None),
+        ("window-raise/after/report-confirming.json", None),
+        ("window-raise/after/report-after.json", None),
     ];
     for (report, facts) in reports {
         let r = json(&matrix(report));
@@ -1382,6 +1517,8 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("local-api/1-first/plan.json", "local-api/1-first/report.json"),
         ("local-api/2-rest/plan.json", "local-api/2-rest/report.json"),
         ("local-api/3-raised/plan.json", "local-api/3-raised/report.json"),
+        ("window-raise/1-first/plan.json", "window-raise/report.json"),
+        ("window-raise/2-raised/plan.json", "window-raise/2-raised/report.json"),
     ] {
         let p = json(&matrix(plan));
         assert!(bmk_plan::digest_holds(&p), "{plan}: its digest");
@@ -1389,16 +1526,24 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
     }
 
     // The window's reports, one after the other, each read at a later tip.
-    let tips: Vec<u64> = [
-        "small-taproot/report.json",
-        "small-taproot/2-second/report.json",
-        "small-taproot/3-raised/report.json",
-        "small-taproot/after/report-after.json",
-    ]
-    .iter()
-    .map(|r| json(&matrix(r))["facts"]["tip"]["height"].as_u64().unwrap())
-    .collect();
-    assert!(tips.windows(2).all(|w| w[0] < w[1]), "{tips:?}");
+    for reports in [
+        [
+            "small-taproot/report.json",
+            "small-taproot/2-second/report.json",
+            "small-taproot/3-raised/report.json",
+            "small-taproot/after/report-after.json",
+        ],
+        [
+            "window-raise/report.json",
+            "window-raise/2-raised/report.json",
+            "window-raise/after/report-confirming.json",
+            "window-raise/after/report-after.json",
+        ],
+    ] {
+        let tips: Vec<u64> =
+            reports.iter().map(|r| json(&matrix(r))["facts"]["tip"]["height"].as_u64().unwrap()).collect();
+        assert!(tips.windows(2).all(|w| w[0] < w[1]), "{tips:?}");
+    }
     // The local API's, at a tip no lower than the one before: the raise read the chain while what it
     // raised waited, in the same block as the plan of the rest.
     let tips: Vec<u64> = [
