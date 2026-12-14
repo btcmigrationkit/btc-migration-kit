@@ -127,8 +127,13 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
   --destination 'wpkh([fp/84h/0h/1h]xpub.../0/*)' --fee-rate 4 --max-fee 20000 --out plan.json
 ```
 
-The destination is one ranged descriptor with one derivation path (not `<0;1>`), given to the same
-scan as the wallet, so that the facts cover its window.
+The destination is one ranged descriptor with one derivation path (not `<0;1>`): another account of
+the wallet, or the receive chain (`.../0/*`) of the wallet's own `<0;1>` descriptor, as Sparrow and
+other wallets export it. It must be one the same scan derived, so that the facts cover its window: a
+descriptor given to `bmk scan`, or a branch of one. With a partial history (`--accept-partial-history`),
+give it to `bmk-facts` and to `bmk scan` as a `--descriptor` of its own as well, so that the kit knows
+which of its addresses the server was asked about; a script the wallet's `<0;1>` descriptor derives
+too is counted once.
 
 ## `bmk psbt`
 
