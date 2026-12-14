@@ -12,7 +12,7 @@ use bitcoin::{base58, Network, NetworkKind, PrivateKey};
 use bmk_inputs::addresses::parse_address_list;
 use bmk_inputs::descriptors::{parse_descriptor, parse_descriptor_file};
 use bmk_inputs::disclosure::{parse_disclosed_xpub, parse_signed_message};
-use bmk_inputs::secrets::{contains_private_key, find_secret, Secret};
+use bmk_inputs::secrets::{contains_private_key, find_secret, Secret, HEX_KEY_REFUSAL};
 use bmk_inputs::xpub::parse_xpub;
 use bmk_inputs::InputError;
 use serde_json::Value;
@@ -159,17 +159,9 @@ fn passing_phrases_of_the_english_portuguese_and_czech_lists_are_named_in_every_
     }
 }
 
-// RED: a recovery phrase of the French, Spanish or Italian BIP 39 list is, most of the time, not
-// named as a recovery phrase. `is_phrase_word` wants 3 to 8 ASCII letters: an accented letter cuts
-// a French or Spanish word in two and a piece shorter than 3 letters restarts the count; 151
-// Italian words (and some French and Spanish ones) have 9 or 10 letters and restart it too.
-// The site and the window exist in French, Spanish and Italian, and every door reads through this
-// crate. Severity: HAUTE (the page says "the page refuses them" in those languages; the text is
-// then refused as "not a valid address" and, on the page, stays in the field).
-// Proposed fix: count as a phrase word any run of 3 to 12 letters, ASCII or not, in one case form
-// (`char::is_alphabetic`, NFC or NFKD marks included in the run), and keep the 12-in-a-row rule.
-// Vectors (`vectors/migration/`): unchanged. API of bmk-inputs: unchanged (same functions, a wider
-// answer of `is_phrase_word`, `contains_recovery_phrase`, `find_secret`).
+// Fixed in 0.1.3: a word of a phrase is a run of 3 to 12 letters of any script with case, accents
+// composed or decomposed (NFKD marks belong to their letter), in one case form (bmk-inputs,
+// secrets.rs, `is_phrase_word` and the tokens of `contains_recovery_phrase`).
 #[test]
 fn breaking_phrases_of_the_french_spanish_and_italian_lists_are_named_as_recovery_phrases() {
     let mut missed = Vec::new();
@@ -184,13 +176,8 @@ fn breaking_phrases_of_the_french_spanish_and_italian_lists_are_named_as_recover
     assert!(missed.is_empty(), "phrases not named as a recovery phrase: {missed:?}");
 }
 
-// RED: no recovery phrase of the Japanese, Korean or Chinese (simplified, traditional) BIP 39 list
-// is ever named: they hold no ASCII letter. THREAT-MODEL.md says so in its residual risks ("in a
-// script other than ASCII letters, is not named as a secret"), but the page says in Japanese,
-// Korean and Chinese that it refuses a recovery phrase pasted by mistake. Severity: HAUTE.
-// Proposed fix: the one of the test above, with one more rule for the two Chinese lists, whose
-// words are one character each: 12 or more single CJK characters in a row, separated by spaces or
-// line breaks, are a phrase. Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: a word of a script without case (kana, Hangul) has 1 to 12 letters, and every Han
+// character is a word alone (bmk-inputs, secrets.rs, `is_phrase_word` and `tokens`).
 #[test]
 fn breaking_phrases_of_the_japanese_korean_and_chinese_lists_are_named_as_recovery_phrases() {
     let mut missed = Vec::new();
@@ -203,11 +190,7 @@ fn breaking_phrases_of_the_japanese_korean_and_chinese_lists_are_named_as_recove
     assert!(missed.is_empty(), "phrases not named as a recovery phrase: {missed:?}");
 }
 
-// RED: a seed of Electrum before 2.0 (12 words of its own list of 1626, electrum/old_mnemonic.py,
-// 80 of which have 9 to 12 letters) is not named as soon as it holds one of those words: here
-// "something", the list's word 67, among its first words. Severity: MOYENNE.
-// Proposed fix: the wider word length of the first RED test (3 to 12 letters). Vectors and API:
-// unchanged.
+// Fixed in 0.1.3: a word has up to 12 letters (bmk-inputs, secrets.rs, `is_phrase_word`).
 #[test]
 fn breaking_an_old_electrum_seed_with_one_long_word_is_named_as_a_recovery_phrase() {
     let seed = "like just love know never something want time out there make look";
@@ -271,14 +254,8 @@ fn passing_every_extended_private_key_version_and_wif_form_is_named_by_every_doo
     }
 }
 
-// RED: a private key written on a comment line of an address list is accepted in silence: the list
-// is read and scanned as if the key were not there. README.md and THREAT-MODEL.md say "Extended
-// private keys and WIF keys are detected before parsing and refused, anywhere in an input", and the
-// same key after an address on its line, or on a comment line of a descriptor file, is refused (the
-// INVERSE test below). Severity: HAUTE (a public statement about security that is false; nothing
-// of the key is written or sent: the report records the file's SHA-256 only).
-// Proposed fix: in `parse_address_list`, run `contains_private_key` over the whole text before the
-// lines are read, as `parse_descriptor_file_noting` does. Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: `parse_address_list` (bmk-inputs, addresses.rs) looks for private key material on
+// every line, comment lines included, before it skips them.
 #[test]
 fn breaking_a_private_key_on_a_comment_line_of_an_address_list_is_refused() {
     for key in [wif(true, NetworkKind::Main), extended_private_keys()[0].1.clone()] {
@@ -307,30 +284,36 @@ fn inverse_a_private_key_after_an_address_or_on_a_comment_line_of_a_descriptor_f
     assert_eq!(parse_descriptor_file(&format!("# backup\n{descriptor}\n"), NET, "file").unwrap().len(), 1);
 }
 
-// RED: a private key written as 64 hexadecimal digits, alone on a line or after 0x, and a Casascius
-// mini key (22, 26 or 30 base58 characters after `S`) are not named as private key material: every
-// door answers "not a valid Bitcoin address" (or its own fixed text), which the page and the window
-// treat as a mistyped address and leave in the field. Severity: MOYENNE (never repeated by this
-// crate: the DERIVED test above).
-// Proposed fix: in `contains_private_key`, a base58 run of 22, 26 or 30 characters that starts with
-// `S` and whose SHA-256 with `?` appended starts with 00 is a mini key; in `parse_address_list`,
-// `parse_xpub` and `parse_disclosed_xpub`, a line that is 64 hexadecimal digits (with or without
-// 0x) is refused with a fixed text of its own ("64 hexadecimal digits are not an address; if this
-// is a private key, it was not read and is not repeated"). Descriptors keep reading 64 digits as an
-// x-only key (the NEUTRAL test below). Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: a mini key is private key material (bmk-inputs, secrets.rs,
+// `contains_private_key`); 64 hexadecimal digits, with or without 0x, are refused with a text of
+// their own, `HEX_KEY_REFUSAL`, where an address or an extended key is expected and where they stand
+// alone as a descriptor (`is_hex_key` in addresses.rs, xpub.rs, descriptors.rs).
+// The test asked `find_secret` to name the 64 digits; it now asks the doors. `find_secret` reads a
+// text alone, and the NEUTRAL test below needs it to leave the generator's x-coordinate unnamed:
+// that is 64 hexadecimal digits too, so no rule on the text alone can name one and not the other
+// (`derived_sixty_four_hex_digits_have_one_form_whatever_they_are`, crates/bmk-inputs/tests/fix3_secrets.rs).
 #[test]
 fn breaking_a_hex_private_key_and_a_mini_key_are_named_as_private_key_material() {
     let mini = mini_key();
     assert!(mini.len() == 30 && mini.starts_with('S'));
     let mut missed = Vec::new();
-    for (name, text) in [
-        ("64 hex digits", hex_private_key()),
-        ("0x and 64 hex digits", format!("0x{}", hex_private_key())),
-        ("mini key", mini),
-    ] {
-        if find_secret(&text).is_none() {
-            let said = parse_address_list(&text, NET, "list").unwrap_err();
-            missed.push(format!("{name}: not named; the address list says \"{}\"", said.message));
+    if find_secret(&mini) != Some(Secret::PrivateKey) {
+        let said = parse_address_list(&mini, NET, "list").unwrap_err();
+        missed.push(format!("mini key: not named; the address list says \"{}\"", said.message));
+    }
+    for (name, text) in
+        [("64 hex digits", hex_private_key()), ("0x and 64 hex digits", format!("0x{}", hex_private_key()))]
+    {
+        for (door, said) in [
+            ("address list", parse_address_list(&text, NET, "list").map(|_| ())),
+            ("extended public key", parse_xpub(&text, NET, "key").map(|_| ())),
+            ("disclosed extended public key", parse_disclosed_xpub(&text, NET, "key").map(|_| ())),
+            ("descriptor", parse_descriptor(&text, NET, "descriptor").map(|_| ())),
+        ] {
+            let said = said.expect_err("never read");
+            if said.message != HEX_KEY_REFUSAL {
+                missed.push(format!("{name}, {door}: not named; it says \"{}\"", said.message));
+            }
         }
     }
     assert!(missed.is_empty(), "{missed:?}");

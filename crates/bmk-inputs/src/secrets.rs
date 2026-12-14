@@ -1,21 +1,36 @@
 //! Detection of secrets given where public data is expected, so that they are
 //! refused before any parsing and never repeated.
 //!
-//! Two kinds are recognized by their form:
+//! Recognized by their form:
 //!
 //! * private key material: an extended private key (BIP 32 and SLIP-132
-//!   versions) or a WIF private key;
-//! * a recovery phrase: 12 or more words in a row, each of 3 to 8 ASCII
-//!   letters written in lowercase, in capitals or with a capital first letter,
-//!   whatever separates them (spaces, commas, numbering). Every word of the
-//!   BIP 39 English list has that form, and no descriptor, extended key,
-//!   address or signature has twelve of them in a row. In a file read line by
-//!   line, a phrase written across its lines (one word per line, numbered or
-//!   not, or a few per line) is one too: [`lines_hold_recovery_phrase`].
+//!   versions), a WIF private key, or a Casascius mini private key;
+//! * a recovery phrase: 12 or more words in a row, whatever separates them
+//!   (spaces, commas, line breaks, numbering, brackets). A word is a run of
+//!   letters, in any script: 3 to 12 letters of a script with case (Latin,
+//!   Greek, Cyrillic), written in lowercase, in capitals or with a capital
+//!   first letter; 1 to 12 letters of a script without case (Japanese kana,
+//!   Korean Hangul); and every Han character alone (the two Chinese lists),
+//!   spaces between them or not. Accents count whether composed or decomposed
+//!   (NFC or NFKD). Every word of the ten BIP 39 lists, and of the list of
+//!   Electrum's seeds before 2.0, has that form. A run of letters and digits
+//!   together (an address, a key, a hash) is no word and breaks the sequence,
+//!   so that no address, descriptor or extended key holds twelve words; the
+//!   end of a JSON member's name (`":`) breaks it too, so that the members of
+//!   a wallet export never add up to twelve; a run of digits alone (numbering)
+//!   is passed over. In a file read line by line, a phrase written across its
+//!   lines (one word per line, numbered or not, or a few per line) is one too:
+//!   [`lines_hold_recovery_phrase`];
+//! * where an address or an extended key is expected, 64 hexadecimal digits,
+//!   with or without `0x`: the form of a private key written in hexadecimal
+//!   ([`is_hex_key`], [`HEX_KEY_REFUSAL`]). Inside a descriptor the same
+//!   digits are an x-only public key (`tr()`, `rawtr()`), so [`find_secret`]
+//!   does not name them.
 //!
 //! Error messages elsewhere in this crate are fixed texts: no parser's own
 //! message is shown, since it may quote the input.
 
+use bitcoin::hashes::{sha256, Hash};
 use bitcoin::PrivateKey;
 
 /// Version prefixes of BIP 32 and SLIP-132 extended private keys.
@@ -25,11 +40,26 @@ const XPRV_PREFIXES: [&str; 10] = ["xprv", "tprv", "yprv", "zprv", "uprv", "vprv
 /// 12 to 24 words).
 pub const PHRASE_WORDS: usize = 12;
 
+/// Most letters a word has: the longest words of Electrum's seeds before 2.0
+/// have 12; the BIP 39 lists have at most 9 (Italian), and 11 once decomposed
+/// (Korean in NFKD).
+const MOST_LETTERS: usize = 12;
+
+/// Fewest letters a word of a script with case has: the BIP 39 lists and
+/// Electrum's old list have no shorter word.
+const FEWEST_CASED_LETTERS: usize = 3;
+
+/// The refusal of 64 hexadecimal digits where an address or an extended key
+/// is expected ([`is_hex_key`]): a fixed text, like [`Secret::refusal`].
+pub const HEX_KEY_REFUSAL: &str =
+    "holds 64 hexadecimal digits, the form of a private key written in hexadecimal; only \
+                                   public data are accepted, nothing was parsed, and the text is not repeated here";
+
 /// A secret found in an input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Secret {
-    /// An extended private key or a WIF private key.
+    /// An extended private key, a WIF private key or a mini private key.
     PrivateKey,
     /// What looks like a recovery phrase.
     RecoveryPhrase,
@@ -55,44 +85,197 @@ fn is_base58(c: char) -> bool {
     c.is_ascii_alphanumeric() && !matches!(c, '0' | 'O' | 'I' | 'l')
 }
 
-/// Whether `text` contains an extended private key or a WIF private key.
+/// Whether `token` is a Casascius mini private key: `S` and 21, 25 or 29 more
+/// base58 characters, whose SHA-256 with `?` appended starts with a zero byte
+/// (the format's own check).
+fn is_mini_key(token: &str) -> bool {
+    matches!(token.len(), 22 | 26 | 30)
+        && token.starts_with('S')
+        && token.chars().all(is_base58)
+        && sha256::Hash::hash(format!("{token}?").as_bytes()).to_byte_array()[0] == 0
+}
+
+/// Whether `text` contains an extended private key, a WIF private key or a
+/// mini private key.
 ///
 /// The check looks at every run of base58 characters: a run that starts with
 /// an extended private key prefix, or that decodes as a WIF private key, is
-/// private key material.
+/// private key material. A mini key is looked for in the runs of letters and
+/// digits that stand apart (base64's `+`, `/` and `=` do not set them apart,
+/// so that a signature or an address is never cut into one).
 pub fn contains_private_key(text: &str) -> bool {
     text.split(|c: char| !is_base58(c)).any(|token| {
         (token.len() >= 100 && XPRV_PREFIXES.iter().any(|p| token.starts_with(p)))
             || ((51..=52).contains(&token.len()) && PrivateKey::from_wif(token).is_ok())
+    }) || text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))).any(is_mini_key)
+}
+
+/// Whether `text`, white space around it aside, is 64 hexadecimal digits,
+/// with or without `0x`: the form of a private key written in hexadecimal.
+/// The parsers refuse it where an address or an extended key is expected,
+/// with [`HEX_KEY_REFUSAL`]; [`find_secret`] does not name it, since inside a
+/// descriptor the same digits are an x-only public key.
+pub fn is_hex_key(text: &str) -> bool {
+    let t = text.trim();
+    let digits = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
+    digits.len() == 64 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Whether `c` is a combining mark of a decomposed (NFKD) word: the combining
+/// diacritical marks (the accents of the French and Spanish lists) and the
+/// voiced sound marks of kana (Japanese). A mark belongs to the letter before
+/// it and is not counted as a letter.
+fn is_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{FE20}'..='\u{FE2F}'
+            | '\u{3099}'..='\u{309A}'
+    )
+}
+
+/// Whether `c` is a Han character (CJK unified and compatibility ideographs):
+/// each word of the two Chinese lists is one, and is a word alone.
+fn is_han(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{20000}'..='\u{2FA1F}'
+            | '\u{30000}'..='\u{323AF}'
+    )
+}
+
+/// Whether `c` belongs to a token: a letter, a digit or a combining mark.
+fn in_token(c: char) -> bool {
+    c.is_alphanumeric() || is_mark(c)
+}
+
+/// What a text is cut into: its tokens, runs of letters, digits and marks (a
+/// Han character always a token of its own), and the ends of JSON member
+/// names. Everything else separates the tokens.
+enum Piece<'a> {
+    /// A token.
+    Token(&'a str),
+    /// A double quote then a colon (`":`, white space between them allowed):
+    /// the end of a JSON member's name. It breaks the sequence, so that the
+    /// names of the members of a wallet export (Bitcoin Core's
+    /// `listdescriptors`: timestamp, active, internal, range, next) never add
+    /// up to a phrase; the words of a phrase in one JSON string still do.
+    MemberEnd,
+}
+
+struct Pieces<'a> {
+    text: &'a str,
+}
+
+impl<'a> Iterator for Pieces<'a> {
+    type Item = Piece<'a>;
+
+    fn next(&mut self) -> Option<Piece<'a>> {
+        let mut quote = false;
+        for (start, first) in self.text.char_indices() {
+            if in_token(first) {
+                let mut end = start + first.len_utf8();
+                if !is_han(first) {
+                    for c in self.text[end..].chars() {
+                        if !in_token(c) || is_han(c) {
+                            break;
+                        }
+                        end += c.len_utf8();
+                    }
+                }
+                let token = &self.text[start..end];
+                self.text = &self.text[end..];
+                return Some(Piece::Token(token));
+            }
+            if first == ':' && quote {
+                self.text = &self.text[start + 1..];
+                return Some(Piece::MemberEnd);
+            }
+            quote = first == '"' || (quote && first.is_whitespace());
+        }
+        self.text = "";
+        None
+    }
+}
+
+/// What a piece is to a phrase.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Digits alone (numbering): passed over.
+    Number,
+    /// A word ([`is_phrase_word`]): counted.
+    Word,
+    /// Anything else: breaks the sequence.
+    Other,
+}
+
+/// The kinds of the pieces of `text`, in order.
+fn kinds(text: &str) -> impl Iterator<Item = Kind> + '_ {
+    Pieces { text }.map(|piece| match piece {
+        Piece::MemberEnd => Kind::Other,
+        Piece::Token(token) if token.chars().all(char::is_numeric) => Kind::Number,
+        Piece::Token(token) if is_phrase_word(token) => Kind::Word,
+        Piece::Token(_) => Kind::Other,
     })
 }
 
-/// Whether `token` has the form of a word of a recovery phrase: 3 to 8 ASCII
-/// letters, all lowercase, all capitals, or a capital and then lowercase.
+/// Whether `token` has the form of a word of a recovery phrase: letters only,
+/// in any script, combining marks aside; 3 to 12 letters when the script has
+/// case, all lowercase, all capitals, or a capital and then lowercase; 1 to 12
+/// letters when it has none; one Han character alone.
 pub fn is_phrase_word(token: &str) -> bool {
-    let bytes = token.as_bytes();
-    if !(3..=8).contains(&bytes.len()) || !bytes.iter().all(u8::is_ascii_alphabetic) {
+    let Some(first) = token.chars().next() else {
         return false;
+    };
+    if is_han(first) {
+        return token.len() == first.len_utf8();
     }
-    bytes.iter().all(u8::is_ascii_lowercase)
-        || bytes.iter().all(u8::is_ascii_uppercase)
-        || bytes[1..].iter().all(u8::is_ascii_lowercase)
+    let (mut letters, mut lower, mut upper) = (0usize, 0usize, 0usize);
+    for c in token.chars() {
+        if is_mark(c) && letters > 0 {
+            continue;
+        }
+        if !c.is_alphabetic() || is_han(c) {
+            return false;
+        }
+        letters += 1;
+        if c.is_lowercase() {
+            lower += 1;
+        } else if c.is_uppercase() {
+            upper += 1;
+        }
+    }
+    if lower + upper == 0 {
+        return letters <= MOST_LETTERS;
+    }
+    (FEWEST_CASED_LETTERS..=MOST_LETTERS).contains(&letters)
+        && (upper == 0 || lower == 0 || (upper == 1 && first.is_uppercase()))
 }
 
 /// Whether `text` contains what looks like a recovery phrase: [`PHRASE_WORDS`]
-/// or more consecutive runs of ASCII letters that each pass
-/// [`is_phrase_word`]. A run of letters of another form (too short, too long,
-/// mixed case) breaks the sequence; anything that is not a letter separates.
+/// or more words ([`is_phrase_word`]) in a row. A run of letters of another
+/// form (too short, too long, mixed case) or of letters and digits together
+/// breaks the sequence, and so does the end of a JSON member's name (`":`);
+/// digits alone are passed over; anything else that is not a letter or a
+/// digit separates.
 pub fn contains_recovery_phrase(text: &str) -> bool {
     let mut words = 0usize;
-    for token in text.split(|c: char| !c.is_ascii_alphabetic()).filter(|t| !t.is_empty()) {
-        if is_phrase_word(token) {
-            words += 1;
-            if words >= PHRASE_WORDS {
-                return true;
+    for kind in kinds(text) {
+        match kind {
+            Kind::Number => {}
+            Kind::Word => {
+                words += 1;
+                if words >= PHRASE_WORDS {
+                    return true;
+                }
             }
-        } else {
-            words = 0;
+            Kind::Other => words = 0,
         }
     }
     false
@@ -100,30 +283,34 @@ pub fn contains_recovery_phrase(text: &str) -> bool {
 
 /// Whether `lines` hold a recovery phrase written across them, as a phrase is
 /// most often written down: one word per line, numbered or not, or a few
-/// words per line. A line whose every run of ASCII letters passes
-/// [`is_phrase_word`] adds its words; a line with a run of letters of another
-/// form breaks the sequence; a line without letters (blank, or a number
-/// alone) is passed over. [`PHRASE_WORDS`] or more words on lines in a row are
-/// a phrase. Give the lines without their comments: comments are prose.
+/// words per line. A line whose every token is a word ([`is_phrase_word`]) or
+/// a number adds its words; a line with a token of another form, or with the
+/// end of a JSON member's name, breaks the sequence; a line without a word
+/// (blank, or a number alone) is passed over.
+/// [`PHRASE_WORDS`] or more words on lines in a row are a phrase. Give the
+/// lines without their comments: comments are prose.
 ///
 /// No line of an address list or of a descriptor file passes: each holds a
-/// run of letters of another form (`bc`, `tb`, a key's mixed case, a type
-/// longer than 8 letters, or a single letter).
+/// token of another form (an address, a key or a hash mixes letters and
+/// digits; a key's letters mix their case; a single letter is too short).
 pub fn lines_hold_recovery_phrase<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
     let mut words = 0usize;
     for line in lines {
-        let mut tokens = line.split(|c: char| !c.is_ascii_alphabetic()).filter(|t| !t.is_empty()).peekable();
-        if tokens.peek().is_none() {
-            continue;
-        }
         let mut on_line = 0usize;
-        for token in tokens {
-            if !is_phrase_word(token) {
-                on_line = 0;
-                words = 0;
-                break;
+        let mut broken = false;
+        for kind in kinds(line) {
+            match kind {
+                Kind::Number => {}
+                Kind::Word => on_line += 1,
+                Kind::Other => {
+                    broken = true;
+                    break;
+                }
             }
-            on_line += 1;
+        }
+        if broken {
+            words = 0;
+            continue;
         }
         words += on_line;
         if words >= PHRASE_WORDS {

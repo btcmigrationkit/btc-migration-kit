@@ -618,7 +618,9 @@ mod recovery_phrase {
         for s in &samples {
             assert_eq!(find_secret(s), None, "{s}");
         }
-        for token in ["", "ab", "Ab", "abcdefghi", "ABCDEFGHI", "aBc", "abC", "ab1", "a-b"] {
+        // 0.1.3: a word has up to 12 letters (151 words of the Italian list have 9, Electrum's seeds
+        // before 2.0 have words of 12), so the token too long to be one has 13.
+        for token in ["", "ab", "Ab", "abcdefghijklm", "ABCDEFGHIJKLM", "aBc", "abC", "ab1", "a-b"] {
             assert!(!is_phrase_word(token), "{token:?}");
         }
     }

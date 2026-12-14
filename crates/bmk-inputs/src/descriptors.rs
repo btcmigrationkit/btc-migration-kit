@@ -31,7 +31,9 @@ use miniscript::descriptor::{DescriptorXKey, SinglePub, SinglePubKey, Wildcard};
 use miniscript::{Descriptor, DescriptorPublicKey, ForEachKey};
 use serde_json::Value;
 
-use crate::secrets::{contains_private_key, find_secret, lines_hold_recovery_phrase, Secret};
+use crate::secrets::{
+    contains_private_key, find_secret, is_hex_key, lines_hold_recovery_phrase, Secret, HEX_KEY_REFUSAL,
+};
 use crate::InputError;
 
 /// What one derivation path of a descriptor computes.
@@ -256,6 +258,11 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
     if let Some(secret) = find_secret(text) {
         return Err(InputError::new(label, secret.refusal()));
     }
+    // 64 hexadecimal digits alone are no descriptor: inside one (`tr()`, `rawtr()`) they are an
+    // x-only key, alone they have the form of a private key.
+    if is_hex_key(text) {
+        return Err(InputError::new(label, HEX_KEY_REFUSAL));
+    }
     let text = text.trim();
     let body = verify_checksum(text).map_err(|e| InputError::new(label, checksum_problem(text, e)))?;
     let (singles, checksum) = match own_form(body) {
@@ -313,7 +320,8 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
 /// JSON object with a `descriptors` array whose items carry `desc`), a Coldcard
 /// generic JSON export (see [`crate::coldcard`]), a Coldcard multisig setup file
 /// (see [`crate::coldcard_multisig`]), or plain text with one descriptor per line
-/// (blank lines and lines starting with `#` are skipped).
+/// (blank lines and lines starting with `#` are skipped). A byte order mark
+/// before the text is passed over.
 ///
 /// Private key material anywhere is refused, and so is a plain text file whose
 /// lines, comment lines aside, hold a recovery phrase written across them (one
@@ -337,6 +345,8 @@ pub struct DescriptorFile {
 
 /// [`parse_descriptor_file`], keeping what a Coldcard file says beyond its descriptors.
 pub fn parse_descriptor_file_noting(text: &str, network: Network, label: &str) -> Result<DescriptorFile, InputError> {
+    // A text saved as "UTF-8 with BOM" starts with U+FEFF, which is not white space to `str::trim`.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if contains_private_key(text) {
         return Err(InputError::new(label, Secret::PrivateKey.refusal()));
     }

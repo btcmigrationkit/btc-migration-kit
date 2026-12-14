@@ -18,7 +18,7 @@ use bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bitcoin::{Network, NetworkKind};
 
 use crate::descriptors::{parse_descriptor, ParsedDescriptor};
-use crate::secrets::find_secret;
+use crate::secrets::{find_secret, is_hex_key, HEX_KEY_REFUSAL};
 use crate::InputError;
 
 /// The script types a SLIP-132 version implies.
@@ -63,10 +63,15 @@ pub struct ExtendedKey {
 }
 
 /// Parses `[origin]key`, where `key` is an extended public key with BIP 32 or
-/// SLIP-132 version bytes, for `network`.
+/// SLIP-132 version bytes, for `network`. Private key material, what looks
+/// like a recovery phrase and 64 hexadecimal digits are refused before
+/// parsing, and not repeated.
 pub fn parse_extended_key(text: &str, network: Network, label: &str) -> Result<ExtendedKey, InputError> {
     if let Some(secret) = find_secret(text) {
         return Err(InputError::new(label, secret.refusal()));
+    }
+    if is_hex_key(text) {
+        return Err(InputError::new(label, HEX_KEY_REFUSAL));
     }
     let text = text.trim();
     let (origin_text, key) = match text.strip_prefix('[') {

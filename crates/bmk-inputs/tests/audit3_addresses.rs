@@ -207,15 +207,9 @@ fn neutral_blank_lines_comments_crlf_and_spaces_around_an_address_change_nothing
     }
 }
 
-// RED: an address list saved as "UTF-8 with BOM" (what PowerShell 5's `Out-File -Encoding utf8` and
-// several Windows editors write) is refused at its first line as "not a valid Bitcoin address": the
-// byte order mark U+FEFF is not white space for `str::trim`, so it stays glued to the first address.
-// The same mark before a descriptor file gives "character 1 is not allowed in a descriptor", and
-// before a listdescriptors JSON export it hides the opening brace. Severity: BASSE (nothing wrong
-// is read; the kit ships for Windows and the message does not say what is wrong with the file).
-// Proposed fix: `parse_address_list` and `parse_descriptor_file_noting` drop one leading U+FEFF
-// (`text.strip_prefix('\u{feff}')`) before anything else; the file's SHA-256 in the report stays
-// the one of the bytes as given. Vectors: unchanged. API of bmk-inputs: unchanged.
+// Fixed in 0.1.3: `parse_address_list` reads a byte order mark as white space at the start of a
+// line, and `parse_descriptor_file_noting` passes one over before the text (bmk-inputs,
+// addresses.rs and descriptors.rs); the report's SHA-256 stays the one of the bytes as given.
 #[test]
 fn breaking_an_address_list_saved_with_a_byte_order_mark_is_read() {
     let a = segwit("bc", 0, &bytes(1, 20), false);
@@ -223,20 +217,9 @@ fn breaking_an_address_list_saved_with_a_byte_order_mark_is_read() {
     assert_eq!(read(&format!("\u{feff}{a}\n"), Network::Bitcoin), Ok(plain));
 }
 
-// RED: a valid address is refused as a recovery phrase. The phrase rule counts runs of 3 to 8
-// letters whatever separates them, digits included: the digits of a bech32 address cut it into such
-// runs, and an address of 62 characters (Taproot, P2WSH, P2MR) is long enough to hold twelve in a
-// row. Of 300000 Taproot-form addresses of pseudo-random programs, some are refused, by every door,
-// with "looks like a recovery phrase (12 or more words)": the address list is not read, the page
-// answers "This looks like a private key or a recovery phrase", and `addr(ADDRESS)` is refused the
-// same way, so the kit cannot check or move the coins of such an address.
-// Severity: HAUTE (a real wallet that holds one such address cannot be scanned; measured here: 4 of
-// 300000, one in 75000, where the site's census counts 5114606 distinct Taproot keys with coins).
-// Proposed fix: in `contains_recovery_phrase`, `lines_hold_recovery_phrase` and
-// `arguments_hold_secret`, a word is a run of letters between white space, commas or line breaks,
-// with at most a number and its punctuation before it ("12.", "3)"): digits inside a token no
-// longer separate words, so that no token of an address, a key or a descriptor counts for twelve.
-// Vectors: unchanged. API of bmk-inputs: unchanged (same functions; fewer false answers).
+// Fixed in 0.1.3: a word is a run of letters between characters that are neither letters nor
+// digits; a run of letters and digits together (an address, a key) is no word and breaks the
+// sequence (bmk-inputs, secrets.rs, `tokens` and `kind`).
 #[test]
 fn breaking_no_valid_taproot_address_is_refused_as_a_recovery_phrase() {
     let mut refused = Vec::new();
