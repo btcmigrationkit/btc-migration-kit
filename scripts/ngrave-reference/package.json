@@ -1,0 +1,14 @@
+{
+  "name": "btc-migration-kit-ngrave-reference",
+  "private": true,
+  "description": "NGRAVE's own libraries (MIT), the reference scripts/fix4-ngrave.test.mjs holds the kit's sign-request, sign-response and account codes to. Installed here only for that test: npm install --prefix scripts/ngrave-reference",
+  "license": "MIT",
+  "dependencies": {
+    "@ngraveio/bc-ur": "2.0.0-beta.9",
+    "@ngraveio/ur-blockchain-commons": "2.0.0",
+    "@ngraveio/ur-coin-identity": "2.0.0",
+    "@ngraveio/ur-sign": "2.0.0",
+    "@ngraveio/ur-sync": "2.0.0",
+    "@ngraveio/ur-uuid": "2.0.0"
+  }
+}

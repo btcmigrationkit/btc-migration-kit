@@ -153,10 +153,10 @@ test('DERIVED: the download page says that a custodian\'s approvals are signed w
 const LEARN_TEMPLATE = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
 const PUBLIC_DATA = 'guide/find-your-public-data.md';
 /** The wallets the page on public data gives the way for, each checked against its maker's pages. */
-const WALLETS = ['Sparrow', 'Electrum', 'Bitcoin Core', 'Coldcard', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite', 'Locker Vault'];
-/** The day each wallet's way was checked, as the page's first lines say it: the six on 2026-12-13, Locker Vault
- * (against its code) on 2026-12-14. */
-const CHECKED_ON = Object.fromEntries(WALLETS.map((w) => [w, w === 'Locker Vault' ? '2026-12-14' : '2026-12-13']));
+const WALLETS = ['Sparrow', 'Electrum', 'Bitcoin Core', 'Coldcard', 'Ledger Wallet (formerly Ledger Live)', 'Trezor Suite', 'NGRAVE ZERO', 'Locker Vault'];
+/** The day each wallet's way was checked, as the page's first lines say it: the six on 2026-12-13, the NGRAVE ZERO
+ * (against NGRAVE's support and published format) and Locker Vault (against its code) on 2026-12-14. */
+const CHECKED_ON = Object.fromEntries(WALLETS.map((w) => [w, ['NGRAVE ZERO', 'Locker Vault'].includes(w) ? '2026-12-14' : '2026-12-13']));
 const sectionsOf = (md) => md.split('\n## ').slice(1).map((x) => ({ title: x.split('\n')[0], body: x.slice(x.indexOf('\n') + 1) }));
 /** The sections of the page on public data that name a wallet and carry no source checked on a date,
  * with an https:// address. */
@@ -204,7 +204,7 @@ test('BREAKING: a section of the page on public data without its checked source 
   assert.deepEqual(unsourced(md), []);
   // Each wallet's way cites at least one page of its maker, or of the source it is read from, checked on the day the
   // page's first lines give for it.
-  assert.ok(flat(PUBLIC_DATA).includes("the six below were checked against their makers' documentation on 2026-12-13, and Locker Vault against its code on 2026-12-14."));
+  assert.ok(flat(PUBLIC_DATA).includes("the six below were checked against their makers' documentation on 2026-12-13, and on 2026-12-14 the NGRAVE ZERO against NGRAVE's support and published format, and Locker Vault against its code."));
   for (const x of sectionsOf(md).filter((y) => WALLETS.includes(y.title))) {
     assert.ok(x.body.trimStart().startsWith(`<!-- Source, checked on ${CHECKED_ON[x.title]}. `), x.title);
   }

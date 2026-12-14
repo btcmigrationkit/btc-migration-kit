@@ -32,7 +32,8 @@ builds, are planned.
   and holds the transaction to the plan before anything is broadcast, then checks the result on
   chain. Thirteen end-to-end vectors are replayed byte for byte by the tests and checked against the
   reference implementation of BIP 362 and against Bitcoin Core. The QR formats follow the vendors'
-  documentation and have not yet been tried on the devices themselves.
+  documentation (for the NGRAVE ZERO, the signing protocol NGRAVE publishes) and have not yet been
+  tried on the devices themselves.
 * **Custodian mode** (`bmk-custody`): a policy (limits, hours, destinations, approvers) that counts
   only once a quorum of its approvers has signed it, approvals of each plan by quorum, no PSBT and
   no transaction outside the policy, an audit log whose alteration is detectable, and exports of a
@@ -44,7 +45,7 @@ builds, are planned.
   their own: the chain read through a public server (the Esplora of mempool.space by default), the
   plan, the PSBTs for their signer, the signatures checked, the transaction sent through that server
   once they confirm, and the check after, played end to end on testnet4. **Custodian mode** is the
-  custodian mode step by step, the PSBTs shown as animated QR codes for ten signers, every step a
+  custodian mode step by step, the PSBTs shown as animated QR codes for eleven signers, every step a
   call of the local API.
 * **The site**, [btcmigrationkit.com](https://btcmigrationkit.com/), built from `web/`: an address
   check that runs the kit's WebAssembly module in the browser (nothing is sent unless the person
@@ -207,7 +208,7 @@ bmk after --plan plan.json --before report.json --after report-after.json
   byte for byte by the tests, checked against the reference implementation of BIP 362 in the CI,
   and against Bitcoin Core in the regtest bench (its own finalizer, and as a software signer).
 * Not yet: the signer bench on real devices (Coldcard, Keystone, Passport, Jade, SeedSigner, Krux,
-  Locker Vault).
+  NGRAVE ZERO, Locker Vault).
 
 ## Custodian mode
 
@@ -269,7 +270,7 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   Through the API: `custody_export`.
 * **The window** (`desktop/`): the custodian mode step by step in a desktop window (Tauri):
   the policy and its approvers, the plan opened or made and held to the policy, the PSBTs as files
-  or animated QR codes for ten signers, the signers' answers finalized, the check after, the
+  or animated QR codes for eleven signers, the signers' answers finalized, the check after, the
   export, and the audit log read entry by entry. Every step is a call of the local API, made in
   the window's own process with the audit log the custodian opens; in this mode the window holds no
   key and connects nowhere. See [desktop/README.md](desktop/README.md).

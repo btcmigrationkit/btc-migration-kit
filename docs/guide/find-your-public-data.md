@@ -2,7 +2,8 @@
 
 The app's first step asks for your wallet's public data: what shows its addresses, never what can
 spend them. Your wallet software shows it, each in its own menu: the six below were checked against
-their makers' documentation on 2026-12-13, and Locker Vault against its code on 2026-12-14. Never
+their makers' documentation on 2026-12-13, and on 2026-12-14 the NGRAVE ZERO against NGRAVE's
+support and published format, and Locker Vault against its code. Never
 give a recovery phrase or a private key instead: the app refuses them, and needs neither.
 
 ## What to give
@@ -119,6 +120,33 @@ and click **Show public key**: the Trezor and Trezor Suite show the account's xp
 fingerprint of the master key. As with Ledger, the xpub alone is not enough for the Trezor to sign.
 Connect it to Sparrow (**File**, **New Wallet**, **Connected Hardware Wallet**, **Scan...**,
 **Import Keystore**), which reads its master fingerprint, and export the descriptor from there.
+
+## NGRAVE ZERO
+
+<!-- Source, checked on 2026-12-14. NGRAVE's support, "Demo: Sync your ZERO with the LIQUID app"
+(updated 2026-08-13), https://support.ngrave.io/hc/en-us/articles/4409592340113: "From the ZERO
+dashboard, go to Settings → Sync or simply tap the sync icon at the top [...] Then select 'LIQUID by
+NGRAVE' and the device will display an animated QR code." The format of that code, NGRAVE's
+multi-layer sync, https://github.com/ngraveio/Research/blob/main/papers/nbcr-2023-002-multi-layer-sync.md,
+section "3) Sync multiple coins with their coin identifier (NGRAVE case)": a portfolio of coins, the
+Bitcoin accounts as output descriptors (pkh, sh(wpkh), wpkh or tr) of one extended key each; its
+libraries, https://github.com/ngraveio/ur-registry (MIT). No emulator of the ZERO is published, and
+the kit has not been tried on the device. -->
+
+On the NGRAVE ZERO, open **Settings**, then **Sync** (or tap the sync icon at the top), then
+**LIQUID by NGRAVE**: the ZERO shows an animated code of its accounts, every coin of the wallet. Read
+the code's parts with a QR reader and paste them in the app's Wallet step, one per line, or open a
+text file of them: the app reads the Bitcoin accounts the code carries, each on its receive and change
+addresses, and passes the other coins over. An account's code of NGRAVE's (`ur:detailed-account`) is
+read the same way. Each account needs the fingerprint of the master key, which NGRAVE's format lets
+the code carry beside the coin or in the key's origin: a code without it is refused, since the ZERO
+would find no key of its own in the transaction. On the command line, give the file of its parts to
+`bmk-facts`, `bmk scan` and `bmk plan` with `--descriptor-file`, and sign with `--signer ngrave-zero`
+([Migrating your outputs](../MIGRATING.md)).
+
+The ZERO reads the transaction as NGRAVE's signing request (`ur:sign-request`) and answers with a
+signing response (`ur:sign-response`): show it the code the app shows, until it has read every part,
+then read its answer's parts with a QR reader and paste them back. It reads no file.
 
 ## Locker Vault
 

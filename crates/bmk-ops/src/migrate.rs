@@ -1475,6 +1475,11 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
                 bmk_transport::bbqr_encode(&written.bytes, bmk_transport::BbqrEncoding::Zlib, 12)
                     .map(|parts| ("bbqr", parts)),
             ),
+            bmk_psbt::QrPreference::UrSignRequest => {
+                // SLIP-44: coin type 0 on Bitcoin's main network, 1 on the test networks.
+                let coin_type = u32::from(plan.value["context"]["network"].as_str() != Some("bitcoin"));
+                Some(bmk_transport::sign_request_encode(&written.bytes, coin_type, 120, 0).map(|parts| ("ur", parts)))
+            }
             bmk_psbt::QrPreference::FileOnly => None,
         };
         let (qr, qr_note) = match encoded {
@@ -1495,8 +1500,8 @@ pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) 
 
 /// A signer's answer: a PSBT (binary, base64 or hex), the transaction the signer finalized (hex or
 /// binary: Coldcard's and Passport's `-final.txn`, Sparrow's `.txn`, the single QR code of a
-/// Coldcard Q), or the parts of a UR (`psbt`, `crypto-psbt`, `bytes`) or BBQr (`P`, `T`) code one
-/// per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
+/// Coldcard Q), or the parts of a UR (`psbt`, `crypto-psbt`, `bytes`, NGRAVE's `sign-response`) or
+/// BBQr (`P`, `T`) code one per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
 /// finalized it ([`bmk_finalize::answer_from_transaction`]), which [`finalize`] holds to the plan
 /// before it keeps any of its signatures. The error names no path.
 pub fn answer(bytes: &[u8]) -> Result<bitcoin::psbt::Psbt, String> {

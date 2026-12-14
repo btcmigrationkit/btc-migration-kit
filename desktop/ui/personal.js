@@ -4,7 +4,7 @@
 // the custodian mode. The window holds no key: the person's signer signs.
 
 import {
-  ANSWER_FILES, SIGNERS, VAULT_HOW, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
+  ANSWER_FILES, NGRAVE_HOW, SIGNERS, VAULT_HOW, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
   readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
 import { ACTIONS, LEVELS, ignoredNotes, SMALL, SMALL_SATS, afterCheck, formChangedNote, levelName, levelTone, lockTimeNote, planNote, reportNote } from './plain.js';
@@ -391,6 +391,7 @@ function whereToFind() {
     ['Bitcoin Core', 'Window, then Console: type listdescriptors, and paste the whole answer. Never add true after it: that shows the private keys.'],
     ['Coldcard', 'Advanced/Tools, Export Wallet, then Generic JSON: open coldcard-export.json here.'],
     ['Ledger Wallet, Trezor Suite', 'They show the xpub without the master fingerprint, which is not enough to sign: connect the device to Sparrow (File, New Wallet, Connected Hardware Wallet), then export the descriptor from Sparrow.'],
+    ['NGRAVE ZERO', 'Settings, then Sync, then LIQUID by NGRAVE: paste here the parts of its animated code, one per line, read with a QR reader. Its Bitcoin accounts are read, the other coins passed over.'],
     ['Locker Vault', 'Accounts, the account, then Bitcoin watch-only (Sparrow / Nunchuk): paste here the parts of its animated code, one per line, read with a QR reader. Or type its two descriptors with /<0;1>/* in place of their /0/* ending, so that the change addresses are read too.'],
   ];
   return h('details', { class: 'fold mt-10', 'data-fold': 'where-to-find' },
@@ -1048,7 +1049,8 @@ function signPage() {
     const parts = x.qr?.parts ?? [];
     const frame = parts.length ? parts[state.frame % parts.length] : null;
     const answers = p.answers[n] ?? [];
-    const how = p.signer === 'locker-vault' ? `${VAULT_HOW} Paste its parts below, one per line.` : !x.qr
+    const how = p.signer === 'locker-vault' ? `${VAULT_HOW} Paste its parts below, one per line.`
+      : p.signer === 'ngrave-zero' ? `${NGRAVE_HOW} Paste its parts below, one per line.` : !x.qr
       ? p.signer === 'bitcoin-core' ? 'Save the file, then in Bitcoin Core: File, Load PSBT from file, and sign it.' : `Save the file and open it on ${signerName}.`
       : parts.length > 1 ? `Show the code to ${signerName} until it has read every part, or save the file and carry it.` : `Show the code to ${signerName}, or save the file and carry it.`;
     body.push(h('h2', {}, `Transaction ${n + 1}`), h('div', { class: 'card qr' },

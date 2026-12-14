@@ -155,7 +155,7 @@ fn breaking_another_transaction_a_transaction_for_the_kit_s_psbt_and_other_types
     let seed = ur::ur::encode(&cbor_bytes(&[7; 32]), &ur::Type::Custom("crypto-seed"));
     assert_eq!(
         answer(seed.as_bytes()).map(|_| ()),
-        Err("UR type \"crypto-seed\" is neither a PSBT nor a transaction (psbt, crypto-psbt or bytes expected)"
+        Err("UR type \"crypto-seed\" is neither a PSBT nor a transaction (psbt, crypto-psbt, bytes or sign-response expected)"
             .to_string())
     );
     assert_eq!(

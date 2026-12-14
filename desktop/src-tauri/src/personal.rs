@@ -558,10 +558,10 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     let trimmed = pasted.trim_start();
     let mut documents: Vec<(String, String)> = Vec::new();
     // A JSON export, a Coldcard multisig setup file or the parts of a `ur:crypto-account` code
-    // (Locker Vault's watch-only export) is read whole, as a file is.
+    // (Locker Vault's watch-only export, an NGRAVE ZERO's) is read whole, as a file is.
     if trimmed.starts_with('{')
         || bmk_inputs::coldcard_multisig::is_coldcard_multisig(trimmed)
-        || bmk_inputs::ur_account::is_crypto_account(trimmed)
+        || bmk_inputs::ur_account::is_account_code(trimmed)
     {
         documents.push(("pasted text".to_string(), pasted.to_string()));
     } else {
@@ -591,7 +591,7 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
         let looks_like_list = !t.contains('(')
             && !t.trim_start().starts_with('{')
             && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start())
-            && !bmk_inputs::ur_account::is_crypto_account(t);
+            && !bmk_inputs::ur_account::is_account_code(t);
         if looks_like_list {
             // A file of lines without a descriptor: an extended public key with its origin is read on its
             // line as a pasted one is (the guide says to paste or open it, find-your-public-data.md); the

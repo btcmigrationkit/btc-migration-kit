@@ -32,7 +32,10 @@ mod ur_qr;
 pub use bbqr_qr::{bbqr_encode, BbqrDecoder, BbqrEncoding};
 pub use error::TransportError;
 pub use text::{read_answer, read_psbt, single_qr_text, to_base64, PSBT_MAGIC, SINGLE_QR_MAX_CHARS};
-pub use ur_qr::{ur_encode, UrDecoder, UrType, UR_MAX_PARTS};
+pub use ur_qr::{
+    sign_request_cbor, sign_request_encode, sign_request_id, ur_encode, UrDecoder, UrType, SIGN_REQUEST_ORIGIN,
+    UR_MAX_PARTS,
+};
 
 /// The largest PSBT the kit accepts from any transport: 4 MB. A PSBT of a migration carries, for
 /// every input, the full previous transaction (so that a signer can check the amount of a

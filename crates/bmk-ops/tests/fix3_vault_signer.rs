@@ -195,7 +195,7 @@ fn breaking_an_answer_with_a_part_missing_a_signature_changed_or_for_another_pla
 // ---- NEUTRAL --------------------------------------------------------------------------------------
 
 #[test]
-fn neutral_the_nine_other_signers_are_as_they_were_and_locker_vault_gets_what_jade_gets() {
+fn neutral_the_other_signers_are_as_they_were_and_locker_vault_gets_what_jade_gets() {
     let names: Vec<&str> = Signer::ALL.iter().map(|s| s.name()).collect();
     assert_eq!(
         names,
@@ -207,6 +207,7 @@ fn neutral_the_nine_other_signers_are_as_they_were_and_locker_vault_gets_what_ja
             "jade",
             "seedsigner",
             "krux",
+            "ngrave-zero",
             "sparrow",
             "bitcoin-core",
             "locker-vault"

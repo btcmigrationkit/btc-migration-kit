@@ -239,8 +239,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   destination's address or key cannot be caught by the kit (a Merkle proof shows that a listed
   transaction is in a block, never that none is missing); a full history from the user's own node
   closes that, and `bmk after` reports any payment the plan did not make. The QR formats of Keystone,
-  Passport, Jade and SeedSigner follow the vendors' documentation, and Locker Vault's its code (not
-  published); none has been tried on the devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
+  Passport, Jade, SeedSigner and the NGRAVE ZERO follow the vendors' documentation (NGRAVE's: its
+  published signing protocol), and Locker Vault's its code (not published); none has been tried on
+  the devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
   signing; `bmk after` then finds the outputs by script and amount.
 
 ## Custodian mode (`bmk-custody`)
@@ -439,6 +440,7 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   broadcast for itself and makes up the blocks that confirm it is caught without a node of one's
   own.
 * The signers tried on the devices themselves (Coldcard, Keystone, Passport, Jade, SeedSigner, Krux,
-  Locker Vault): what each reads and gives back is taken from its maker's documentation or its code.
+  NGRAVE ZERO, Locker Vault): what each reads and gives back is taken from its maker's documentation
+  or its code. No emulator of the NGRAVE ZERO is published.
 * The protection of `main` and of the release tags on GitHub: the two rulesets of
   [docs/RELEASING.md](docs/RELEASING.md), not set yet.

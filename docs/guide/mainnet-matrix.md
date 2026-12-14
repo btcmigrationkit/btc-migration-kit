@@ -121,8 +121,8 @@ Each of these is fixed in 0.1.3, with its tests in the five classes:
 
 ## What the matrix does not show
 
-* **Hardware signers.** No Coldcard, Jade, Keystone, Passport, SeedSigner or Krux took part; their
-  formats are held by the kit's tests and vectors, not by a device on the main network.
+* **Hardware signers.** No Coldcard, Jade, Keystone, Passport, SeedSigner, Krux or NGRAVE ZERO took
+  part; their formats are held by the kit's tests and vectors, not by a device on the main network.
 * **A node of one's own** as the chain source (Bitcoin Core's RPC, block files): played on testnet4
   and in the tests, not here.
 * **The window** was the kit's development bench, which runs the window's own page and commands in a

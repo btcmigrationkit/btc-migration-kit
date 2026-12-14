@@ -30,7 +30,7 @@ of your own is an option, for more privacy; it is never required.
 * It plans the move: which outputs, in what order, to which fresh addresses of your wallet, at what
   fee, and with a ceiling on the fee.
 * It writes the unsigned transactions (PSBTs) for your signer, as a file or as the animated QR code
-  the signer reads (BBQr or UR); ten signers are known by name.
+  the signer reads (BBQr or UR); eleven signers are known by name.
 * It verifies what the signer gives back, signature by signature, and holds the transaction to the
   plan before it is broadcast.
 * Once the transaction confirms, it checks on chain that the move happened as planned.
