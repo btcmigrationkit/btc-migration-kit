@@ -178,7 +178,7 @@
     "shots_title": "Uygulama",
     "shot_1": "Bir cüzdanı taşımak, ana zincirde: rapor, her çıktı seviyesi ve yapılacak işle birlikte.",
     "shot_2": "Bir cüzdanı taşımak, ana zincirde: imzalama cihazınızda imzalanacak işlem, ardından cihazın yanıtı.",
-    "shot_3": "Bir cüzdanı taşımak, ana zincirde: taşımadan sonra bitcoinler altı onayla cüzdanın SegWit zincirindeki yeni bir adrese ulaştı ve eski çıktı harcandı.",
+    "shot_3": "Bir cüzdanı taşımak, ana zincirde: taşımadan sonra bitcoinler en az altı onayla cüzdanın SegWit zincirindeki yeni bir adrese ulaştı ve eski çıktı harcandı.",
     "mainnet_text": "Ana zincirde uygulamanın {version} sürümüyle yapılan ve çevrimdışı bir Bitcoin Core cüzdanıyla imzalanan kanıt: işlem {txid}, {height} numaralı blok.",
     "uses_title": "İki kullanım biçimi",
     "in_app": "Uygulamada:",

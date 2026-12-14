@@ -480,9 +480,9 @@ The other crates make no promise yet; what to change in code that uses them:
   which 0.1.1 already was, in its sixteen languages.
 * **The pictures of the app on the download page** (low) were taken before 0.1.1 and showed words
   the app has replaced since: they are those of a migration on the main network with the window of
-  this release (the report, the signer's answer added, the check after six confirmations), their
-  captions in the sixteen languages, and the line under them names the proof on the main chain it
-  links.
+  this release (the report, the signer's answer added, the check after, the migration complete with
+  at least six confirmations), their captions in the sixteen languages, and the line under them
+  names the proof on the main chain it links.
 * One finding of the audit is not closed by the code, low: `main` and the tags `v*` are not
   protected on GitHub yet; the two rulesets of [docs/RELEASING.md](docs/RELEASING.md) are set once
   the release is published.

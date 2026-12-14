@@ -151,8 +151,8 @@ The crates and `@btcmigrationkit/wasm` go to crates.io and npm from this release
 * **The licences of the crates.** Every archive of the command line, and every bundle of the window,
   carries `THIRD-PARTY-LICENSES.txt`: the licence and notice files of each crate compiled in.
 * **The pictures of the app** on the download page, taken before 0.1.1, are those of a migration on
-  the main network with this release's window: the report, the signer's answer, and the check after
-  six confirmations.
+  the main network with this release's window: the report, the signer's answer, and the check after,
+  the migration complete with at least six confirmations.
 * **Provenance and signatures.** GitHub attests every file of the release and `SHA256SUMS`; the
   maintainer signs `SHA256SUMS` with two keys, Ed25519 and SLH-DSA (hash-based signatures), whose
   public keys are in [keys/](../keys/README.md). No file carries a developer certificate yet:
