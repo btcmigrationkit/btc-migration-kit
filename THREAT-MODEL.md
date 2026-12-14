@@ -167,6 +167,14 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   server by a second at least, until 30 answers in a row come without a refusal; the next refusal
   spaces them again. An Esplora server that names a tip and then does not find it (its machines at
   different heights) is asked again the same way.
+* **Silence and failures in passing.** In a reading, a request that gets no whole answer in time
+  (2 minutes for Esplora; for Electrum, a minute of silence or 10 minutes for one reply), whose
+  connection is cut or refused by a server that had been answering, or that a gateway fails
+  (HTTP 408, 502, 504, 520 to 524) is made again four times too, waiting 1, 2, 4 and 8 seconds; a
+  server's own answer (a 404, a 500, an Electrum error) is not. From the node, only calls that read
+  are made again, never one that starts a rescan or a scan. A long reading says where it is on the
+  error output every 15 seconds. A reading from an Esplora or Electrum server stops after 4 hours
+  (`bmk-facts --time-limit`), writing nothing: a server that answers slowly cannot hold it for ever.
 * **Bounds.** A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a
   script with more than 100,000 transactions in its history fails an Esplora reading (full mode
   reads it).

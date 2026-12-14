@@ -30,6 +30,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use miniscript::descriptor::checksum::Engine;
 use serde_json::{json, Value};
 
+use crate::patience::Progress;
 use crate::rpc::{valid_wallet_name, Rpc};
 use crate::script_scan::{scan, History, ScriptIndex};
 use crate::{counted, network_of_chain, Provenance};
@@ -354,6 +355,10 @@ impl CoreWallet {
             };
             seen.insert(txid, block);
         }
+        let unread = seen.keys().filter(|t| !self.txs.contains_key(*t)).count();
+        if unread > 0 {
+            self.rpc.progress.step("wallet transactions", "read", unread);
+        }
         for (txid, block) in seen {
             let height = match block {
                 Some((hash, h)) if h >= 1 && h <= self.tip.height && self.hash_at(h)? == hash => Some(h),
@@ -375,6 +380,7 @@ impl CoreWallet {
                 return Err(format!("gettransaction: the node returned another transaction for {txid}"));
             }
             self.txs.insert(txid, WalletTx { tx, height });
+            self.rpc.progress.advance(1);
         }
         Ok(())
     }
@@ -392,6 +398,16 @@ impl CoreWallet {
             .iter()
             .map(|s| json!({"desc": raw_descriptor(s), "timestamp": self.birthday, "active": false}))
             .collect();
+        // One call, which may take hours, and says nothing itself.
+        self.rpc.progress.step(
+            format!(
+                "the node is importing {} and rescanning from the birthday ({}), which can take hours",
+                counted(todo.len() as u64, "script", "scripts"),
+                date_of(self.birthday)
+            ),
+            "",
+            0,
+        );
         let before = self.rpc.timeout;
         self.rpc.timeout = RESCAN_TIMEOUT;
         let r = self.rpc.call_wallet(&self.wallet, "importdescriptors", json!([requests]));
@@ -457,6 +473,10 @@ impl ScriptIndex for CoreWallet {
             return Err(format!("the header the node gives for block {hash} is another block's"));
         }
         Ok(header)
+    }
+
+    fn progress(&self) -> Option<&Progress> {
+        Some(&self.rpc.progress)
     }
 
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
@@ -533,6 +553,8 @@ pub struct WalletOptions {
 /// Writes the facts; returns a one-line summary. The wallet is unloaded at the end if this run
 /// loaded it, whether the reading succeeds or not.
 pub fn facts(parsed: &[ParsedDescriptor], rpc: Rpc, o: &WalletOptions) -> Result<(Value, String), String> {
+    let progress = rpc.progress.clone();
+    let _beat = progress.begin("wallet", "call");
     let mut cw = CoreWallet::open(rpc, o.network, &o.wallet, o.birthday)?;
     let result = facts_from(&mut cw, parsed, o);
     let closed = cw.close();

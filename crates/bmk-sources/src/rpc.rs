@@ -5,6 +5,11 @@
 //! The cookie is read from the file the user names (Bitcoin Core's `.cookie`, or any file holding
 //! `user:password`), kept in memory only for the `Authorization` header, and never written to an
 //! error, a log or the facts. An answer longer than [`MAX_RESPONSE`] is refused.
+//!
+//! A call that only reads ([`READS`]) is made again up to [`MAX_FAILURE_RETRIES`] times when its
+//! answer timed out or was cut, when the node's work queue is full (HTTP 503), or when a node that
+//! had been answering cannot be reached ([`crate::patience`]). A call that changes something, or
+//! starts a long work the node goes on with (a rescan, a scan of the UTXO set), is made once.
 
 use std::io::{Read, Write};
 use std::net::SocketAddr;
@@ -15,7 +20,24 @@ use bitcoin::base64::engine::general_purpose::STANDARD;
 use bitcoin::base64::Engine as _;
 use serde_json::{json, Value};
 
+use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES};
 use crate::{connect_any, resolve_all, Reach};
+
+/// The calls made again after a failure in passing: each only reads.
+pub const READS: [&str; 12] = [
+    "getbestblockhash",
+    "getblockchaininfo",
+    "getblockhash",
+    "getblockheader",
+    "getnetworkinfo",
+    "getrawtransaction",
+    "gettransaction",
+    "gettxoutproof",
+    "getwalletinfo",
+    "listdescriptors",
+    "listsinceblock",
+    "listwallets",
+];
 
 /// Longest RPC answer accepted, in bytes.
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -33,6 +55,12 @@ pub struct Rpc {
     pub remote: bool,
     /// How long one call may take (a `scantxoutset` reads the whole UTXO set).
     pub timeout: Duration,
+    /// The first wait before a call that failed in passing is made again (1 s).
+    pub retry_delay: Duration,
+    /// Calls made again after a failure in passing.
+    pub failures_retried: u64,
+    /// What a long reading says meanwhile (on the error output by default).
+    pub progress: Progress,
 }
 
 impl Rpc {
@@ -60,6 +88,9 @@ impl Rpc {
             auth: STANDARD.encode(line),
             calls: 0,
             timeout: Duration::from_secs(600),
+            retry_delay: Duration::from_secs(1),
+            failures_retried: 0,
+            progress: Progress::default(),
         })
     }
 
@@ -82,10 +113,34 @@ impl Rpc {
     }
 
     fn call_at(&mut self, path: &str, method: &str, params: Value) -> Result<Value, String> {
+        let mut failures = 0;
+        loop {
+            match self.try_call(path, method, &params) {
+                Ok(result) => return Ok(result),
+                Err((message, passing)) => {
+                    if !passing || !READS.contains(&method) {
+                        return Err(message);
+                    }
+                    if failures == MAX_FAILURE_RETRIES {
+                        return Err(gave_up(&message, failures + 1));
+                    }
+                    failures += 1;
+                    self.failures_retried += 1;
+                    let wait = backoff(self.retry_delay, failures);
+                    self.progress.retried(&message, wait, failures);
+                    std::thread::sleep(wait);
+                }
+            }
+        }
+    }
+
+    /// One try of a call: its result, or why none, and whether that may pass.
+    fn try_call(&mut self, path: &str, method: &str, params: &Value) -> Result<Value, (String, bool)> {
         let body = json!({"jsonrpc": "1.0", "id": self.calls + 1, "method": method, "params": params}).to_string();
-        let (_, mut s) = connect_any(&self.addr, &self.socks, Duration::from_secs(5))?;
-        s.set_read_timeout(Some(self.timeout)).map_err(|e| e.to_string())?;
-        s.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
+        let answered = self.calls > 0;
+        let (_, mut s) = connect_any(&self.addr, &self.socks, Duration::from_secs(5)).map_err(|e| (e, answered))?;
+        let failed = |e: std::io::Error| (format!("{method}: {e}"), true);
+        s.set_write_timeout(Some(Duration::from_secs(60))).map_err(failed)?;
         write!(
             s,
             "POST {path} HTTP/1.0\r\nHost: {}\r\nAuthorization: Basic {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -93,28 +148,38 @@ impl Rpc {
             self.auth,
             body.len()
         )
-        .map_err(|e| format!("{method}: {e}"))?;
-        self.calls += 1;
+        .map_err(failed)?;
         let mut buf = Vec::new();
-        (&mut s).take(MAX_RESPONSE + 1).read_to_end(&mut buf).map_err(|e| format!("{method}: {e}"))?;
+        let answer = Bounded::new(s, self.timeout, self.timeout);
+        answer.take(MAX_RESPONSE + 1).read_to_end(&mut buf).map_err(failed)?;
         if buf.len() as u64 > MAX_RESPONSE {
-            return Err(format!("{method}: the answer is longer than {MAX_RESPONSE} bytes; refused"));
+            return Err((format!("{method}: the answer is longer than {MAX_RESPONSE} bytes; refused"), false));
         }
-        let split = buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| format!("{method}: no HTTP header"))?;
+        let split =
+            buf.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| (format!("{method}: no HTTP header"), true))?;
         let head = String::from_utf8_lossy(&buf[..split]).to_string();
         let status: u16 = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         if status == 401 || status == 403 {
-            return Err(format!("{method}: the node refused the cookie (HTTP {status})"));
+            return Err((format!("{method}: the node refused the cookie (HTTP {status})"), false));
         }
+        // An answer cut: fewer bytes than the header announced.
+        let announced = head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok())?
+        });
+        let cut = announced.is_some_and(|n| buf.len() - split - 4 < n);
         let v: Value = serde_json::from_slice(&buf[split + 4..])
-            .map_err(|_| format!("{method}: HTTP {status}, the answer is not JSON"))?;
+            .map_err(|_| (format!("{method}: HTTP {status}, the answer is not JSON"), cut || status == 503))?;
+        // Counted once answered: a call made again after a failure counts once.
+        self.calls += 1;
+        self.progress.answered(1);
         if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
             let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
             let message = e.get("message").and_then(Value::as_str).unwrap_or("").chars().take(200).collect::<String>();
-            return Err(format!("{method}: error {code}: {message}"));
+            return Err((format!("{method}: error {code}: {message}"), false));
         }
         if status != 200 {
-            return Err(format!("{method}: HTTP {status}"));
+            return Err((format!("{method}: HTTP {status}"), false));
         }
         Ok(v.get("result").cloned().unwrap_or(Value::Null))
     }

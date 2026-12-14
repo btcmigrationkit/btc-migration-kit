@@ -12,12 +12,13 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
 
   bmk-facts light  --electrum HOST:PORT --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]
+                   [--time-limit MINUTES]
       An Electrum server (electrs, Fulcrum, ElectrumX). Partial history: outputs without evidence
       come out UNDETERMINED. Every listed transaction is checked by a Merkle proof against its block
       header; on the main network every header must carry the work the network asks (a floor pinned
       in the kit), and the tip's height is read from its first transaction (BIP 34).
   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N INPUTS --out PATH
-                   [--gap-limit N] [--no-neighbours] [--allow-remote]
+                   [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
       An Esplora server (electrs in its Esplora flavour, a mempool backend: give its API path,
       for example http://127.0.0.1:8999/api). The same partial history as light, read page by
       page to the end, each transaction checked by a Merkle proof against its block header, the
@@ -77,6 +78,10 @@ INPUTS (repeatable): --descriptor D, --descriptor-file F, --xpub K, --addresses 
 
 Only the address given is contacted, and only on this machine unless --allow-remote is given: a
 remote server sees every script asked, and the facts and the report then say so.
+A request that times out or fails in passing is tried again four times, waiting 1, 2, 4 and 8
+seconds (a call that starts a rescan or a scan of the node is made once). A long reading says where
+it is on the error output every 15 seconds. light and esplora stop after 4 hours and write
+nothing; --time-limit MINUTES sets another limit.
 Exit codes: 0 written, 2 usage, 3 input refused, 4 source failed or disagreed, 5 not written.
 ```
 
@@ -122,6 +127,12 @@ this machine:
 ```
 bmk-facts esplora --esplora http://127.0.0.1:3000 --network bitcoin --xpub zpub... --out facts.json
 ```
+
+A request that gets no whole answer within 2 minutes, a connection cut, or a gateway's error (HTTP
+502, 504 and the like) is tried again the same way, four times at most, and what was read is kept: a
+failure in passing does not end the reading, and changes nothing in the facts. A long reading says
+on the error output what was answered and what is left of the step under way, and stops after 4
+hours unless `--time-limit` says otherwise, writing nothing.
 
 ## `bmk-facts light`
 

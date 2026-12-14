@@ -33,6 +33,7 @@ use serde_json::{json, Value};
 
 use crate::derive::{derive_wallet, key_neighbours, script_neighbours};
 use crate::merkle::{is_64_byte_transaction, proves_inclusion};
+use crate::patience::Progress;
 use crate::work;
 
 /// A script's history as a server lists it.
@@ -68,6 +69,10 @@ pub trait ScriptIndex {
     /// default: [`scan`] fetches the parents with [`ScriptIndex::raw_transactions`].
     fn prevout_scripts(&mut self, _tx: &Transaction, _height: u32) -> Result<Option<Vec<Option<ScriptBuf>>>, String> {
         Ok(None)
+    }
+    /// Where a long reading says how far it is; none by default.
+    fn progress(&self) -> Option<&Progress> {
+        None
     }
     /// The first transaction of the block at `height`, whose header is `header`: checked against its
     /// txid and, by a Merkle proof, as the first of that block. Asked of the tip on the main network,
@@ -482,12 +487,19 @@ fn check_inclusion<I: ScriptIndex>(
 ) -> Result<u64, String> {
     let mut headers: BTreeMap<u32, Header> = BTreeMap::new();
     let mut checked = 0u64;
+    let progress = ix.progress().cloned();
+    if let Some(p) = &progress {
+        p.step("Merkle proofs", "checked", heights.len());
+    }
     for (txid, height) in heights {
         let header = header_at(ix, &mut headers, network, *height)?;
         if !ix.proves_inclusion(txid, *height, &header)? {
             return Err(format!("the server's Merkle proof does not put {txid} in the block at height {height}"));
         }
         checked += 1;
+        if let Some(p) = &progress {
+            p.advance(1);
+        }
     }
     if network == Network::Bitcoin {
         let recent: BTreeSet<u32> = heights.values().copied().filter(|h| *h >= work::CHECKPOINT_HEIGHT).collect();
