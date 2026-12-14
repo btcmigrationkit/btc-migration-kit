@@ -195,6 +195,8 @@ test('NEUTRAL: the scripts that built, signed and attached before this correctio
         'macOS, Developer ID, the window packaged and signed, without notarization (only with the signing secrets and not the notary key)': 'the notices as a resource',
         'macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)': 'the notices as a resource',
         'Create the draft release, unless it exists': 'a published release refused',
+        'Archive and attach': 'the repository named: the job checks out nothing (the first run of v0.1.3 stopped there)',
+        'Attach': 'the repository named: the job checks out nothing but the macOS signing configuration, under a condition',
     };
     const missing = [];
     for (const [id, job] of Object.entries(BEFORE.jobs)) {

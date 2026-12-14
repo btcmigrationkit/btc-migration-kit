@@ -519,7 +519,7 @@ jobs:
           else
             tar -czf "$BMK_NAME.tar.gz" "$BMK_NAME"
           fi
-          gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}" --clobber
+          gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}" --repo "$GITHUB_REPOSITORY" --clobber
 
   window:
     name: window, ${{ matrix.name }}, signed where its route is set, then attached
@@ -736,7 +736,7 @@ jobs:
       - name: Attach
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/* --clobber
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
 
   sums:
     name: SHA256SUMS and the provenance, then publish

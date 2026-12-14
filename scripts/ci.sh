@@ -146,7 +146,7 @@ step_repo() {
         node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
         node --test scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
-            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs
+            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then
