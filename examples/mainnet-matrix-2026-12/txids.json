@@ -19,6 +19,8 @@
   "migrations": [
     {
       "dir": "three-address-types",
+      "transaction": 0,
+      "hex": "three-address-types/tx.hex",
       "txid": "ce374f91b2f5e005e398c8bf9fa51be862f7ad28f7009a2dba1cfeb1dd0d5832",
       "fee_sats": 617,
       "outcome": "confirmed",
@@ -26,6 +28,8 @@
     },
     {
       "dir": "small-taproot/1-first",
+      "transaction": 0,
+      "hex": "small-taproot/1-first/tx-1.hex",
       "txid": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03",
       "fee_sats": 1481,
       "outcome": "confirmed",
@@ -33,6 +37,8 @@
     },
     {
       "dir": "small-taproot/2-second",
+      "transaction": 0,
+      "hex": "small-taproot/2-second/tx-1.hex",
       "txid": "37693d9f85ea55827ee45887c7ed335410c7e4a8d34ac592e93a719aa1b03dac",
       "fee_sats": 90,
       "outcome": "replaced",
@@ -40,6 +46,8 @@
     },
     {
       "dir": "small-taproot/3-raised",
+      "transaction": 0,
+      "hex": "small-taproot/3-raised/tx-1.hex",
       "txid": "632d087dc518ff75d13d9fe97b050ac651d8b0b0910d1396be7fb06b78e6968c",
       "fee_sats": 988,
       "outcome": "confirmed",
@@ -47,6 +55,8 @@
     },
     {
       "dir": "multisig",
+      "transaction": 0,
+      "hex": "multisig/tx.hex",
       "txid": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b",
       "fee_sats": 158,
       "outcome": "confirmed",
@@ -54,21 +64,56 @@
     },
     {
       "dir": "vault-account",
+      "transaction": 0,
+      "hex": "vault-account/tx.hex",
       "txid": "0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12",
       "fee_sats": 100,
       "outcome": "confirmed",
       "block": 980082
+    },
+    {
+      "dir": "local-api/1-first",
+      "transaction": 1,
+      "hex": "local-api/1-first/tx-1.hex",
+      "txid": "51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980108
+    },
+    {
+      "dir": "local-api/2-rest",
+      "transaction": 0,
+      "hex": "local-api/2-rest/tx-0.hex",
+      "txid": "81dcf7a0121ec46afb2594179ee449d457308890f1a26206ad35374a3102f603",
+      "fee_sats": 21,
+      "outcome": "replaced",
+      "block": null
+    },
+    {
+      "dir": "local-api/3-raised",
+      "transaction": 0,
+      "hex": "local-api/3-raised/tx-0.hex",
+      "txid": "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3",
+      "fee_sats": 230,
+      "outcome": "confirmed",
+      "block": 980109
     }
   ],
   "return": {
     "dir": "return",
+    "hex": "return/tx.hex",
     "txid": "46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275",
     "fee_sats": 830,
     "outcome": "confirmed",
-    "block": 980108
+    "block": 980108,
+    "took_back": [
+      "small-taproot/1-first",
+      "small-taproot/3-raised",
+      "multisig",
+      "vault-account"
+    ]
   },
   "to_come": [
-    "a migration through the local API, in progress",
     "a migration with the app of the release, after the release"
   ]
 }

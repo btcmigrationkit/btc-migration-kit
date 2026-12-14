@@ -27,21 +27,28 @@
 //!               itself (af0db70), and the plan without the small outputs refused, which since f1eaabf
 //!               says the output stays for being small, where the kit of that reading said that no
 //!               output was exposed at rest or undetermined;
+//!             * the local API alone: every call it was made, made again, gives the answer it gave,
+//!               and the command line makes the same reports, plans, PSBTs and transactions from the
+//!               folder's files. Each plan is made as it was, without the plan before it: the second
+//!               and the third each hold a second transaction that moves the first one's output again,
+//!               never signed, and so the check after of any of the three says not complete;
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
-//!             cosigner's of the multisig, Locker Vault's), facts that are not the report's, a plan
-//!             whose fee was rewritten, the multisig with one cosigner's answer or one approval of its
-//!             plan: each is refused, and nothing is written;
+//!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
+//!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
+//!             cosigner's answer or one approval of its plan: each is refused, and nothing is written;
 //!   NEUTRAL   the replay leaves every file of the folder as it is; the custodian's log, copied and
 //!             appended to by the gate, keeps its lines first, its chain and its checkpoint; the wallet
 //!             of the small Taproot outputs as it was pasted, in Bitcoin Core's notation, gives the
 //!             report of the window's reading, to the byte;
 //!   INVERSE   each transaction gives back its txid, spends exactly the inputs of its plan and pays its
 //!             outputs, at its fee, and nothing else: without its signatures it is the plan's unsigned
-//!             transaction; the return spends exactly what the confirmed migrations paid but the three
-//!             address types', and pays the proof's wallet; Locker Vault's code, its four chains and
-//!             Bitcoin Core's descriptors of the account find the same output;
+//!             transaction; each raise spends what the transaction it replaces spent, pays the same
+//!             addresses, at a higher rate, and its own size on top of the replaced fee (BIP 125); the
+//!             return spends exactly what the migrations it names paid, and pays the proof's wallet;
+//!             Locker Vault's code, its four chains and Bitcoin Core's descriptors of the account find
+//!             the same output;
 //!   DERIVED   the guide's page on the matrix and the folder's README cite exactly the txids the chain
-//!             holds, each linked to mempool.space, and the replaced one by its short form only; the
+//!             holds, each linked to mempool.space, and the replaced ones by their short form only; the
 //!             custodian's log is made again line by line from the steps at the times it recorded, its
 //!             checkpoint verified, and both exports to the byte; every report holds its digest and the
 //!             SHA-256 of its facts, every plan names its report; SHA256SUMS holds and covers every
@@ -119,30 +126,51 @@ fn txids() -> Value {
     json(&matrix("txids.json"))
 }
 
-/// The migrations' transactions: the folder of each, its txid and its outcome, in the order they were
-/// sent.
-fn migrations() -> Vec<(String, String, String)> {
+/// A transaction a migration sent, as `txids.json` gives it.
+struct Sent {
+    /// The folder of the plan it was made from (`plan.json`).
+    dir: String,
+    /// Its index among the plan's transactions.
+    transaction: usize,
+    /// The file of its hex, in the folder.
+    hex: String,
+    txid: String,
+    /// `confirmed` or `replaced`.
+    outcome: String,
+}
+
+impl Sent {
+    fn plan(&self) -> Value {
+        json(&matrix(&format!("{}/plan.json", self.dir)))
+    }
+
+    fn tx(&self) -> Transaction {
+        deserialize_hex(read(&matrix(&self.hex)).trim()).unwrap()
+    }
+}
+
+/// The migrations' transactions, in the order they were sent.
+fn migrations() -> Vec<Sent> {
     txids()["migrations"]
         .as_array()
         .unwrap()
         .iter()
         .map(|m| {
             let field = |k: &str| m[k].as_str().unwrap().to_string();
-            (field("dir"), field("txid"), field("outcome"))
+            Sent {
+                dir: field("dir"),
+                transaction: usize::try_from(m["transaction"].as_u64().unwrap()).unwrap(),
+                hex: field("hex"),
+                txid: field("txid"),
+                outcome: field("outcome"),
+            }
         })
         .collect()
 }
 
-/// The txid of the transaction whose folder is `dir`.
+/// The txid of the transaction made from the plan of the folder `dir`.
 fn txid_of(dir: &str) -> String {
-    migrations().into_iter().find(|(d, _, _)| d == dir).unwrap_or_else(|| panic!("{dir}: no transaction")).1
-}
-
-/// The plan of a transaction's folder and the transaction finalized: the window saves it as
-/// `tx-1.hex`, the command line where `--out` said.
-fn plan_and_transaction(dir: &str) -> (PathBuf, PathBuf) {
-    let tx = if dir.starts_with("small-taproot/") { "tx-1.hex" } else { "tx.hex" };
-    (matrix(&format!("{dir}/plan.json")), matrix(&format!("{dir}/{tx}")))
+    migrations().into_iter().find(|m| m.dir == dir).unwrap_or_else(|| panic!("{dir}: no transaction")).txid
 }
 
 /// Line `n` (from 1) of a file of the folder.
@@ -263,6 +291,28 @@ fn vault_read_again(include_small: bool) -> Planned {
     }
 }
 
+/// The steps of the local API: the folder of each, the rate and the ceiling of its plan, and the
+/// transaction of the plan that was sent (the first plan's second, label `A`; then label `B`).
+const LOCAL_API: [(&str, &str, &str, usize); 3] =
+    [("1-first", "1", "250", 1), ("2-rest", "0.1", "40", 0), ("3-raised", "1.1", "260", 0)];
+
+/// A plan of the local API at `rate` under `max_fee`, as the command line makes it: the account's two
+/// chains, the destination its receive chain, one transaction per BIP 329 label.
+fn local_api(rate: &'static str, max_fee: &'static str) -> Planned {
+    Planned {
+        wallet: descriptor_args("local-api/descriptors.txt"),
+        destination: nth_line("local-api/descriptors.txt", 1),
+        rate,
+        max_fee,
+        options: vec![
+            "--per-cluster".to_string(),
+            "--include-small".to_string(),
+            "--labels".to_string(),
+            s(&matrix("local-api/labels.jsonl")),
+        ],
+    }
+}
+
 /// `bmk psbt` of a plan for `signer`, with the custodian's gate when `gate` gives it.
 fn psbt(plan: &Path, facts: &Path, signer: &str, out_dir: &Path, gate: &[String]) -> Output {
     let mut a = strings(&["psbt", "--plan"]);
@@ -284,6 +334,15 @@ fn finalize(plan: &Path, psbt: &Path, answers: &[PathBuf], out: &Path, gate: &[S
     }
     a.extend(["--out".to_string(), s(out)]);
     a.extend_from_slice(gate);
+    bmk(&a)
+}
+
+/// `bmk finalize` of the plan's transaction `n`, from its PSBT and one signer's answer.
+fn finalize_nth(plan: &Path, n: usize, psbt: &Path, answer: &Path, out: &Path) -> Output {
+    let mut a = strings(&["finalize", "--plan"]);
+    a.push(s(plan));
+    a.extend(["--transaction".to_string(), n.to_string(), "--psbt".to_string(), s(psbt)]);
+    a.extend(["--answer".to_string(), s(answer), "--out".to_string(), s(out)]);
     bmk(&a)
 }
 
@@ -479,6 +538,64 @@ fn replay_vault_account(dir: &Path) {
     assert!(!none.exists(), "no plan written");
 }
 
+/// The migration through the local API made again in `dir` by the command line, from the files the
+/// API's answers are: each step's report, plan (as it was made, without the plan before it), the PSBT
+/// of both its transactions, and the one sent; then the report after, and the check after of each
+/// plan, which says not complete: each holds a transaction that was never sent.
+fn replay_local_api(dir: &Path) {
+    let at = |f: &str| matrix(&format!("local-api/{f}"));
+    let wallet = descriptor_args("local-api/descriptors.txt");
+    for (step, rate, max_fee, sent) in LOCAL_API {
+        let made = dir.join(step);
+        std::fs::create_dir_all(&made).unwrap();
+        let file = |f: &str| at(&format!("{step}/{f}"));
+        let folder = |f: &str| format!("local-api/{step}/{f}");
+        ok(&scan(&file("facts.json"), &wallet, &made.join("report.json")), step);
+        same_report(&made.join("report.json"), &folder("report.json"), &format!("{step}: the report"));
+        ok(&local_api(rate, max_fee).run(&file("report.json"), &file("facts.json"), &made.join("plan.json")), step);
+        same(&made.join("plan.json"), &folder("plan.json"), &format!("{step}: the plan at {rate} sat/vB"));
+        ok(&psbt(&file("plan.json"), &file("facts.json"), "bitcoin-core", &made, &[]), step);
+        for n in 0..2 {
+            let name = format!("tx-{n}.psbt.txt");
+            same(&made.join(&name), &folder(&name), &format!("{step}: the PSBT of transaction {n}"));
+        }
+        let unsigned = file(&format!("tx-{sent}.psbt.txt"));
+        let answer = file(&format!("tx-{sent}.signed.psbt.txt"));
+        let o = finalize_nth(&file("plan.json"), sent, &unsigned, &answer, &made.join("tx.hex"));
+        ok(&o, step);
+        same(&made.join("tx.hex"), &folder(&format!("tx-{sent}.hex")), &format!("{step}: the transaction sent"));
+        finalized(&o, &format!("local-api/{step}"));
+    }
+    ok(&scan(&at("after/facts-after.json"), &wallet, &dir.join("report-after.json")), "the report after");
+    same_report(&dir.join("report-after.json"), "local-api/after/report-after.json", "the report after");
+    for (step, ..) in LOCAL_API {
+        let file = |f: &str| at(&format!("{step}/{f}"));
+        let o = after(&file("plan.json"), &file("report.json"), &at("after/report-after.json"), "6");
+        assert_eq!(code(&o), 7, "{step}: the check after, not complete: {}", stderr(&o));
+    }
+}
+
+/// Every call the local API was made in the migration through it, in its order: its name, its method
+/// and its parameters, and the result it answered.
+fn local_api_calls() -> Vec<(String, String, Value, Value)> {
+    let dir = matrix("local-api/api");
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.unwrap().file_name().to_str()?.strip_suffix(".request.json").map(str::to_string))
+        .collect();
+    names.sort();
+    names
+        .into_iter()
+        .map(|name| {
+            let request = json(&dir.join(format!("{name}.request.json")));
+            let response = json(&dir.join(format!("{name}.response.json")));
+            assert_eq!(request["id"], response["id"], "{name}: the answer to the request");
+            let method = request["method"].as_str().unwrap().to_string();
+            (name, method, request["params"].clone(), response["result"].clone())
+        })
+        .collect()
+}
+
 /// The local API's result for `method`, called as its caller called it.
 fn call(method: &str, params: Value) -> Value {
     bmk_api::call(method, &params, &bmk_api::Server::default())
@@ -591,6 +708,62 @@ fn passing_the_vault_account_is_made_again_from_its_code_and_from_the_parts_of_i
 }
 
 #[test]
+fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_the_same_files() {
+    // Each call made again gives the answer it gave: a getinfo names this version, and a scan's report
+    // is as this version writes it.
+    for (name, method, params, mut answered) in local_api_calls() {
+        if method == "getinfo" {
+            answered["version"] = Value::from(KIT_VERSION);
+        }
+        if method == "scan" {
+            answered["report"] = Value::from(report_at_this_version(answered["report"].as_str().unwrap()));
+        }
+        assert_eq!(call(&method, params), answered, "{name}");
+    }
+
+    // Its answers are the folder's files: the report, the plan, the PSBTs and the transaction sent of
+    // each step, in the order of the calls, then the report after.
+    let calls = local_api_calls();
+    let answers =
+        |method: &str| -> Vec<Value> { calls.iter().filter(|c| c.1 == method).map(|c| c.3.clone()).collect() };
+    let (scans, plans, psbts, sent) = (answers("scan"), answers("plan"), answers("psbt"), answers("finalize"));
+    assert_eq!((scans.len(), plans.len(), psbts.len(), sent.len()), (4, 3, 3, 3), "the calls of each method");
+    for (k, (step, _, _, n)) in LOCAL_API.into_iter().enumerate() {
+        let file = |f: &str| read(&matrix(&format!("local-api/{step}/{f}")));
+        assert_eq!(scans[k]["report"].as_str(), Some(file("report.json").as_str()), "{step}: the report");
+        assert_eq!(plans[k]["plan"].as_str(), Some(file("plan.json").as_str()), "{step}: the plan");
+        let written = psbts[k]["psbts"].as_array().unwrap();
+        assert_eq!(written.len(), 2, "{step}: one PSBT per transaction of the plan");
+        for (i, p) in written.iter().enumerate() {
+            let text = format!("{}\n", p["base64"].as_str().unwrap());
+            assert_eq!(text, file(&format!("tx-{i}.psbt.txt")), "{step}: the PSBT of transaction {i}");
+        }
+        assert_eq!(format!("{}\n", sent[k]["hex"].as_str().unwrap()), file(&format!("tx-{n}.hex")), "{step}");
+        assert_eq!(sent[k]["txid"].as_str(), Some(txid_of(&format!("local-api/{step}")).as_str()), "{step}");
+    }
+    let report_after = read(&matrix("local-api/after/report-after.json"));
+    assert_eq!(scans[3]["report"].as_str(), Some(report_after.as_str()), "the report after");
+
+    // As they were made, without the plan before them, the second and the third plan each hold a second
+    // transaction that moves the first sent one's output again: never signed, and so no check after
+    // says the migration complete.
+    let first = txid_of("local-api/1-first");
+    for step in ["2-rest", "3-raised"] {
+        let plan = json(&matrix(&format!("local-api/{step}/plan.json")));
+        assert_eq!(plan["transactions"][1]["inputs"][0]["outpoint"], json!(format!("{first}:0")), "{step}");
+        assert!(!matrix(&format!("local-api/{step}/tx-1.signed.psbt.txt")).exists(), "{step}: never signed");
+    }
+    for checked in answers("after") {
+        assert_eq!(checked["ok"], json!(false), "the check after of each plan");
+    }
+
+    // The command line, from the same files, makes the same.
+    let dir = scratch("local-api");
+    replay_local_api(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn breaking_a_signature_changed_in_each_signers_answer_is_refused_and_no_transaction_is_written() {
     let dir = scratch("signatures");
     let write = |name: &str, answer: &Psbt| {
@@ -651,6 +824,27 @@ fn breaking_a_signature_changed_in_each_signers_answer_is_refused_and_no_transac
     let out = dir.join("vault.hex");
     let o = finalize(&at("plan.json"), &at("psbt/tx-0.psbt.txt"), &[write("vault.psbt.txt", &answer)], &out, &[]);
     refused(&o, &out, "Locker Vault's signature");
+
+    // Bitcoin Core's ECDSA signature in its answer to the local API's raise, not finalized: by the
+    // command line, then by the local API, which answers an error.
+    let at = |f: &str| matrix(&format!("local-api/3-raised/{f}"));
+    let mut answer = Psbt::from_str(read(&at("tx-0.signed.psbt.txt")).trim()).unwrap();
+    let key = *answer.inputs[0].partial_sigs.keys().next().expect("Bitcoin Core's signature");
+    let mut bytes = answer.inputs[0].partial_sigs.remove(&key).unwrap().to_vec();
+    flip(&mut bytes);
+    answer.inputs[0].partial_sigs.insert(key, bitcoin::ecdsa::Signature::from_slice(&bytes).unwrap());
+    let out = dir.join("raise.hex");
+    let o = finalize(&at("plan.json"), &at("tx-0.psbt.txt"), &[write("raise.psbt.txt", &answer)], &out, &[]);
+    refused(&o, &out, "Bitcoin Core's signature, the local API's raise");
+    let params = json!({
+        "plan": read(&at("plan.json")),
+        "transaction": 0,
+        "psbt": read(&at("tx-0.psbt.txt")).trim(),
+        "answers": [answer.to_string()],
+    });
+    let e = bmk_api::call("finalize", &params, &bmk_api::Server::default()).result.expect_err("refused");
+    assert_eq!(e.code, -32007, "{}", e.message);
+    assert!(e.message.contains("not finalized"), "{}", e.message);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -672,6 +866,19 @@ fn breaking_facts_that_are_not_the_reports_are_refused_by_every_plan_and_no_plan
             vault_read_again(true),
             "vault-account/recheck/report.json",
             "vault-account/recheck/facts.json",
+        ),
+        (
+            "the local API's first plan",
+            local_api("1", "250"),
+            "local-api/1-first/report.json",
+            "local-api/1-first/facts.json",
+        ),
+        ("the local API's rest", local_api("0.1", "40"), "local-api/2-rest/report.json", "local-api/2-rest/facts.json"),
+        (
+            "the local API's raise",
+            local_api("1.1", "260"),
+            "local-api/3-raised/report.json",
+            "local-api/3-raised/facts.json",
         ),
     ]
     .into_iter()
@@ -710,6 +917,12 @@ fn breaking_a_plan_whose_fee_was_rewritten_is_refused_and_no_transaction_is_writ
         ),
         ("the multisig", "multisig/plan.json", "multisig/psbt/tx-0.psbt.txt", "multisig/answer.psbt.txt"),
         ("Locker Vault", "vault-account/plan.json", "vault-account/psbt/tx-0.psbt.txt", "vault-account/answer.ur.txt"),
+        (
+            "the local API's raise",
+            "local-api/3-raised/plan.json",
+            "local-api/3-raised/tx-0.psbt.txt",
+            "local-api/3-raised/tx-0.signed.psbt.txt",
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -773,6 +986,7 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
     replay_three_address_types(&dir.join("three"));
     replay_small_taproot(&dir.join("taproot"));
     replay_vault_account(&dir.join("vault"));
+    replay_local_api(&dir.join("local-api"));
 
     // The gate appending to a copy of the custodian's log: its lines first and unchanged, then the
     // replay's four (the gate of bmk psbt, the PSBT written, the gate of bmk finalize, the transaction
@@ -810,12 +1024,12 @@ fn inverse_each_transaction_gives_back_its_txid_spends_exactly_its_plans_inputs_
         .iter()
         .map(|m| (m["dir"].as_str().unwrap().to_string(), m["fee_sats"].as_u64().unwrap()))
         .collect();
-    for (dir, txid, _) in migrations() {
-        let (plan_file, tx_file) = plan_and_transaction(&dir);
-        let plan = json(&plan_file);
-        let t = &plan["transactions"][0];
-        let tx: Transaction = deserialize_hex(read(&tx_file).trim()).unwrap();
-        assert_eq!(tx.compute_txid().to_string(), txid, "{dir}");
+    for m in migrations() {
+        let (dir, txid) = (&m.dir, &m.txid);
+        let plan = m.plan();
+        let t = &plan["transactions"][m.transaction];
+        let tx = m.tx();
+        assert_eq!(&tx.compute_txid().to_string(), txid, "{dir}");
         // A plan fixes the txid unless an input is legacy, whose signature the txid covers.
         if let Some(planned) = t["txid"].as_str() {
             assert_eq!(planned, txid, "{dir}: the plan's txid");
@@ -836,7 +1050,7 @@ fn inverse_each_transaction_gives_back_its_txid_spends_exactly_its_plans_inputs_
         let spent: u64 = t["inputs"].as_array().unwrap().iter().map(|i| i["value_sats"].as_u64().unwrap()).sum();
         let paid: u64 = pays.iter().map(|(_, v)| v).sum();
         assert_eq!(spent - paid, t["fee_sats"].as_u64().unwrap(), "{dir}: the plan's fee");
-        assert_eq!(spent - paid, fees[&dir], "{dir}: the fee txids.json gives");
+        assert_eq!(spent - paid, fees[dir], "{dir}: the fee txids.json gives");
         // Nothing else: without its signatures, the transaction is the plan's unsigned one, its version,
         // sequences and lock time included.
         let mut bare = tx;
@@ -849,21 +1063,56 @@ fn inverse_each_transaction_gives_back_its_txid_spends_exactly_its_plans_inputs_
 }
 
 #[test]
-fn inverse_the_return_spends_exactly_what_the_confirmed_migrations_paid_but_the_first_and_pays_the_proofs_wallet() {
+fn inverse_each_raise_spends_what_it_replaces_spent_pays_the_same_addresses_and_its_own_size_on_top() {
+    let fees: BTreeMap<String, u64> = txids()["migrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["dir"].as_str().unwrap().to_string(), m["fee_sats"].as_u64().unwrap()))
+        .collect();
+    let sent = migrations();
+    let replaced: Vec<usize> = (0..sent.len()).filter(|&n| sent[n].outcome == "replaced").collect();
+    assert_eq!(replaced.len(), 2, "the window's raise and the local API's");
+    for n in replaced {
+        // The raise is the next transaction sent, in the same migration, and it confirmed.
+        let (old, new) = (&sent[n], &sent[n + 1]);
+        let migration = |m: &Sent| m.dir.split('/').next().unwrap().to_string();
+        assert_eq!((migration(new), new.outcome.as_str()), (migration(old), "confirmed"), "{}", old.dir);
+        let (was, is) = (old.tx(), new.tx());
+        let spends =
+            |t: &Transaction| -> BTreeSet<String> { t.input.iter().map(|i| i.previous_output.to_string()).collect() };
+        let pays =
+            |t: &Transaction| -> BTreeSet<ScriptBuf> { t.output.iter().map(|o| o.script_pubkey.clone()).collect() };
+        assert_eq!(spends(&is), spends(&was), "{}: the same inputs", new.dir);
+        assert_eq!(pays(&is), pays(&was), "{}: the same addresses", new.dir);
+        // BIP 125: the replacement pays the replaced fee and its own size at the incremental relay rate
+        // (1 sat/vB), and a higher rate than the replaced one's.
+        let (fee_was, fee_is) = (fees[&old.dir], fees[&new.dir]);
+        let (size_was, size_is) = (u64::try_from(was.vsize()).unwrap(), u64::try_from(is.vsize()).unwrap());
+        assert!(fee_is >= fee_was + size_is, "{}: {fee_is} sats, for {fee_was} and {size_is} vB", new.dir);
+        assert!(fee_is * size_was > fee_was * size_is, "{}: a higher rate", new.dir);
+    }
+}
+
+#[test]
+fn inverse_the_return_spends_exactly_what_the_migrations_it_names_paid_and_pays_the_proofs_wallet() {
     let ids = txids();
     let tx: Transaction = deserialize_hex(read(&matrix("return/tx.hex")).trim()).unwrap();
     assert_eq!(tx.compute_txid().to_string(), ids["return"]["txid"].as_str().unwrap(), "the return's txid");
-    // Every output of each confirmed migration, but the three address types', which wait for the next.
+    // Every output of each transaction the return took back, each confirmed.
+    let took_back: BTreeSet<String> =
+        ids["return"]["took_back"].as_array().unwrap().iter().map(|d| d.as_str().unwrap().to_string()).collect();
     let mut paid: BTreeMap<String, u64> = BTreeMap::new();
-    for (dir, _, outcome) in migrations() {
-        if outcome != "confirmed" || dir == "three-address-types" {
-            continue;
-        }
-        let made: Transaction = deserialize_hex(read(&plan_and_transaction(&dir).1).trim()).unwrap();
+    let mut found = BTreeSet::new();
+    for m in migrations().into_iter().filter(|m| took_back.contains(&m.dir)) {
+        assert_eq!(m.outcome, "confirmed", "{}", m.dir);
+        let made = m.tx();
         for (n, o) in made.output.iter().enumerate() {
             paid.insert(format!("{}:{n}", made.compute_txid()), o.value.to_sat());
         }
+        found.insert(m.dir);
     }
+    assert_eq!(found, took_back, "each transaction the return names");
     let spent: BTreeSet<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
     assert_eq!(spent.len(), tx.input.len(), "no output spent twice");
     assert_eq!(spent, paid.keys().cloned().collect::<BTreeSet<_>>(), "what the migrations paid, all of it");
@@ -929,12 +1178,12 @@ fn derived_the_guide_and_the_readme_cite_exactly_the_txids_the_chain_holds_and_t
         want.insert(k["txid"].as_str().unwrap().to_string());
     }
     let mut replaced = Vec::new();
-    for (_, txid, outcome) in migrations() {
-        if outcome == "confirmed" {
-            want.insert(txid);
+    for m in migrations() {
+        if m.outcome == "confirmed" {
+            want.insert(m.txid);
         } else {
-            assert_eq!(outcome, "replaced");
-            replaced.push(txid);
+            assert_eq!(m.outcome, "replaced", "{}", m.dir);
+            replaced.push(m.txid);
         }
     }
     want.insert(ids["return"]["txid"].as_str().unwrap().to_string());
@@ -944,7 +1193,8 @@ fn derived_the_guide_and_the_readme_cite_exactly_the_txids_the_chain_holds_and_t
         for t in &want {
             assert!(text.contains(&format!("https://mempool.space/tx/{t}")), "{page}: {t} not linked to mempool.space");
         }
-        // A replaced transaction is not on the chain, and its page may be gone: named by its short form.
+        // A replaced transaction is not on the chain, and its page may be gone: each is named by its short
+        // form.
         for t in &replaced {
             let short = format!("{}...{}", &t[..8], &t[60..]);
             assert!(text.contains(&short), "{page}: {short}");
@@ -1052,6 +1302,10 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("vault-account/report-mirror.json", Some("vault-account/facts.json")),
         ("vault-account/after/report-after.json", Some("vault-account/after/facts-after.json")),
         ("vault-account/recheck/report.json", Some("vault-account/recheck/facts.json")),
+        ("local-api/1-first/report.json", Some("local-api/1-first/facts.json")),
+        ("local-api/2-rest/report.json", Some("local-api/2-rest/facts.json")),
+        ("local-api/3-raised/report.json", Some("local-api/3-raised/facts.json")),
+        ("local-api/after/report-after.json", Some("local-api/after/facts-after.json")),
     ];
     for (report, facts) in reports {
         let r = json(&matrix(report));
@@ -1080,6 +1334,9 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("multisig/plan.json", "multisig/report.json"),
         ("vault-account/plan.json", "vault-account/report-singles.json"),
         ("vault-account/recheck/plan.json", "vault-account/recheck/report.json"),
+        ("local-api/1-first/plan.json", "local-api/1-first/report.json"),
+        ("local-api/2-rest/plan.json", "local-api/2-rest/report.json"),
+        ("local-api/3-raised/plan.json", "local-api/3-raised/report.json"),
     ] {
         let p = json(&matrix(plan));
         assert!(bmk_plan::digest_holds(&p), "{plan}: its digest");
@@ -1097,4 +1354,16 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
     .map(|r| json(&matrix(r))["facts"]["tip"]["height"].as_u64().unwrap())
     .collect();
     assert!(tips.windows(2).all(|w| w[0] < w[1]), "{tips:?}");
+    // The local API's, at a tip no lower than the one before: the raise read the chain while what it
+    // raised waited, in the same block as the plan of the rest.
+    let tips: Vec<u64> = [
+        "local-api/1-first/report.json",
+        "local-api/2-rest/report.json",
+        "local-api/3-raised/report.json",
+        "local-api/after/report-after.json",
+    ]
+    .iter()
+    .map(|r| json(&matrix(r))["facts"]["tip"]["height"].as_u64().unwrap())
+    .collect();
+    assert!(tips.windows(2).all(|w| w[0] <= w[1]), "{tips:?}");
 }

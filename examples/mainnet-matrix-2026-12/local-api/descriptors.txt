@@ -1,0 +1,2 @@
+wpkh([fa0f807e/84h/0h/0h]xpub6C8etLzTBdVXbqM3FX31iFzEBXU1bNhkJ9nY56WcytqcjWhnQJTXSUFRckbEA7Fmup66EimDjQ3dnG9fhu28kxbaMxCN5mN2F7zhT9oPdec/0/*)
+wpkh([fa0f807e/84h/0h/0h]xpub6C8etLzTBdVXbqM3FX31iFzEBXU1bNhkJ9nY56WcytqcjWhnQJTXSUFRckbEA7Fmup66EimDjQ3dnG9fhu28kxbaMxCN5mN2F7zhT9oPdec/1/*)

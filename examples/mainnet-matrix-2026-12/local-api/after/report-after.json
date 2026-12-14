@@ -1,0 +1,181 @@
+{
+  "format": "exposure-report/1",
+  "tool": {
+    "name": "btc-migration-kit",
+    "version": "0.1.3"
+  },
+  "standard": {
+    "bip362": "0.8.1",
+    "bip362_text_commit": "89b9ef8ea23564372654097ddc5e0618172a7a8d",
+    "bip360": "0.13.0"
+  },
+  "notice": "Levels follow BIP 362 version 0.8.1 and describe only what the chain facts show up to the tip given in this report. EXPOSED_ON_SPEND means that no exposure was found on chain; it is not evidence that a key was never disclosed elsewhere, for example in an unconfirmed or replaced transaction, on a fork, or through an extended public key given to a third party. UNDETERMINED means that the data establish no other level. Attributes never change a level. No score is computed.",
+  "network": "bitcoin",
+  "facts": {
+    "format": "chain-facts/1",
+    "sha256": "ca4f6bf925a4f6a2f38854a2f741588308a2297d41e907634dbacef93e8dfeba",
+    "tip": {
+      "height": 980114,
+      "hash": "000000000000000000009b2dbd319e19a0c129721f53a53002862a326b728658"
+    },
+    "history": "partial",
+    "bip360_active": false,
+    "source": "light mode: Esplora server https://mempool.space/api (read through curl), indexed by script, so the history is partial. 49 wallet scripts asked, and 48 neighbour scripts (other encodings and wrappers of their keys and scripts), 0 with history; 161 requests, 51960 bytes received; 0 unconfirmed history entries ignored. The server saw every script asked, and it is not on this machine: its operator can link them.",
+    "counts": {
+      "utxos": 3,
+      "scripts": 0,
+      "published_keys": 0,
+      "ignored_published_keys": 0,
+      "revealed_scripts": 0,
+      "revealed_leaves": 0,
+      "transactions": 5,
+      "indexed_commitments": 0
+    },
+    "provenance": {
+      "mode": "light",
+      "server_kind": "esplora",
+      "server": "https://mempool.space/api",
+      "software": null,
+      "remote": true,
+      "scripts_asked": 97,
+      "neighbour_scripts_asked": 48,
+      "merkle_proofs_checked": 5,
+      "unconfirmed_ignored": 0
+    }
+  },
+  "inputs": [
+    {
+      "kind": "descriptor",
+      "label": "descriptor 1",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "ccd56cr3"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 29,
+      "scripts_with_unspent_outputs": 3
+    },
+    {
+      "kind": "descriptor",
+      "label": "descriptor 2",
+      "file_sha256": null,
+      "descriptor_checksums": [
+        "fvg48dnf"
+      ],
+      "key_fingerprints": [
+        "fa0f807e"
+      ],
+      "scripts": 20,
+      "scripts_with_unspent_outputs": 0
+    }
+  ],
+  "declarations": [],
+  "summary": {
+    "by_level": {
+      "EXPOSED_AT_REST": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "MIGRATE"
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "SWEEP_WHEN_SPENDING"
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0,
+        "action": "NONE"
+      },
+      "UNDETERMINED": {
+        "outputs": 3,
+        "value_sats": 7443,
+        "action": "MIGRATE"
+      }
+    },
+    "total": {
+      "outputs": 3,
+      "value_sats": 7443
+    },
+    "out_of_band_disclosure": {
+      "outputs": 0,
+      "value_sats": 0
+    },
+    "p2mr_pre_activation": {
+      "outputs": 0,
+      "value_sats": 0
+    }
+  },
+  "outputs": [
+    {
+      "outpoint": "51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09:0",
+      "height": 980108,
+      "value_sats": 2073,
+      "script_pubkey": "00147a8116b2997d65b77a7d07e73d8df69ef91d5505",
+      "address": "bc1q02q3dv5e04jmw7naqlnnmr0knmu364g9jvq7mx",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 6
+      }
+    },
+    {
+      "outpoint": "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:0",
+      "height": 980109,
+      "value_sats": 2800,
+      "script_pubkey": "00141ea70a94d66eb6f56b8ae5c4e1b454a7a9901eee",
+      "address": "bc1qr6ns49xkd6m026u2uhzwrdz5575eq8hwt5j92v",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 8
+      }
+    },
+    {
+      "outpoint": "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:1",
+      "height": 980109,
+      "value_sats": 2570,
+      "script_pubkey": "0014d64826db17723a54432fdf50c9a3537a55dfaed4",
+      "address": "bc1q6eyzdkchwga9gse0magvng6n0f2altk5cymr9m",
+      "script_type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "action": "MIGRATE",
+      "evidence": [
+        {
+          "rule": "partial_history",
+          "spend_count": null
+        }
+      ],
+      "attributes": [],
+      "source": {
+        "input": 0,
+        "derivation_index": 7
+      }
+    }
+  ],
+  "warnings": [
+    "history is partial: a hash-committed output with no positive spend count and no matching published key, script or leaf is UNDETERMINED, as BIP 362 requires; only facts checked against every confirmed transaction can establish EXPOSED_ON_SPEND",
+    "the facts come from a server on another machine (esplora, https://mempool.space/api): it received 97 script(s) of this wallet and can link them"
+  ],
+  "digest": "sha256:c143a4deedb2b47ddcbfd53cc230ccc9bf6f360977d9614ac873e82752e3b0da"
+}
