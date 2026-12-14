@@ -4,7 +4,8 @@ The files of the migrations version 0.1.3 of the kit made on Bitcoin's main netw
 release, each by a path [the proof of 0.1.2](../mainnet-proof-2026-12/README.md) had not taken: other
 address types, a 2-of-3 multisig in the custodian's mode, a Locker Vault account, three chain
 sources, the local API, the command line and the window, and a raise of the fee through the local
-API alone. The guide tells what each migration found and what 0.1.3 fixed:
+API alone; and last, the window once more, on the code that became the release, as the proof of
+0.1.2 went. The guide tells what each migration found and what 0.1.3 fixed:
 [The matrix on the main network](../../docs/guide/mainnet-matrix.md).
 
 Public data only: the wallets' public descriptors and Locker Vault's watch-only code (they give
@@ -21,8 +22,8 @@ Version 0.1.3 of the kit, from the commits that made it: the command line, the l
 `three-address-types` ran on the same tools rebuilt from `3959cc0`); the window of `small-taproot`
 was built from `420fa58` and called the local API of the same commits; the second plan of
 `vault-account` (`vault-account/recheck/`) was made with `af0db70`, which taught `bmk plan` to read
-the account's code; the tools of `local-api` were built from `f1eaabf`. Every report names version
-0.1.3.
+the account's code; the tools of `local-api` were built from `f1eaabf`; the window of
+`window-raise` was built from `8fceaa3`. Every report names version 0.1.3.
 
 ## The migrations
 
@@ -33,11 +34,12 @@ the account's code; the tools of `local-api` were built from `f1eaabf`. Every re
 | `multisig` | the output of a 2-of-3 multisig whose keys the chain shows (2,750 sats) | index 1 of the multisig's own receive chain | a public Electrum server (Fulcrum 2.1.3) | two Bitcoin Core wallets, one after the other | the custodian's mode: a policy and its approvals, the gate of `bmk psbt` and `bmk finalize`, the log, the exports | [4e9023a7...105b](https://mempool.space/tx/4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b), 158 sats of fee, block 980,079 |
 | `vault-account` | the Taproot output of a Locker Vault account (3,000 sats) | index 0 of the account's own SegWit receive chain | mempool.space | Locker Vault, through its camera: the PSBT shown as 14 parts, its answer read as 9 | the command line, the account given as its watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
 | `local-api` | the 3 outputs `three-address-types` had paid, their level undetermined by a partial history (7,783 sats), under two BIP 329 labels | indexes 6 to 8 of the same SegWit receive chain | mempool.space | Bitcoin Core | the local API alone, every call and every answer kept: one transaction per label, the second sent at 0.1 sat/vB, then raised to 1.1 sat/vB | [51400a3c...9c09](https://mempool.space/tx/51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09), 110 sats of fee, block 980,108; `81dcf7a0...f603`, 21 sats of fee, replaced by [7e8c19af...29c3](https://mempool.space/tx/7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3), 230 sats of fee, block 980,109 |
+| `window-raise` | a Taproot output of 17,328 sats, whose key the chain shows | index 3 of the proof wallet's SegWit receive chain | mempool.space | Bitcoin Core | the window, as the proof of 0.1.2 went: sent at 0.1 sat/vB, then raised to 1.1 sat/vB with **Raise the fee** | `fbe4daf2...84cf`, 10 sats of fee, replaced by [7f32af0d...eca6](https://mempool.space/tx/7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6), 110 sats of fee, block 980,116 |
 
 A replaced transaction leaves mempool.space's mempool, and its page there may no longer show it: the
 hex of `37693d9f...3dac` is `small-taproot/2-second/tx-1.hex`, that of `81dcf7a0...f603`
-`local-api/2-rest/tx-0.hex`. `txids.json` holds every txid, the plan and the file of each, its
-outcome and its block, for programs.
+`local-api/2-rest/tx-0.hex`, that of `fbe4daf2...84cf` `window-raise/1-first/tx-1.hex`. `txids.json`
+holds every txid, the plan and the file of each, its outcome and its block, for programs.
 
 The coins came from the proof's wallet, in [e9a29cc6...e346](https://mempool.space/tx/e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346)
 (the funding, block 980,078). The keys of the outputs `three-address-types` and `multisig` moved were
@@ -51,6 +53,12 @@ alone, not with the kit: [46eec1b1...0275](https://mempool.space/tx/46eec1b1abfc
 (the return, block 980,108): the outputs `small-taproot`, `multisig` and `vault-account` paid, 23 in
 all, 12,693 sats to index 2 of the proof wallet's SegWit receive chain, 830 sats of fee. Its hex is
 `return/tx.hex`.
+
+The coin `window-raise` moved came from the proof's wallet too, made the same way, in
+[4fb40a77...b212](https://mempool.space/tx/4fb40a77d690581c0c6e2128b6adf332ad12ff0934b58f9e2529d6a6151ab212)
+(its funding, block 980,109): it spent the return's output and the change of the first funding,
+17,528 sats, and paid 17,328 sats to the Taproot index 21 of the matrix's wallet, 200 sats of fee.
+Its hex is `window-raise/funding.hex`.
 
 ## The files
 
@@ -96,14 +104,22 @@ report only).
 | `local-api/3-raised/` | While it waited: the facts that list it, the report, the plan that raises its fee to 1.1 sat/vB (the same inputs, the same addresses), its PSBTs, the answer and the transaction; its second transaction is the plan before's again, never signed |
 | `local-api/after/` | The facts and the report read once the raise had six confirmations |
 | `local-api/api/` | Every call to the local API in its order (`NN-method.request.json`, the JSON-RPC request its caller sent) and its answer (`NN-method.response.json`): the reports, plans, PSBTs and transactions above are their results |
+| `window-raise/wallet-input.txt` | What was pasted on the window's Wallet step: the matrix wallet's Taproot receive and change chains, and the proof wallet's SegWit ones, which hold the destination (the third) |
+| `window-raise/funding.hex` | The funding of the coin it moved |
+| `window-raise/1-first/` | The plan at 0.1 sat/vB, made from `report.json` and `facts.json`, its PSBT for Bitcoin Core, the answer and the transaction, sent and then replaced (`tx-1.*`, as the window saves them) |
+| `window-raise/2-raised/` | The report of the window's check while it waited (block 980,113), the plan of **Raise the fee** made from it at 1.1 sat/vB, its PSBT, the answer and the transaction |
+| `window-raise/after/` | The reports of the window's checks at two confirmations (`report-confirming.json`) and at six (`report-after.json`) |
 | `return/tx.hex` | The return |
 | `txids.json` | The txids, their outcome and their block |
 | `replay.sh` | Every file made again with the command line, and compared |
 | `SHA256SUMS` | The SHA-256 of every file above |
 
 The window does not keep the facts it reads after a transaction, only the report it makes of them:
-the second and the third plan of `small-taproot` cannot be made again, but their reports hold their
-digests and each plan names its report, and their PSBTs and transactions are made again from them.
+the second and the third plan of `small-taproot`, and the raised plan of `window-raise`, cannot be
+made again, but their reports hold their digests and each plan names its report, and their PSBTs and
+transactions are made again from them. The check after of `window-raise`'s raised plan, alone or
+with the first plan before it (`bmk after --earlier-plan`), says the migration complete; at two
+confirmations, not yet.
 
 With any one of its three plans, the check after of `local-api` says the migration is not complete
 (`api/14-after-plan-1` to `api/16-after-plan-3`, and `bmk after`): each plan holds a transaction that
@@ -111,7 +127,9 @@ was never sent, though every output arrived.
 
 ## Still to come
 
-One more migration will join this folder: one with the app of the release, once it is out.
+After the release, this folder will take a third funding (the outputs `local-api` paid, moved to the
+Taproot index 22 of the matrix's wallet) and a migration made with the command line of the release,
+downloaded.
 
 ## Check it yourself
 

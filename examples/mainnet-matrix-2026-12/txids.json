@@ -1,9 +1,23 @@
 {
   "network": "bitcoin",
-  "funding": {
-    "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
-    "block": 980078
-  },
+  "fundings": [
+    {
+      "for": "the matrix's wallets",
+      "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+      "block": 980078
+    },
+    {
+      "for": "window-raise",
+      "txid": "4fb40a77d690581c0c6e2128b6adf332ad12ff0934b58f9e2529d6a6151ab212",
+      "hex": "window-raise/funding.hex",
+      "fee_sats": 200,
+      "block": 980109,
+      "spends": [
+        "46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275:0",
+        "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:26"
+      ]
+    }
+  ],
   "keys_made_visible": [
     {
       "for": "three-address-types",
@@ -97,6 +111,24 @@
       "fee_sats": 230,
       "outcome": "confirmed",
       "block": 980109
+    },
+    {
+      "dir": "window-raise/1-first",
+      "transaction": 0,
+      "hex": "window-raise/1-first/tx-1.hex",
+      "txid": "fbe4daf25faf8e78901fb62816514bad2847bfc97fb001e95f90771334e184cf",
+      "fee_sats": 10,
+      "outcome": "replaced",
+      "block": null
+    },
+    {
+      "dir": "window-raise/2-raised",
+      "transaction": 0,
+      "hex": "window-raise/2-raised/tx-1.hex",
+      "txid": "7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6",
+      "fee_sats": 110,
+      "outcome": "confirmed",
+      "block": 980116
     }
   ],
   "return": {
@@ -114,6 +146,7 @@
     ]
   },
   "to_come": [
-    "a migration with the app of the release, after the release"
+    "a third funding: the outputs local-api paid, moved to the Taproot index 22 of the matrix's wallet",
+    "a migration with the command line of the release, downloaded"
   ]
 }
