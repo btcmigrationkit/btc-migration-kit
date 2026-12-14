@@ -59,7 +59,7 @@ call of the local API.
 
 **The site**, [btcmigrationkit.com](https://btcmigrationkit.com/), built from `web/`: an address
 check that runs the kit's WebAssembly module in the browser (nothing is sent unless the person
-picks a public server), and 12 [articles](https://btcmigrationkit.com/learn/) on public keys, the
+picks a public server), and 16 [articles](https://btcmigrationkit.com/learn/) on public keys, the
 BIP 362 levels and moving coins, both in 16 languages.
 
 It never asks for, derives or prints a wallet's private key or recovery phrase, never signs a

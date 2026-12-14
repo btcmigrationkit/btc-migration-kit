@@ -86,7 +86,7 @@ page lists).
 
 ## The learn pages
 
-The learn pages (`web/learn.mjs`, `web/learn.html`) are 12 articles in the same 16 languages, one
+The learn pages (`web/learn.mjs`, `web/learn.html`) are 16 articles in the same 16 languages, one
 file per language in `web/i18n/learn/<lang>.json`, English being the master: the check holds every
 language to its blocks, links, code and commands. The build writes the list of articles at
 `/learn/` and each article at `/learn/<slug>/` (under `/<lang>/` but English), each with the

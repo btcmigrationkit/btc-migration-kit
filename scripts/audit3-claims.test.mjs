@@ -234,16 +234,19 @@ test('DERIVED: every published artifact states one version, the repository\'s pa
     assert.equal(record('release.json').tag, held());
     assert.equal(`v${library}`, record('release.json').tag, 'the library and the release state one version');
     const served = Object.keys(record('site.json').served);
-    // "The page exists in 16 languages", "12 articles in the same 16 languages" (docs/developers/site.md).
+    // "The page exists in 16 languages", "N articles in the same 16 languages" (docs/developers/site.md): N is the number of articles the
+    // repository holds, and the record of the site served at the audit (12 articles) is a floor, since articles were added after it.
     const languages = readdirSync(join(ROOT, 'web', 'i18n')).filter((name) => name.endsWith('.json')).map((name) => name.replace('.json', ''));
     assert.equal(languages.length, 16);
     assert.match(prose('docs/developers/site.md'), /The page exists in 16 languages/);
-    assert.match(prose('docs/developers/site.md'), /are 12 articles in the same 16 languages/);
+    const articles = Object.keys(JSON.parse(readFileSync(join(ROOT, 'web', 'i18n', 'learn', 'en.json'), 'utf8'))).length;
+    assert.ok(articles >= 12);
+    assert.match(prose('docs/developers/site.md'), new RegExp(`are ${articles} articles in the same 16 languages`));
     for (const language of languages) {
         const base = language === 'en' ? '' : `${language}/`;
         assert.ok(served.includes(`${base}index.html`), `${language}: its page is served`);
         assert.ok(served.includes(`${base}download/index.html`), `${language}: its download page is served`);
-        assert.equal(served.filter((path) => new RegExp(`^${base}learn/[^/]+/index\\.html$`).test(path)).length, 12, `${language}: twelve articles served`);
+        assert.equal(served.filter((path) => new RegExp(`^${base}learn/[^/]+/index\\.html$`).test(path)).length >= 12, true, `${language}: the twelve articles of the audit were served`);
     }
     // "The nine library crates published on crates.io" (docs/developers/layout.md), "nine Rust crates on crates.io" (docs/PUBLISHING.md).
     assert.match(prose('docs/developers/layout.md'), /The nine library crates published on crates\.io/);

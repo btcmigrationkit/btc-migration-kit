@@ -244,7 +244,7 @@ fn neutral_the_lists_the_documents_name_are_the_code_s_lists() {
 
 #[test]
 fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_say() {
-    says("docs/developers/what-it-does.md", "12 [articles](https://btcmigrationkit.com/learn/) on public keys");
+    says("docs/developers/what-it-does.md", "16 [articles](https://btcmigrationkit.com/learn/) on public keys");
     says("docs/developers/site.md", "The page exists in 16 languages");
     let langs = std::fs::read_dir(root().join("web/i18n"))
         .expect("i18n")
@@ -253,11 +253,11 @@ fn inverse_the_counts_of_the_site_and_of_the_lock_file_are_what_the_documents_sa
         .count();
     assert_eq!(langs, 16);
     let learn = json("web/i18n/learn/en.json");
-    assert_eq!(learn.as_object().expect("articles").len(), 12);
+    assert_eq!(learn.as_object().expect("articles").len(), 16);
     for lang in std::fs::read_dir(root().join("web/i18n/learn")).expect("learn") {
         let v: Value =
             serde_json::from_str(&std::fs::read_to_string(lang.expect("entry").path()).expect("read")).expect("json");
-        assert_eq!(v.as_object().expect("articles").len(), 12);
+        assert_eq!(v.as_object().expect("articles").len(), 16);
     }
     says("THREAT-MODEL.md", "`Cargo.lock` pins the workspace's 103 packages");
     assert_eq!(read("Cargo.lock").matches("\n[[package]]\n").count(), 103);
