@@ -1,0 +1,57 @@
+{
+  "after_check": null,
+  "digest": "275cbf3bb42f1673f24a5236e20b2546094d3033b17278bcc2c448a6c83df747",
+  "exposure": {
+    "after": null,
+    "before": {
+      "EXPOSED_AT_REST": {
+        "outputs": 1,
+        "value_sats": 2750
+      },
+      "EXPOSED_ON_SPEND": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "NOT_EXPOSED": {
+        "outputs": 0,
+        "value_sats": 0
+      },
+      "UNDETERMINED": {
+        "outputs": 0,
+        "value_sats": 0
+      }
+    }
+  },
+  "format": "custody-export/1",
+  "kept": [],
+  "log": {
+    "checkpoints": 1,
+    "entries": 6,
+    "head": "faaf91af34fcdb614df5cfdc982215765e06f510cc584114297dcc8853c37e36"
+  },
+  "network": "bitcoin",
+  "plan_digest": "b25269fddcf1711d831b6703a067a34d65cb0b77bbd44006fdda39d75ecee1ce",
+  "policy_digest": "e961e78cdb25cea783b73816ea4c671042dd31d98377bb14f8217eacf1703a9b",
+  "report_after_digest": null,
+  "report_before_digest": "sha256:706739b2bcb2383e13526f87899beb63c3c11301f6ff108da124b46e995168ba",
+  "time": 1797219991,
+  "transactions": [
+    {
+      "fee_sats": 158,
+      "index": 0,
+      "moved": [
+        {
+          "address": "bc1qma6zqe2xeggphqhqzaul73u3xxz2j4rcs4pz6a6crhk5jl45rk9sfxywlx",
+          "arrived_outpoint": null,
+          "confirmations": null,
+          "destination_index": 1,
+          "destination_script": "00201a3432f73b3e10820af07033c88c8a2c25b98f95f190288a2bbbf4f76fdeb237",
+          "level_before": "EXPOSED_AT_REST",
+          "outpoint": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00:0",
+          "value_sats": 2750
+        }
+      ],
+      "txid": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b"
+    }
+  ]
+}

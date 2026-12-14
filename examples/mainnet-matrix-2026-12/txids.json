@@ -1,0 +1,74 @@
+{
+  "network": "bitcoin",
+  "funding": {
+    "txid": "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346",
+    "block": 980078
+  },
+  "keys_made_visible": [
+    {
+      "for": "three-address-types",
+      "txid": "849537c83e7e3300650f25d3174e219be51eca6b98e8a5171b1f8a6bb0feeab2",
+      "block": 980078
+    },
+    {
+      "for": "multisig",
+      "txid": "76be2ab933f1d1ef5ca63acc842a9f49496d4b69399a87a8bca0774216e58e00",
+      "block": 980078
+    }
+  ],
+  "migrations": [
+    {
+      "dir": "three-address-types",
+      "txid": "ce374f91b2f5e005e398c8bf9fa51be862f7ad28f7009a2dba1cfeb1dd0d5832",
+      "fee_sats": 617,
+      "outcome": "confirmed",
+      "block": 980080
+    },
+    {
+      "dir": "small-taproot/1-first",
+      "txid": "42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03",
+      "fee_sats": 1481,
+      "outcome": "confirmed",
+      "block": 980086
+    },
+    {
+      "dir": "small-taproot/2-second",
+      "txid": "37693d9f85ea55827ee45887c7ed335410c7e4a8d34ac592e93a719aa1b03dac",
+      "fee_sats": 90,
+      "outcome": "replaced",
+      "block": null
+    },
+    {
+      "dir": "small-taproot/3-raised",
+      "txid": "632d087dc518ff75d13d9fe97b050ac651d8b0b0910d1396be7fb06b78e6968c",
+      "fee_sats": 988,
+      "outcome": "confirmed",
+      "block": 980100
+    },
+    {
+      "dir": "multisig",
+      "txid": "4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b",
+      "fee_sats": 158,
+      "outcome": "confirmed",
+      "block": 980079
+    },
+    {
+      "dir": "vault-account",
+      "txid": "0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980082
+    }
+  ],
+  "return": {
+    "dir": "return",
+    "txid": "46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275",
+    "fee_sats": 830,
+    "outcome": "confirmed",
+    "block": 980108
+  },
+  "to_come": [
+    "a migration through the local API, in progress",
+    "a migration with the app of the release, after the release"
+  ]
+}
