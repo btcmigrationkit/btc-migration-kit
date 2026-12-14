@@ -2,8 +2,9 @@
 
 The fourth release of btc-migration-kit. It answers the kit's third security audit, made on
 2026-12-14 on the code of 0.1.2: of its 208 verdicts, each held by a test, 63 found a defect, two of
-them critical. This release fixes 61 of them, and the defects their fixes found on the way; the two
-others are not in the code. It also adds Locker Vault to the signers. The full list is in
+them critical. This release fixes 62 of them, and the defects their fixes found on the way; the last
+one is not in the code: the protection of `main` and the release tags on GitHub, set once the release
+is published. It also adds Locker Vault to the signers. The full list is in
 [CHANGELOG.md](../CHANGELOG.md).
 
 The files carry no developer certificate yet: macOS and Windows warn the first time they are opened,
@@ -72,7 +73,7 @@ of [keys/](../keys/README.md).
 The third security audit read the code of 0.1.2 in six areas: where the coins go, what a server
 says, the classification and the secrets, the decoders and the custodian's mode, the window, and the
 release. Of its 208 verdicts, each held by a test, 145 held and 63 found a defect: 2 critical, 16
-high, 23 medium and 22 low. This release fixes 61 of them, each held by the audit's own test and by
+high, 23 medium and 22 low. This release fixes 62 of them, each held by the audit's own test and by
 tests of its fix in five classes, among which:
 
 * the command line repeated, on its error output, a recovery phrase or a private key it did not
@@ -90,9 +91,9 @@ tests of its fix in five classes, among which:
 * the release workflow compiled in jobs whose token could write the repository, the jobs where the
   signing secrets would be read.
 
-The two others, both low, are not in the code: the pictures of the app on the download page were
-taken before 0.1.1, and `main` and the release tags are not protected on GitHub yet. The 2 critical
-defects and the 16 high ones are all fixed in this release.
+The last one, low, is not in the code: `main` and the release tags are not protected on GitHub yet,
+and their two rulesets ([RELEASING.md](RELEASING.md)) are set once the release is published. The 2
+critical defects and the 16 high ones are all fixed in this release.
 
 Fixing them found more, fixed too: no program of the kit makes a file of a name that looks like a
 secret; `bmk-api`, `bmk-facts` and `bmk-custody` repeat no name they do not know; a BIP 38 key, and
@@ -149,6 +150,9 @@ The crates and `@btcmigrationkit/wasm` go to crates.io and npm from this release
   already published.
 * **The licences of the crates.** Every archive of the command line, and every bundle of the window,
   carries `THIRD-PARTY-LICENSES.txt`: the licence and notice files of each crate compiled in.
+* **The pictures of the app** on the download page, taken before 0.1.1, are those of a migration on
+  the main network with this release's window: the report, the signer's answer, and the check after
+  six confirmations.
 * **Provenance and signatures.** GitHub attests every file of the release and `SHA256SUMS`; the
   maintainer signs `SHA256SUMS` with two keys, Ed25519 and SLH-DSA (hash-based signatures), whose
   public keys are in [keys/](../keys/README.md). No file carries a developer certificate yet:

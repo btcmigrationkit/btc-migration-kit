@@ -4,7 +4,7 @@
 
 The answers to the third security audit, made on 2026-12-14 on the code of 0.1.2: of its 208
 verdicts, each held by a test, 63 found a defect, two of them critical (the command line repeated a
-recovery phrase or a private key it did not recognise); 61 are fixed here, with the defects their
+recovery phrase or a private key it did not recognise); 62 are fixed here, with the defects their
 fixes found on the way. Locker Vault joins the signers, and the kit reads an account's
 `ur:crypto-account` code as its descriptors. Also in this release: the two defects the proof on the
 main network found, that proof in the guide, `SHA256SUMS` signed with two keys, and a site with a
@@ -17,11 +17,11 @@ The third security audit read 0.1.2, with the two fixes of the proof on the main
 Fixed, below), in six areas: where the coins go, what a server says, the classification and the
 secrets, the decoders and the custodian's mode, the window, and the release. It gave 208 verdicts,
 each held by a test committed with it: 145 properties held, and 63 defects were found, 2 critical,
-16 high, 23 medium and 22 low. 61 are fixed in this release, each held by the audit's own test
+16 high, 23 medium and 22 low. 62 are fixed in this release, each held by the audit's own test
 (`audit3_*.rs`, `audit3-*.test.mjs`) and by tests of its fix in five classes (`fix3_*.rs`,
-`fix3-*.test.mjs`); the release's own are under Release, below. The other two, both low, are not in
-the code: the pictures of the app on the download page were taken before 0.1.1 and show words the
-app has replaced since, and `main` and the release tags are not protected on GitHub yet.
+`fix3-*.test.mjs`); the release's own are under Release, below. The last one, low, is not in the
+code: `main` and the release tags are not protected on GitHub yet, and their two rulesets are set
+once the release is published.
 
 * **Secrets.**
   * **The command line repeated a secret it did not recognise** (critical, twice). `bmk` wrote back,
@@ -473,10 +473,14 @@ The other crates make no promise yet; what to change in code that uses them:
   from its tag to other bytes remains one, and the other files are said not proven reproducible yet.
 * **The download page** (low) no longer calls its release the first one with downloadable files,
   which 0.1.1 already was, in its sixteen languages.
-* Two findings of the audit are not closed by this release, both low: the pictures of the app on the
-  download page were taken before 0.1.1 and show words the app has replaced since, and `main` and
-  the tags `v*` are not protected on GitHub yet (the two rulesets of
-  [docs/RELEASING.md](docs/RELEASING.md), to set).
+* **The pictures of the app on the download page** (low) were taken before 0.1.1 and showed words
+  the app has replaced since: they are those of a migration on the main network with the window of
+  this release (the report, the signer's answer added, the check after six confirmations), their
+  captions in the sixteen languages, and the line under them names the proof on the main chain it
+  links.
+* One finding of the audit is not closed by the code, low: `main` and the tags `v*` are not
+  protected on GitHub yet; the two rulesets of [docs/RELEASING.md](docs/RELEASING.md) are set once
+  the release is published.
 
 ### The site
 
