@@ -249,7 +249,9 @@ test('PASSING: a fee raised while both transactions waited ends complete when th
   // The first transaction confirmed as it was; the second's replacement too.
   await page.click('[data-step="migrate-after"]');
   await openFile(page, '[data-open="p-facts-after"]', 'after-1.json', factsAfter(two, tip + 10, [...stays, arrived(first, 0, tip + 2), arrived(second, 1, tip + 3)]));
-  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after'].name === 'after-1.json');
+  // The card of the facts read after empties when the plan is made again (personal.js STEP_FILES): the file
+  // opened here is held once it is read.
+  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after']?.name === 'after-1.json');
   await page.click('[data-action="p-check-after"]');
   await page.waitForFunction(() => window.kitWindow.personal.after);
   const end = await said(page);
