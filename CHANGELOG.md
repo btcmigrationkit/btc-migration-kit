@@ -168,6 +168,8 @@ The other crates make no promise yet; what to change in code that uses them:
 
 * **The pictures of the download page say where they come from**: the last migration of the matrix on
   the main network, made with the app 0.1.3, linked, then the proof's sentence, in the 16 languages.
+  The second one, the transaction to sign, is taken again on the window of 0.1.4 from the same
+  migration's files: its row of signers shows the NGRAVE ZERO.
 * **For custodians**: "eleven signers", and the picture of the signers shows them.
 
 ## 0.1.3 (2026-12-14)

@@ -20,7 +20,7 @@ export const GUIDE_INSTALL = `${REPO}/blob/main/docs/GUIDE.md#1-install`;
 /** The guide's page on where each wallet shows its descriptor or its xpub with its origin. */
 export const GUIDE_PUBLIC_DATA = `${REPO}/blob/main/docs/guide/find-your-public-data.md`;
 /** The release the page offers: its files carry no developer certificate yet. */
-export const RELEASE = { version: '0.1.3', date: '2026-12-14' };
+export const RELEASE = { version: '0.1.4', date: '2026-12-14' };
 export const LATEST = `${REPO}/releases/latest`;
 export const releaseUrl = (name, version = RELEASE.version) => `${REPO}/releases/download/v${version}/${name}`;
 
@@ -90,10 +90,12 @@ export const linuxCommands = (v = RELEASE.version) => [
  * text of its caption (download.shot_<n>). They come from a real migration on the main network with
  * the window of 0.1.3 ("Migrate a wallet": the report, the signer's answer added, the check after,
  * the migration complete with at least six confirmations), the first screen of the window at 1280 by
- * 800, encoded as WebP by headless Chrome (Page.captureScreenshot, quality 80). */
+ * 800, encoded as WebP by headless Chrome (Page.captureScreenshot, quality 80). The second one, the
+ * signer's answer added, is taken again on the window of 0.1.4 from the same migration's files: its
+ * row of signers shows the NGRAVE ZERO. */
 export const SHOTS = [
   { file: 'migrate-report.webp', width: 1280, height: 800, sha256: '8bb3021163c45725bacf0d3dd61ef3da338a6cf7f15dd3f1819fa257d13a2ae7', caption: 'shot_1' },
-  { file: 'migrate-sign.webp', width: 1280, height: 800, sha256: '8ddd0670dee22bb91fdaa43a5ea860561b5e09741d8831b451d1f15c17b2f66a', caption: 'shot_2' },
+  { file: 'migrate-sign.webp', width: 1280, height: 800, sha256: '4e61bd8964072cf4a69383181a1a02145cfa3f7a1878955214415c573ef25f86', caption: 'shot_2' },
   { file: 'migrate-after.webp', width: 1280, height: 800, sha256: '825a067680250166a907656c2a376a964f0bf6415f9feb27840ade886d215799', caption: 'shot_3' },
 ];
 /** The most bytes a picture may weigh. */

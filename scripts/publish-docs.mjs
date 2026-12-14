@@ -92,6 +92,7 @@ export const SPACES = [
             group('Releases'),
             page('publishing.md', 'PUBLISHING.md'),
             page('releasing.md', 'RELEASING.md'),
+            page('release-notes-0.1.4.md', 'release-notes-0.1.4.md'),
             page('release-notes-0.1.3.md', 'release-notes-0.1.3.md'),
             page('release-notes-0.1.2.md', 'release-notes-0.1.2.md'),
             page('release-notes-0.1.1.md', 'release-notes-0.1.1.md'),

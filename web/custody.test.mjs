@@ -323,7 +323,7 @@ test('INVERSE: each figure of the page is its source: the census, the tests coun
   }
   // Each file of the repository the page leads into exists, at the path its link names.
   for (const f of LINKED_FILES) assert.ok(existsSync(join(KIT_DIR, f)), f);
-  assert.ok(LINKS.notes.endsWith(`docs/release-notes-${RELEASE.version}.md`) && SIGNING_POLICY.endsWith('/CODE-SIGNING-POLICY.md'));
+  assert.ok(SIGNING_POLICY.endsWith('/CODE-SIGNING-POLICY.md'));
   assert.ok(LINKS.notes.endsWith(`/${AUDIT3.source}`) && LINKS.audits.endsWith('/docs/release-notes-0.1.2.md') && LINKED_FILES.includes(AUDIT3.source));
 });
 

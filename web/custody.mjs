@@ -48,7 +48,9 @@ export const LINKS = Object.freeze({
   api: 'https://docs.btcmigrationkit.com/developers/api',
   ci: `${REPO}/actions/workflows/ci.yml`,
   threat: `${REPO}/blob/main/THREAT-MODEL.md`,
-  notes: `${REPO}/blob/main/docs/release-notes-${RELEASE.version}.md`,
+  // The notes of 0.1.3, which state the third audit's figures (AUDIT3.source), whichever release the
+  // site offers.
+  notes: `${REPO}/blob/main/docs/release-notes-0.1.3.md`,
   // The notes of 0.1.2, the release that fixed the audits of 2026-12-13 (the code audit's are those of
   // 0.1.1, which these lead to).
   audits: `${REPO}/blob/main/docs/release-notes-0.1.2.md`,
@@ -58,7 +60,7 @@ export const LINKS = Object.freeze({
 });
 
 /** The files of the repository the links above lead into, which must exist. */
-export const LINKED_FILES = ['THREAT-MODEL.md', `docs/release-notes-${RELEASE.version}.md`, 'docs/release-notes-0.1.2.md', '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md', 'docs/guide/mainnet-proof.md', 'keys/minisign.pub', 'keys/minisign2.pub'];
+export const LINKED_FILES = ['THREAT-MODEL.md', 'docs/release-notes-0.1.3.md', 'docs/release-notes-0.1.2.md', '.github/workflows/ci.yml', 'CODE-SIGNING-POLICY.md', 'docs/CUSTODY.md', 'docs/guide/custodian-mode.md', 'docs/API.md', 'docs/guide/mainnet-proof.md', 'keys/minisign.pub', 'keys/minisign2.pub'];
 export { MINISIGN_COMMAND };
 
 /** The review of BIP 362, in the owner's exact words: shown as it is, in English, on every language's

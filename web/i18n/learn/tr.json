@@ -22,7 +22,7 @@
       "## Düzeyler neden önemli",
       "BIP 362, [BIP 360](learn:bip-360-p2mr)'ın iki terimine dayanır: blok zincirinde duran açık anahtarlar için uzun görünürlük ve yalnızca bir harcama onay beklerken görünen anahtarlar için kısa görünürlük. Zaten blok zincirinde olan bir anahtar, arkasında bitcoinler durduğu sürece incelenebilir. Kitin bu çıktıları önce listelemesinin ve onları [bc1q gibi hash'e bağlı adreslere](learn:why-bc1q-not-bc1p) taşımasının nedeni budur. Arka plan [kuantum hesaplama ve Bitcoin anahtarları](learn:quantum-risk-bitcoin) sayfasındadır.",
       "## Açık kaynak ve doğrulanabilir",
-      "Kit, MIT veya Apache-2.0 lisansıyla açık kaynaktır ve [kodu GitHub'dadır](https://github.com/btcmigrationkit/btc-migration-kit). Erken bir sürümdedir, 0.1.3. BIP 362'nin tüm test vektörlerini ve BIP'in referans uygulamasının 145 vektörünü geçer; sayfa da WebAssembly modülünü çalıştırmadan önce SHA-256'sını kontrol eder. Bu site aynı depodan derlenir ve herkes onu yeniden derleyip dosyaları bayt bayt karşılaştırabilir."
+      "Kit, MIT veya Apache-2.0 lisansıyla açık kaynaktır ve [kodu GitHub'dadır](https://github.com/btcmigrationkit/btc-migration-kit). Erken bir sürümdedir, 0.1.4. BIP 362'nin tüm test vektörlerini ve BIP'in referans uygulamasının 145 vektörünü geçer; sayfa da WebAssembly modülünü çalıştırmadan önce SHA-256'sını kontrol eder. Bu site aynı depodan derlenir ve herkes onu yeniden derleyip dosyaları bayt bayt karşılaştırabilir."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: Bitcoin Core'unuzun (25 veya sonrası) yalnızca izleme amaçlı bir cüzdanı, verdiğiniz bir başlangıç tarihinden itibaren yeniden taranır. Script'leriniz düğümünüzde kalır ve başlangıç tarihinden önceki geçmiş görülmez.",
       "- **utxos**: düğümün harcanmamış çıktı kümesi, geçmiş olmadan; bu yüzden hash'e bağlı çıktılar `UNDETERMINED` çıkar.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "Kit 0.1.3 sürümündedir ve kodu full modunun bir sınırını belirtir: her sorgu saklanan zinciri bellekte yeniden oynatır; bu, şimdilik ana zincirden çok bir test zincirine uygundur.",
+      "Kit 0.1.4 sürümündedir ve kodu full modunun bir sınırını belirtir: her sorgu saklanan zinciri bellekte yeniden oynatır; bu, şimdilik ana zincirden çok bir test zincirine uygundur.",
       "## Sonra çevrimdışı tarayın",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",
