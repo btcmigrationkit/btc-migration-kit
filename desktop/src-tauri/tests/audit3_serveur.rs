@@ -620,7 +620,7 @@ fn derived_the_real_429_page_of_mempool_space_is_not_poured_into_the_window_s_se
     let shown = bmk_desktop::personal::busy("mempool.space", status, &said, e);
     assert_eq!(shown["kind"], "busy");
     let message = shown["message"].as_str().expect("message");
-    assert!(message.contains("Try again in a minute, or choose another server."), "{message}");
+    assert!(message.contains("Try again later, or choose another server."), "{message}");
     assert!(!message.contains('<'), "the person is shown the server's HTML: {message}");
 }
 

@@ -907,10 +907,11 @@ fn breaking_a_server_s_429_or_503_is_busy_and_a_500_stays_a_refusal_with_its_wor
     let b = busy("mempool.space", 429, "Too Many Requests", "GET /x: HTTP 429: Too Many Requests");
     assert_eq!(b["kind"], "busy");
     // Corrected in 0.1.3: the server's words are kept apart from the window's sentence (`said`, serveur.md
-    // n° 6 and 8 of the third audit): the sentence says the status.
+    // n° 6 and 8 of the third audit): the sentence says the status. Since the mainnet run M2, it says to try
+    // again later: blockstream.info's limit is hourly, not a minute's.
     assert_eq!(
         b["message"],
-        "mempool.space answered with an error (HTTP 429): it is busy, or limits how much one computer asks. Try again in a minute, or choose another server."
+        "mempool.space answered with an error (HTTP 429): it is busy, or limits how much one computer asks. Try again later, or choose another server."
     );
     assert_eq!(b["said"], "Too Many Requests");
     assert_eq!(b["detail"], "GET /x: HTTP 429: Too Many Requests");

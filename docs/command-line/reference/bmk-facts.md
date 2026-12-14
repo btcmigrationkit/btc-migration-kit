@@ -112,8 +112,9 @@ bmk-facts esplora --esplora https://mempool.space/testnet4/api --allow-remote --
 
 The server sees the addresses of your wallet, and of their neighbour scripts (the other encodings
 of the same keys; `--no-neighbours` leaves them out), and can link them. A public server may refuse
-you for load after a few hundred requests: the kit waits and asks again four times, then stops and
-writes nothing. An `https://` address is read through your system's `curl`. Your own Esplora (for
+you for load after a few hundred requests: the kit waits and asks again four times (or the wait the
+server asks in `Retry-After`, a minute at most; more, and it stops at once and says it), spaces its
+next requests by a second, then stops and writes nothing. An `https://` address is read through your system's `curl`. Your own Esplora (for
 example electrs in its Esplora flavour) is read the same way, without `--allow-remote` when it is on
 this machine:
 

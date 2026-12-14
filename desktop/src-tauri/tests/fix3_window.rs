@@ -130,7 +130,7 @@ fn neutral_an_error_that_holds_no_word_of_a_server_keeps_its_own_words() {
     }
     // A busy server's words were never the person's to act on: its status and what to do stay.
     let b = busy("127.0.0.1", 503, "busy", "GET /x: HTTP 503");
-    assert!(message(&b).ends_with("Try again in a minute, or choose another server."), "{b}");
+    assert!(message(&b).ends_with("Try again later, or choose another server."), "{b}");
     assert_eq!(b["detail"], "GET /x: HTTP 503");
 }
 
