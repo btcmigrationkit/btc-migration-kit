@@ -70,18 +70,13 @@ test('BREAKING: the download page does not call its version the first with files
     assert.doesNotMatch(read('web/download.mjs'), /first with files to download/);
 });
 
-// RED: the three pictures of the app on the download page (web/shots/, "The app") were made before
-// the tag v0.1.1 (commit 6a6f8c8) and have not changed since, while the window's interface changed
-// between v0.1.1 and v0.1.2 (desktop/ui: 662 lines added, 121 removed), its words among them. Seen on
-// 2026-12-13: web/shots/migrate-report.webp shows "Exposed at rest", "Undetermined", "Exposed on
-// spend", "Migrate"; the app 0.1.2 (docs/guide/images/mainnet-proof/mainnet-06-report.png) shows
-// "Key already visible", "Not known", "Visible when spent", "Move it". The page offers 0.1.2 under
-// pictures of an app that no longer reads so. LOW.
-// Fix: take the three pictures again with the app the page offers (those of the proof on the main
-// network exist), and hold web/shots/ to the release as the guide's pictures are.
-// Not fixed in this lot: the window changes again in 0.1.3 (lot fenetre); the pictures are to be
-// taken once it is merged, before the tag (the report of the correction gives the commands).
-// Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: the three pictures (web/shots/migrate-*.webp) are those of a migration on the main
+// network with the window of 0.1.3 (the report, the signer's answer added, the check after six
+// confirmations), their SHA-256 in web/download.mjs and their captions in the sixteen languages. They
+// were made before the tag v0.1.1 (6a6f8c8) and showed words the window replaced in 0.1.2 ("Exposed at
+// rest", "Migrate" for "Key already visible", "Move it"). This test reads the history: it holds once
+// the tag of the version the page offers exists, and turns red again if desktop/ui changes after the
+// pictures' last commit: take them again then, from a migration with the window as it is.
 test('DERIVED: the pictures of the app on the download page are not older than the last change of the window in the version the page offers', async () => {
     const { RELEASE } = await import('../web/download.mjs');
     const git = (...args) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();

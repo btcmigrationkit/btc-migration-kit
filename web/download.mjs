@@ -87,13 +87,14 @@ export const linuxCommands = (v = RELEASE.version) => [
 ];
 
 /** The pictures of the app the page shows, in web/shots/: the file, its size, its SHA-256, and the
- * text of its caption (download.shot_<n>). They come from the window's walk of a real migration on
- * testnet4 ("Migrate a wallet": the report, the signature, the check after), cropped to the first
- * screen of the window. */
+ * text of its caption (download.shot_<n>). They come from a real migration on the main network with
+ * the window of 0.1.3 ("Migrate a wallet": the report, the signer's answer added, the check after six
+ * confirmations), the first screen of the window at 1280 by 800, encoded as WebP by headless Chrome
+ * (Page.captureScreenshot, quality 80). */
 export const SHOTS = [
-  { file: 'migrate-report.webp', width: 1280, height: 800, sha256: '470383ef2b9c0ea8cb93360971959d9a172468f0d5182e75298522c3b128791d', caption: 'shot_1' },
-  { file: 'migrate-sign.webp', width: 1280, height: 800, sha256: 'b16dc1daea0048d6da66bfe2fb8a20eff2d31f06c0cea777fb5673da8b1db653', caption: 'shot_2' },
-  { file: 'migrate-after.webp', width: 1280, height: 800, sha256: '3cb7ced9fcd59160505ff12def06e97f0fd64c269e2ee507010353f106e9420e', caption: 'shot_3' },
+  { file: 'migrate-report.webp', width: 1280, height: 800, sha256: 'd98e8e892a8e38fe0201303eb18ac440f2ca5c85ee612967cdf9f9db0383daf7', caption: 'shot_1' },
+  { file: 'migrate-sign.webp', width: 1280, height: 800, sha256: 'f3d3c7c62083e843f13a1550ea225bbd212e93ab052f5727d20773fc850b63b2', caption: 'shot_2' },
+  { file: 'migrate-after.webp', width: 1280, height: 800, sha256: '8d3e961127b7bb755e58299c589d77b5807077c2e6a699b8d32a811d4659dc05', caption: 'shot_3' },
 ];
 /** The most bytes a picture may weigh. */
 export const SHOT_MAX_BYTES = 200 * 1024;
