@@ -3,7 +3,7 @@
 //! digest made again.
 //!
 //!   PASSING   every plan of the vectors is read, and the PSBTs written for it carry its transactions
-//!   BREAKING  a plan that states an input of more than 21 million BTC is refused (RED)
+//!   BREAKING  a plan that states an input of more than 21 million BTC is refused (fixed in 0.1.3)
 //!   NEUTRAL   plans of arbitrary content are refused or read, never a panic
 //!   INVERSE   the same changes without the digest made again are all refused by the digest
 //!   DERIVED   whatever plan is read, the PSBTs written for it carry its transactions and no other
@@ -89,19 +89,9 @@ fn passing_every_plan_of_the_vectors_is_read_and_its_psbts_carry_its_transaction
     }
 }
 
-// RED: `read_plan` takes any number of 64 bits for an input's `value_sats` (and holds neither one
-// value nor their sum to the 21 million BTC there are), where the facts' reader refuses a value or
-// a total above it (bmk-core facts_json.rs:615-620). The values then reach sums that are not
-// checked: `bmk_finalize`'s fee is `Amount::sum` of them (bitcoin-units 0.1.102, amount.rs:1204: a
-// plain `u64` sum), which panics in a build that checks overflows and wraps in the release build,
-// whose profile does not ask for the check (bmk-custody/tests/audit3_custody.rs,
-// `derived_the_release_profile_checks_integer_overflows`).
-// Severity: LOW (no wrong transaction found to pass: a signature commits to its input's amount, a
-// legacy input's amount is proven by its previous transaction since audit 2, and the custodian's
-// gate adds with checks).
-// Proposed fix: in `read_plan`, refuse an input or an output above `Amount::MAX_MONEY`, and a
-// transaction whose inputs add up to more; use `checked_add` for the fee in `bmk_finalize`.
-// Published vectors: unchanged. API of bmk-core, bmk-inputs, bmk-scan: unchanged.
+// Fixed in 0.1.3: `read_plan` refuses an input or an output above `Amount::MAX_MONEY`, and sums of
+// either above it (bmk-ops src/migrate.rs); `bmk_finalize` adds the amounts with a check (bmk-finalize
+// src/lib.rs).
 #[test]
 fn breaking_a_plan_that_states_an_input_of_more_than_21_million_btc_is_refused() {
     let (_, plan, _, _) = cases().remove(0);

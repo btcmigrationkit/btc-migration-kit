@@ -778,7 +778,8 @@ pub struct PlanFile {
 }
 
 /// Reads a plan's JSON (`migration-plan/1`): its digest checked, every transaction decoded, every
-/// input's descriptor giving its script.
+/// input's descriptor giving its script, every amount and the sums of each transaction's inputs and
+/// outputs within the 21 million bitcoin there are, every output index a derivation index.
 pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
     let bad = |what: &str| fail(EXIT_INPUT, format!("plan refused: {what}"));
     if value["format"] != "migration-plan/1" {
@@ -798,14 +799,25 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
             bitcoin::consensus::encode::deserialize_hex(t["unsigned_tx"].as_str().unwrap_or_default())
                 .map_err(|_| bad("an unsigned transaction that does not decode"))?;
         let mut inputs = Vec::new();
+        // No amount above the bitcoin there are, nor a sum of them: the sums made later (the fee
+        // of `bmk_finalize`) cannot overflow.
+        let mut sum_in = Amount::ZERO;
         for (n, i) in t["inputs"].as_array().into_iter().flatten().enumerate() {
             let outpoint =
                 OutPoint::from_str(i["outpoint"].as_str().unwrap_or_default()).map_err(|_| bad("an outpoint"))?;
             if unsigned.input.get(n).map(|x| x.previous_output) != Some(outpoint) {
                 return Err(bad("its inputs are not those of its unsigned transaction"));
             }
+            let value = Amount::from_sat(i["value_sats"].as_u64().ok_or_else(|| bad("an input value"))?);
+            if value > Amount::MAX_MONEY {
+                return Err(bad("an input of more than the 21 million bitcoin there are"));
+            }
+            sum_in = sum_in
+                .checked_add(value)
+                .filter(|s| *s <= Amount::MAX_MONEY)
+                .ok_or_else(|| bad("inputs that add up to more than the 21 million bitcoin there are"))?;
             let prevout = bitcoin::TxOut {
-                value: Amount::from_sat(i["value_sats"].as_u64().ok_or_else(|| bad("an input value"))?),
+                value,
                 script_pubkey: ScriptBuf::from_bytes(
                     Vec::<u8>::from_hex(i["script_pubkey"].as_str().unwrap_or_default())
                         .map_err(|_| bad("an input script"))?,
@@ -825,16 +837,24 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
         if inputs.len() != unsigned.input.len() {
             return Err(bad("its inputs are not those of its unsigned transaction"));
         }
+        // An index is a derivation index (below 2^32): one past it is refused, never cut to another.
         let output_indexes: Vec<u32> = t["outputs"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter_map(|o| o["index"].as_u64().map(|i| i as u32))
-            .collect();
+            .map(|o| o["index"].as_u64().and_then(|i| u32::try_from(i).ok()))
+            .collect::<Option<_>>()
+            .ok_or_else(|| bad("an output without its destination index"))?;
         // A PSBT tells the signer that each output is the destination's own: an output that does
         // not pay the destination at its index would be shown as the owner's.
         if output_indexes.len() != unsigned.output.len() {
             return Err(bad("its outputs are not those of its unsigned transaction"));
+        }
+        let sum_out = unsigned.output.iter().try_fold(Amount::ZERO, |a, o| {
+            a.checked_add(o.value).filter(|s| o.value <= Amount::MAX_MONEY && *s <= Amount::MAX_MONEY)
+        });
+        if sum_out.is_none() {
+            return Err(bad("outputs that pay more than the 21 million bitcoin there are"));
         }
         for (o, index) in output_indexes.iter().enumerate() {
             let paid = destination
