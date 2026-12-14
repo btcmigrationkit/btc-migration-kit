@@ -40,7 +40,7 @@ import { ARTICLES, BRAND, HOME_ARTICLES, SEPARATOR, inlineParts, parseBody, plai
 import { SERVERS, serverOrigins } from './model.js';
 import { checkCensus, figures, loadCensus, renderBand, renderCensus } from './census.mjs';
 import { AUTHORS, footerLine } from './authors.mjs';
-import { ATTESTATION_COMMAND, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
+import { ATTESTATION_COMMAND, AUDIT3, AUDIT_DATE, AUDITS, BIP362_REVIEW, CLI_LINES, CONTACT, CUSTODY_DATE, CUSTODY_SHOTS, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, kitFacts } from './custody.mjs';
 import { DOCS, DOCS_ON_GITHUB, GUIDE_INSTALL, GUIDE_PUBLIC_DATA, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, linuxCommands, macosCommands, releaseUrl, verifyCommands } from './download.mjs';
 
 export const WEB_DIR = dirname(fileURLToPath(import.meta.url));
@@ -723,14 +723,24 @@ ${sectionHead('build', 'cu-build-title')}
     const text = a.key === 'security' ? said(t.audit_security_text, { medium: numberIn(lang, a.medium), low: numberIn(lang, a.low) }) : e(t[`audit_${a.key}_text`]);
     return `<li class="cu-audit" data-audit="${a.key}"><p class="cu-audit-name">${iconSvg(a.icon, 16)}<span>${e(t[`audit_${a.key}_title`])}</span></p><p class="cu-audit-figure"><b>${n(a.figure)}</b><span>${e(t[`audit_${a.key}_figure`])}</span></p><p class="cu-audit-text">${text}</p></li>`;
   }).join('');
+  // The third security audit (2026-12-14): its verdicts, its defects, the wallets that held the funds.
+  const audit3 = AUDIT3.figures.map((f) => {
+    const text = f.key === 'defects'
+      ? said(t.audit3_defects_text, { critical: numberIn(lang, f.critical), high: numberIn(lang, f.high) })
+      : f.key === 'funds' ? said(t.audit3_funds_text, { core: AUDIT3.core }) : e(t[`audit3_${f.key}_text`]);
+    return `<li class="cu-audit" data-audit="${f.key}"><p class="cu-audit-name">${iconSvg(f.icon, 16)}<span>${e(t[`audit3_${f.key}_title`])}</span></p><p class="cu-audit-figure"><b>${n(f.figure)}</b><span>${e(t[`audit3_${f.key}_figure`])}</span></p><p class="cu-audit-text">${text}</p></li>`;
+  }).join('');
   const proof = MAINNET_PROOF.live
     ? `<p>${proofSaid(t.mainnet_live, lang)}</p>${go(MAINNET_PROOF.url, t.mainnet_link)}`
     : `<p>${said(t.mainnet_soon, { date: dateIn(lang, TESTNET4.date) })}</p>`;
   const evidence = `<section class="cu-sec" id="evidence" aria-labelledby="cu-proof-title"><div class="wrap">
 ${sectionHead('proof', 'cu-proof-title')}
+<div class="cu-audits cu-audit3"><div class="cu-audits-head"><h3>${said(t.audit3_title, { date: dateIn(lang, AUDIT3.date) })}</h3><p>${e(t.audit3_text)}</p></div>
+<ul class="cu-audit-list cu-audit-three">${audit3}</ul>
+<p class="cu-more">${go(LINKS.notes, t.audits_notes)}</p></div>
 <div class="cu-audits"><div class="cu-audits-head"><h3>${said(t.audits_title, { date: dateIn(lang, AUDIT_DATE) })}</h3><p>${e(t.audits_text)}</p></div>
 <ul class="cu-audit-list">${audits}</ul>
-<p class="cu-more">${go(LINKS.notes, t.audits_notes)}</p></div>
+<p class="cu-more">${go(LINKS.audits, t.audits_notes)}</p></div>
 <ul class="cu-proofs">
 <li class="cu-proof">${ic('workflow')}<h3>${e(t.ci_title)}</h3><p>${e(t.ci_text)}</p>${go(LINKS.ci, t.ci_link)}</li>
 <li class="cu-proof">${ic('badge-check')}<h3>${e(t.provenance_title)}</h3><p>${e(t.provenance_text)}</p><pre><code><span class="cmd">${tokens(ATTESTATION_COMMAND)}</span></code></pre><p class="cu-minisign">${e(t.minisign_text)}</p><pre><code><span class="cmd">${tokens(MINISIGN_COMMAND)}</span></code></pre></li>

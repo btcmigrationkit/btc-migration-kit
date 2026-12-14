@@ -84,7 +84,8 @@ tests of its fix in five classes, among which:
   signing secrets would be read.
 
 The two others, both low, are not in the code: the pictures of the app on the download page were
-taken before 0.1.1, and `main` and the release tags are not protected on GitHub yet.
+taken before 0.1.1, and `main` and the release tags are not protected on GitHub yet. The 2 critical
+defects and the 16 high ones are all fixed in this release.
 
 Fixing them found more, fixed too: no program of the kit makes a file of a name that looks like a
 secret; `bmk-api`, `bmk-facts` and `bmk-custody` repeat no name they do not know; a BIP 38 key, and

@@ -18,8 +18,9 @@
 //            home page's line), byte for byte; the download page's files, its sums and its pictures,
 //            the census and the CSP stay as they were;
 //   INVERSE  each figure of the page is its source: the census, the tests of the repository counted
-//            another way, the vectors, the crates published, the audits' sentences and tests, the day
-//            on testnet4; the same figures in every language; each repository file it links exists;
+//            another way, the vectors, the crates published, the audits' sentences and tests, the third
+//            security audit's figures read from the sentences of the notes of 0.1.3, the day on
+//            testnet4; the same figures in every language; each repository file it links exists;
 //   DERIVED   no word the kit keeps out (em dash, emoji, quantum, promises, urgency, fear), in every
 //            language; Arabic and Hebrew right to left, the review of BIP 362 left to right in
 //            English; the layout's rules name no left or right side; its title, description, sitemap
@@ -53,7 +54,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { HEADER_BUTTONS, KIT_DIR, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, custodyUrl, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
-import { ATTESTATION_COMMAND, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, visibleText } from './custody.mjs';
+import { ATTESTATION_COMMAND, AUDIT3, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_PROOF, STEPS, TEAM, TESTNET4, audit3Sources, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, numbersIn, visibleText } from './custody.mjs';
 import { ALLOWED_NAMES, AUTHORS, authorsFaults, footerLine, withoutAllowed } from './authors.mjs';
 import { KEYS, LATEST, MINISIGN_COMMAND, RELEASE, SHOTS, SIGNATURES, SUMS, checkShots, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands } from './download.mjs';
 import { figures, loadCensus } from './census.mjs';
@@ -257,6 +258,21 @@ test('INVERSE: each figure of the page is its source: the census, the tests coun
     if (a.key === 'security') assert.deepEqual([s.medium, s.low, a.medium + a.low], [a.medium, a.low, a.figure]);
   }
   assert.deepEqual(AUDITS.map((a) => a.figure), [67, 16, 6, 3]);
+  // The third security audit: each figure the sentences of the notes of 0.1.3 state, recounted from them.
+  const third = audit3Sources();
+  for (const f of AUDIT3.figures) {
+    const s = third.find((x) => x.key === f.key);
+    assert.equal(s.missing, undefined, s.missing);
+    assert.equal(s.figure, f.figure, f.key);
+  }
+  const defects = AUDIT3.figures.find((f) => f.key === 'defects');
+  assert.deepEqual(third.find((s) => s.key === 'defects'), { key: 'defects', figure: defects.figure, critical: defects.critical, high: defects.high, fixed: [defects.critical, defects.high] });
+  assert.equal(third.find((s) => s.key === 'funds').core, AUDIT3.core);
+  assert.deepEqual(AUDIT3.figures.map((f) => f.figure), [208, 63, 3000]);
+  assert.deepEqual([numbersIn('on 3,000 wallets that Bitcoin Core 32.1 judged'), numbersIn('63 found a defect: 2 critical, 16 high')], [[3000, 32.1], [63, 2, 16]]);
+  // A sentence changed in the notes is named, and gives no figure.
+  const moved = audit3Sources({ ...AUDIT3, figures: [{ ...AUDIT3.figures[0], sentences: ['Of its 209 verdicts, each held by a test'] }] });
+  assert.deepEqual([moved[0].figure, moved[0].missing], [null, `${AUDIT3.source} no longer says "Of its 209 verdicts, each held by a test"`]);
   assert.ok(readFileSync(join(KIT_DIR, TESTNET4.source), 'utf8').replace(/\s+/g, ' ').includes(TESTNET4.sentence));
   for (const lang of LANGUAGES) {
     const page = custodyPage(lang);
@@ -278,6 +294,17 @@ test('INVERSE: each figure of the page is its source: the census, the tests coun
     assert.deepEqual(audits.map((x) => x.value), sources.map((s) => s.figure), lang);
     const security = page.match(/<li class="cu-audit" data-audit="security">[\s\S]*?<p class="cu-audit-text">([\s\S]*?)<\/p>/)[1];
     assert.deepEqual([...security.matchAll(/<bdi>(\d+)<\/bdi>/g)].map((m) => Number(m[1])), [5, 11], lang);
+    // The third security audit's three figures, its critical and high defects, its version of Bitcoin
+    // Core and its day, before the four audits, and its notes linked.
+    const audit3 = page.match(/<div class="cu-audits cu-audit3">[\s\S]*?<\/div>\n<div class="cu-audits">/)[0];
+    const figures3 = dataOf(audit3.match(/<ul class="cu-audit-list cu-audit-three">[\s\S]*?<\/ul>/)[0]);
+    assert.deepEqual(figures3.map((x) => x.value), third.map((s) => s.figure), lang);
+    for (const x of figures3) assert.equal(digits(x.shown), x.value, `${lang}: ${x.shown}`);
+    const defectsText = audit3.match(/<li class="cu-audit" data-audit="defects">[\s\S]*?<p class="cu-audit-text">([\s\S]*?)<\/p>/)[1];
+    assert.deepEqual([...defectsText.matchAll(/<bdi>(\d+)<\/bdi>/g)].map((m) => Number(m[1])), [defects.critical, defects.high], lang);
+    assert.ok(audit3.match(/<li class="cu-audit" data-audit="funds">[\s\S]*?<\/li>/)[0].includes(`<bdi>${AUDIT3.core}</bdi>`), lang);
+    assert.ok(audit3.includes(`<h3>${escaped(t.audit3_title).replace('{date}', `<bdi>${escaped(new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${AUDIT3.date}T00:00:00Z`)))}</bdi>`)}</h3>`), lang);
+    assert.ok(audit3.includes(`href="${LINKS.notes}"`) && page.includes(`href="${LINKS.audits}"`), lang);
     // The day on testnet4, and the reference vectors in the comparison.
     assert.ok(page.includes(`data-live="${MAINNET_PROOF.live}"`), lang);
     assert.ok(page.includes(`<bdi>${escaped(new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn' : lang, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(`${TESTNET4.date}T00:00:00Z`)))}</bdi>`), lang);
@@ -297,6 +324,7 @@ test('INVERSE: each figure of the page is its source: the census, the tests coun
   // Each file of the repository the page leads into exists, at the path its link names.
   for (const f of LINKED_FILES) assert.ok(existsSync(join(KIT_DIR, f)), f);
   assert.ok(LINKS.notes.endsWith(`docs/release-notes-${RELEASE.version}.md`) && SIGNING_POLICY.endsWith('/CODE-SIGNING-POLICY.md'));
+  assert.ok(LINKS.notes.endsWith(`/${AUDIT3.source}`) && LINKS.audits.endsWith('/docs/release-notes-0.1.2.md') && LINKED_FILES.includes(AUDIT3.source));
 });
 
 // ---- DERIVED -------------------------------------------------------------------------------------------
