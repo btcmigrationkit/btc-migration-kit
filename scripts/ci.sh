@@ -22,21 +22,29 @@
 #   vectors  bmk vectors (the BIP 362 text vectors and the 145 reference vectors), then the
 #            differential bench against the reference implementation of BIP 362, read from the
 #            checkout KIT_REFERENCE_DIR names (github.com/duncan0k/pubkey-exposure-classification),
-#            on its vectors and on every report of the migration vectors (vectors/migration/);
+#            on its vectors and on every report of the migration vectors (vectors/migration/), and the
+#            keys the facts' unspent outputs show (scripts/fix3-differential.test.mjs);
 #            without it the step fails: a bench not run is not a bench passed
 #   wasm     the WebAssembly module (crates/bmk-wasm): rebuilt from a copy of the sources and
 #            compared byte for byte with wasm/pkg/manifest.json, then its tests and those of the npm
 #            package wasm/ is (wasm/build.mjs --check, wasm/module.test.mjs, wasm/package.test.mjs);
-#            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are)
+#            needs the tools wasm/build.mjs pins (WASM_PACK_CACHE and LLVM_BIN name where they are);
+#            then the third audit's parity of the command line, the API and the module, byte for byte
+#            (scripts/audit3-parity.test.mjs, against a debug build of bmk)
 #   web      the address-check page (web/): built twice and compared byte for byte, then its tests
 #            (web/build.mjs --check, web/page.test.mjs) against the module of wasm/pkg/, the header
 #            and the figures that open every page (web/header.test.mjs), the comprehension audit
 #            of the site and the guide (web/audit-ux.test.mjs), and the page for custodians, the line
-#            that says who makes the kit and the download page's check of a file (web/custody.test.mjs)
+#            that says who makes the kit and the download page's check of a file (web/custody.test.mjs),
+#            and what the third audit held of the page and what its fixes ask (web/audit3-*.test.mjs,
+#            web/fix3-*.test.mjs)
 #   desktop  the kit's window (desktop/): its page and development server against the kit's bmk-api
 #            and the window's own commands (desktop/dev/window.test.mjs), the comprehension audit of
 #            its pages (desktop/dev/audit-ux.test.mjs) and what that audit and the completeness audit
-#            asked of it (desktop/dev/fix-window.test.mjs), then its native side, a
+#            asked of it (desktop/dev/fix-window.test.mjs), the third audit's fixes (desktop/dev/fix3-*.test.mjs),
+#            the window driven in a browser (desktop/dev/audit3-*.test.mjs, desktop/dev/fix3-window.test.mjs:
+#            CHROME_BIN names a Chrome or Chromium, AUDIT3_NODE_MODULES a node_modules holding
+#            playwright-core and @ngraveio/bc-ur; on macOS with swiftc, in a WKWebView too), then its native side, a
 #            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
 #            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
@@ -48,7 +56,8 @@
 #            (scripts/release-body.test.mjs), the release workflow's signing and provenance (every
 #            file attested, each signing step under its settings, the release unchanged without
 #            them: scripts/release-signing.test.mjs) and the signature of SHA256SUMS
-#            (scripts/sign-sums.test.mjs),
+#            (scripts/sign-sums.test.mjs), the third audit's checks of the workflows and its fixes of the
+#            release (scripts/audit3-workflows.test.mjs, scripts/fix3-*.test.mjs),
 #            docs/API.md's methods as the schema gives them (scripts/api-doc.py --check), the tree
 #            of the documentation site written from docs/ (scripts/publish-docs.test.mjs), the
 #            third-party components of each program as the lock files give them
@@ -105,22 +114,39 @@ step_vectors() {
     BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
         --reference "$KIT_REFERENCE_DIR" vectors || return 1
     BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
-        --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json
+        --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json || return 1
+    cargo build --locked --package bmk-cli && node --test scripts/fix3-differential.test.mjs
 }
-step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wasm/package.test.mjs; }
-step_web() { node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs; }
+step_wasm() {
+    node wasm/build.mjs --check && node --test wasm/module.test.mjs wasm/package.test.mjs &&
+        cargo build --locked --package bmk-cli && node --test scripts/audit3-parity.test.mjs
+}
+step_web() {
+    node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs \
+        web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs
+}
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
     (cd desktop/src-tauri && cargo build --locked --features dev-native --bin bmk-window-native) || return 1
     BMK_BIN_DIR="$TARGET_DIR/debug" BMK_NATIVE="${CARGO_TARGET_DIR:-desktop/src-tauri/target}/debug/bmk-window-native" \
-        node --test desktop/dev/window.test.mjs desktop/dev/audit-ux.test.mjs desktop/dev/fix-window.test.mjs || return 1
+        node --test desktop/dev/window.test.mjs desktop/dev/audit-ux.test.mjs desktop/dev/fix-window.test.mjs \
+        desktop/dev/fix3-rate.test.mjs desktop/dev/fix3-page.test.mjs desktop/dev/fix3-funds.test.mjs || return 1
+    if [ -z "${CHROME_BIN:-}" ] || [ -z "${AUDIT3_NODE_MODULES:-}" ]; then
+        echo "desktop: CHROME_BIN and AUDIT3_NODE_MODULES are not set: the window's tests in a browser need a Chrome and a node_modules holding playwright-core and @ngraveio/bc-ur" >&2
+        return 1
+    fi
+    BMK_BIN_DIR="$TARGET_DIR/debug" BMK_NATIVE="${CARGO_TARGET_DIR:-desktop/src-tauri/target}/debug/bmk-window-native" \
+        node --test --test-concurrency=1 desktop/dev/audit3-window.test.mjs desktop/dev/audit3-steps.test.mjs \
+        desktop/dev/audit3-locale.test.mjs desktop/dev/fix3-window.test.mjs || return 1
     (cd desktop/src-tauri && cargo fmt --check && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo test --locked)
 }
 step_repo() {
     node scripts/repo-checks.mjs && node --test scripts/repo-checks.test.mjs scripts/audit-kit.test.mjs scripts/release-body.test.mjs scripts/release-signing.test.mjs scripts/sign-sums.test.mjs scripts/audit2.test.mjs scripts/travail-lourd.test.mjs &&
         python3 -I scripts/api-doc.py --check && node --test scripts/publish-docs.test.mjs &&
         node scripts/third-party.mjs --check && node scripts/installer-text.mjs --check &&
-        node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs
+        node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
+        node --test scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
+            scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then
