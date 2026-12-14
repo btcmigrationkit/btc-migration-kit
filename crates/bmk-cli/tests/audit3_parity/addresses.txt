@@ -1,0 +1,11 @@
+# audit 3: an address of every kind a list can hold
+1C6Rc3w25VHud3dLDamutaqfKWqhrLRTaD
+3QZ4t6Z2Ej5SuA4XQEDbHpVt5xbShz93kG   # wrapped
+bc1qg975h6gdx5mryeac72h6lj2nzygugxhyuukqvs
+
+BC1QN454GA9RQWKX6AX309KNW5HS0Z2ERZ7JZNAXLD
+bc1qy9w0sshhd54fuf023g4wfuwkjfynnhkrhfdxt5zyvwh8qqr4p63qtd5ywa
+bc1pgcnhnt2245u4z3s5w5d8zzzl9ugwr3a9j0jwqv80kku8y889tv9st8ee69
+bc1pfeessrawgf
+bc1znxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvs9jcfzh
+bc1qg975h6gdx5mryeac72h6lj2nzygugxhyuukqvs
