@@ -224,7 +224,7 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   one transaction and one batch may move, the highest fee rate and fee, the hours a plan may run
   (`Mon-Fri 08:00-18:00`, UTC), the destination descriptors allowed, and the approvers (a name and an
   x-only key each) with two quorums: one for the policy itself, one for each plan. Every member is
-  required and no other is read. The policy counts only once a quorum of its own approvers has signed
+  required, no other is read, and none may be written twice. The policy counts only once a quorum of its own approvers has signed
   the SHA-256 of its file; who those approvers are must be known out of band, since a policy cannot
   vouch for itself: the log records the digest of the policy in force at each entry, so a change of
   policy shows.
@@ -233,10 +233,13 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   with an approver's key (32 bytes of hex in a file only its owner can read); never a wallet key.
 * **The gate**: with `--policy`, `bmk psbt` writes no PSBT and `bmk finalize` no transaction unless
   the plan holds to every limit, at the time of the run, and both quorums are met; every check is
-  printed, and a refusal is logged. `bmk` itself still holds no key: it only verifies signatures.
+  printed, and a refusal is logged. The limits bind the transactions: the fee rate held is the one
+  each pays, its fee over the most it can weigh once signed. `bmk` itself still holds no key: it only verifies signatures.
 * **The log**: JSON lines appended only, each with the SHA-256 of the line before it and the
   policy's digest; checkpoints signed by an approver vouch for everything before them;
-  `bmk-custody log-verify` redoes the chain and names the first line that breaks it. The word is
+  `bmk-custody log-verify` redoes the chain and names the first line that breaks it. The log is made
+  readable by its owner only, and each program of the kit appends to it under an exclusive lock on
+  the file, so that two of them logging at once chain their lines. The word is
   "alteration detectable", not "unalterable": whoever holds the file can rewrite it whole from some
   line on; a checkpoint signed by someone else, or a head published elsewhere, is what shows it.
 * **The local API** (`bmk-api`): JSON-RPC 2.0 over HTTP on a loopback address
