@@ -104,7 +104,7 @@
     "s1_title": "Leer las direcciones",
     "s1_text": "La página reconoce cada dirección y su tipo. Algunos tipos muestran su clave al instante.",
     "s2_title": "Leer la blockchain, si lo eliges",
-    "s2_text": "Con tu consentimiento, un servidor público da el historial de cada dirección. La página lo lee en un bloque concreto y comprueba que no haya cambiado.",
+    "s2_text": "Con tu consentimiento, un servidor público da el historial de cada dirección. La página lo lee en un bloque concreto, comprueba la prueba de trabajo de ese bloque en la red principal y deja de lado lo que llega después. El servidor aún puede listar una transacción que no está en ningún bloque: solo la lectura propia del kit comprueba cada una en su bloque.",
     "s3_title": "Clasificar con BIP 362",
     "s3_text": "Las reglas del kit dan a cada dirección su nivel, con la transacción donde se vio la clave."
   },

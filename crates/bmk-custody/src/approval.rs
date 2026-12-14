@@ -94,6 +94,10 @@ impl Approval {
     /// Reads a line of an approvals file.
     pub fn from_line(line: &str) -> Result<Approval, String> {
         let v: Value = serde_json::from_str(line).map_err(|_| "an approval is not JSON".to_string())?;
+        // A member written twice is read with its last value, where a person sees the first.
+        if crate::member_written_twice(line).is_some() {
+            return Err("an approval names one of its members twice".to_string());
+        }
         let o = v.as_object().ok_or("an approval is not an object")?;
         if o.len() != 4 {
             return Err("an approval has members other than kind, digest, key and signature".to_string());

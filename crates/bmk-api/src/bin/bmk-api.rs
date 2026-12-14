@@ -67,19 +67,45 @@ could not be made, 5 the address or the socket could not be bound, or the log ca
 
 struct Failure(u8, String);
 
+/// The options the server takes, each with a value.
+const OPTIONS: [&str; 4] = ["listen", "socket", "cookie-file", "log"];
+
+/// The command line's options. An argument the server cannot use is named by its position, never
+/// repeated: it may be a secret typed in the wrong place. Only the names of its own options are
+/// written.
 fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
     let mut out = BTreeMap::new();
     let mut i = 0;
     while i < items.len() {
-        let k = items[i].strip_prefix("--").ok_or_else(|| Failure(2, "an argument must start with --".into()))?;
+        let at = format!("argument {} of the command line, not repeated here", i + 1);
+        let k = match items[i].strip_prefix("--") {
+            Some(k) if OPTIONS.contains(&k) => k,
+            Some(_) => {
+                return Err(Failure(
+                    2,
+                    format!("unknown argument ({at}): the options are --listen, --socket, --cookie-file and --log"),
+                ))
+            }
+            None => return Err(Failure(2, format!("an argument must start with -- ({at})"))),
+        };
         let v = items.get(i + 1).ok_or_else(|| Failure(2, format!("--{k} needs a value")))?;
-        if !matches!(k, "listen" | "socket" | "cookie-file" | "log") {
-            return Err(Failure(2, format!("unknown argument --{k}")));
-        }
         if out.insert(k.to_string(), v.clone()).is_some() {
             return Err(Failure(2, format!("--{k} is given twice")));
         }
         i += 2;
+    }
+    // The files the server makes (the cookie, the socket, the log when absent): none takes a name
+    // that looks like a secret.
+    for k in ["cookie-file", "socket", "log"] {
+        if out.get(k).is_some_and(|v| bmk_ops::path_holds_secret(Path::new(v))) {
+            return Err(Failure(
+                2,
+                format!(
+                    "refused --{k}: its path looks like private key material or a recovery phrase; no file is made \
+                     of that name, and the text is not repeated here"
+                ),
+            ));
+        }
     }
     Ok(out)
 }
@@ -274,7 +300,8 @@ fn run(argv: &[String]) -> Result<(), Failure> {
     let log = a.get("log").map(String::as_str);
     if let Some(path) = log {
         // The log is read at every call that needs it: a path that cannot be read is refused now.
-        bmk_api::local::read_log(Path::new(path)).map_err(|e| Failure(5, format!("{e}: {path}")))?;
+        bmk_api::local::read_log(Path::new(path))
+            .map_err(|e| Failure(5, format!("{e} (the path of --log, not repeated here)")))?;
     }
     match (a.get("listen"), a.get("socket")) {
         (Some(addr), None) => {

@@ -104,7 +104,7 @@
     "s1_title": "Read the addresses",
     "s1_text": "The page recognises each address and its type. Some types show their key at once.",
     "s2_title": "Read the chain, if you choose",
-    "s2_text": "With your consent, a public server gives each address's history. The page reads it at one block and checks it did not move.",
+    "s2_text": "With your consent, a public server gives each address's history. The page reads it at one block, checks that block's proof of work on the main network and leaves aside what arrives after it. The server can still list a transaction that is in no block: the kit's own reading checks each one against its block.",
     "s3_title": "Classify with BIP 362",
     "s3_text": "The kit's rules give each address its level, with the transaction where the key was seen."
   },

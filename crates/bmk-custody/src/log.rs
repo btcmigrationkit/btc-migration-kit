@@ -46,13 +46,24 @@ pub fn head_of(text: &str) -> [u8; 32] {
 }
 
 /// The next line to append to `text` (the log so far): its sequence number follows the last one,
-/// its `prev` is the head. Refused after a line of the largest sequence number, which none follows.
+/// its `prev` is the head. Refused after a line of the largest sequence number, which none follows,
+/// and at a `time` before the last line's: the machine's clock was set back (or the last line was
+/// written by a clock set ahead). [`verify`] refuses a log whose times go back, so such a line would
+/// break the log for good; nothing is written instead, and the writer says why. The time is never
+/// changed to hide it: a clock that goes back is what the log must show, by refusing.
 pub fn next_line(text: &str, time: u64, policy: &[u8; 32], event: &Value) -> Result<String, String> {
     let last = text.lines().rfind(|l| !l.is_empty());
     let seq = match last {
         None => 0,
         Some(l) => {
             let v: Value = serde_json::from_str(l).map_err(|_| "the log's last line is not JSON".to_string())?;
+            if let Some(last_time) = v["time"].as_u64().filter(|&t| time < t) {
+                return Err(format!(
+                    "the machine's clock reads {time}, before the time of the log's last line ({last_time}): the \
+                     clock was set back, or that line was written by a clock set ahead. Nothing was written, since \
+                     a line before the last would break the log; set the clock right and try again"
+                ));
+            }
             v["seq"]
                 .as_u64()
                 .ok_or("the log's last line has no seq")?

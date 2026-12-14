@@ -35,6 +35,7 @@ use std::time::Duration;
 use bitcoin::{BlockHash, Network};
 use bmk_core::facts_json::{parse_facts, parse_network};
 use bmk_inputs::addresses::parse_address_list;
+use bmk_inputs::secrets::path_holds_secret;
 use bmk_inputs::descriptors::{
     parse_descriptor, parse_descriptor_file_noting, resolve_cosigner_sections, ParsedDescriptor,
 };
@@ -77,15 +78,27 @@ impl Args {
         let mut flags = Vec::new();
         let mut i = 0;
         while i < items.len() {
-            let k = items[i].strip_prefix("--").ok_or_else(|| usage("an argument must start with --"))?;
+            // An argument that cannot be used is named by its position on the command line (the
+            // subcommand is argument 1), never repeated: it may be a secret typed in the wrong place.
+            let at = format!("argument {} of the command line, not repeated here", i + 2);
+            let k = items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
             if matches!(k, "no-neighbours" | "allow-remote" | "need") {
                 flags.push(k.to_string());
                 i += 1;
                 continue;
             }
-            let v = items.get(i + 1).ok_or_else(|| usage(format!("--{k} needs a value")))?;
+            let v = items.get(i + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
             values.entry(k.to_string()).or_default().push(v.clone());
             i += 2;
+        }
+        // The files and folders the command makes: none takes a name that looks like a secret.
+        for k in ["out", "index-dir"] {
+            if values.get(k).is_some_and(|all| all.iter().any(|v| path_holds_secret(Path::new(v)))) {
+                return Err(usage(format!(
+                    "refused --{k}: its path looks like private key material or a recovery phrase; no file or \
+                     folder is made of that name, nothing was written, and the text is not repeated here"
+                )));
+            }
         }
         Ok(Args { values, flags })
     }
@@ -174,6 +187,40 @@ fn wallet(a: &Args, network: Network) -> Result<Vec<ParsedDescriptor>, Failure> 
         return Err(usage("give at least one --descriptor, --descriptor-file, --xpub or --addresses"));
     }
     Ok(out)
+}
+
+/// Writes `bytes` to `out` through a file of its own beside it, made new for this write
+/// (`.NAME.<process>.<time>.<n>.tmp`, never a file already there), renamed over `out` once written:
+/// two writes at once, of the same name or of names that share a stem (`a.filter`, `a.bin`), never
+/// share it, and a file of the user's that happens to bear such a name is never written over. The
+/// file beside is removed when the write fails.
+fn write_new(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let name = out.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let mut made = None;
+    for n in 0..16u32 {
+        let mut beside = std::ffi::OsString::from(".");
+        beside.push(name);
+        beside.push(format!(".{}.{stamp:x}.{n}.tmp", std::process::id()));
+        let tmp = out.with_file_name(beside);
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(file) => {
+                made = Some((tmp, file));
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    let (tmp, mut file) = made.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::AlreadyExists))?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let written = written.and_then(|()| std::fs::rename(&tmp, out));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 fn write_json(path: &str, v: &Value) -> Result<(), Failure> {
@@ -605,10 +652,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             }
             .map_err(source)?;
             let bytes = file.to_bytes();
-            let tmp = out.with_extension("tmp");
-            std::fs::write(&tmp, &bytes)
-                .and_then(|()| std::fs::rename(&tmp, &out))
-                .map_err(|e| Failure(5, format!("{}: {e}", out.display())))?;
+            write_new(&out, &bytes).map_err(|e| Failure(5, format!("{}: {e}", out.display())))?;
             eprintln!(
                 "filter of blocks {} to {} ({}): {} entries, {}-bit fingerprints, {} bytes, in {}",
                 from,

@@ -104,7 +104,7 @@
     "s1_title": "Die Adressen lesen",
     "s1_text": "Die Seite erkennt jede Adresse und ihren Typ. Manche Typen zeigen ihren Schlüssel sofort.",
     "s2_title": "Die Blockchain lesen, wenn Sie es wählen",
-    "s2_text": "Mit Ihrer Zustimmung liefert ein öffentlicher Server den Verlauf jeder Adresse. Die Seite liest ihn bei einem festen Block und prüft, dass er sich nicht verändert hat.",
+    "s2_text": "Mit Ihrer Zustimmung liefert ein öffentlicher Server den Verlauf jeder Adresse. Die Seite liest ihn bei einem festen Block, prüft im Hauptnetz den Arbeitsnachweis dieses Blocks und lässt beiseite, was danach hinzukommt. Der Server kann dennoch eine Transaktion auflisten, die in keinem Block steht: Erst das Kit selbst prüft beim Lesen jede in ihrem Block.",
     "s3_title": "Nach BIP 362 einordnen",
     "s3_text": "Die Regeln des Kits geben jeder Adresse ihre Stufe, mit der Transaktion, in der der Schlüssel gesehen wurde."
   },

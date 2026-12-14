@@ -21,11 +21,13 @@ import { readFileSync } from 'node:fs';
 import { classify_address, parse_addresses, scan_address_list } from '../wasm/node.js';
 import { chainRows, keptInField, pasteIsSecret, pasteLines, readAddress } from './model.js';
 import { MAX_FUNDING, esploraFacts } from './esplora-facts.js';
+import { mainnetTip } from './fix3-suite-mainnet-tip.mjs';
 
 const PHRASES = JSON.parse(readFileSync(new URL('../crates/bmk-inputs/tests/audit3_secrets/phrases.json', import.meta.url), 'utf8'));
 const LISTS = Object.keys(PHRASES);
 const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const TIP = '00000000000000000001aa00000000000000000000000000000000000000beef';
+const MAINNET = mainnetTip();
 
 /** How the page answers a paste, as web/app.js's add() computes it: 'secret', a refusal, or 'added'. */
 function answer(text) {
@@ -122,8 +124,9 @@ function server(values, pending = 0) {
   const waiting = Array.from({ length: pending }, (_, i) => funding(100 + i, spk, 5));
   const status = { confirmed: true, block_height: 800000 };
   const routes = new Map([
-    ['blocks/tip/hash', TIP],
-    [`block/${TIP}`, JSON.stringify({ id: TIP, height: 900000 })],
+    // Since 0.1.3 the reader checks a main-network tip's work and first transaction: a tip a server
+    // gave (web/fix3-suite-mainnet-tip.mjs), no longer a made-up one.
+    ...Object.entries(MAINNET.routes),
     [`address/${ADDRESS}`, JSON.stringify({ chain_stats: { tx_count: txs.length, spent_txo_count: 0, funded_txo_count: txs.length } })],
     [`address/${ADDRESS}/utxo`, JSON.stringify([
       ...txs.map((t, i) => ({ txid: t.txid, vout: 0, value: values[i], status })),
@@ -158,7 +161,8 @@ test('INVERSE: twelve unspent outputs are all listed, while the funding transact
   const { facts, row, asked } = await rowOf(Array(12).fill(1000));
   assert.equal(MAX_FUNDING, 8);
   assert.deepEqual([facts.utxos.length, row.outputs, row.value_sats], [12, 12, 12000]);
-  assert.equal(asked.filter((p) => /^tx\/[0-9a-f]{64}\/hex$/.test(p)).length, MAX_FUNDING);
+  // The tip's first transaction, which the reader reads to check the tip since 0.1.3, is no funding.
+  assert.equal(asked.filter((p) => /^tx\/[0-9a-f]{64}\/hex$/.test(p) && p !== `tx/${MAINNET.coinbase}/hex`).length, MAX_FUNDING);
   assert.equal(facts.transactions.length, MAX_FUNDING);
   assert.match(facts.source, /Unspent outputs as the server listed them; raw transactions: the funding of at most 8 unspent outputs/);
 });

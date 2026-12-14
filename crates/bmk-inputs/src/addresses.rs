@@ -51,11 +51,21 @@ fn trimmed(line: &str) -> &str {
 /// is refused too, and so is a list whose lines, before their comments, hold a
 /// phrase written across them (one word per line, numbered or not): the whole
 /// list, before any line is read. Comments are never parsed nor repeated. A
-/// byte order mark is read as white space.
+/// byte order mark is read as white space. Private key material is looked
+/// for in the whole list before any line is read, so that a key written
+/// across lines (an extended private key or a BIP 38 key cut by a line break)
+/// is named too: at its line when one line holds it.
 pub fn parse_address_list(text: &str, network: Network, label: &str) -> Result<Vec<AddressEntry>, InputError> {
     let content = text.lines().map(trimmed).filter(|l| !l.starts_with('#')).map(before_comment);
     if lines_hold_recovery_phrase(content) {
         return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
+    }
+    if contains_private_key(text) {
+        let input = match text.lines().position(|l| contains_private_key(trimmed(l))) {
+            Some(i) => format!("{label}, line {}", i + 1),
+            None => label.to_string(),
+        };
+        return Err(InputError::new(input, Secret::PrivateKey.refusal()));
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();

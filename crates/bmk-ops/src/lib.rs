@@ -53,8 +53,28 @@ pub fn input_error(e: impl std::fmt::Display) -> Failure {
     fail(EXIT_INPUT, format!("input refused: {e}"))
 }
 
-/// A JSON text read as a value; the error names the line and column, never the content.
+/// A JSON text read as a value; the error names the line and column, never the content. A text an
+/// object of which names a member twice is refused ([`bmk_custody::member_written_twice`]): a
+/// reader keeps the last of the two, where a person reading the plan, the report or the facts sees
+/// the first, and their digest covers what is read, not the bytes.
 pub fn json_text(text: &str, what: &str, code: u8) -> Result<serde_json::Value, Failure> {
-    serde_json::from_str(text)
-        .map_err(|e| fail(code, format!("the {what} is not JSON (line {}, column {})", e.line(), e.column())))
+    let value = serde_json::from_str(text)
+        .map_err(|e| fail(code, format!("the {what} is not JSON (line {}, column {})", e.line(), e.column())))?;
+    if let Some((_, line)) = bmk_custody::member_written_twice(text) {
+        return Err(fail(
+            code,
+            format!(
+                "the {what} names a member twice in one object (line {line}): a reader would keep the last of \
+                 the two, where a person reading it sees the first; refused"
+            ),
+        ));
+    }
+    Ok(value)
+}
+
+/// Whether a path holds a secret in one of its components (the rule of
+/// [`bmk_inputs::secrets::path_holds_secret`]), for the programs of the kit that reach the inputs'
+/// rules through this crate: none makes a file or a folder of such a name.
+pub fn path_holds_secret(path: &std::path::Path) -> bool {
+    bmk_inputs::secrets::path_holds_secret(path)
 }

@@ -104,7 +104,11 @@ results).
   address the server does not give (public servers refuse an address with very many outputs) is
   left out of the facts and shown from the address alone, and so is one whose statistics do not
   add up; if no address can be read, or the tip, a block or a transaction cannot, nothing is
-  concluded.
+  concluded. The tip is checked as the kit's sources check it: the block the server holds at its
+  height, and on the main network its header's work from the kit's checkpoint and its first
+  transaction (BIP 34, under a Merkle proof); a block arriving on top during the reading changes
+  nothing unless it touches an address read. The transactions themselves remain the server's word:
+  the page proves no other one is in a block.
 * **Then the move.** Under the check, the page says how to move coins whose key is visible, in the
   person's own wallet, the page touching no coin and no key: a new SegWit address (`bc1q...`), never
   used, and not a Taproot one, whose key shows once it is paid; everything at once; the new address
@@ -277,7 +281,8 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   key or a recovery phrase. The one key any of its commands reads is a custodian approver's, by
   `bmk-custody`, to sign approvals and log checkpoints, and a filter publisher's, by
   `bmk-facts filter-manifest`, to sign a manifest: neither moves a coin. Input that carries private
-  key material (an extended private key, a WIF key or a mini key) is refused before parsing, and so
+  key material (an extended private key, a WIF key, a mini key or a BIP 38 encrypted key, also when
+  a line break or a space cuts it in pieces) is refused before parsing, and so
   is what looks like a recovery phrase (12 or more words in a row, in the forms of the ten BIP 39
   word lists: accented, Japanese, Korean and Chinese words included) where a descriptor, an
   extended key, an address or a signature is expected, and so are 64 hexadecimal digits where an
@@ -285,7 +290,7 @@ bmk-custody export --plan plan.json --before report.json --after report-after.js
   at most a position in it, never repeat it, and never show a parser's own message, which may quote
   it. The command line repeats no text it could not use, whether or not it looks like a secret: a
   path it cannot open is named by its option and its rank, an argument it cannot read by its
-  position. Comment lines and the text of a signed message are prose: they are not checked for a
+  position, and no file or folder is made of a path that looks like a secret. Comment lines and the text of a signed message are prose: they are not checked for a
   phrase, and are never repeated either.
 * **No signing of a transaction.** `bmk psbt` writes unsigned PSBTs for the person's own signers,
   and `bmk finalize` only verifies the signatures they return. (`bmk-custody` signs a custodian's

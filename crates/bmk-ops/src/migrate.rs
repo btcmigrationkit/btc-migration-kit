@@ -183,6 +183,10 @@ pub fn clusters(text: &str) -> Result<Labels, Failure> {
     for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
         let v: Value =
             serde_json::from_str(line).map_err(|_| fail(EXIT_INPUT, format!("labels: line {} is not JSON", n + 1)))?;
+        // A label written twice would be read as its last, where a person sees the first.
+        if bmk_custody::member_written_twice(line).is_some() {
+            return Err(fail(EXIT_INPUT, format!("labels: line {} names a member twice", n + 1)));
+        }
         let (Some(kind), Some(reference), Some(label)) = (v["type"].as_str(), v["ref"].as_str(), v["label"].as_str())
         else {
             continue;

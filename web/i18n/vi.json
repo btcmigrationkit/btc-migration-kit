@@ -104,7 +104,7 @@
     "s1_title": "Đọc các địa chỉ",
     "s1_text": "Trang nhận diện từng địa chỉ và loại của nó. Một số loại cho thấy khóa ngay lập tức.",
     "s2_title": "Đọc blockchain, nếu bạn chọn",
-    "s2_text": "Với sự đồng ý của bạn, một máy chủ công khai cung cấp lịch sử của từng địa chỉ. Trang đọc lịch sử đó tại một khối cố định và kiểm tra rằng nó không thay đổi.",
+    "s2_text": "Với sự đồng ý của bạn, một máy chủ công khai cung cấp lịch sử của từng địa chỉ. Trang đọc lịch sử đó tại một khối cố định, kiểm tra bằng chứng công việc của khối đó trên mạng chính và bỏ qua những gì đến sau nó. Máy chủ vẫn có thể liệt kê một giao dịch không nằm trong khối nào: chỉ khi chính bộ công cụ đọc chuỗi thì từng giao dịch mới được kiểm tra trong khối của nó.",
     "s3_title": "Phân loại theo BIP 362",
     "s3_text": "Các quy tắc của bộ công cụ gán cho mỗi địa chỉ mức của nó, kèm giao dịch nơi khóa đã được nhìn thấy."
   },
