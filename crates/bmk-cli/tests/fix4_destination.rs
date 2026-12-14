@@ -16,7 +16,7 @@
 //!   J1 BREAKING  without one of the files the scan was given, the plan cannot count, and refuses saying
 //!                what to give; a destination no scan derived is refused as before;
 //!   J1 NEUTRAL   the counting changes no report: the scan of the same pieces writes the report of the
-//!                reproduction, to the byte;
+//!                reproduction, to the byte but for the version that writes it;
 //!   J1 INVERSE   the local API, given the descriptors the scan wrote, makes the command line's plan, to
 //!                the byte;
 //!   J1 DERIVED   the chains the plan derives again hold the report's numbers: 21 and 20 scripts for the
@@ -70,6 +70,21 @@ fn dir(name: &str) -> PathBuf {
 
 fn descriptor(text: &str) -> Descriptor<DescriptorPublicKey> {
     Descriptor::from_str(text.split('#').next().expect("text").trim()).expect("a descriptor")
+}
+
+/// A report of the run, made by 0.1.3, as this version of the kit writes it from the same facts: the
+/// same text, but for the tool's version it names and the digest over its content, computed as the
+/// kit computes it.
+fn report_at_this_version(report: &str) -> String {
+    let was: Value = serde_json::from_str(report).expect("JSON");
+    assert_eq!(was["tool"]["version"], "0.1.3", "the run's report names the version that made it");
+    let old = was["digest"].as_str().expect("digest");
+    assert_eq!(bmk_scan::canonical::report_digest(&was), old, "the run's report holds its digest");
+    let named = "\"name\": \"btc-migration-kit\",\n    \"version\": \"0.1.3\"";
+    assert_eq!(report.matches(named).count(), 1, "the tool named once");
+    let text = report.replace(named, &named.replace("0.1.3", env!("CARGO_PKG_VERSION")));
+    let digest = bmk_scan::canonical::report_digest(&serde_json::from_str(&text).expect("JSON"));
+    text.replace(old, &digest)
 }
 
 /// The destination of the reproduction: the receive chain of Jade's SegWit account.
@@ -170,12 +185,12 @@ fn breaking_without_every_file_the_scan_was_given_or_with_a_destination_no_scan_
 }
 
 /// J1 NEUTRAL. Counting the chains again changes no report: the scan of the same exports over the same
-/// facts writes the report of the reproduction, to the byte.
+/// facts writes the report of the reproduction, to the byte but for the version that writes it.
 #[test]
 fn neutral_the_scan_of_the_same_pieces_writes_the_report_of_the_reproduction_to_the_byte() {
     let (o, written) = scan("j1-neutral", "jade/facts-1.json", &files(&EXPORTS));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
-    assert_eq!(written.expect("a report"), read("jade/report-1.json"));
+    assert_eq!(written.expect("a report"), report_at_this_version(&read("jade/report-1.json")));
 }
 
 /// J1 INVERSE. The local API, given as descriptors the texts the scan writes of the two exports, makes

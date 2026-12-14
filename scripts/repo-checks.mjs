@@ -32,6 +32,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALLOWED_NAMES } from '../web/authors.mjs';
+import { compareVersions } from '../web/download.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -154,6 +155,22 @@ export function versionFindings(files, read, version) {
         }
     }
     return out;
+}
+
+/** The repository's tags, as git lists them. */
+export const releaseTags = (root = ROOT) => execFileSync('git', ['-C', root, 'tag', '--list'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+
+/**
+ * The release whose published records (scripts/audit3-data/) the repository is held to, as a tag
+ * `vX.Y.Z`: the repository's own version once its tag exists, so that a release tagged and not
+ * recorded again is a fault; while that version is being prepared (no tag of it yet, so nothing of it
+ * can be published), the last release tagged, which must be older. Null when the repository states a
+ * version that has no tag and is not after the last one.
+ */
+export function releaseHeld(version, tags) {
+    if (tags.includes(`v${version}`)) return `v${version}`;
+    const last = tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t)).map((t) => t.slice(1)).sort(compareVersions).at(-1);
+    return last !== undefined && compareVersions(version, last) > 0 ? `v${last}` : null;
 }
 
 /** A field left for the maintainer: nothing of it may remain once the repository is opened. */

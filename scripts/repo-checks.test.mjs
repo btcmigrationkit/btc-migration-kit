@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests } from './repo-checks.mjs';
+import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -251,4 +251,32 @@ test('DERIVED: what docs/PUBLISHING.md and the manifests say agrees with the dep
     assert.match(readRepo('scripts/ci.sh'), /grep -qx 'publish = true' "\$manifest"/);
     assert.match(readRepo('scripts/ci.sh'), /cargo package --locked --allow-dirty "\$\{packages\[@\]\}"/);
     assert.match(readRepo('scripts/ci.sh'), /RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps "\$\{packages\[@\]\}"/);
+});
+
+// The release the published records are held to (scripts/audit3-claims.test.mjs and
+// scripts/audit3-published.test.mjs): a version prepared and not tagged has nothing published.
+test('PASSING: a tagged version holds the records to its own tag, a version being prepared to the last release tagged', () => {
+    assert.equal(releaseHeld('0.1.4', ['v0.1.2', 'v0.1.3', 'v0.1.4']), 'v0.1.4');
+    assert.equal(releaseHeld('0.1.4', ['v0.1.2', 'v0.1.3']), 'v0.1.3');
+});
+
+test('BREAKING: once tagged, the records of the release before are no longer accepted; a version with no tag and not after the last one holds none', () => {
+    assert.notEqual(releaseHeld('0.1.4', ['v0.1.3', 'v0.1.4']), 'v0.1.3');
+    assert.equal(releaseHeld('0.1.2', ['v0.1.1', 'v0.1.3']), null);
+    assert.equal(releaseHeld('0.1.4', []), null);
+});
+
+test('NEUTRAL: a tag that names no release changes nothing', () => {
+    assert.equal(releaseHeld('0.1.4', ['v0.1.3', 'v0.2.0-rc1', 'wasm-test', 'v9']), 'v0.1.3');
+});
+
+test('INVERSE: a checkout of an earlier release holds its own records, whatever was tagged after it, in any order', () => {
+    assert.equal(releaseHeld('0.1.3', ['v0.1.4', 'v0.1.3']), 'v0.1.3');
+    assert.equal(releaseHeld('0.1.5', ['v0.1.4', 'v0.1.3']), 'v0.1.4');
+});
+
+test('DERIVED: releases are ordered by number, and the records of this repository are those of the release it is held to', () => {
+    assert.equal(releaseHeld('0.1.11', ['v0.1.10', 'v0.1.9']), 'v0.1.10');
+    const held = releaseHeld(kitVersion(readRepo('Cargo.toml')), releaseTags());
+    assert.equal(JSON.parse(readRepo('scripts/audit3-data/release.json')).tag, held);
 });

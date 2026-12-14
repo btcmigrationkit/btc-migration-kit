@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { releaseHeld, releaseTags } from './repo-checks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -22,6 +23,8 @@ const record = (name) => JSON.parse(read(`scripts/audit3-data/${name}`));
 /** A document as one line of text, so that a sentence cut by a line end is still found. */
 const prose = (path) => read(path).replace(/\s+/g, ' ');
 const tracked = (folder) => execFileSync('git', ['-C', ROOT, 'ls-files', folder], { encoding: 'utf8' }).trim().split('\n');
+/** The release the records are of: the repository's version once tagged, until then the last one tagged. */
+const held = () => releaseHeld(JSON.parse(read('wasm/package.json')).version, releaseTags());
 
 // Fixed in 0.1.3: keys/minisign.pub and keys/minisign2.pub are committed (36bd3ee, the merge of
 // lot/signpath-readiness), with the script that signs with both and checks each signature against its
@@ -72,15 +75,17 @@ test('BREAKING: the download page does not call its version the first with files
 
 // Fixed in 0.1.3: the three pictures (web/shots/migrate-*.webp) are those of a migration on the main
 // network with the window of 0.1.3 (the report, the signer's answer added, the check after, the
-// migration complete with at least six confirmations), their SHA-256 in web/download.mjs and their captions in the sixteen languages. They
-// were made before the tag v0.1.1 (6a6f8c8) and showed words the window replaced in 0.1.2 ("Exposed at
-// rest", "Migrate" for "Key already visible", "Move it"). This test reads the history: it holds once
-// the tag of the version the page offers exists, and turns red again if desktop/ui changes after the
-// pictures' last commit: take them again then, from a migration with the window as it is.
+// migration complete with at least six confirmations), their SHA-256 in web/download.mjs and their
+// captions in the sixteen languages. They were made before the tag v0.1.1 (6a6f8c8) and showed words
+// the window replaced in 0.1.2 ("Exposed at rest", "Migrate" for "Key already visible", "Move it").
+// The second one was taken again for 0.1.4, whose window lists one signer more. This test reads the
+// history: it holds the pictures to the window of the version the page offers, its tag's once it
+// exists, the one of HEAD until then, and turns red if desktop/ui changes after the pictures' last
+// commit: take them again then, from a migration with the window as it is.
 test('DERIVED: the pictures of the app on the download page are not older than the last change of the window in the version the page offers', async () => {
     const { RELEASE } = await import('../web/download.mjs');
     const git = (...args) => execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8' }).trim();
-    const offered = `v${RELEASE.version}`;
+    const offered = git('tag', '--list', `v${RELEASE.version}`) || 'HEAD';
     const pictures = git('log', '-1', '--format=%H', '--', 'web/shots');
     const window = git('log', '-1', '--format=%H', offered, '--', 'desktop/ui');
     const older = git('merge-base', pictures, window) === pictures && pictures !== window;
@@ -146,8 +151,8 @@ test('DERIVED: each file of the release that links crates under a licence asking
 
 test('PASSING: the programs of the release last published state their version, name no machine but GitHub\'s runners, carry their notices and no developer certificate, as the documents say', () => {
     const b = record('binaries.json');
-    const v = JSON.parse(read('wasm/package.json')).version;
-    assert.equal(b.version, v, 'the files of the repository\'s version are recorded');
+    const v = held().slice(1);
+    assert.equal(b.version, v, 'the files of the release held are recorded');
     assert.equal(b.programs['aarch64-apple-darwin'].version_line, `bmk ${v}`);
     const runners = { 'aarch64-apple-darwin': ['/Users/runner'], 'x86_64-apple-darwin': ['/Users/runner'], 'x86_64-unknown-linux-gnu': ['/home/runner'], 'x86_64-pc-windows-msvc': ['C:\\Users\\runneradmin'] };
     for (const [target, homes] of Object.entries(runners)) {
@@ -158,9 +163,9 @@ test('PASSING: the programs of the release last published state their version, n
         }
     }
     // "No file is signed with a developer certificate yet" (README.md), "no release is signed with a
-    // developer certificate yet (0.1.1, 0.1.2 and 0.1.3 are not)" (CODE-SIGNING-POLICY.md).
+    // developer certificate yet (0.1.1, 0.1.2, 0.1.3 and 0.1.4 are not)" (CODE-SIGNING-POLICY.md).
     assert.match(prose('README.md'), /No file is signed with a developer certificate yet/);
-    assert.match(prose('CODE-SIGNING-POLICY.md'), /no release is signed with a developer certificate yet \(0\.1\.1, 0\.1\.2 and 0\.1\.3 are not\)/);
+    assert.match(prose('CODE-SIGNING-POLICY.md'), /no release is signed with a developer certificate yet \(0\.1\.1, 0\.1\.2, 0\.1\.3 and 0\.1\.4 are not\)/);
     for (const name of ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api']) assert.equal(b.programs['x86_64-pc-windows-msvc'][name].authenticode_bytes, 0, `${name}.exe: no Authenticode signature`);
     assert.equal(b.windows.setup.authenticode_bytes, 0, 'the installer: no Authenticode signature');
     assert.equal(b.windows.setup.personal, 0);
@@ -221,13 +226,13 @@ test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts h
     assert.deepEqual([...new Set(Object.values(crates).map((c) => c.registry.published_by))], ['mounirrquiba'], 'the nine crates were published by the maintainer\'s account');
 });
 
-test('DERIVED: every published artifact states the one version of the repository, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
+test('DERIVED: every published artifact states one version, the repository\'s once it is tagged, crates.io, npm and the release, and the counts the README gives are those of what is served', () => {
     // The library states one version on crates.io and on npm (0.1.3 since 2026-12-14).
     const library = record('npm.json').version;
     assert.equal(record('crates.json').version, library);
     assert.deepEqual(Object.values(record('crates.json').crates).map((c) => c.top_level[0].replace(/^.*-/, '')), Array(9).fill(library));
-    assert.equal(record('release.json').tag, `v${JSON.parse(read('wasm/package.json')).version}`);
-    assert.equal(`v${library}`, record('release.json').tag, 'the library and the release state the one version of the repository');
+    assert.equal(record('release.json').tag, held());
+    assert.equal(`v${library}`, record('release.json').tag, 'the library and the release state one version');
     const served = Object.keys(record('site.json').served);
     // "The page exists in 16 languages", "12 articles in the same 16 languages" (README.md).
     const languages = readdirSync(join(ROOT, 'web', 'i18n')).filter((name) => name.endsWith('.json')).map((name) => name.replace('.json', ''));

@@ -35,7 +35,7 @@
 //!                finds the run's output with them;
 //!   D3 BREAKING  too few mixed parts, or one miscopied, are refused saying what to do, and nothing of
 //!                the code is repeated;
-//!   D3 NEUTRAL   a reading from the start writes the report of the run, to the byte;
+//!   D3 NEUTRAL   a reading from the start writes the report of the run, to the byte but for its version;
 //!   D3 INVERSE   bmk plan reads the late parts as bmk scan does: the plan of the run, to the byte;
 //!   D3 DERIVED   the late reading changes the report by the files' digests alone, in any order;
 //!   D4 PASSING   bmk scan names the Passport's file by its format in its warning, and no "Coldcard
@@ -70,6 +70,21 @@ fn read(file: &str) -> String {
 
 fn json_of(text: &str) -> Value {
     serde_json::from_str(text).expect("JSON")
+}
+
+/// A report of the run, made by 0.1.3, as this version of the kit writes it from the same facts: the
+/// same text, but for the tool's version it names and the digest over its content, computed as the
+/// kit computes it.
+fn report_at_this_version(report: &str) -> String {
+    let was: Value = serde_json::from_str(report).expect("JSON");
+    assert_eq!(was["tool"]["version"], "0.1.3", "the run's report names the version that made it");
+    let old = was["digest"].as_str().expect("digest");
+    assert_eq!(bmk_scan::canonical::report_digest(&was), old, "the run's report holds its digest");
+    let named = "\"name\": \"btc-migration-kit\",\n    \"version\": \"0.1.3\"";
+    assert_eq!(report.matches(named).count(), 1, "the tool named once");
+    let text = report.replace(named, &named.replace("0.1.3", env!("CARGO_PKG_VERSION")));
+    let digest = bmk_scan::canonical::report_digest(&serde_json::from_str(&text).expect("JSON"));
+    text.replace(old, &digest)
 }
 
 fn s(p: &Path) -> String {
@@ -578,12 +593,13 @@ fn breaking_too_few_mixed_parts_or_one_miscopied_are_refused_saying_what_to_do()
     assert!(report.is_none());
 }
 
-/// D3 NEUTRAL. A reading from the start, as the run gave it, writes the report of the run, to the byte.
+/// D3 NEUTRAL. A reading from the start, as the run gave it, writes the report of the run, to the byte
+/// but for the version that writes it.
 #[test]
 fn neutral_a_reading_from_the_start_writes_the_report_of_the_run_to_the_byte() {
     let (o, report) = scan("d3-neutral", &at("seedsigner/facts.json"), &seedsigner_inputs(false));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
-    assert_eq!(report.as_deref(), Some(read("seedsigner/report.json").as_str()));
+    assert_eq!(report.as_deref(), Some(report_at_this_version(&read("seedsigner/report.json")).as_str()));
 }
 
 /// D3 INVERSE. `bmk plan` reads the late codes with the reader `bmk scan` reads them with: given them
@@ -609,7 +625,7 @@ fn derived_the_late_reading_changes_the_report_by_the_files_digests_alone_in_any
     let (o, report) = scan("d3-derived", &at("seedsigner/facts.json"), &seedsigner_inputs(true));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     let mut now = json_of(&report.expect("a report"));
-    let mut expected = json_of(&read("seedsigner/report.json"));
+    let mut expected = json_of(&report_at_this_version(&read("seedsigner/report.json")));
     for (i, (late, _)) in SEEDSIGNER.iter().enumerate() {
         let digest = bmk_core::hashes::sha256(read(late).as_bytes()).to_lower_hex_string();
         assert_ne!(expected["inputs"][i + 1]["file_sha256"], json!(digest));
@@ -687,7 +703,7 @@ fn neutral_the_passport_s_report_changes_by_its_warning_alone() {
         scan("d4-neutral", &at("passport/facts.json"), &passport_inputs(&at("passport/passport-sparrow.json")));
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     let mut now = json_of(&report.expect("a report"));
-    let mut expected = json_of(&read("passport/report.json"));
+    let mut expected = json_of(&report_at_this_version(&read("passport/report.json")));
     assert!(expected["warnings"][0].as_str().expect("warning").contains("of the Coldcard export"));
     expected["warnings"][0] = json!(PASSPORT_WARNING);
     now.as_object_mut().expect("report").remove("digest");
