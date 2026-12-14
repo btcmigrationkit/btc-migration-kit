@@ -104,7 +104,7 @@
     "s1_title": "Lire les adresses",
     "s1_text": "La page reconnaît chaque adresse et son type. Certains types montrent leur clé tout de suite.",
     "s2_title": "Lire la blockchain, si vous le choisissez",
-    "s2_text": "Avec votre accord, un serveur public donne l'historique de chaque adresse. La page le lit à un bloc donné et vérifie qu'il n'a pas bougé.",
+    "s2_text": "Avec votre accord, un serveur public donne l'historique de chaque adresse. La page le lit à un bloc donné, vérifie la preuve de travail de ce bloc sur le réseau principal et laisse de côté ce qui arrive après lui. Le serveur peut encore lister une transaction qui n'est dans aucun bloc : seule la lecture du kit lui-même vérifie chacune dans son bloc.",
     "s3_title": "Classer selon le BIP 362",
     "s3_text": "Les règles du kit donnent à chaque adresse son niveau, avec la transaction où la clé a été vue."
   },

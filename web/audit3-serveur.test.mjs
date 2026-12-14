@@ -120,7 +120,10 @@ test('DERIVED: every request stays under the server\'s address, follows no redir
       assert.equal(init.cache, 'no-store', name);
     }
     // Two addresses: the tip twice and its block, three or four requests an address, one transaction.
-    assert.ok(asked.length <= 12, `${name}: ${asked.length} requests`);
+    // Fixed in 0.1.3 (lot suite-a): and the five the tip's check asks on the main network, as the kit's
+    // sources ask them (the block at its height, its header, its first txid, that transaction, its
+    // Merkle proof): the bound grows by these five, no more (web/fix3-suite-tip.test.mjs counts them).
+    assert.ok(asked.length <= 17, `${name}: ${asked.length} requests`);
     assert.equal(new Set(asked.map((a) => a.url)).size, asked.length - 1, `${name}: only the tip is asked twice`);
   }
 });

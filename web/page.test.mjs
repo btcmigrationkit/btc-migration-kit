@@ -143,7 +143,9 @@ function world(overrides = {}) {
   const spk = SPEND.prevout_scripts[0];
   const routes = {
     'blocks/tip/hash': TIP.hash,
-    [`block/${TIP.hash}`]: JSON.stringify({ height: TIP.height }),
+    [`block/${TIP.hash}`]: JSON.stringify({ id: TIP.hash, height: TIP.height }),
+    // Since 0.1.3 the reader asks the block the chain holds at the tip's height, as the kit's sources do.
+    [`block-height/${TIP.height}`]: TIP.hash,
     [`address/${P2PKH}`]: JSON.stringify({ chain_stats: { tx_count: 2, funded_txo_count: 1, spent_txo_count: 1 } }),
     [`address/${P2PKH}/utxo`]: '[]',
     [`address/${P2PKH}/txs/chain`]: JSON.stringify([
@@ -239,16 +241,20 @@ test('PASSING: every page links to the public repository from a corner ribbon an
 test('BREAKING: failing servers give no facts, a key is refused unrepeated, a missing text is refused', async () => {
   const entries = JSON.parse(parse_addresses(`${P2PKH}\n${P2WPKH}`, 'regtest'));
   let calls = 0;
+  let heights = 0;
   const cases = [
     [{ 'blocks/tip/hash': new Error('down') }, 'no answer'],
     [{ [`address/${P2PKH}`]: undefined }, 'HTTP 404'],
     [{ [`address/${P2PKH}`]: 'x'.repeat(2 * 1024 * 1024 + 1) }, 'too long'],
     [{ [`address/${P2PKH}/utxo`]: JSON.stringify([{ txid: 'nope', vout: 0, value: 1, status: { confirmed: true, block_height: 1 } }]) }, 'another shape'],
     [{ [`tx/${SPEND.txid}/hex`]: 'zz' }, 'not hex'],
-    [{ 'blocks/tip/hash': () => (calls++ === 0 ? TIP.hash : 'ff'.repeat(32)) }, 'moved'],
+    // Since 0.1.3 a block on top no longer fails the reading (web/fix3-suite-tip.test.mjs): a chain
+    // that changed at or below the first tip does, the block at its height changed too.
+    [{ 'blocks/tip/hash': () => (calls++ === 0 ? TIP.hash : 'ff'.repeat(32)), [`block-height/${TIP.height}`]: () => (heights++ === 0 ? TIP.hash : 'ee'.repeat(32)) }, 'changed at or below'],
   ];
   for (const [over, says] of cases) {
     calls = 0;
+    heights = 0;
     await assert.rejects(read(world(over).fetchFn, entries), (e) => e instanceof FactsUnreadable && e.message.includes(says), says);
   }
   const wif = 'cMahea7zqjxrtgAbB7LSGbcQUr1uX1ojuat9jZodMN87JcbXMTcA';

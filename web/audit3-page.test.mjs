@@ -11,11 +11,13 @@ import { readFileSync } from 'node:fs';
 import { classify_address, parse_addresses, scan_address_list } from '../wasm/node.js';
 import { chainRows, emptyFacts, groupOf, pasteIsSecret, readAddress } from './model.js';
 import { esploraFacts } from './esplora-facts.js';
+import { mainnetTip } from './fix3-suite-mainnet-tip.mjs';
 
 const PHRASES = JSON.parse(readFileSync(new URL('../crates/bmk-inputs/tests/audit3_secrets/phrases.json', import.meta.url), 'utf8'));
 /** BIP 84's first receive address. */
 const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const TIP = '00000000000000000001aa00000000000000000000000000000000000000beef';
+const MAINNET = mainnetTip();
 
 /** How the page answers a paste: the key of its refusal, as web/app.js's add() computes it. */
 function answer(text) {
@@ -53,8 +55,9 @@ test('BREAKING: a phrase of the list of a language the page is written in is ref
 /** A fetch that answers as an Esplora server holding `utxos` and `txCount` transactions for ADDRESS. */
 function esplora({ txCount, spent, utxos }) {
   const routes = new Map([
-    ['blocks/tip/hash', TIP],
-    [`block/${TIP}`, JSON.stringify({ id: TIP, height: 900000 })],
+    // Since 0.1.3 the reader checks a main-network tip's work and first transaction: a tip a server
+    // gave (web/fix3-suite-mainnet-tip.mjs), no longer a made-up one.
+    ...Object.entries(MAINNET.routes),
     [`address/${ADDRESS}`, JSON.stringify({ chain_stats: { tx_count: txCount, spent_txo_count: spent, funded_txo_count: utxos.length + spent } })],
     [`address/${ADDRESS}/utxo`, JSON.stringify(utxos)],
     [`address/${ADDRESS}/txs/chain`, '[]'],
@@ -148,8 +151,9 @@ test('BREAKING: an address with twelve unspent outputs shows twelve, with their 
   const txs = Array.from({ length: 12 }, (_, i) => funding(i + 1, spk, 1000));
   const status = { confirmed: true, block_height: 800000 };
   const routes = new Map([
-    ['blocks/tip/hash', TIP],
-    [`block/${TIP}`, JSON.stringify({ id: TIP, height: 900000 })],
+    // Since 0.1.3 the reader checks a main-network tip's work and first transaction: a tip a server
+    // gave (web/fix3-suite-mainnet-tip.mjs), no longer a made-up one.
+    ...Object.entries(MAINNET.routes),
     [`address/${ADDRESS}`, JSON.stringify({ chain_stats: { tx_count: 12, spent_txo_count: 0, funded_txo_count: 12 } })],
     [`address/${ADDRESS}/utxo`, JSON.stringify(txs.map((t) => ({ txid: t.txid, vout: 0, value: 1000, status })))],
     [`address/${ADDRESS}/txs/chain`, '[]'],

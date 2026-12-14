@@ -104,7 +104,7 @@
     "s1_title": "Adresleri okuma",
     "s1_text": "Sayfa her adresi ve türünü tanır. Bazı türler anahtarlarını hemen gösterir.",
     "s2_title": "İsterseniz blok zincirini okuma",
-    "s2_text": "Onayınızla, herkese açık bir sunucu her adresin geçmişini verir. Sayfa bunu belirli bir blokta okur ve değişmediğini kontrol eder.",
+    "s2_text": "Onayınızla, herkese açık bir sunucu her adresin geçmişini verir. Sayfa bunu belirli bir blokta okur, ana ağda o bloğun iş kanıtını kontrol eder ve sonrasında gelenleri dışarıda bırakır. Sunucu yine de hiçbir blokta olmayan bir işlemi listeleyebilir: her birini kendi bloğunda yalnızca kitin kendi okuması doğrular.",
     "s3_title": "BIP 362 ile sınıflandırma",
     "s3_text": "Kitin kuralları her adrese, anahtarın görüldüğü işlemle birlikte düzeyini verir."
   },

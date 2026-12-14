@@ -104,7 +104,7 @@
     "s1_title": "Membaca alamat",
     "s1_text": "Halaman mengenali setiap alamat dan jenisnya. Beberapa jenis langsung menampilkan kuncinya.",
     "s2_title": "Membaca blockchain, jika Anda memilih",
-    "s2_text": "Dengan persetujuan Anda, server publik memberikan riwayat setiap alamat. Halaman membacanya pada satu blok tertentu dan memeriksa bahwa riwayat itu tidak berubah.",
+    "s2_text": "Dengan persetujuan Anda, server publik memberikan riwayat setiap alamat. Halaman membacanya pada satu blok tertentu, memeriksa bukti kerja blok itu di jaringan utama, dan mengesampingkan apa yang datang sesudahnya. Server tetap bisa mencantumkan transaksi yang tidak ada di blok mana pun: hanya pembacaan oleh kit sendiri yang memeriksa setiap transaksi di bloknya.",
     "s3_title": "Mengklasifikasikan dengan BIP 362",
     "s3_text": "Aturan kit memberi setiap alamat tingkatnya, beserta transaksi tempat kunci itu terlihat."
   },
