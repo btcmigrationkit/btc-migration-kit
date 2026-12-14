@@ -19,7 +19,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 rust-version = "1.92"
 license = "MIT OR Apache-2.0"
@@ -40,16 +40,16 @@ num-bigint = "0.4"
 num-traits = "0.2"
 proptest = { version = "1", default-features = false, features = ["std"] }
 
-bmk-core = { path = "crates/bmk-core", version = "0.1.2" }
-bmk-inputs = { path = "crates/bmk-inputs", version = "0.1.2" }
-bmk-scan = { path = "crates/bmk-scan", version = "0.1.2" }
-bmk-sources = { path = "crates/bmk-sources", version = "0.1.2" }
-bmk-transport = { path = "crates/bmk-transport", version = "0.1.2" }
-bmk-psbt = { path = "crates/bmk-psbt", version = "0.1.2" }
-bmk-plan = { path = "crates/bmk-plan", version = "0.1.2" }
-bmk-finalize = { path = "crates/bmk-finalize", version = "0.1.2" }
-bmk-custody = { path = "crates/bmk-custody", version = "0.1.2" }
-bmk-ops = { path = "crates/bmk-ops", version = "0.1.2" }
+bmk-core = { path = "crates/bmk-core", version = "0.1.3" }
+bmk-inputs = { path = "crates/bmk-inputs", version = "0.1.3" }
+bmk-scan = { path = "crates/bmk-scan", version = "0.1.3" }
+bmk-sources = { path = "crates/bmk-sources", version = "0.1.3" }
+bmk-transport = { path = "crates/bmk-transport", version = "0.1.3" }
+bmk-psbt = { path = "crates/bmk-psbt", version = "0.1.3" }
+bmk-plan = { path = "crates/bmk-plan", version = "0.1.3" }
+bmk-finalize = { path = "crates/bmk-finalize", version = "0.1.3" }
+bmk-custody = { path = "crates/bmk-custody", version = "0.1.3" }
+bmk-ops = { path = "crates/bmk-ops", version = "0.1.3" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
