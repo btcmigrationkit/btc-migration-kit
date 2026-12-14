@@ -18,7 +18,9 @@
 //! announces millions of fragments made a JavaScript decoder allocate 144 MB. Each frame is read
 //! here first, and refused above [`UR_MAX_PARTS`]; its fountain part is held to a message within
 //! [`MAX_PSBT_BYTES`] and to fragments that split that message as an encoder does, before anything
-//! of it is kept, and the message is assembled once, in time linear in its size. BBQr numbers its parts on two base-36 digits
+//! of it is kept; the mixed frames kept weigh at most four times the message they announce (4 MiB
+//! at least), each combining at most 1,024 fragments not yet known (a frame past a bound is set
+//! aside as a lost one); and the message is assembled once, in time linear in its size. BBQr numbers its parts on two base-36 digits
 //! (at most 1,295) and caps its decompression at 16 MiB; the result is then held to
 //! [`MAX_PSBT_BYTES`] like any other.
 
