@@ -63,6 +63,27 @@ export function formChangedNote(changed) {
 }
 const shortId = (s) => (s && s.length > 21 ? `${s.slice(0, 10)}…${s.slice(-10)}` : s ?? '');
 
+/** The kit's note on an input a signer finalized itself (bmk-finalize): its signatures taken out and checked, its scripts rebuilt. */
+const FINALIZED_BY_SIGNER = /^answer (\d+), input (\d+): finalized by the signer: /;
+
+/**
+ * What the kit set aside from the signers' answers (the `ignored` of a finalization), as the window shows
+ * it. Inputs a signer finalized itself, as Bitcoin Core does by default, are the normal case: their
+ * signatures were taken out and checked like the others, and their final scriptSig and witness rebuilt;
+ * they are said once, in `finalized`, counted by input. `rest` is what was really left out (a signature
+ * of a key the script does not use, ...), in the kit's words.
+ */
+export function ignoredNotes(ignored = []) {
+  const by = ignored.map((line) => FINALIZED_BY_SIGNER.exec(line));
+  const answers = new Set(by.filter(Boolean).map((m) => m[1]));
+  const inputs = new Set(by.filter(Boolean).map((m) => m[2]));
+  const k = inputs.size;
+  const finalized = !k ? null : answers.size > 1
+    ? `The signers finalized ${n(k)} input${k === 1 ? '' : 's'} themselves: their signatures were taken out and checked, and the final scriptSig and witness rebuilt here.`
+    : `The signer finalized ${n(k)} input${k === 1 ? '' : 's'} itself: ${k === 1 ? 'its signature was' : 'their signatures were'} taken out and checked, and the final scriptSig and witness rebuilt here.`;
+  return { finalized, rest: ignored.filter((_, i) => !by[i]) };
+}
+
 /**
  * The notes of a report, as a person reads them: what a server's partial history means for the
  * levels, and what the server received. A note the window does not know keeps the kit's words, its

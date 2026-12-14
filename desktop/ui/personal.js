@@ -7,7 +7,7 @@ import {
   ANSWER_FILES, SIGNERS, VAULT_HOW, banner, broadcastHelp, checkList, count, errorBanner, fileCard, h, head, icon, metric, openFile, planWarning, qrSvg,
   readAnswerFile, render, rpc, run, sats, saveBytes, saveText, short, state,
 } from './app.js';
-import { ACTIONS, LEVELS, SMALL, SMALL_SATS, afterCheck, formChangedNote, levelName, levelTone, lockTimeNote, planNote, reportNote } from './plain.js';
+import { ACTIONS, LEVELS, ignoredNotes, SMALL, SMALL_SATS, afterCheck, formChangedNote, levelName, levelTone, lockTimeNote, planNote, reportNote } from './plain.js';
 
 export { LEVELS, SMALL_SATS };
 
@@ -281,11 +281,12 @@ const pathName = (d) => ({ receive: 'receiving addresses', change: 'change addre
 export function personalDone(step) {
   switch (step) {
     case 'wallet': return Boolean(p.wallet);
-    case 'chain': return Boolean(p.facts && p.report);
+    case 'chain': return Boolean(p.report && (p.facts || toKeep()));
     case 'report': return Boolean(p.report && p.plan);
     case 'migrate-plan': return Boolean(p.plan);
-    case 'migrate-sign': return Boolean(p.psbts);
-    case 'migrate-finalize': return txCount() > 0 && Object.keys(p.finalized).length === txCount();
+    // A plan that sent a transaction was signed and finalized, even taken back without its PSBTs (closed and opened again).
+    case 'migrate-sign': return Boolean(p.psbts) || planSent();
+    case 'migrate-finalize': return (txCount() > 0 && Object.keys(p.finalized).length === txCount()) || planSent();
     case 'migrate-after': return Boolean(p.after?.result?.ok);
     default: return false;
   }
@@ -621,7 +622,8 @@ function moveSmallBox() {
   return h('div', { class: 'card mt-12', 'data-card': 'move-small' },
     h('label', { class: 'check-line' }, h('input', { type: 'checkbox', checked: f.include_small, disabled: planSent(), 'data-input': 'move-small', onchange: (e) => { f.include_small = e.target.checked; clearFrom('migrate-plan'); render(); } }),
       `Also move the outputs of ${SMALL} or less (${count(outs.length, 'output')}, ${sats(outs.reduce((m, o) => m + o.value_sats, 0))})`),
-    h('p', { class: 'dim small m-0 mt-8' }, 'They stay by default: one of them may carry an inscription or a rune, which a move could spoil, and a small output can cost most of its value in fee.'));
+    h('p', { class: 'dim small m-0 mt-8' }, 'They stay by default: one of them may carry an inscription or a rune, which a move could spoil, and a small output can cost most of its value in fee.'),
+    h('p', { class: 'dim small m-0 mt-8', 'data-small-each': '' }, 'Moved, each goes to a new address of its own, so that its first sat, where an inscription sits, stays yours; and each pays the fee of its own input and of its own new address.'));
 }
 
 /** The box that moves the Not known outputs too: unticked by default, on the report and on the plan. */
@@ -713,6 +715,16 @@ export function form() {
   return p.form;
 }
 
+/**
+ * One transaction per BIP 329 label, ticked without labels open: refused, since each address would then
+ * be its own transaction (the planner keeps an output without a label apart from every other). Labels
+ * are not public data, and the window does not keep them when it closes.
+ */
+export const NO_LABELS = "One transaction per BIP 329 label is ticked, but no labels are open: open your wallet's labels, or untick it. Without labels, each address would be its own transaction.";
+
+/** A rate the replacement of a transaction sent at `floor` cannot take: a replacement pays more (BIP 125). */
+export const belowFloor = (floor, to) => `This plan replaces a transaction sent at ${floor} sat/vB: a replacement pays more, so give a rate above ${floor} sat/vB, such as ${to}.`;
+
 /** Makes the plan from the report and the form, as the Plan step's button does. */
 export async function makePlan() {
   // A plan made again here would forget what this one sent: Raise the fee keeps it.
@@ -722,6 +734,9 @@ export async function makePlan() {
   // Checked here first, as the kit reads it: a whole number or a decimal of at most three places, at least 0.1.
   const rate = readRate(f.fee_rate);
   if (!/^\d+$/.test(String(f.max_fee).trim()) || Number(f.max_fee) < 1) throw new Error('Give the most fee for one transaction as a whole number of sats, such as 20000.');
+  if (f.per_cluster && !state.files['p-labels']) throw new Error(NO_LABELS);
+  // Raise the fee replaces a transaction that waits: a rate above the one it was sent at, or it is not a replacement.
+  if (p.raising?.mode === 'replace' && p.raising.floor != null && rate <= p.raising.floor) throw new Error(belowFloor(p.raising.floor, p.raising.to));
   // What the plan is made with, for what the page says when a field changes after it (formChanges).
   const made = madeWith(f, rate);
   const dest = singles().find((d) => d.checksum === f.destination);
@@ -814,8 +829,13 @@ function feeChoice(f, locked = false) {
   return out;
 }
 
-function freshnessBanner() {
+function freshnessBanner(many = false) {
   const server = serverName();
+  if (many) {
+    return partial()
+      ? banner('info', `The new addresses are checked by ${server}'s index`, `They are past the last address their chain used, and no transaction ${server} knows of touched them or shows their keys: new as far as ${server} knows, as a server can leave a transaction out.`, 'shield-check')
+      : banner('info', 'The new addresses are checked against the complete history', 'The facts cover every block of the chain: an address with no transaction in them has none.', 'shield-check');
+  }
   return partial()
     ? banner('info', `The new address is checked by ${server}'s index`, `It is past the last address its chain used, and no transaction ${server} knows of touched it or shows its key: new as far as ${server} knows, as a server can leave a transaction out.`, 'shield-check')
     : banner('info', 'The new address is checked against the complete history', 'The facts cover every block of the chain: an address with no transaction in them has none.', 'shield-check');
@@ -828,19 +848,25 @@ function planPage() {
   const body = [head('route', 'Plan', 'Where the coins go: a new address of your own wallet, at the fee you set.'), errorBanner()];
   if (!p.report) return [...body, needs('No report yet', 'chain')];
   const f = form();
+  // One new address for each address moved (the planner's rule): the plan's, else those the form would move.
+  const many = (p.plan ? p.plan.value.transactions.reduce((n, t) => n + t.outputs.length, 0) : new Set(moving().map((o) => o.script_pubkey)).size) > 1;
   const dests = singles().filter((d) => d.destination);
   if (!dests.length) return [...body, banner('bad', 'Nothing here can receive the coins', 'To move coins, the kit needs a new address of your wallet: add your xpub/zpub with its origin, or your descriptors, on step 1. A Taproot descriptor cannot receive them (its addresses show their key once paid), nor one of another type than its account\'s path (pkh on m/44h, sh(wpkh) on m/49h, wpkh on m/84h).')];
   if (p.raising) {
-    const from = p.raising.block == null
-      ? 'from the same chain data: the same coins'
-      : `from the chain as read at block ${p.raising.block.toLocaleString('en-US')}: the coins whose transaction still waits, and none a block already took`;
-    body.push(banner('info', `Raising the fee: ${p.raising.from} to ${p.raising.to} sat/vB`, `The plan is made again ${from}, at a higher rate. Signed and sent, the new transaction replaces the one waiting (${p.raising.txids.map((t) => short(t, 6)).join(', ') || 'not sent through this window'}), as every transaction of a plan allows (BIP 125).`, 'refresh-cw'));
+    const at = p.raising.block == null ? null : p.raising.block.toLocaleString('en-US');
+    if (p.raising.mode === 'rest') {
+      // Nothing of what waits was sent: its plan is made again, at the rate one chooses; nothing is replaced.
+      body.push(h('div', { 'data-banner': 'plan-rest' }, banner('info', 'Planning what was not sent', `The plan is made again ${at ? `from the chain as read at block ${at}` : 'from the same chain data'}: the coins of the transactions that were not sent, and none a block already took, at the rate you choose. Nothing of them was sent, so nothing is replaced.`, 'route')));
+    } else {
+      const from = at ? `from the chain as read at block ${at}: the coins whose transaction still waits, and none a block already took` : 'from the same chain data: the same coins';
+      body.push(h('div', { 'data-banner': 'raising' }, banner('info', `Raising the fee: ${p.raising.from} to ${p.raising.to} sat/vB`, `The plan is made again ${from}, at a higher rate. Signed and sent, the new transaction replaces the one waiting (${p.raising.txids.map((t) => short(t, 6)).join(', ') || 'not sent through this window'}), as every transaction of a plan allows (BIP 125): a replacement pays more, so its rate is above ${p.raising.floor} sat/vB.`, 'refresh-cw')));
+    }
   }
   // Once a transaction of the plan was sent, its form stays as the plan was made: Raise the fee makes it again.
   const locked = planSent();
   if (locked) body.push(h('div', { 'data-banner': 'plan-sent' }, banner('info', 'A transaction of this plan was sent', 'Its form stays as the plan was made: a plan made again here would forget what was sent, and spend the same coins again. To pay a higher fee, Raise the fee, on step 6 or 7: it makes the plan again and keeps what was sent.', 'lock')));
   body.push(h('div', { class: 'card' },
-    h('div', { class: 'k dim label-sm' }, 'Send to a new address of'),
+    h('div', { class: 'k dim label-sm', 'data-send-to': '' }, many ? 'Send to new addresses of' : 'Send to a new address of'),
     h('div', { class: 'signers' }, dests.map((d) => {
       // Two descriptors of the same kind and path (two accounts): told apart by the checksum their descriptor ends with.
       const name = `${typeName(d.type)}, ${pathName(d)}`;
@@ -857,7 +883,7 @@ function planPage() {
     f.per_cluster && !locked ? h('div', { class: 'mt-12' }, fileCard('p-labels', 'BIP 329 labels', 'The labels your wallet exported (JSON lines)', '.jsonl,.json,.txt')) : null));
   const box = moveUnknownBox();
   if (box) body.push(box);
-  body.push(h('div', { class: 'mt-12' }, freshnessBanner()));
+  body.push(h('div', { class: 'mt-12' }, freshnessBanner(many)));
   body.push(h('div', { class: 'actions' }, h('button', { class: 'btn primary', 'data-action': 'make-personal-plan', disabled: locked, onclick: () => run(makePlan) }, icon('route', 16), 'Make the plan')));
   if (!p.plan) return body;
   const changed = changedBanner();
@@ -866,9 +892,9 @@ function planPage() {
   const moved = v.transactions.reduce((n, t) => n + t.inputs.reduce((m, i) => m + i.value_sats, 0), 0);
   const fees = v.transactions.reduce((n, t) => n + t.fee_sats, 0);
   const server = serverName();
-  body.push(h('div', { class: 'mt-14' }, banner('good', `Plan ${short(v.digest, 8)}`, partial()
-    ? `The new address is new as far as ${server} knows: a server can leave a transaction out.`
-    : 'The new address has no transaction in the complete history.')));
+  body.push(h('div', { class: 'mt-14' }, banner('good', `Plan ${short(v.digest, 8)}`, many
+    ? partial() ? `The new addresses are new as far as ${server} knows: a server can leave a transaction out.` : 'The new addresses have no transaction in the complete history.'
+    : partial() ? `The new address is new as far as ${server} knows: a server can leave a transaction out.` : 'The new address has no transaction in the complete history.')));
   for (const w of v.warnings ?? []) body.push(banner('warn', ...planWarning(w)));
   // What the kit says before signing beyond the plan's file: a payment waiting in the mempool, in plain words.
   for (const w of p.plan.warnings ?? []) {
@@ -887,6 +913,11 @@ function planPage() {
     metric('coins', 'Moving', sats(moved), count(v.transactions.reduce((n, t) => n + t.inputs.length, 0), 'output')),
     metric('receipt', 'Fees', sats(fees), `at ${v.context.fee_rate_sat_vb} sat/vB`),
     metric('lock', 'Kept', String(v.kept.length), 'outputs that stay')));
+  // What the fee takes of what moves, said from a tenth: each output moved pays for its own input and its own new address.
+  if (moved && fees * 10 >= moved) {
+    const share = Math.round((fees / moved) * 100);
+    body.push(h('div', { class: 'mt-12', 'data-fee-share': String(share) }, banner('warn', `The fee is ${share}% of the ${sats(moved)} that move`, `${sats(fees)} of fee in all: each output moved pays for its own input and its own new address, so that a small one can cost most of its value.`)));
+  }
   // The lock time the kit wrote in each transaction: the chain's tip when its chain data was read.
   const lock = lockTimeNote(v.context?.lock_time);
   if (lock) body.push(h('p', { class: 'dim small m-0 mt-8', 'data-lock-time': String(v.context.lock_time) }, lock));
@@ -995,7 +1026,11 @@ function signPage() {
  * transactions only: a transaction of the plan that still waits leaves its coins unspent in them, and
  * the plan made again spends them again, to a new address of the same wallet, and replaces it once
  * signed and sent (every input of a plan signals replacement, BIP 125); a transaction a block already
- * took has spent its coins, and is not made again.
+ * took has spent its coins, and is not made again. A replacement pays more: makePlan refuses a rate that
+ * is not above the one the waiting transaction was sent at (`floor`). When nothing of what waits was sent
+ * through this window (the rest of a plan that never left, read from a server), nothing is replaced: the
+ * plan of what was not sent is made again at the rate one chooses, without a floor (mode `rest`, step
+ * 7's "Plan what was not sent"); a plan of which some was sent is a replacement.
  */
 export async function raiseFee() {
   if (!p.after && p.source && p.source.kind !== 'file' && (p.plan || p.earlier.length)) {
@@ -1013,11 +1048,18 @@ export async function raiseFee() {
   }
   const f = form();
   const was = Number(p.plan?.value?.context?.fee_rate_sat_vb ?? p.earlier[0]?.value?.context?.fee_rate_sat_vb ?? typedRate(f.fee_rate) ?? MIN_RATE);
+  const newer = p.after ? { facts: p.after.facts, report: p.after.report } : null;
+  // What waits and was sent through this window, and the rates it was sent at.
+  const txids = p.after ? p.after.waiting.flatMap((w) => w.txids) : Object.values(p.sent).map((s) => s.txid);
+  const rates = p.after ? p.after.waiting.flatMap((w) => w.rates ?? []) : txids.length ? [was] : [];
+  // A replacement when what waits was sent (a mixed plan included), or read from a facts file, where the window
+  // sent nothing and cannot know what was sent elsewhere; else the rest of a plan that never left, planned
+  // again at any rate, without a floor and without replacing anything.
+  const mode = txids.length || p.source?.kind === 'file' ? 'replace' : 'rest';
+  const floor = mode === 'replace' ? (rates.length ? Math.max(...rates) : was) : null;
   const fast = p.fees?.fast ? upToTenth(p.fees.fast.sat_vb) : 0;
   // At least one sat/vB more: what a node that keeps the older relay rules asks of a replacement.
-  const to = upToTenth(Math.max(was + 1, was * 1.5, fast));
-  const newer = p.after ? { facts: p.after.facts, report: p.after.report } : null;
-  const txids = p.after ? p.after.waiting.flatMap((w) => w.txids) : Object.values(p.sent).map((s) => s.txid);
+  const to = mode === 'replace' ? upToTenth(Math.max(floor + 1, floor * 1.5, fast)) : null;
   if (p.plan) p.earlier.unshift({ text: p.plan.text, value: p.plan.value, addresses: p.plan.addresses, sent: { ...p.sent }, report: p.report });
   if (newer) {
     // From a file read after, the chain data planned from is now that file's: step 2's card names it.
@@ -1025,14 +1067,18 @@ export async function raiseFee() {
     p.facts = newer.facts;
     p.report = newer.report;
   }
-  p.raising = { from: was, to, txids, block: newer ? newer.report.value.facts.tip.height : null };
-  f.fee_rate = String(to);
-  f.speed = null;
+  p.raising = { mode, from: floor ?? was, to, floor, txids, block: newer ? newer.report.value.facts.tip.height : null };
+  if (to != null) {
+    f.fee_rate = String(to);
+    f.speed = null;
+  }
   clearFrom('migrate-plan');
   go('migrate-plan');
 }
 
 const raiseButton = (where) => h('button', { class: 'btn', 'data-action': `raise-fee-${where}`, onclick: () => run(raiseFee) }, icon('refresh-cw', 16), 'Raise the fee');
+/** When nothing of what waits was sent (the rest of a plan, read from a server): its plan made again, at the rate one chooses. */
+const restButton = (where) => h('button', { class: 'btn', 'data-action': `plan-rest-${where}`, onclick: () => run(raiseFee) }, icon('route', 16), 'Plan what was not sent');
 
 function finalizePage() {
   const body = [head('send-horizontal', 'Finalize and send', 'The signer\'s answer verified against the plan, then sent to the network.'), errorBanner()];
@@ -1048,14 +1094,18 @@ function finalizePage() {
     const done = p.finalized[n];
     const sent = p.sent[n];
     const out = t.outputs.reduce((m, o) => m + o.value_sats, 0);
-    const card = [h('div', { class: 'row' }, h('span', { class: 'tag' }, count(answers.length, 'answer')), h('div', { class: 'grow' }),
+    // Sent, it has no answer to give any more (and taken back after the window closed, none is kept).
+    const card = sent ? [] : [h('div', { class: 'row' }, h('span', { class: 'tag' }, count(answers.length, 'answer')), h('div', { class: 'grow' }),
       h('button', { class: 'btn primary', disabled: !answers.length || !p.psbts, 'data-action': `p-finalize-${n}`, onclick: () => run(async () => {
         p.finalized[n] = await rpc('finalize', { plan: p.plan.text, transaction: n, psbt: p.psbts.psbts[n].base64, answers: answers.map((a) => a.text) });
       }) }, icon('check', 16), 'Finalize'))];
-    if (!answers.length) card.push(h('p', { class: 'dim m-0 mt-8' }, 'Add the signer\'s answer in step 5.'));
+    if (!sent && !answers.length) card.push(h('p', { class: 'dim m-0 mt-8' }, 'Add the signer\'s answer in step 5.'));
     if (done) {
       card.push(h('div', { class: 'mt-14' }, banner('good', `Finalized and held to the plan: ${short(done.txid, 12)}`, `${count(done.checks, 'check')} held, ${count(done.signatures, 'signature')} kept.`)));
-      if (done.ignored.length) card.push(banner('warn', 'Ignored from the answer', done.ignored.join('; ')));
+      // The inputs the signer finalized itself, the normal case, said once; a warning only for what was left out.
+      const notes = ignoredNotes(done.ignored);
+      if (notes.finalized) card.push(h('p', { class: 'dim small m-0 mt-8', 'data-finalized-by-signer': '' }, notes.finalized));
+      if (notes.rest.length) card.push(banner('warn', 'Ignored from the answer', notes.rest.join('; ')));
       card.push(h('div', { class: 'grid four' },
         metric('send-horizontal', 'Sends', sats(out), count(t.outputs.length, 'output')),
         metric('receipt', 'Fee', sats(t.fee_sats), `${t.vsize_max} vB at most`),
@@ -1116,7 +1166,7 @@ const ARRIVED = 'a planned output arrived, script and amount, confirmed enough';
  * each; `outputs`: the outputs of the report after. Returns { result, plan, rows, replaced, waiting }:
  * the check, the version every transaction counted is of (null when they are of several), the outputs
  * to find at the new addresses, how many first transactions arrived before their replacement, and for
- * each transaction not arrived in any version, its txids sent.
+ * each transaction not arrived in any version, its txids sent and the rate each was sent at.
  */
 export function holdVersions(versions, results, outputs) {
   const found = (t) => t.outputs.every((o) => outputs.some((a) => a.script_pubkey === o.script_pubkey && a.value_sats === o.value_sats));
@@ -1140,7 +1190,10 @@ export function holdVersions(versions, results, outputs) {
       plan: versions[0],
       rows: t.flatMap((x) => x.outputs.map((o) => ({ o, addresses: versions[0].addresses }))),
       replaced: 0,
-      waiting: t.flatMap((x, n) => (found(x) ? [] : [{ txids: [versions[0].sent?.[n]?.txid].filter(Boolean) }])),
+      waiting: t.flatMap((x, n) => (found(x) ? [] : [{
+        txids: [versions[0].sent?.[n]?.txid].filter(Boolean),
+        rates: versions[0].sent?.[n] ? [versions[0].value.context?.fee_rate_sat_vb].filter((r) => r != null) : [],
+      }])),
     };
   }
   const all = each.flat();
@@ -1178,7 +1231,11 @@ export function holdVersions(versions, results, outputs) {
     plan: one,
     rows: chosen.flatMap(({ pick }) => pick.t.outputs.map((o) => ({ o, addresses: pick.version.addresses }))),
     replaced: chosen.filter(({ members, pick }) => pick !== members[0] && pick.arrived.every((c) => c.ok)).length,
-    waiting: chosen.filter(({ pick }) => !found(pick.t)).map(({ members }) => ({ txids: members.map(sentOf).filter(Boolean) })),
+    // Each transaction not arrived in any version: its sendings, and the rate of each, which a replacement pays more than.
+    waiting: chosen.filter(({ pick }) => !found(pick.t)).map(({ members }) => {
+      const sent = members.filter(sentOf);
+      return { txids: sent.map(sentOf), rates: sent.map((x) => x.version.value.context?.fee_rate_sat_vb).filter((r) => r != null) };
+    }),
   };
 }
 
@@ -1215,10 +1272,30 @@ export async function checkAfter(given = null) {
   p.after = { report: { text: report, value }, facts, min, ...holdVersions(versions, results, value.outputs ?? []) };
 }
 
+/**
+ * Step 7's "Choose another server", when the check after could not read (the server busy, silent, or
+ * refusing): the server choice of step 2, the next server proposed with what it would see, asked there
+ * before anything is read; read, the chain checks the migration (readFacts), and the migration kept
+ * keeps that server. A public server that failed is never the one proposed; without another, the
+ * own-server tab.
+ */
+export function checkElsewhere() {
+  const servers = PUBLIC_SERVERS[p.network] ?? [];
+  const at = servers.findIndex(([, url]) => url === p.source?.address);
+  if (servers.length && (at < 0 || servers.length > 1)) {
+    p.sourceTab = 'public';
+    p.server = at < 0 ? 0 : (at + 1) % servers.length;
+  } else {
+    p.sourceTab = 'own';
+    p.own.address = '';
+  }
+  p.step = 'chain';
+}
+
 function afterPage() {
-  const body = [head('history', 'After', 'Once confirmed: the coins arrived at the new address, the old outputs are spent, nothing else moved.'), errorBanner()];
-  if (!p.plan && !p.earlier.length) return [...body, needs('No plan yet', 'migrate-plan')];
   const fromFile = p.source?.kind === 'file';
+  const body = [head('history', 'After', 'Once confirmed: the coins arrived at the new address, the old outputs are spent, nothing else moved.'), errorBanner(fromFile || !p.source ? undefined : checkElsewhere)];
+  if (!p.plan && !p.earlier.length) return [...body, needs('No plan yet', 'migrate-plan')];
   if (fromFile) body.push(fileCard('p-facts-after', 'Facts after', 'Read again once the transaction confirmed', '.json'));
   body.push(h('div', { class: 'card mt-12' }, h('div', { class: 'row' },
     h('label', { class: 'field w-220' }, h('span', {}, 'Confirmations needed'), h('input', { type: 'number', min: '1', value: p.minConf, 'data-input': 'min-conf', oninput: (e) => { p.minConf = e.target.value; } })),
@@ -1238,17 +1315,21 @@ function afterPage() {
   const rows = p.after.rows ?? (shown?.value.transactions ?? []).flatMap((t) => t.outputs.map((o) => ({ o, addresses: shown.addresses })));
   const found = rows.map(({ o, addresses }) => ({ o, addresses, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) }));
   const waiting = p.after.waiting ? p.after.waiting.length > 0 : found.some((x) => !x.at);
+  // What waits was never sent through this window, read from a server: the rest of the plan, planned again.
+  const restOnly = waiting && !fromFile && p.after.waiting?.length > 0 && p.after.waiting.every((w) => !w.txids?.length);
   const failed = a.checks.filter((x) => !x.ok);
   const confirming = !waiting && failed.length > 0 && failed.every((x) => x.name === ARRIVED);
   body.push(h('div', { class: 'mt-14' }, a.ok
     ? banner('good', 'The migration is complete', `Every planned output arrived with at least ${count(need, 'confirmation')}; the old outputs are spent; nothing else moved.`)
     : banner('warn', 'Not complete yet', waiting
-      ? 'A planned output has not arrived: its transaction waits for a block. Check again later; if it waits too long, Raise the fee replaces it with one that pays more.'
+      ? restOnly
+        ? 'A planned transaction was not sent: its coins have not moved. Plan what was not sent makes its plan again from the chain as read now, at the rate you choose.'
+        : 'A planned output has not arrived: its transaction waits for a block. Check again later; if it waits too long, Raise the fee replaces it with one that pays more.'
       : confirming
         ? `The coins arrived; their transaction needs ${count(need, 'confirmation')}: check again later.`
         : `${count(failed.length, 'check')} below did not hold: ${failed.map((x) => afterCheck(x).name.toLowerCase()).filter((x, i, l) => l.indexOf(x) === i).join('; ')}.`)));
   if (p.after.replaced) body.push(banner('info', 'The first transaction confirmed', 'The transaction whose fee you raised confirmed before its replacement: the migration counts it, and the replacement can no longer be sent.'));
-  if (!a.ok && waiting) body.push(h('div', { class: 'actions mt-0' }, raiseButton('after')));
+  if (!a.ok && waiting) body.push(h('div', { class: 'actions mt-0' }, restOnly ? restButton('after') : raiseButton('after')));
   for (const d of a.deposits_on_migrated_scripts) body.push(banner('bad', 'Paid to a migrated address', `${d} was paid to an address the plan left: its key is visible, move it too.`));
   const arrived = found.map(({ o, addresses, at }) => {
     const confirmations = at && at.height ? tip - at.height + 1 : 0;
@@ -1262,7 +1343,9 @@ function afterPage() {
     h('thead', {}, h('tr', {}, h('th', {}, 'New address'), h('th', { class: 'num' }, 'Amount'), h('th', { class: 'num' }, 'Confirmations'), h('th', {}, 'Level now'))),
     h('tbody', {}, arrived))));
   if (after.facts.history === 'partial' && after.outputs.some((x) => x.level === 'UNDETERMINED')) {
-    body.push(h('div', { class: 'mt-12' }, banner('info', 'Why the new address shows Not known', `Read through ${serverName()}, the history is partial: no server can show that a key was never published, so an address that commits to its key by a hash reads Not known. This migration did not show its key; read with the complete history of your own node, the same address reads Visible when spent. Moving it again would only cost a fee.`)));
+    body.push(h('div', { class: 'mt-12' }, rows.length > 1
+      ? banner('info', 'Why the new addresses show Not known', `Read through ${serverName()}, the history is partial: no server can show that a key was never published, so an address that commits to its key by a hash reads Not known. This migration did not show their keys; read with the complete history of your own node, the same addresses read Visible when spent. Moving them again would only cost a fee.`)
+      : banner('info', 'Why the new address shows Not known', `Read through ${serverName()}, the history is partial: no server can show that a key was never published, so an address that commits to its key by a hash reads Not known. This migration did not show its key; read with the complete history of your own node, the same address reads Visible when spent. Moving it again would only cost a fee.`)));
   }
   body.push(h('div', { class: 'card mt-12' }, checkList(a.checks.map(afterCheck))));
   body.push(h('h2', {}, 'By level'), h('div', { class: 'card' }, h('table', {},

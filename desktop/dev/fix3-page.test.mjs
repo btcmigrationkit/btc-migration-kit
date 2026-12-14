@@ -66,7 +66,8 @@ test('DERIVED: the check held to the versions of a plan keeps the kit\'s rules: 
   // Neither version of the second transaction arrived: not complete, and its sendings are named.
   const late = holdVersions([raised, first], [answer(raised.value.transactions, [[true, false], [false, false]], []), answer(first.value.transactions, [[true, true], [false, false]], before)], outputs.slice(0, 1));
   assert.equal(late.result.ok, false);
-  assert.deepEqual(late.waiting, [{ txids: ['r1', 'f1'] }]);
+  // Each sending with the rate its plan was made at (none here: these plans carry no context).
+  assert.deepEqual(late.waiting, [{ txids: ['r1', 'f1'], rates: [] }]);
   // One plan: the kit's own check, check for check.
   const one = answer(first.value.transactions, [[true, true], [true, true]], before);
   const alone = holdVersions([first], [one], [{ script_pubkey: 's1', value_sats: 950 }, { script_pubkey: 's4', value_sats: 850 }]);
