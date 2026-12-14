@@ -342,8 +342,11 @@ The other crates make no promise yet; what to change in code that uses them:
   Taproot address moved with the app 0.1.2 to a fresh SegWit address of the same wallet, read through
   mempool.space, signed by an offline Bitcoin Core wallet, the fee raised once; every screen, every
   transaction, and every file in [examples/mainnet-proof-2026-12](examples/mainnet-proof-2026-12),
-  made again byte for byte by the command line of the release and by
-  `crates/bmk-cli/tests/mainnet_proof.rs`. Its pictures replace the testnet4 ones in "Migrate a
+  made again byte for byte by the command line of the release 0.1.2.
+  `crates/bmk-cli/tests/mainnet_proof.rs` replays it with the source: the PSBTs and the transactions
+  byte for byte, the reports but for the version they name and its digest, the plans but for the new
+  address, index 0 of the same SegWit receive path where 0.1.2 took index 1 (the new addresses follow
+  the destination's own chain, Security above). Its pictures replace the testnet4 ones in "Migrate a
   wallet".
 
 ### Release
