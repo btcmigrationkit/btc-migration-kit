@@ -112,7 +112,7 @@ struct ScanArgs {
     /// A file of descriptors, one per line, or Bitcoin Core listdescriptors output (repeatable).
     #[arg(long = "descriptor-file", value_name = "PATH")]
     descriptor_files: Vec<PathBuf>,
-    /// An extended public key, BIP 32 or SLIP-132, optionally with a [fingerprint/path] origin (repeatable).
+    /// An extended public key, BIP 32 or SLIP-132, optionally with a [fingerprint/path] origin whose purpose names its script type (repeatable).
     #[arg(long = "xpub", value_name = "KEY")]
     xpubs: Vec<String>,
     /// A file of addresses, one per line (repeatable).

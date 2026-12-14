@@ -30,7 +30,8 @@ bmk vectors
   Coldcard multisig setup file, or the parts of an account's `ur:crypto-account` code one per line
   (BCR-2020-015, as Locker Vault shows it for a watch-only wallet: read as the account's descriptors,
   receive and change);
-* `--xpub zpub...`: an extended public key (a plain `xpub` scans the four usual single-key types);
+* `--xpub zpub...`: an extended public key (a plain `xpub` scans the type the purpose of its origin
+  names, `[fp/84h/0h/0h]xpub...` as `wpkh`, and the four usual single-key types without an origin);
 * `--addresses FILE`: one address per line, `#` starts a comment.
 
 Ranged inputs are derived up to the gap limit (`--gap-limit`, default 20), then at least as far as a

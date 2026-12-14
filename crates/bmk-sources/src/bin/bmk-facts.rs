@@ -165,7 +165,7 @@ fn wallet(a: &Args, network: Network) -> Result<Vec<ParsedDescriptor>, Failure> 
     for ((file, label), left_out) in files.into_iter().zip(&labels).zip(uncovered) {
         if !left_out.is_empty() {
             eprintln!(
-                "{label}: the multisig section(s) {} of the Coldcard export were not read: give the wallet's Coldcard multisig setup file or its descriptor",
+                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
                 left_out.join(", ")
             );
         }

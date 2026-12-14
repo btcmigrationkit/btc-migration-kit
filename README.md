@@ -499,9 +499,11 @@ bmk-facts filter --filter filter.bmkbf --facts facts.json --blocks-dir blocks/ -
   fork point; an update of a replaced block does not chain. `--filter` also takes a base and its
   updates, unsigned, in order.
 
-* `--xpub` with a plain `xpub` scans the four usual single-key types (`pkh`, `sh(wpkh)`, `wpkh`,
+* `--xpub` with a plain `xpub` scans the script type the purpose of its origin names (`44h` `pkh`,
+  `49h` `sh(wpkh)`, `84h` `wpkh`, `86h` `tr`: `[fp/86h/0h/0h]xpub...` scans `tr` only), and, without
+  an origin or under another purpose, the four usual single-key types (`pkh`, `sh(wpkh)`, `wpkh`,
   `tr`); a `ypub` scans `sh(wpkh)` and a `zpub` scans `wpkh`; each covers the receive and change
-  chains. Multisig keys (`Ypub`, `Zpub`) need the wallet's descriptor.
+  chains. The other forms of the key stay neighbour scripts, proofs that the key was shown. Multisig keys (`Ypub`, `Zpub`) need the wallet's descriptor.
 * `--gap-limit` (default 20, at most 100,000) is the number of consecutive unused scripts derived
   after the last used one; "used" means the facts show an unspent output or some history for the
   script. Then every ranged descriptor is derived at least up to the wallet's highest used index,

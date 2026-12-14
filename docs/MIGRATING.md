@@ -52,8 +52,9 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 ```
 
 A wallet given as a file (`--descriptor-file`: one descriptor per line, Bitcoin Core's
-`listdescriptors` export, a Coldcard export, or the parts of an account's `ur:crypto-account` code as
-Locker Vault, Jade or Keystone shows it, one per line) is given the same way to all three commands;
+`listdescriptors` export, a generic JSON export as a Coldcard or a Passport writes it, or the parts of
+an account's `ur:crypto-account` code as Locker Vault, Jade, Keystone or SeedSigner shows it, one per
+line) is given the same way to all three commands;
 `bmk plan` reads the file as `bmk scan` does. A device's export shows neither its keys nor its
 descriptors: `bmk scan` writes each descriptor it read, whole (`read:`), and each chain of a `<0;1>`
 one (`receive chain:`, `change chain:`). The destination is one of them, or the receive chain written
@@ -67,6 +68,23 @@ bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network b
 bmk scan --network bitcoin --facts facts.json --descriptor-file vault.ur.txt --out report.json
 bmk plan --report report.json --facts facts.json --network bitcoin \
   --descriptor-file vault.ur.txt \
+  --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 2 --max-fee 2000 \
+  --accept-partial-history --out plan.json
+```
+
+A wallet given as extended public keys (`--xpub`, as Krux shows them, with their origins) is given the
+same way to all three commands too, and `bmk plan` reads each key as `bmk scan` does: a key whose
+origin's purpose names a script type (`44h` `pkh`, `49h` `sh(wpkh)`, `84h` `wpkh`, `86h` `tr`) as
+that type only, so the server is asked about those scripts and their neighbours, not about four types.
+The destination is the receive chain `bmk scan` writes under the SegWit key:
+
+```
+bmk-facts esplora --esplora https://mempool.space/api --allow-remote --network bitcoin \
+  --xpub '[fp/86h/0h/0h]xpub...' --xpub '[fp/84h/0h/0h]xpub...' --out facts.json
+bmk scan --network bitcoin --facts facts.json \
+  --xpub '[fp/86h/0h/0h]xpub...' --xpub '[fp/84h/0h/0h]xpub...' --out report.json
+bmk plan --report report.json --facts facts.json --network bitcoin \
+  --xpub '[fp/86h/0h/0h]xpub...' --xpub '[fp/84h/0h/0h]xpub...' \
   --destination 'wpkh([fp/84h/0h/0h]xpub.../0/*)' --fee-rate 2 --max-fee 2000 \
   --accept-partial-history --out plan.json
 ```

@@ -479,8 +479,9 @@ pub fn scan(
             ScanInput::DescriptorFile { parsed, file_sha256, left_out } => {
                 if !left_out.is_empty() {
                     warnings.insert(format!(
-                        "{label}: the multisig section(s) {} of the Coldcard export name one cosigner's key, not a \
-                         wallet, and were not scanned; give the wallet's Coldcard multisig setup file or its descriptor",
+                        "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a \
+                         Passport writes too) name one cosigner's key, not a wallet, and were not scanned; give the \
+                         wallet's multisig setup file or its descriptor",
                         left_out.join(", ")
                     ));
                 }
