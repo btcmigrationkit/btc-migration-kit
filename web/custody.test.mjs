@@ -59,7 +59,7 @@ import { KEYS, LATEST, MINISIGN_COMMAND, RELEASE, SHOTS, SIGNATURES, SUMS, check
 import { figures, loadCensus } from './census.mjs';
 import { ARTICLES, BRAND, SEPARATOR, TITLE_MAX, DESCRIPTION_MAX, DESCRIPTION_MAX_EN, DESCRIPTION_MIN, widthOf } from './learn.mjs';
 import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load } from './i18n/check.mjs';
-import { NAMES, TYPOGRAPHY, findings } from '../scripts/repo-checks.mjs';
+import { NAMES, SIGNER_NAMES, TYPOGRAPHY, findings } from '../scripts/repo-checks.mjs';
 
 const CENSUS = loadCensus();
 let FILES;
@@ -430,16 +430,27 @@ test('BREAKING: a page without the line, with it twice, leading elsewhere, namin
   assert.throws(() => footerLine('A project'), /footer\.project must hold \{name\} once/);
 });
 
-test('NEUTRAL: the app, the crates and the documentation name none of the authors\' products; the repository\'s check holds them so, and lets the site name them from web/authors.mjs only', () => {
+test('NEUTRAL: the app, the crates and the documentation name none of the authors\' products but their offline signer, as one of the kit\'s signers (the owner\'s decision of 2026-12-14); the repository\'s check holds them so, and lets the site name the others from web/authors.mjs only', () => {
   const files = execFileSync('git', ['-C', KIT_DIR, 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter((f) => f && existsSync(join(KIT_DIR, f)));
-  const named = files.filter((f) => /\.(md|rs|toml|json|mjs|js|html|css|txt|ya?ml|sh|py)$/.test(f) && NAMES.test(readFileSync(join(KIT_DIR, f), 'utf8')));
+  // The offline signer's two spellings, each whole (scripts/repo-checks.mjs SIGNER_NAMES), taken out first: what
+  // is left of a file names none of the authors' products.
+  const left = (f) => readFileSync(join(KIT_DIR, f), 'utf8').replace(SIGNER_NAMES, '');
+  const named = files.filter((f) => /\.(md|rs|toml|json|mjs|js|html|css|txt|ya?ml|sh|py)$/.test(f) && NAMES.test(left(f)));
   assert.deepEqual(named, ['web/authors.mjs']);
-  // The repository's check reads the two spellings from that file: it carries no name of its own.
+  // The repository's check reads the two spellings from that file: it carries no name of its own. The app carries
+  // none either, in any spelling, but the signer's two.
   for (const f of files.filter((x) => x.startsWith('desktop/'))) {
     if (/\.(png|ico|icns|woff2|webp)$/.test(f)) continue;
-    assert.ok(!new RegExp(FIRST_WORD, 'i').test(readFileSync(join(KIT_DIR, f), 'utf8')), `${f} names the team`);
+    assert.ok(!new RegExp(FIRST_WORD, 'i').test(left(f)), `${f} names the team`);
   }
   assert.deepEqual(findings().filter((f) => f.startsWith('neutral:')), []);
+  // The decision is the signer's name, whole, and its name on the command line: the first word alone, the project,
+  // its wallet and any other spelling are still found.
+  assert.equal(SIGNER_NAMES.source, `\\b${FIRST_WORD}\\s+Vault\\b|\\b${FIRST_WORD.toLowerCase()}-vault\\b`);
+  for (const text of [FIRST_WORD, AUTHORS.project, AUTHORS.wallet, `${FIRST_WORD} Wallet`, `${FIRST_WORD.toLowerCase()} vault`, `${FIRST_WORD}-Vault`, `${FIRST_WORD} Vaults`]) {
+    assert.ok(NAMES.test(text.replace(SIGNER_NAMES, '')), text);
+  }
+  assert.equal(`${AUTHORS.vault} signs it, with --signer ${AUTHORS.vault.toLowerCase().replace(' ', '-')}.`.replace(SIGNER_NAMES, '').match(NAMES), null);
   // The same check, given the name elsewhere, or in another spelling in web/authors.mjs, finds it.
   assert.deepEqual(ALLOWED_NAMES, [`${FIRST_WORD} Protocol Wallet`, `${FIRST_WORD} Vault`, `${FIRST_WORD} Protocol`]);
   assert.equal(withoutAllowed(`A ${AUTHORS.wallet} line, a ${AUTHORS.vault} word, the ${AUTHORS.project} team.`).match(NAMES), null);

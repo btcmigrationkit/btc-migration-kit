@@ -1,5 +1,5 @@
 {
-"added": "2026-12-14, for the correction of the third audit: the answers the corrected reading adds, asked of the same server one at a time (1.5 s apart): the headers of blocks 980,033 to 980,037 and 980,039 to 980,043 (the five blocks above each listed block, linked to it), the tip's header by its height, and the tip's first transaction (its txid, raw, Merkle proof) for the height it states (BIP 34)",
+"added": "2026-12-14, for the correction of the third audit: the answers the corrected reading adds, asked of the same server one at a time (1.5 s apart): the headers of blocks 980,033 to 980,037 and 980,039 to 980,043 (the five blocks above each listed block, linked to it), the tip's header by its height, and the tip's first transaction (its txid, raw, Merkle proof) for the height it states (BIP 34) Then, for the integration of 0.1.3: the mempool of the first unused script of each of the wallet's four chains (/scripthash/<hash>/txs/mempool, which the reading asks since mempool_pays), asked of the same server the same way.",
 "answers": {
 "/block-height/0": {
 "status": 200,
@@ -241,6 +241,10 @@
 "status": 200,
 "text": "[]"
 },
+"/scripthash/5145ca1a1a7578a8c1b9b40e3c7859bece9e524696aaaf6b89d2bf6ba7479387/txs/mempool": {
+"status": 200,
+"text": "[]"
+},
 "/scripthash/53d107c2b5019530ee46c435cd607ec8db5f121bad4f4ad6a0738df4852cfb08/txs/chain": {
 "status": 200,
 "text": "[]"
@@ -285,11 +289,19 @@
 "status": 200,
 "text": "[]"
 },
+"/scripthash/6aff0361d868b9f207a57281459d2a6822bed5ad3bcc7ec6c35701dc11f791c6/txs/mempool": {
+"status": 200,
+"text": "[]"
+},
 "/scripthash/6b4eb8ccdcdf512aad339627d937db15a8e6b3c72ed508ac6c661cd0c8282cd0/txs/chain": {
 "status": 200,
 "text": "[]"
 },
 "/scripthash/6de73a575818ebe9949009ffc03b6ccff41090be2aaad67e980d09fce9aba575/txs/chain": {
+"status": 200,
+"text": "[]"
+},
+"/scripthash/6de73a575818ebe9949009ffc03b6ccff41090be2aaad67e980d09fce9aba575/txs/mempool": {
 "status": 200,
 "text": "[]"
 },
@@ -402,6 +414,10 @@
 "text": "[]"
 },
 "/scripthash/9d956a989f687d55d56ca84f7d7a3d2fc0248221647a0fe022d9a4a3052b29f3/txs/chain": {
+"status": 200,
+"text": "[]"
+},
+"/scripthash/9d956a989f687d55d56ca84f7d7a3d2fc0248221647a0fe022d9a4a3052b29f3/txs/mempool": {
 "status": 200,
 "text": "[]"
 },

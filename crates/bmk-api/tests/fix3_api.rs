@@ -146,18 +146,22 @@ fn passing_a_call_that_panics_answers_internal_error_and_a_place_held_by_a_threa
     assert_eq!((v["id"].clone(), v["error"]["code"].clone()), (json!(9), json!(bmk_api::INTERNAL_ERROR)), "{v}");
     assert!(v.get("result").is_none(), "{v}");
     assert_eq!(bmk_api::INTERNAL_ERROR, -32603);
-    // The places: four, each held by a thread that panics, all of them given back.
+    // The places: four, each held by a thread that panics, all of them given back. The threads wait
+    // until the four places are seen held, then panic: the panics "a call that stops" are the test's.
     let slots = bmk_api::Slots::new(4);
+    let held = Arc::new(std::sync::Barrier::new(5));
     let threads: Vec<_> = (0..4)
         .map(|_| {
-            let slot = slots.take().expect("a place");
+            let (slot, held) = (slots.take().expect("a place"), Arc::clone(&held));
             std::thread::spawn(move || {
                 let _slot = slot;
+                held.wait();
                 panic!("a call that stops");
             })
         })
         .collect();
     assert!(slots.take().is_none(), "four places held");
+    held.wait();
     for t in threads {
         assert!(t.join().is_err(), "the thread panicked");
     }

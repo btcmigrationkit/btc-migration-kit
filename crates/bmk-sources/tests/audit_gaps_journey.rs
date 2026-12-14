@@ -814,8 +814,14 @@ fn breaking_an_output_a_payment_waiting_in_the_mempool_spends_is_named_before_th
         "{pending}, spent by a payment waiting in the mempool, is planned again without a word: at a higher fee the \
          migration would replace that payment"
     );
-    let payment = shared.lock().expect("chain").mempool[0].compute_txid().to_string();
-    assert_eq!(read(&facts)["mempool_spends"], json!([{ "outpoint": pending, "txid": payment }]));
+    let waiting = shared.lock().expect("chain").mempool[0].clone();
+    let payment = waiting.compute_txid().to_string();
+    // 0.1.3 (third audit, funds n° 6): the payment spends the wallet's output alone, so the facts give
+    // its fee (what f:0 holds less what it pays: 60,000 - 59,000) and its virtual size too.
+    assert_eq!(
+        read(&facts)["mempool_spends"],
+        json!([{ "outpoint": pending, "txid": payment, "fee_sats": 1_000, "vsize": waiting.weight().to_vbytes_ceil() }])
+    );
     assert!(stderr(&o).contains(&pending) && stderr(&o).contains(&payment), "{}", stderr(&o).trim());
 }
 

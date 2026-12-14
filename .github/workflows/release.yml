@@ -397,8 +397,8 @@ jobs:
           mkdir dist
           tar -xf "artifact/$BMK_NAME.tar" -C dist "$BMK_NAME"
           EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
-          EXPECTED="bmk$EXE bmk-facts$EXE bmk-custody$EXE bmk-api$EXE README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt"
-          for f in $EXPECTED; do [ -f "dist/$BMK_NAME/$f" ] && [ ! -L "dist/$BMK_NAME/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
+          BUILT="bmk$EXE bmk-facts$EXE bmk-custody$EXE bmk-api$EXE README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt"
+          for f in $BUILT; do [ -f "dist/$BMK_NAME/$f" ] && [ ! -L "dist/$BMK_NAME/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
           [ "$(ls -A "dist/$BMK_NAME" | wc -l | tr -d ' ')" = 8 ] || { echo "the folder holds more than the build's files: $(ls -A "dist/$BMK_NAME" | tr '\n' ' ')" >&2; exit 1; }
           ls -l "dist/$BMK_NAME"
       - name: macOS, Developer ID, the four programs signed (only with the Apple secrets)
@@ -564,12 +564,12 @@ jobs:
         run: |
           V="${{ needs.release.outputs.version }}"
           case "${{ matrix.name }}" in
-            macos) EXPECTED="btc-migration-kit_${V}_macos_universal.dmg" ;;
-            windows) EXPECTED="btc-migration-kit_${V}_windows_x64-setup.exe" ;;
-            linux) EXPECTED="btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb" ;;
+            macos) BUILT="btc-migration-kit_${V}_macos_universal.dmg" ;;
+            windows) BUILT="btc-migration-kit_${V}_windows_x64-setup.exe" ;;
+            linux) BUILT="btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb" ;;
           esac
-          for f in $EXPECTED; do [ -f "dist/$f" ] && [ ! -L "dist/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
-          [ "$(ls -A dist | wc -l | tr -d ' ')" = "$(echo $EXPECTED | wc -w | tr -d ' ')" ] || { echo "dist holds more than the build's files: $(ls -A dist | tr '\n' ' ')" >&2; exit 1; }
+          for f in $BUILT; do [ -f "dist/$f" ] && [ ! -L "dist/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
+          [ "$(ls -A dist | wc -l | tr -d ' ')" = "$(echo $BUILT | wc -w | tr -d ' ')" ] || { echo "dist holds more than the build's files: $(ls -A dist | tr '\n' ' ')" >&2; exit 1; }
       - name: macOS, Rust ${{ env.RUST_TOOLCHAIN }}, whose cargo tells Tauri's packaging where the build is (only with the Apple secrets)
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
         run: |

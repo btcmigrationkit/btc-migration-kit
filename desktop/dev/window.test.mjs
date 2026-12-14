@@ -205,10 +205,14 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
   // The kinds bmk-plan writes in a plan's warnings (Plan::to_value_with).
   const lib = readFileSync(join(KIT, 'crates/bmk-plan/src/lib.rs'), 'utf8');
   const kinds = [...lib.matchAll(/json!\(\{ "([a-z_]+)": \{/g)].map((m) => m[1]).sort();
-  assert.deepEqual(kinds, ['cut_by_weight', 'first_sat_to_fee', 'links_clusters']);
+  // Corrected in 0.1.3: bmk-plan writes a fourth kind since the funds lot of the third audit,
+  // cut_by_signature_operations (crates/bmk-plan/src/lib.rs, to_value_with), which the window draws
+  // (app.js planWarning; its sentence held by fix3-funds.test.mjs).
+  assert.deepEqual(kinds, ['cut_by_signature_operations', 'cut_by_weight', 'first_sat_to_fee', 'links_clusters']);
   const samples = {
     links_clusters: { transaction: 0, clusters: ['salary', 'savings'] },
     cut_by_weight: { transactions: [0, 1, 2], max_weight: 400000 },
+    cut_by_signature_operations: { transactions: [0, 1], max_sigops: 2500 },
     first_sat_to_fee: { transaction: 1, outpoints: ['aa:0'] },
   };
   assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 1 to 3: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);

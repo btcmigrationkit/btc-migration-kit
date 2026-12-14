@@ -191,10 +191,12 @@ fn wallet(a: &Args, network: Network) -> Result<Vec<ParsedDescriptor>, Failure> 
 }
 
 /// Writes `bytes` to `out` through a file of its own beside it, made new for this write
-/// (`.NAME.<process>.<time>.<n>.tmp`, never a file already there), renamed over `out` once written:
-/// two writes at once, of the same name or of names that share a stem (`a.filter`, `a.bin`), never
-/// share it, and a file of the user's that happens to bear such a name is never written over. The
-/// file beside is removed when the write fails.
+/// (`.NAME.<time>.<n>.tmp`, created only if no file bears that name, the next `n` otherwise),
+/// renamed over `out` once written: two writes at once, of the same name or of names that share a
+/// stem (`a.filter`, `a.bin`), never share it, and a file of the user's that happens to bear such a
+/// name is never written over. The file beside is removed when the write fails. The name holds no
+/// process id: this file runs no program and asks nothing of the process API but its exit code
+/// (crates/bmk-cli/tests/no_network.rs).
 fn write_new(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let name = out.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
@@ -203,7 +205,7 @@ fn write_new(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
     for n in 0..16u32 {
         let mut beside = std::ffi::OsString::from(".");
         beside.push(name);
-        beside.push(format!(".{}.{stamp:x}.{n}.tmp", std::process::id()));
+        beside.push(format!(".{stamp:x}.{n}.tmp"));
         let tmp = out.with_file_name(beside);
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
             Ok(file) => {
