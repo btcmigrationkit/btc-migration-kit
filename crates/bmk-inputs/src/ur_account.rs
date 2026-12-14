@@ -123,8 +123,9 @@ pub fn crypto_account_descriptors(text: &str, network: Network, label: &str) -> 
 ///
 /// * a `detailed-account`: its account is an output descriptor of one extended public key
 ///   (`#6.40308`, `wpkh(@0)`, `sh(wpkh(@0))`, `pkh(@0)` or `tr(@0)`), read as that descriptor, or an
-///   extended public key alone (`#6.40303(hdkey)`), read as the four single-key descriptors an
-///   extended public key stands for ([`crate::xpub`]); its token ids are passed over;
+///   extended public key alone (`#6.40303(hdkey)`), read as an extended public key with its origin is
+///   ([`crate::xpub::parse_xpub`]): the script type the purpose of its origin names, else the four
+///   single-key types; its token ids are passed over;
 /// * a `portfolio`: the detailed accounts of its Bitcoin coins (coin identity: curve secp256k1,
 ///   SLIP-44 type 0, or 1 for the test networks), each key's master fingerprint the one its origin
 ///   names, else its coin's, else the one the portfolio's metadata gives as NBCR-2023-002's example
@@ -1036,10 +1037,6 @@ const TAG_PORTFOLIO_METADATA: u64 = 41404;
 const TAG_PORTFOLIO: u64 = 41405;
 const TAG_HEX_STRING: u64 = 263;
 
-/// The single-key descriptors an extended public key alone stands for, as [`crate::xpub`] writes
-/// them: the key does not say which one the wallet used.
-const SINGLE_KEY: [(&str, &str); 4] = [("pkh(", ")"), ("sh(wpkh(", "))"), ("wpkh(", ")"), ("tr(", ")")];
-
 /// The descriptors of a `detailed-account`, `{1: account, ? 2: [token ids]}`, untagged as a UR
 /// carries it or behind its tag 41402: its account an output descriptor of one extended public key
 /// (`#6.40308`) or an extended public key alone (`#6.40303`). Its token ids, texts or hex strings,
@@ -1075,7 +1072,9 @@ fn detailed_account(
         }
         Some(Cbor::Tag(tag, key)) if *tag == V2.hdkey => {
             let key = account_key(key, master, coin, network, V2, label)?;
-            Ok(SINGLE_KEY.iter().map(|(open, close)| format!("{open}{key}/<0;1>/*{close}")).collect())
+            // Read as `--xpub` reads the same key with its origin.
+            let chosen = if network == NetworkKind::Main { Network::Bitcoin } else { Network::Testnet };
+            crate::xpub::descriptor_texts(&key, chosen, label)
         }
         _ => Err(err(
             "the account is neither an extended public key (hdkey) nor an output descriptor: give the wallet's \

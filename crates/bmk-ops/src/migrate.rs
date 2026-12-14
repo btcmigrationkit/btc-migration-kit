@@ -938,7 +938,7 @@ fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
 ///    window): the destination was scanned as a descriptor of its own, or it is a chain of a
 ///    descriptor the scan was given, the receive chain `/0/*` of a wallet read as `<0;1>` from a
 ///    device's export or from an extended public key, whose chains the plan derives again as the scan
-///    did ([`chain_window`]). A script two inputs of the scan derive is counted once, as the server
+///    did (the private `chain_window`). A script two inputs of the scan derive is counted once, as the server
 ///    was asked about it once: an input whose single descriptors (`given`, by checksum) another input
 ///    derives too, such as the destination given beside the `<0;1>` wallet whose receive chain it is,
 ///    adds none ([`bmk_scan::scripts_counted_by_inputs`]). A script written two ways, which the

@@ -170,8 +170,13 @@ impl Electrum {
     /// One batch; in a reading, sent again when its reply timed out or its connection failed.
     fn send(&mut self, chunk: &[(String, Value)]) -> Result<Vec<Value>, String> {
         let mut failures = 0;
+        // A batch sent again keeps its numbers: it goes on a new connection, where none of them was
+        // used, so its replies, and the bytes counted from them (which the facts state), are those of
+        // a reading without the failure.
+        let first = self.next_id;
         loop {
             self.waits.progress.within(self.started, self.waits.time_limit)?;
+            self.next_id = first;
             match self.try_batch(chunk) {
                 Ok((results, received)) => {
                     self.calls += chunk.len() as u64;
@@ -205,7 +210,11 @@ impl Electrum {
             self.remote |= remote;
             // Its version said first, unless the batch sent again is that very call.
             if chunk.first().is_some_and(|(method, _)| method != VERSION) {
-                self.exchange(&[(VERSION.to_string(), version_params())])?;
+                // Numbered 0, which no call of a reading is, so the batch keeps its numbers.
+                let next = std::mem::replace(&mut self.next_id, 0);
+                let said = self.exchange(&[(VERSION.to_string(), version_params())]);
+                self.next_id = next;
+                said?;
             }
         }
         self.exchange(chunk)

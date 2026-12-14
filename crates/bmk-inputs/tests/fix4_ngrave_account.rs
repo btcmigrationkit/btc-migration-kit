@@ -314,7 +314,8 @@ fn inverse_an_extended_key_alone_reads_as_the_extended_key_door_reads_it() {
     let from_code = parse_account_code(&alone, Network::Bitcoin, "code").expect("code");
     let from_key = parse_xpub(&format!("[73c5da0a/84h/0h/0h]{BIP84_XPUB}"), Network::Bitcoin, "key").expect("key");
     let keyed: Vec<_> = from_key.descriptors.into_iter().map(|(_, d)| d).collect();
-    assert_eq!(from_code, keyed, "the four single-key descriptors, in the same order");
+    assert_eq!(from_code, keyed, "as the extended key door reads the same key and origin");
+    assert_eq!(from_code.len(), 1, "the one type purpose 84 names");
     // A portfolio of a test network reads on a test network, as tpub keys.
     let test_portfolio =
         portfolio(&[coin(8, 1, &[detailed("wpkh(@0)", hdkey(BIP84_XPUB, 84, None, &[]))], Some(MASTER))], None);

@@ -168,15 +168,38 @@ fn version_types(key: &ExtendedKey, label: &str) -> Result<&'static [&'static st
     }
 }
 
-/// The key's descriptors of the script types `types`, each over its receive and change chains.
-fn descriptors_of(key: ExtendedKey, types: &[&str], network: Network, label: &str) -> Result<XpubInput, InputError> {
+/// The text of the key's descriptor of each script type of `types`, with the type's name, each over
+/// its receive and change chains.
+fn texts_of(key: &ExtendedKey, types: &[&str]) -> Vec<(&'static str, String)> {
     let expression = format!("{}{}/<0;1>/*", key.origin_text, key.xpub);
+    let asked = SINGLE_KEY.iter().filter(|(name, _, _)| types.contains(name));
+    asked.map(|(name, open, close)| (*name, format!("{open}{expression}{close}"))).collect()
+}
+
+/// The key's descriptors of the script types `types`.
+fn descriptors_of(key: ExtendedKey, types: &[&str], network: Network, label: &str) -> Result<XpubInput, InputError> {
     let mut descriptors = Vec::new();
-    for (name, open, close) in SINGLE_KEY.iter().filter(|(name, _, _)| types.contains(name)) {
-        let text = format!("{open}{expression}{close}");
-        descriptors.push((*name, parse_descriptor(&text, network, &format!("{label} ({name})"))?));
+    for (name, text) in texts_of(&key, types) {
+        descriptors.push((name, parse_descriptor(&text, network, &format!("{label} ({name})"))?));
     }
     Ok(XpubInput { key, descriptors })
+}
+
+/// The script types [`parse_xpub`] reads a key as: the one its origin's purpose names, for a key
+/// whose version names none; else every type its version allows.
+fn types_read(key: &ExtendedKey, label: &str) -> Result<Vec<&'static str>, InputError> {
+    let allowed = version_types(key, label)?;
+    Ok(match (key.kind, purpose_type(key)) {
+        (XpubKind::AnySingleKey, Some(named)) => vec![named],
+        _ => allowed.to_vec(),
+    })
+}
+
+/// The descriptors [`parse_xpub`] reads `text` as, written, for a reader that hands out texts.
+pub(crate) fn descriptor_texts(text: &str, network: Network, label: &str) -> Result<Vec<String>, InputError> {
+    let key = parse_extended_key(text, network, label)?;
+    let types = types_read(&key, label)?;
+    Ok(texts_of(&key, &types).into_iter().map(|(_, text)| text).collect())
 }
 
 /// Parses an extended public key and builds its single-key descriptors: the script type its origin's
@@ -186,11 +209,8 @@ fn descriptors_of(key: ExtendedKey, types: &[&str], network: Network, label: &st
 /// proofs that a key was shown, not scripts of the wallet.
 pub fn parse_xpub(text: &str, network: Network, label: &str) -> Result<XpubInput, InputError> {
     let key = parse_extended_key(text, network, label)?;
-    let allowed = version_types(&key, label)?;
-    match (key.kind, purpose_type(&key)) {
-        (XpubKind::AnySingleKey, Some(named)) => descriptors_of(key, &[named], network, label),
-        _ => descriptors_of(key, allowed, network, label),
-    }
+    let types = types_read(&key, label)?;
+    descriptors_of(key, &types, network, label)
 }
 
 /// Parses an extended public key and builds every single-key descriptor its version allows, whatever
