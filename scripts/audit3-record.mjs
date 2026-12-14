@@ -145,6 +145,16 @@ function release() {
             certificate: Object.fromEntries(['subjectAlternativeName', 'issuer', 'sourceRepositoryURI', 'sourceRepositoryRef', 'sourceRepositoryDigest', 'buildSignerURI', 'buildSignerDigest', 'buildTrigger', 'runnerEnvironment', 'githubWorkflowRef', 'githubWorkflowSHA'].map((k) => [k, v.signature.certificate[k]])),
         }));
     }
+    // The attempts before the one that published: each job that did not succeed, the machine it had and what GitHub said.
+    const [, id, last] = /\/runs\/(\d+)\/attempts\/(\d+)$/.exec(attestations.SHA256SUMS[0].invocation);
+    const reruns = [];
+    for (let attempt = 1; attempt < Number(last); attempt += 1) {
+        const jobs = gh('api', `repos/${REPO}/actions/runs/${id}/attempts/${attempt}/jobs?per_page=100`).jobs;
+        for (const job of jobs.filter((j) => !['success', 'skipped'].includes(j.conclusion))) {
+            const said = gh('api', `repos/${REPO}/check-runs/${job.id}/annotations`).map((a) => a.message);
+            reruns.push({ attempt, job: job.name, conclusion: job.conclusion, runner: job.runner_name || null, said });
+        }
+    }
     save('release.json', {
         recorded: 'GitHub, ' + new Date().toISOString().slice(0, 10),
         tag: r.tag_name,
@@ -158,6 +168,7 @@ function release() {
         downloaded_sha256: files,
         signed,
         attestations,
+        reruns,
     });
 }
 

@@ -147,11 +147,47 @@ test('DERIVED: no workflow runs on an event that gives a fork\'s code a token or
     assert.deepEqual(github.pages_branches, ['main'], 'the environment github-pages deploys from main only');
 });
 
+/** Why the attempts of a release run are not accounted for: a job may be run again only if no machine ever took it. */
+function rerunFaults(attempts, reruns) {
+    const faults = [];
+    for (let attempt = 1; attempt < attempts; attempt += 1) {
+        if (!reruns.some((r) => r.attempt === attempt)) faults.push(`attempt ${attempt} is not told`);
+    }
+    for (const r of reruns) {
+        if (r.attempt >= attempts) faults.push(`${r.job}: attempt ${r.attempt} is not before the one that published`);
+        if (r.conclusion !== 'cancelled' || r.runner !== null || !r.said.some((line) => line.startsWith('The job was not acquired by Runner'))) {
+            faults.push(`${r.job} ran again for another reason than a missing machine`);
+        }
+    }
+    return faults;
+}
+
+const unpicked = { attempt: 1, job: 'window', conclusion: 'cancelled', runner: null, said: ['The job was not acquired by Runner of type hosted even after multiple attempts'] };
+
+test('PASSING: a job no machine took may be run again, and the attempt is told', () => {
+    assert.deepEqual(rerunFaults(2, [unpicked]), []);
+});
+
+test('BREAKING: a job that ran and failed, or an attempt nobody tells, is refused', () => {
+    assert.deepEqual(rerunFaults(2, [{ ...unpicked, conclusion: 'failure', runner: 'GitHub Actions 7' }]), ['window ran again for another reason than a missing machine']);
+    assert.deepEqual(rerunFaults(3, [unpicked]), ['attempt 2 is not told']);
+});
+
+test('NEUTRAL: a release published at its first attempt tells nothing', () => {
+    assert.deepEqual(rerunFaults(1, []), []);
+});
+
+test('DERIVED: a rerun told after the attempt that published is refused', () => {
+    assert.equal(rerunFaults(1, [unpicked]).length, 1);
+});
+
 test('INVERSE: the site online was deployed from the head of main once its CI passed, and the release from the push of its tag: the records name those commits', () => {
     const site = record('site.json');
     const release = record('release.json');
     assert.equal(site.deployed_commit, site.built_from);
     const run = release.attestations.SHA256SUMS[0];
     assert.equal(run.certificate.buildTrigger, 'push');
-    assert.match(run.invocation, /^https:\/\/github\.com\/btcmigrationkit\/btc-migration-kit\/actions\/runs\/\d+\/attempts\/1$/, 'one attempt: no job of the release was run again');
+    const attempts = /^https:\/\/github\.com\/btcmigrationkit\/btc-migration-kit\/actions\/runs\/\d+\/attempts\/(\d+)$/.exec(run.invocation);
+    assert.ok(attempts, run.invocation);
+    assert.deepEqual(rerunFaults(Number(attempts[1]), release.reruns), [], 'a job of the release was run again only because no machine took it');
 });

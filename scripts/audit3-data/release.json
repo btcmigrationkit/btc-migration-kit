@@ -1,449 +1,449 @@
 {
  "recorded": "GitHub, 2026-12-14",
- "tag": "v0.1.3",
+ "tag": "v0.1.4",
  "draft": false,
  "prerelease": false,
  "immutable": false,
- "published_at": "2026-12-14T12:58:38Z",
+ "published_at": "2026-12-14T19:10:56Z",
  "author": "github-actions[bot]",
  "assets": [
   {
-   "name": "bmk-0.1.3-aarch64-apple-darwin.tar.gz",
-   "size": 11894184,
-   "digest": "sha256:1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
+   "name": "bmk-0.1.4-aarch64-apple-darwin.tar.gz",
+   "size": 12044134,
+   "digest": "sha256:931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:46:16Z"
+   "created_at": "2026-12-14T18:58:00Z"
   },
   {
-   "name": "bmk-0.1.3-x86_64-apple-darwin.tar.gz",
-   "size": 12536838,
-   "digest": "sha256:49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
+   "name": "bmk-0.1.4-x86_64-apple-darwin.tar.gz",
+   "size": 12674228,
+   "digest": "sha256:14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:46:21Z"
+   "created_at": "2026-12-14T18:53:12Z"
   },
   {
-   "name": "bmk-0.1.3-x86_64-pc-windows-msvc.zip",
-   "size": 12012372,
-   "digest": "sha256:b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
+   "name": "bmk-0.1.4-x86_64-pc-windows-msvc.zip",
+   "size": 12147616,
+   "digest": "sha256:51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:41:18Z"
+   "created_at": "2026-12-14T18:53:05Z"
   },
   {
-   "name": "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz",
-   "size": 12809039,
-   "digest": "sha256:34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
+   "name": "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 12955661,
+   "digest": "sha256:a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:41:09Z"
+   "created_at": "2026-12-14T18:53:02Z"
   },
   {
-   "name": "btc-migration-kit_0.1.3_linux_amd64.AppImage",
-   "size": 86231544,
-   "digest": "sha256:5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
+   "name": "btc-migration-kit_0.1.4_linux_amd64.AppImage",
+   "size": 86301176,
+   "digest": "sha256:e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:48:24Z"
+   "created_at": "2026-12-14T18:29:09Z"
   },
   {
-   "name": "btc-migration-kit_0.1.3_linux_amd64.deb",
-   "size": 8094134,
-   "digest": "sha256:2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
+   "name": "btc-migration-kit_0.1.4_linux_amd64.deb",
+   "size": 8170674,
+   "digest": "sha256:e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:48:24Z"
+   "created_at": "2026-12-14T18:29:09Z"
   },
   {
-   "name": "btc-migration-kit_0.1.3_macos_universal.dmg",
-   "size": 15767896,
-   "digest": "sha256:4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
+   "name": "btc-migration-kit_0.1.4_macos_universal.dmg",
+   "size": 15914182,
+   "digest": "sha256:80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:58:24Z"
+   "created_at": "2026-12-14T19:10:33Z"
   },
   {
-   "name": "btc-migration-kit_0.1.3_windows_x64-setup.exe",
-   "size": 5254876,
-   "digest": "sha256:e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
+   "name": "btc-migration-kit_0.1.4_windows_x64-setup.exe",
+   "size": 5293418,
+   "digest": "sha256:33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:48:24Z"
+   "created_at": "2026-12-14T18:29:07Z"
   },
   {
    "name": "SHA256SUMS",
    "size": 857,
-   "digest": "sha256:ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed",
+   "digest": "sha256:e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272",
    "uploader": "github-actions[bot]",
-   "created_at": "2026-12-14T12:58:34Z"
+   "created_at": "2026-12-14T19:10:49Z"
   },
   {
    "name": "SHA256SUMS.minisig",
    "size": 322,
-   "digest": "sha256:6f98577bf1c55effccb16704c18a79bc82e3724787e51a7b2cf723858f536b0d",
+   "digest": "sha256:481fff7dd7f700426882a7607aad168cbcf14626d66387e9a26455d90a1821dd",
    "uploader": "mounirrquiba",
-   "created_at": "2026-12-14T13:10:25Z"
+   "created_at": "2026-12-14T19:14:11Z"
   },
   {
    "name": "SHA256SUMS.minisig2",
    "size": 10622,
-   "digest": "sha256:8363fd9269e2e892704e385769b92ff28103be2dbeaadd8fc33df8799648db65",
+   "digest": "sha256:87cb8e1247014ae72bf40cb9957c77621480afc45f54885031777e2fd986cc1e",
    "uploader": "mounirrquiba",
-   "created_at": "2026-12-14T13:10:25Z"
+   "created_at": "2026-12-14T19:14:11Z"
   }
  ],
- "body": "# btc-migration-kit 0.1.3\n\nThe fourth release of btc-migration-kit. It answers the kit's third security audit, made on\n2026-12-14 on the code of 0.1.2: of its 208 verdicts, each held by a test, 63 found a defect, two of\nthem critical. This release fixes 62 of them, and the defects their fixes found on the way; the last\none is not in the code: the protection of `main` and the release tags on GitHub, set once the release\nis published. It also adds Locker Vault to the signers. The full list is in\n[CHANGELOG.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/CHANGELOG.md).\n\nThe files carry no developer certificate yet: macOS and Windows warn the first time they are opened,\nand [RELEASING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/RELEASING.md) says what that looks like. GitHub attests the provenance of every\nfile, which `gh attestation verify <file> --repo btcmigrationkit/btc-migration-kit` checks, and the\nmaintainer's two signatures of `SHA256SUMS`, made once the release is out, are checked with the keys\nof [keys/](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/keys/README.md).\n\n## For a person who migrates\n\n* **A fee rate typed with a comma.** In the macOS app under an English system, \"0,15\" was planned at\n  15 sat/vB and \"1,5\" at 15: the web view dropped the comma, and only the fee cap bounded the loss.\n  The app now reads the rate as typed, a comma or a point as the decimal separator, refuses a whole\n  number with a leading zero by name, and no longer lets the mouse wheel change it.\n* **New addresses your wallet shows.** Read through a public server, a migration's new addresses\n  came after the highest index any chain of the wallet used: a Taproot account of 26 addresses moved\n  to a SegWit account never used was paid at its indexes 26 to 51, where the wallet does not look\n  (the coins were still yours). They now follow the last index the destination's own chain used, and\n  a destination 20 or more unused addresses away is refused. A second migration made while the first\n  waits no longer pays the same address, and a destination off its account's receive and change\n  chains is refused.\n* **What a migration leaves.** An output of 10,000 sats or less kept on an address the migration\n  spends is named, since the migration shows its key, and the check after takes its new level. A\n  plan of many bare multisig outputs is cut into transactions that Bitcoin Core relays.\n* **Servers.** The kit reads a wallet from an Electrum server that runs Fulcrum or ElectrumX, which\n  it could not. On the main network every block it relies on must carry real work, above a floor\n  pinned in the kit: a server could make up a block holding coins never received, or six blocks that\n  made the app call a migration complete while the server kept its transaction. The plan's lock time\n  is read from the chain, not from the server's word, and a block arriving while the wallet is read\n  no longer makes the reading fail.\n* **The app keeps the migration** once a transaction is sent, until the check after says it is\n  complete: close the app and open it again, and its first page offers to check the arrival or to\n  forget the migration. It keeps public data only, never a key.\n* **Raise the fee**, once the first of a plan's two transactions has confirmed, now ends on \"The\n  migration is complete\"; and the plan says, when it can, whether Bitcoin Core will take the\n  replacement, or else the rate it would take.\n* **What a server writes** in an error is shown apart, under \"What the server said\", never as the\n  app's own sentence, where a server could write instructions that read as the app's. A transaction\n  a block already holds is \"Already in a block\", not a refusal.\n* **Before sending.** The plan shows the block its transactions are locked to, the server's tip is\n  read again just before sending, a double click sends once, a field changed after the plan is\n  named, and amounts read 50 000 sats, never with a comma that could pass for a decimal one.\n* **Secrets.** The command line no longer repeats a text it could not use: a recovery phrase in\n  French, Spanish, Italian, Japanese, Korean or Chinese, or a private key in hexadecimal, given by\n  mistake, came back on its error output. The phrases of the ten BIP 39 word lists, mini keys,\n  BIP 38 keys and keys cut by a line break are refused as secrets wherever the kit reads a wallet; a\n  valid Taproot address is no longer taken for a phrase; no program makes a file of a name that\n  looks like a secret; and the address-check page finds the coins of an address pasted in capitals.\n* **Locker Vault** is the tenth signer: it reads the kit's PSBT as the parts of a UR `crypto-psbt`\n  code, on Bitcoin's main network only, and the app reads its watch-only code (`ur:crypto-account`)\n  as the account's receive and change addresses\n  ([where to find it](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/guide/find-your-public-data.md)).\n* **Two defects of 0.1.2** that the proof on the main network found are fixed: the app reads\n  mempool.space's fee estimates, which it took for no estimate, and no longer warns of a deposit\n  when it sees the migration's own inputs while its transaction waits.\n* **The matrix on the main network**: before this release, 0.1.3 moved real bitcoin by the paths the\n  proof had not taken: other address types, a multisig, a Locker Vault account, blockstream.info\n  and a public Electrum server, the local API, the command line and the custodian's mode. What it\n  found is fixed here: among others, a plan per label made without the labels after the window was\n  reopened, the rest of a plan offered only as a raise, a server's limit by the hour answered with\n  \"try again in a minute\", and a wallet given as one `<0;1>` descriptor that could not migrate to its\n  own receive chain ([the matrix](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/guide/mainnet-matrix.md)).\n\n## Security\n\nThe third security audit read the code of 0.1.2 in six areas: where the coins go, what a server\nsays, the classification and the secrets, the decoders and the custodian's mode, the window, and the\nrelease. Of its 208 verdicts, each held by a test, 145 held and 63 found a defect: 2 critical, 16\nhigh, 23 medium and 22 low. This release fixes 62 of them, each held by the audit's own test and by\ntests of its fix in five classes, among which:\n\n* the command line repeated, on its error output, a recovery phrase or a private key it did not\n  recognise (the two critical findings); the API, the WebAssembly module and the window never did;\n* the phrases of the French, Spanish, Italian, Japanese, Korean and Chinese word lists were not\n  reliably named as secrets (no Japanese, Korean or Chinese one was), and a valid Taproot address\n  could be taken for one;\n* a private key on a comment line of an address list was accepted;\n* on the main network a block without proof of work was accepted, so that a server could invent\n  coins, or six confirmations of a transaction it never relayed;\n* the Electrum source could not read a server that runs Fulcrum or ElectrumX;\n* the custodian's gate held the fee rate a plan states, not the one its transactions pay;\n* in the macOS app, a fee rate typed with a comma was planned ten or a hundred times higher;\n* the new addresses of a migration read through a server could come after the wallet's gap limit;\n* the release workflow compiled in jobs whose token could write the repository, the jobs where the\n  signing secrets would be read.\n\nThe last one, low, is not in the code: `main` and the release tags are not protected on GitHub yet,\nand their two rulesets ([RELEASING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/RELEASING.md)) are set once the release is published. The 2\ncritical defects and the 16 high ones are all fixed in this release.\n\nFixing them found more, fixed too: no program of the kit makes a file of a name that looks like a\nsecret; `bmk-api`, `bmk-facts` and `bmk-custody` repeat no name they do not know; a BIP 38 key, and\nan extended private key cut by a line break, are named; the address-check page checks its tip and\nthe tip's work as the kit does; a JSON file that writes a member twice is refused; a clock set back\nno longer breaks the custodian's log.\n\nWhat the audit found holding counts as much: no difference from the reference implementation of\nBIP 362 on 8,000 generated cases; on 3,000 generated wallets, and on every transaction that\nBitcoin Core 32.1 judged, no sat went anywhere but to the destination or to the fee the plan states;\nno signer's answer changed the transaction; the command line, the local API and the WebAssembly\nmodule wrote the same report byte for byte; what was published (the crates and the npm package of\n0.1.2, the site, the documentation) is what the repository produces, byte for byte; 13.6 million\nruns of the decoders' fuzzing found no crash.\n\nThe four audits of 2026-12-13 and their fixes are in the notes of [0.1.2](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/release-notes-0.1.2.md)\nand [0.1.1](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/release-notes-0.1.1.md). What the kit defends and what it does not is set out in\n[THREAT-MODEL.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/THREAT-MODEL.md).\n\n## For wallet makers: the library\n\n`bmk-core`, `bmk-inputs` and `bmk-scan`, the crates [API-STABILITY.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/API-STABILITY.md) covers,\nonly add, and `bmk-scan` does not change: code written for 0.1.2 builds unchanged. What they answer\nchanges. `bmk-inputs` names more secrets (the phrases of the ten BIP 39 lists, a mini key, a BIP 38\nkey, a key cut in pieces, 64 hexadecimal digits where a key cannot stand) and no address, and reads\nan account's `ur:crypto-account` code as its descriptors (`bmk_inputs::ur_account`). The facts\nparser of `bmk-core` counts as published each key that an unspent P2PK, bare multisig or P2TR output\nshows, so a level can rise for facts that list such an output without the transaction that made it.\n\nThe other crates make no promise yet; what to change in code that uses them:\n\n* `bmk-psbt`: `Signer` has a tenth variant, `LockerVault`; it is not `#[non_exhaustive]`, so a\n  `match` that names every signer must name it too.\n* `bmk-plan`: `Warning::CutBySignatureOperations` and `PlanError::TooManySignatureOperations` (both\n  enums are `#[non_exhaustive]`), and `MAX_STANDARD_LEGACY_SIGOPS`.\n* `bmk-ops`: `migrate::GAP_LIMIT`, `migrate::INCREMENTAL_RELAY_SAT_KVB`,\n  `migrate::replacement_minimum` and `path_holds_secret`, and new refusals, among them a JSON text\n  that writes a member twice.\n* `bmk-custody`: `member_written_twice`; `log::next_line` refuses a time before the last line's.\n* The local API: a call that stops on a defect answers -32603, and an unknown method or parameter is\n  answered with the names the API has ([API.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/API.md)).\n* The facts format (`chain-facts/1`) has new optional members, `mempool_pays` and, in\n  `mempool_spends`, `fee_sats` and `vsize`, never evidence ([FACTS-FORMAT.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/FACTS-FORMAT.md)); the\n  parser of 0.1.2, which refuses unknown members, refuses a file that carries them.\n\nThe crates and `@btcmigrationkit/wasm` go to crates.io and npm from this release's tag, as\n[PUBLISHING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/PUBLISHING.md) describes; [INTEGRATING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/INTEGRATING.md) is the guide.\n\n## Publication\n\n* **No secret where code compiles.** The release workflow compiles the command line and the window\n  in jobs that read no secret and whose token can only read, and signs and attaches in jobs that\n  compile nothing. It checks the tag out by its full name, and refuses to build again a release\n  already published.\n* **The licences of the crates.** Every archive of the command line, and every bundle of the window,\n  carries `THIRD-PARTY-LICENSES.txt`: the licence and notice files of each crate compiled in.\n* **The pictures of the app** on the download page, taken before 0.1.1, are those of a migration on\n  the main network with this release's window: the report, the signer's answer, and the check after,\n  the migration complete with at least six confirmations.\n* **Provenance and signatures.** GitHub attests every file of the release and `SHA256SUMS`; the\n  maintainer signs `SHA256SUMS` with two keys, Ed25519 and SLH-DSA (hash-based signatures), whose\n  public keys are in [keys/](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/keys/README.md). No file carries a developer certificate yet:\n  [CODE-SIGNING-POLICY.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/CODE-SIGNING-POLICY.md) says who signs what, and how.\n\n## What it never does\n\nIt never asks for, derives or prints a wallet's private key or recovery phrase, and never signs a\ntransaction. The command line never broadcasts; the app broadcasts a transaction only once the\nperson confirms it, through the server they chose. The scanner opens no network connection. It gives\nno score and claims nothing beyond what the chain shows.\n\n## Known limits\n\n* **Signatures.** No file carries a developer certificate: macOS and Windows warn at the first\n  launch ([RELEASING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.3/docs/RELEASING.md)).\n* **Signers.** The hardware signers and Locker Vault have not been tried on the devices themselves:\n  what each reads and gives back is taken from its maker's documentation or its code. Locker Vault\n  signs on Bitcoin's main network only.\n* **What a server can still do.** A server can leave a transaction out: a new address proven fresh\n  by its index is fresh as far as it knows, and a complete history from one's own node is the\n  stronger proof. On the main network, a server with mining hardware can still make up blocks that\n  carry the work of the kit's floor, at least a sixteenth of the work of a block of the checkpoint's\n  period, six of them for six confirmations; reading the chain again from another server, or from\n  one's own node, closes that. Going back from the checkpoint (block 979,776) the floor falls\n  fourfold per retarget period, to the network's minimum some eleven months before it: an old block\n  can be made up at little cost, to add an output that does not exist or show a spend, never to hide\n  an output. Were the network's difficulty to fall below a sixteenth of the checkpoint's, the kit\n  would refuse every reading until a release with a newer checkpoint.\n* **Test networks.** The headers' work is not checked on the test networks, whose coins have no\n  value.\n* **The mempool** is never evidence. An Esplora server is asked about the first unused address of\n  each chain, and the next while one is paid: a waiting payment to an address further on is not\n  seen. Facts read from a node's blocks or by a wallet of Bitcoin Core say nothing of the mempool,\n  and the plan says so.\n* **Secrets** are refused by their form: a phrase of fewer than 12 words, with a word longer than 12\n  letters, or with its Japanese or Korean words written without a space, is not named as one, though\n  it is not repeated either; a phrase written on comment lines is prose; and a key cut in pieces is\n  named only when its pieces, apart by white space alone, make the whole key.\n* **The address-check page** checks its tip and the tip's work; the transactions a server lists\n  there remain the server's word.\n* **The custodian's log.** After a line written while the machine's clock was set ahead, no writer\n  appends until the clock passes it: start a new log, and the old one still verifies.\n* **The migration the app keeps** sits in its web view's storage: while it is kept, a program of the\n  same user can read which addresses belong to the wallet, never a key.\n",
+ "body": "# btc-migration-kit 0.1.4\n\nThe fifth release of btc-migration-kit. Before it, seven hardware signers each signed a migration of\nreal bitcoin on Bitcoin's main network, run from their makers' published source without the device:\nthe Coldcard Q and Mk4, the Keystone 3 Pro, the Passport, the Jade, SeedSigner and the Krux. What\nthey found is fixed here, and the kit reads their exports as they show them. The NGRAVE ZERO joins\nthe signers, the eleventh, from NGRAVE's published specification, and the guide has a section for\neach device. The full list is in [CHANGELOG.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/CHANGELOG.md).\n\nThe files carry no developer certificate yet: macOS and Windows warn the first time they are opened,\nand [RELEASING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/docs/RELEASING.md) says what that looks like. GitHub attests the provenance of every\nfile, which `gh attestation verify <file> --repo btcmigrationkit/btc-migration-kit` checks, and the\nmaintainer's two signatures of `SHA256SUMS`, made once the release is out, are checked with the keys\nof [keys/](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/keys/README.md).\n\n## The signers on the main network\n\nEach device made a new seed, gave its public export to the command line of 0.1.3, and signed, by its\nown way, the migration of an output whose key the chain shows to a new SegWit address of its own\nwallet; the check after said the migration complete, and the coins were sent back.\n\n| Signer | Run from | Its export | It signed | The migration |\n| --- | --- | --- | --- | --- |\n| Coldcard Mk4 | Coinkite's simulator, source of 2026-12-08 | Generic JSON, on its microSD card | the PSBT on its microSD card | [78d14969...8396](https://mempool.space/tx/78d14969997914c4bacce599a350c7466b40f390da4d3f4f9afb169c3df78396), block 980,137 |\n| Coldcard Q | Coinkite's simulator, source of 2026-12-08 | Generic JSON, on its microSD card | two BBQr parts, through its QR reader | [72b802a9...82a3](https://mempool.space/tx/72b802a99ead6ba078684a710bfeaa690b78113c1e449bc67f44350aadd182a3), block 980,137 |\n| Keystone 3 Pro | its simulator, firmware 4.0.2 (Bitcoin only) | Connect Software Wallet, Sparrow: an animated `ur:crypto-account` | five UR parts, shown to its camera | [de6df9f7...2c0c](https://mempool.space/tx/de6df9f764e31477eb64ed8232db3c2b9979e18e71e74dde3db50a12e0422c0c), block 980,149 |\n| Passport | its simulator, firmware v2.4.0 | Connect Wallet, Sparrow: a file on its microSD card | six UR parts, shown to its camera | [279d12a1...500a](https://mempool.space/tx/279d12a13b74d624af0ede252ebbcf206588bd7dd8fa86c551934bf88c94500a), block 980,137 |\n| Jade | its QEMU emulator, source after 1.0.42 | Export Xpub: two animated `ur:crypto-account` codes | five UR parts, shown to its camera | [fc44c70b...3b47](https://mempool.space/tx/fc44c70be270b2c97ea413a4be445926937d9474b3c27d4d7c5f234e601b3b47), block 980,149 |\n| SeedSigner | its own code, 0.8.8, without the device | Export xpub: two animated `ur:crypto-account` codes | six UR parts, shown to its camera | [018652f7...aed0](https://mempool.space/tx/018652f76897bd9872cb4ce33f1756de9bfbb1834141ebc261f41beeb245aed0), block 980,149 |\n| Krux | its simulator, v26.11.0 | XPUB - QR Code: each key with its origin | two BBQr parts, shown to its camera | [772cf613...f6d8](https://mempool.space/tx/772cf613ae1c93bfd1b17196a00bf1feea1577444895d3f0de66289c632ff6d8), block 980,149 |\n\nThe Coldcards' firmware, but for its EDGE version, spends no Taproot output: theirs was a SegWit\noutput whose key a first spend had shown. The others moved a Taproot output. Locker Vault, the tenth signer, had signed its\nmigration on the main network in [the matrix of 0.1.3](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/docs/guide/mainnet-matrix.md).\n\nSparrow 2.5.7 ran end to end on the main network too, with the command line of 0.1.3, on a virtual\nscreen, not a person's desktop: two new wallets, their Output Descriptor exports, the migration of a\nTaproot output to the SegWit wallet, signed in Sparrow\n([31045ab4...6623](https://mempool.space/tx/31045ab4402fdc24f4118b31c4eb4cb1fd632f2de104e38394ddbb5ad6eb6623),\nblock 980,154), the check after, and the coins sent back. The exports as Sparrow writes them were\nrefused by the plan, the defect fixed below: the run gave the kit each file without its `<0;1>` line.\n\n## Reading the devices' exports\n\n* **Sparrow's descriptor file is taken as it is.** It writes its wallet as `<0;1>` and again as\n  `/0/*` and `/1/*`: 0.1.3 derived each script twice, and under a partial history the plan refused,\n  81 wallet scripts asked and 162 derived. A script described twice is now one script. If 0.1.3 made\n  your report from such a file, read the facts and scan again.\n* **A script written two ways is one script.** An address list beside the wallet's descriptor, an\n  `addr()` of one of its addresses, or a chain with and without its key origin no longer stops a plan\n  under a partial history: the report then says how many distinct scripts there are\n  (`distinct_scripts`), and each output stays with the descriptor that can spend it.\n* **Every animated code is read, however late the reading begins.** After its first parts, a\n  Keystone or a SeedSigner shows only parts mixed by the fountain code of BCR-2020-005. The kit now\n  rebuilds the account's code from whichever parts suffice, pure or mixed, within the bounds of\n  0.1.3, and says what to give when they do not.\n* **The Keystone's export is read**: the depth its keys' children path carries, a field\n  BCR-2020-007 has, is read.\n* **A key with its origin is read as its one type.** The Krux's `[fingerprint/86h/0h/0h]xpub...` is\n  a Taproot key: the kit reads it as `tr` only, as the purpose of its path says, where 0.1.3 read\n  four types; `bmk plan` takes the keys too (`--xpub`), as `bmk scan` does.\n* **The destination is the wallet's own receive chain.** `bmk scan` writes each descriptor it read,\n  whole, and each chain of a `<0;1>` one: a device's export shows neither its keys nor its\n  descriptors. The receive chain of an account read from an export is a destination, with facts\n  read from a server too.\n* **The Passport's file is named as what it is**: a generic JSON export, Coldcard's format, which a\n  Passport writes too.\n\n## The NGRAVE ZERO\n\n`--signer ngrave-zero`, in the command line, the API and the window. The kit gives the ZERO its PSBT\nin NGRAVE's signing request (`ur:sign-request`), shown to its camera, and reads its signing response\n(`ur:sign-response`); it reads the accounts the ZERO shows, `ur:portfolio` and\n`ur:detailed-account`, as their Bitcoin accounts. All of it is built from NGRAVE's published\nspecification and held to NGRAVE's own libraries by a test. No emulator of the ZERO is published, and\nthe kit has not been tried on the device.\n\n## A guide for each device\n\n[Where do I find my descriptor or xpub?](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/docs/guide/find-your-public-data.md) has a section for each\nsigning device, in the order the app lists them: its menus, the export to take and the one not to,\nhow to give it to the app and to the command line, its `--signer`, and what it shows when it signs a\nmigration to its own wallet, read in its maker's source at the firmware of the run above. The window's\n\"Where do I find it?\" has a line for each.\n\n## Reading the chain\n\nA request that times out or fails in passing no longer ends a reading: it is made again, four times\nat most, and a long reading says on the error output what was read and what is left, and ends after\n4 hours at most with an Esplora or Electrum server (`bmk-facts --time-limit`); the facts written do\nnot change.\n\n## For wallet makers: the library\n\n`bmk-core` does not change, and `bmk-inputs` and `bmk-scan` only add to their interfaces: code\nwritten for 0.1.3 builds unchanged. `bmk-inputs` reads a key whose origin's purpose names a script\ntype as that type only (`xpub::parse_xpub_every_type` reads it as 0.1.3 did), passes over a\ndescriptor of a file that only writes others again, rebuilds an account's code from its mixed parts,\nand reads NGRAVE's account codes (`ur_account::is_account_code`, `account_code_descriptors`,\n`parse_account_code`). `bmk-scan` adds `scripts_counted_by_inputs` and the report's\n`distinct_scripts`, and changes the text of a warning.\n\nThe other crates make no promise yet:\n\n* `bmk-psbt`: `Signer` has an eleventh variant, `NgraveZero`, and `QrPreference` has\n  `UrSignRequest`; neither is `#[non_exhaustive]`, so a `match` that names every variant must name\n  them.\n* `bmk-transport`: `sign_request_cbor`, `sign_request_encode`, `sign_request_id` and\n  `SIGN_REQUEST_ORIGIN`; `UrDecoder::for_answers` reads a `sign-response`.\n* `bmk-ops`: `scan::descriptors_read` and `scan::DescriptorRead`; `migrate::partial_freshness` takes\n  the facts' text and the given descriptors as `SingleDescriptor`.\n\n## Known limits\n\n* **The devices themselves.** The seven signers ran from their makers' source without the device:\n  the makers' simulators or emulators (the Keystone's with one line of its simulated storage fixed,\n  so that it could save a new wallet), and SeedSigner, which publishes no emulator, its own code. None\n  has been tried on the device itself.\n* **The NGRAVE ZERO** has not been tried at all. NGRAVE's specification describes a Bitcoin PSBT\n  both in a signing request and bare; the kit writes the signing request, and which one the device\n  reads is not checked on it.\n* **Facts read by 0.1.3 with a key with its origin** list the four types' scripts: a scan of 0.1.4,\n  which reads one type, does not fit them under a partial history, and the plan says so. Read the\n  facts again; a report of 0.1.3 with its facts still plans with `--xpub`.\n* **Signatures.** No file carries a developer certificate: macOS and Windows warn at the first\n  launch ([RELEASING.md](https://github.com/btcmigrationkit/btc-migration-kit/blob/v0.1.4/docs/RELEASING.md)).\n",
  "downloaded_sha256": {
-  "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-  "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-  "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-  "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-  "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-  "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-  "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-  "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-  "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+  "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+  "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+  "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+  "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+  "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+  "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+  "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+  "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+  "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
  },
  "signed": {
-  "SHA256SUMS": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e  btc-migration-kit_0.1.3_macos_universal.dmg\ne9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6  btc-migration-kit_0.1.3_windows_x64-setup.exe\n5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785  btc-migration-kit_0.1.3_linux_amd64.AppImage\n2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad  btc-migration-kit_0.1.3_linux_amd64.deb\n1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84  bmk-0.1.3-aarch64-apple-darwin.tar.gz\n49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e  bmk-0.1.3-x86_64-apple-darwin.tar.gz\n34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41  bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz\nb21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1  bmk-0.1.3-x86_64-pc-windows-msvc.zip\n",
-  "SHA256SUMS.minisig": "untrusted comment: signature from minisign secret key\nRWT/AdJ67qUhm+Af9YBOwqjCMqrhcsdFtDONYyfqVDgkTsP3AXCJkGBdfZX9HenYRf5oMoEkcB3NaeB8MkNeYoYCdXq27OBJYAY=\ntrusted comment: btc-migration-kit 0.1.3 SHA256SUMS, signed by the maintainer\nJlzLpkMiv1G0AoR93AtAEzNxqvMcJntFM7aO0sdWxSRvcbRX2si932eIHer+qZU6vQiuQtcDk4XzJEeJjw8GAA==\n",
-  "SHA256SUMS.minisig2": "untrusted comment: signature from minisign2 secret key\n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\ntrusted comment: btc-migration-kit 0.1.3 SHA256SUMS, signed by the maintainer\n"
+  "SHA256SUMS": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b  btc-migration-kit_0.1.4_macos_universal.dmg\n33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493  btc-migration-kit_0.1.4_windows_x64-setup.exe\ne0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4  btc-migration-kit_0.1.4_linux_amd64.AppImage\ne7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c  btc-migration-kit_0.1.4_linux_amd64.deb\n931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2  bmk-0.1.4-aarch64-apple-darwin.tar.gz\n14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898  bmk-0.1.4-x86_64-apple-darwin.tar.gz\na7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2  bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz\n51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd  bmk-0.1.4-x86_64-pc-windows-msvc.zip\n",
+  "SHA256SUMS.minisig": "untrusted comment: signature from minisign secret key\nRWT/AdJ67qUhm759WkWGf3Qnnr4eH99ZCSUV5H2aPRZEM5iQAcGsTiqCMlYn7IVUMj5CHQCl9+FuFM6GaGLcTg+C7WlfjAsOKw0=\ntrusted comment: btc-migration-kit 0.1.4 SHA256SUMS, signed by the maintainer\nYDmFY5lSZWmq+/n8F1gyvFP4w3/XXgsUP4C46517A7WwCBfkgzEvrQ5zRDhV82vfBucVp3cuLPIF9PyHHR83Dg==\n",
+  "SHA256SUMS.minisig2": "untrusted comment: signature from minisign2 secret key\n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\ntrusted comment: btc-migration-kit 0.1.4 SHA256SUMS, signed by the maintainer\n"
  },
  "attestations": {
-  "bmk-0.1.3-aarch64-apple-darwin.tar.gz": [
+  "bmk-0.1.4-aarch64-apple-darwin.tar.gz": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "bmk-0.1.3-x86_64-apple-darwin.tar.gz": [
+  "bmk-0.1.4-x86_64-apple-darwin.tar.gz": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "bmk-0.1.3-x86_64-pc-windows-msvc.zip": [
+  "bmk-0.1.4-x86_64-pc-windows-msvc.zip": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": [
+  "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "btc-migration-kit_0.1.3_linux_amd64.AppImage": [
+  "btc-migration-kit_0.1.4_linux_amd64.AppImage": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "btc-migration-kit_0.1.3_linux_amd64.deb": [
+  "btc-migration-kit_0.1.4_linux_amd64.deb": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "btc-migration-kit_0.1.3_macos_universal.dmg": [
+  "btc-migration-kit_0.1.4_macos_universal.dmg": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
-  "btc-migration-kit_0.1.3_windows_x64-setup.exe": [
+  "btc-migration-kit_0.1.4_windows_x64-setup.exe": [
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ],
@@ -451,44 +451,76 @@
    {
     "predicateType": "https://slsa.dev/provenance/v1",
     "subjects": {
-     "btc-migration-kit_0.1.3_macos_universal.dmg": "4b8b7f30648fceb63eed7e8a7e1359a5f24609629460dec6a8c820d948365b9e",
-     "btc-migration-kit_0.1.3_windows_x64-setup.exe": "e9a1477cfffe629462ca1fb05ac3d9b97bb1684b397a48160dc881825cae90f6",
-     "btc-migration-kit_0.1.3_linux_amd64.AppImage": "5b673b90e49a08080e330b41d3a5e92f3730f93309de2b13570d164996e8c785",
-     "btc-migration-kit_0.1.3_linux_amd64.deb": "2d2dcbe4dfaa32f3d033eb09441361dea963155a66824eb191e1046b19fda6ad",
-     "bmk-0.1.3-aarch64-apple-darwin.tar.gz": "1a4647da736f6f40eca527246bc8dcb8e5d63cd5dd5656b74dc4a08c77ed3a84",
-     "bmk-0.1.3-x86_64-apple-darwin.tar.gz": "49c2e17398d585206ae2363f0287db861af5a8dac13de330bcb772ba2444f85e",
-     "bmk-0.1.3-x86_64-unknown-linux-gnu.tar.gz": "34a5394e7aa48e98d0b9286d2f8648e4fde491f6b127065a68288d804b3cab41",
-     "bmk-0.1.3-x86_64-pc-windows-msvc.zip": "b21ef9e863b966ad9e3c86f1aaedc4d8edffe5310dc17274aee494ae182152a1",
-     "SHA256SUMS": "ca43505c3f6446339e0e7b2461729ef507fad889cb1850fa965b17ba7c4f94ed"
+     "btc-migration-kit_0.1.4_macos_universal.dmg": "80c030f7b733a0db960bf9617f29c7ce942abba66a177e85ada22b3dc624182b",
+     "btc-migration-kit_0.1.4_windows_x64-setup.exe": "33757ce44809e55925b7b2ca56d20e09dd09bf11d6b9a67a07ceec376123e493",
+     "btc-migration-kit_0.1.4_linux_amd64.AppImage": "e0e547f31c06cf11db9a4a412a8628bbb1a671db95f26fceaf4dfd539cb56ba4",
+     "btc-migration-kit_0.1.4_linux_amd64.deb": "e7046c7ce8b6ebb9e48beadcb08f1103bb3d053b12df9f5e84aa373ffe79973c",
+     "bmk-0.1.4-aarch64-apple-darwin.tar.gz": "931fa4b04a821c34c4cc5db8e33bcf6543d1c1bcab5748ab437903b16efc2bf2",
+     "bmk-0.1.4-x86_64-apple-darwin.tar.gz": "14ff40a41884ffe98767296ee93c632022da583551df108675c230c95dc44898",
+     "bmk-0.1.4-x86_64-unknown-linux-gnu.tar.gz": "a7eece7588a703463fdf378f89a6cf216b3849865530517963d6b16457bb82a2",
+     "bmk-0.1.4-x86_64-pc-windows-msvc.zip": "51c1038b7ad01d397d822af2b4c368af1ffc908ebde7c4cf02ec1b73e360cdfd",
+     "SHA256SUMS": "e11615d5b50d4e30a098485a44a7150816b1cd590be3bfa71fed050a32c6f272"
     },
     "workflow": {
      "path": ".github/workflows/release.yml",
-     "ref": "refs/tags/v0.1.3",
+     "ref": "refs/tags/v0.1.4",
      "repository": "https://github.com/btcmigrationkit/btc-migration-kit"
     },
     "resolvedDependencies": [
      {
       "digest": {
-       "gitCommit": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+       "gitCommit": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
       },
-      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.3"
+      "uri": "git+https://github.com/btcmigrationkit/btc-migration-kit@refs/tags/v0.1.4"
      }
     ],
-    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49286071882/attempts/1",
+    "invocation": "https://github.com/btcmigrationkit/btc-migration-kit/actions/runs/49355877450/attempts/3",
     "certificate": {
-     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
+     "subjectAlternativeName": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
      "issuer": "https://token.actions.githubusercontent.com",
      "sourceRepositoryURI": "https://github.com/btcmigrationkit/btc-migration-kit",
-     "sourceRepositoryRef": "refs/tags/v0.1.3",
-     "sourceRepositoryDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
-     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.3",
-     "buildSignerDigest": "b9e76f9e9415f513c22b2af9af0a5e9659153293",
+     "sourceRepositoryRef": "refs/tags/v0.1.4",
+     "sourceRepositoryDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
+     "buildSignerURI": "https://github.com/btcmigrationkit/btc-migration-kit/.github/workflows/release.yml@refs/tags/v0.1.4",
+     "buildSignerDigest": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5",
      "buildTrigger": "push",
      "runnerEnvironment": "github-hosted",
-     "githubWorkflowRef": "refs/tags/v0.1.3",
-     "githubWorkflowSHA": "b9e76f9e9415f513c22b2af9af0a5e9659153293"
+     "githubWorkflowRef": "refs/tags/v0.1.4",
+     "githubWorkflowSHA": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
     }
    }
   ]
- }
+ },
+ "reruns": [
+  {
+   "attempt": 1,
+   "job": "command line, x86_64-apple-darwin, built",
+   "conclusion": "cancelled",
+   "runner": null,
+   "said": [
+    "The job was not acquired by Runner of type hosted even after multiple attempts",
+    "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   ]
+  },
+  {
+   "attempt": 1,
+   "job": "window, macos, signed where its route is set, then attached",
+   "conclusion": "cancelled",
+   "runner": null,
+   "said": [
+    "The job was not acquired by Runner of type hosted even after multiple attempts",
+    "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   ]
+  },
+  {
+   "attempt": 2,
+   "job": "window, macos, signed where its route is set, then attached",
+   "conclusion": "cancelled",
+   "runner": null,
+   "said": [
+    "The job was not acquired by Runner of type hosted even after multiple attempts",
+    "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times."
+   ]
+  }
+ ]
 }
