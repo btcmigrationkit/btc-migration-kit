@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SIGNERS, VAULT_HOW } from '../ui/app.js';
 import { PERSONAL_PAGES, p } from '../ui/personal.js';
+import { NAMES, SIGNER_NAMES } from '../../scripts/repo-checks.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const KIT = join(HERE, '..', '..');
@@ -99,9 +100,9 @@ test('BREAKING: the window never offers Locker Vault a file, and never writes th
   const text = textOf(signStep('locker-vault'));
   assert.doesNotMatch(VAULT_HOW, /save the file|carry it/);
   assert.ok(!text.includes('or save the file and carry it'), text);
+  // The repository's own rule (scripts/repo-checks.mjs), read from there, so that this file carries no other spelling.
   for (const file of ['desktop/ui/app.js', 'desktop/ui/personal.js']) {
-    const rest = read(file).replace(/\bLocker\s+Vault\b|\blocker-vault\b/g, '');
-    assert.doesNotMatch(rest, /\blocker\b/i, file);
+    assert.doesNotMatch(read(file).replace(SIGNER_NAMES, ''), NAMES, file);
   }
 });
 
