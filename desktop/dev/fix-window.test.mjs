@@ -270,7 +270,8 @@ test('INVERSE: the check after is complete with the first transaction when it co
 test('DERIVED: every reason the planner keeps an output for has its sentence, with what would move it', () => {
   const lib = readFileSync(join(KIT, 'crates/bmk-plan/src/lib.rs'), 'utf8');
   const words = [...lib.matchAll(/KeptReason::[A-Za-z]+ => "([a-z_]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(words, ['exposed_on_spend', 'not_exposed', 'small', 'no_descriptor', 'undetermined']);
+  // paid_by_this_migration: 0.1.3, a plan made again keeps the migration's own new addresses (lot fonds, M5).
+  assert.deepEqual(words, ['exposed_on_spend', 'not_exposed', 'small', 'no_descriptor', 'undetermined', 'paid_by_this_migration']);
   for (const w of words) {
     const said = keptReason(w, 'mempool.space');
     assert.match(said, /^[A-Z0-9].*\.$/, w);

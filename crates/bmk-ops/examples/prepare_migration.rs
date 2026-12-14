@@ -65,6 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         labels: None,
         // A complete history here; facts read from a server need the person's acceptance.
         accept_partial_history: false,
+        earlier_plans: &[],
     })?;
     println!(
         "plan: {} transaction(s), {} output(s) moving, {} kept",

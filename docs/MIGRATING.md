@@ -153,6 +153,16 @@ same address, unless the second replaces the first. Facts read from a node's blo
 full`), or by a wallet of Bitcoin Core (`bmk-facts wallet`), say nothing of the mempool: `bmk plan`
 says so, and a migration still waiting must confirm before the next plan.
 
+Making the plan again once one of its transactions was sent (to raise the fee of one that waits, or
+to plan the rest when only part of a plan was signed), give it the plans made before, one
+`--earlier-plan` each (`earlier_plans` in the API; the app passes every version it made). Read
+through a server, the outputs the migration itself paid are `UNDETERMINED` like any other, and
+without the earlier plans the new plan would move them again, at a fee, linking the new addresses.
+With them, every output on an address a transaction of the earlier plans pays stays where it is,
+listed among the kept with the reason `paid_by_this_migration`, whichever transaction paid it; the
+rest is planned as always, a replacement at the addresses of the transaction it replaces. Each
+earlier plan must hold its digest and be of the same network.
+
 The plan is a JSON file with its own digest: a changed plan is refused by every later step. Read it
 before going on: the outputs moved, the outputs kept and why, each fee.
 
@@ -269,7 +279,23 @@ It checks that each planned output arrived with its script and amount and enough
 that each spent output is gone, that each kept output did not move and kept its level, gives the
 totals per level before and after, and raises an alert for any payment to a script the plan
 migrated: that address shows its key, move what it receives too. Run it again later to watch those
-scripts.
+scripts. A planned transaction whose inputs another transaction spent will not arrive: its outputs
+say so, and name a transaction that pays the same address in their place when the report shows
+one, instead of counting confirmations.
+
+A migration whose plan was made again is checked across its versions: give the plan last made with
+the report it was made from, and the plans before it with `--earlier-plan`, newest first (as the
+app does with every version it made):
+
+```
+bmk after --plan plan-3.json --earlier-plan plan-2.json --earlier-plan plan-1.json \
+  --before report-3.json --after report-after.json
+```
+
+Each transaction counts in whichever of its versions arrived, every output any version spends must
+be gone, and the migration is complete when each transaction arrived in one of its versions, with
+enough confirmations, and nothing else moved. A version replaced by one that arrived is named, output
+by output, with the transaction that spent its inputs.
 
 ## Trying it on test data
 

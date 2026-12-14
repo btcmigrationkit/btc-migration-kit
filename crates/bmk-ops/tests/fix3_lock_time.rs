@@ -80,6 +80,7 @@ fn plan_at_tip(network: Network, tip: u64) -> Result<PlanResult, Failure> {
             include_small: false,
             labels: None,
             accept_partial_history: false,
+            earlier_plans: &[],
         },
         false,
     )

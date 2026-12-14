@@ -110,6 +110,7 @@ Options:
       --per-cluster               One transaction per BIP 329 cluster, instead of one for every output
       --include-small             Move outputs of 10,000 sats or less too (they may carry an inscription or a rune)
       --labels <PATH>             BIP 329 labels (JSON lines): the label of an address or of an output is its cluster
+      --earlier-plan <PATH>       A plan of this migration made before, when it is made again once a transaction was sent (a fee bump, or the rest of a plan): every output on an address one of its transactions pays stays where it is (repeatable, one per earlier plan)
       --out <PATH>                Where to write the plan (JSON)
   -h, --help                      Print help
 ```
@@ -121,6 +122,13 @@ of the destination. A wallet too large for one transaction a node relays (400,00
 several, and the command says so. Each transaction's lock time is the height of the facts' tip, as
 wallets set it. The plan is a JSON file with its own digest; every later step refuses a plan that
 was changed.
+
+A plan made again once one of its transactions was sent (a fee bump, or the rest of a plan) takes
+the plans made before with `--earlier-plan` (one each). Read from a server's partial history, the
+outputs the migration itself paid are `UNDETERMINED` like any other: without the earlier plans the
+new plan would move them again. With them, every output on an address a transaction of those plans
+pays stays where it is, listed among the kept with the reason `paid_by_this_migration`. Each earlier
+plan must hold its digest and be of the same network.
 
 ```
 bmk plan --report report.json --facts facts.json --network bitcoin \
@@ -235,6 +243,7 @@ Options:
       --before <PATH>          The report `bmk scan` wrote before the migration (the one the plan was made from)
       --after <PATH>           A report `bmk scan` wrote after the migration's transactions confirmed
       --min-confirmations <N>  The confirmations each planned output needs [default: 6]
+      --earlier-plan <PATH>    A plan this one was made again from (repeatable, newest first): the migration is then checked across its versions, each transaction counted in whichever version of it arrived
   -h, --help                   Print help
 ```
 
@@ -246,7 +255,19 @@ bmk after --plan plan.json --before report.json --after report-after.json --min-
 
 One line per check (`ok` or not), then the outputs and sats per level before and after. A payment
 to a script the plan migrated raises an alert: that address shows its key, move what it receives
-too.
+too. A planned transaction whose inputs another transaction spent will not arrive: its outputs say
+so, instead of counting their confirmations.
+
+When the plan was made again from earlier plans (`bmk plan --earlier-plan`), give them here too,
+newest first, with the plan last made and the report it was made from: each transaction counts in
+whichever of its versions arrived, every output any version spends must be gone, and the migration is
+complete when each transaction arrived in one of its versions, confirmed enough, and nothing else
+moved. The versions replaced by one that arrived are named, output by output.
+
+```
+bmk after --plan plan-3.json --earlier-plan plan-2.json --earlier-plan plan-1.json \
+  --before report-3.json --after report-after.json
+```
 
 ## `bmk vectors`
 

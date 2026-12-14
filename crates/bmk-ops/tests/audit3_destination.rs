@@ -192,6 +192,7 @@ fn planned(s: &Scanned, destination: &str, keep_undetermined: bool) -> Result<Pl
             include_small: false,
             labels: None,
             accept_partial_history: true,
+            earlier_plans: &[],
         },
         keep_undetermined,
     )

@@ -185,6 +185,7 @@ pub fn plan_at(fee_rate_sat_kwu: u64) -> PlanFile {
             include_small: false,
             labels: None,
             accept_partial_history: false,
+            earlier_plans: &[],
         },
         false,
     )

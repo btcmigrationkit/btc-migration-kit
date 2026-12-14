@@ -71,6 +71,11 @@ pub(crate) struct PlanArgs {
     /// BIP 329 labels (JSON lines): the label of an address or of an output is its cluster.
     #[arg(long, value_name = "PATH")]
     labels: Option<PathBuf>,
+    /// A plan of this migration made before, when it is made again once a transaction was sent (a fee
+    /// bump, or the rest of a plan): every output on an address one of its transactions pays stays
+    /// where it is (repeatable, one per earlier plan).
+    #[arg(long = "earlier-plan", value_name = "PATH")]
+    earlier_plans: Vec<PathBuf>,
     /// Where to write the plan (JSON).
     #[arg(long, value_name = "PATH")]
     out: PathBuf,
@@ -88,6 +93,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         Some(path) => Some(read_text(path, MAX_LIST_BYTES, "labels file", EXIT_INPUT)?.0),
         None => None,
     };
+    let earlier_plans = earlier_texts(&args.earlier_plans)?;
     let result = bmk_ops::migrate::plan(&PlanRequest {
         network: &args.network,
         report: &report,
@@ -100,6 +106,7 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         include_small: args.include_small,
         labels: labels.as_deref(),
         accept_partial_history: args.accept_partial_history,
+        earlier_plans: &earlier_plans,
     })
     .map_err(ops)?;
     let mut text = serde_json::to_string_pretty(&result.value).expect("a plan always serializes");
@@ -422,13 +429,24 @@ pub(crate) struct AfterArgs {
     /// The confirmations each planned output needs.
     #[arg(long = "min-confirmations", value_name = "N", default_value_t = 6)]
     min_confirmations: u64,
+    /// A plan this one was made again from (repeatable, newest first): the migration is then checked
+    /// across its versions, each transaction counted in whichever version of it arrived.
+    #[arg(long = "earlier-plan", value_name = "PATH")]
+    earlier_plans: Vec<PathBuf>,
+}
+
+/// The texts of the earlier plans given, each read whole.
+fn earlier_texts(paths: &[PathBuf]) -> Result<Vec<String>, Failure> {
+    paths.iter().map(|path| Ok(read_text(path, MAX_FACTS_BYTES, "earlier plan", EXIT_INPUT)?.0)).collect()
 }
 
 pub(crate) fn run_after(args: AfterArgs) -> Result<(), Failure> {
     let plan = read_plan(&args.plan)?;
+    let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
+    let earlier = bmk_ops::migrate::read_earlier(&earlier_texts(&args.earlier_plans)?, &network).map_err(ops)?;
     let before = json_of(&args.before, MAX_FACTS_BYTES, "report before", EXIT_INPUT)?;
     let after = json_of(&args.after, MAX_FACTS_BYTES, "report after", EXIT_INPUT)?;
-    let v = bmk_ops::migrate::after(&plan, &before, &after, args.min_confirmations).map_err(ops)?;
+    let v = bmk_ops::migrate::after_versions(&plan, &earlier, &before, &after, args.min_confirmations).map_err(ops)?;
     let mut err = std::io::stderr();
     for c in &v.checks {
         let _ = writeln!(err, "{} {}: {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);

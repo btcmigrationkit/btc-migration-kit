@@ -754,6 +754,9 @@ export async function makePlan() {
     accept_partial_history: partial(),
     // On a partial history, the Not known outputs stay unless the person asked to move them.
     keep_undetermined: partial() && !f.move_unknown,
+    // Made again (Raise the fee, the rest of a plan): the kit keeps every output on an address a version
+    // before this one pays, the migration's own new addresses, which a server's history calls Not known.
+    earlier_plans: [...(p.plan ? [p.plan.text] : []), ...p.earlier.map((e) => e.text)],
   });
   const value = JSON.parse(r.plan);
   const scripts = value.transactions.flatMap((t) => t.outputs.map((o) => o.script_pubkey));
@@ -807,6 +810,7 @@ export function keptReason(reason, server = 'the server') {
     small: `${SMALL} or less: kept so that a move does not spoil an inscription or a rune on it. Tick Move outputs of ${SMALL} or less too to move it.`,
     no_descriptor: 'No descriptor of this wallet gives its address: nothing here could sign it.',
     undetermined: `Not known: no key seen by ${server}. Tick Also move the Not known outputs to move it.`,
+    paid_by_this_migration: 'Already migrated: a new address of this migration, paid by a transaction it sent, so it stays.',
   }[reason] ?? reason.replace(/_/g, ' ');
 }
 
@@ -1152,6 +1156,7 @@ function finalizePage() {
 const TIP = 'the second report was read at a later tip';
 const GONE = 'a spent output is gone';
 const ARRIVED = 'a planned output arrived, script and amount, confirmed enough';
+const REPLACED = 'a planned output was replaced';
 
 /**
  * The kit's check after of every version of the plan (this plan, then those Raise the fee replaced,
@@ -1218,8 +1223,19 @@ export function holdVersions(versions, results, outputs) {
     // The version that arrived, confirmed enough; else one whose outputs are on chain; else the newest.
     pick: members.find((x) => x.arrived.every((c) => c.ok)) ?? members.find((x) => found(x.t)) ?? members[0],
   }));
-  // Every coin any version of a transaction spends (once each: the versions share them), then what arrived.
-  const ofFamily = ({ members, pick }) => [...members.flatMap((x) => x.gone).filter((c, i, l) => l.findIndex((y) => y.detail === c.detail) === i), ...pick.arrived];
+  // Every coin any version of a transaction spends (once each: the versions share them), then what arrived,
+  // then, when a version arrived, what each other version of it would have paid: it will not arrive, its
+  // inputs spent by the one that did (the kit's check after of the versions, bmk-ops after_versions, says so too).
+  const replacedBy = ({ members, pick }) => {
+    if (!pick.arrived.every((c) => c.ok)) return [];
+    const by = pick.t.txid ?? (pick.arrived[0]?.detail ?? '').split(/[: ]/)[0];
+    return members.filter((x) => x !== pick && !x.arrived.every((c) => c.ok)).flatMap((x) => x.arrived.map((c) => {
+      const at = c.detail.indexOf(' sats');
+      const head = at < 0 ? c.detail : c.detail.slice(0, at + 5);
+      return { name: REPLACED, ok: true, detail: `${head}, will not arrive: its inputs were spent by ${by}, which replaced it` };
+    }));
+  };
+  const ofFamily = (f) => [...f.members.flatMap((x) => x.gone).filter((c, i, l) => l.findIndex((y) => y.detail === c.detail) === i), ...f.pick.arrived, ...replacedBy(f)];
   const rest = results[0].checks.filter((c) => c.name !== GONE && c.name !== ARRIVED);
   const checks = [...rest.filter((c) => c.name === TIP), ...chosen.flatMap(ofFamily), ...rest.filter((c) => c.name !== TIP)];
   const deposits = [...new Set(results.flatMap((r) => r.deposits_on_migrated_scripts))];
