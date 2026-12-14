@@ -7,7 +7,9 @@ use std::str::FromStr;
 use bitcoin::address::NetworkUnchecked;
 use bitcoin::{Address, Network, ScriptBuf};
 
-use crate::secrets::{contains_private_key, contains_recovery_phrase, lines_hold_recovery_phrase, Secret};
+use crate::secrets::{
+    contains_private_key, contains_recovery_phrase, is_hex_key, lines_hold_recovery_phrase, Secret, HEX_KEY_REFUSAL,
+};
 use crate::InputError;
 
 /// Longest address accepted, in characters.
@@ -33,16 +35,25 @@ fn before_comment(line: &str) -> &str {
     }
 }
 
+/// A line without the white space around it, nor a byte order mark (U+FEFF),
+/// which a text saved as "UTF-8 with BOM" starts with, and which a list made
+/// of several such files holds at the start of a line.
+fn trimmed(line: &str) -> &str {
+    line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+}
+
 /// Parses an address list for `network`. Duplicates are kept once, at their
 /// first line.
 ///
-/// A line holding private key material is refused, comment included; a line
-/// whose content before its comment looks like a recovery phrase is refused
-/// too, and so is a list whose lines, before their comments, hold a phrase
-/// written across them (one word per line, numbered or not): the whole list,
-/// before any line is read. Comments are never parsed nor repeated.
+/// A line holding private key material is refused, comment lines included; a
+/// line whose content before its comment looks like a recovery phrase, or is
+/// 64 hexadecimal digits (the form of a private key written in hexadecimal),
+/// is refused too, and so is a list whose lines, before their comments, hold a
+/// phrase written across them (one word per line, numbered or not): the whole
+/// list, before any line is read. Comments are never parsed nor repeated. A
+/// byte order mark is read as white space.
 pub fn parse_address_list(text: &str, network: Network, label: &str) -> Result<Vec<AddressEntry>, InputError> {
-    let content = text.lines().map(str::trim).filter(|l| !l.starts_with('#')).map(before_comment);
+    let content = text.lines().map(trimmed).filter(|l| !l.starts_with('#')).map(before_comment);
     if lines_hold_recovery_phrase(content) {
         return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
     }
@@ -51,15 +62,18 @@ pub fn parse_address_list(text: &str, network: Network, label: &str) -> Result<V
     for (i, raw) in text.lines().enumerate() {
         let line_no = i + 1;
         let at = || format!("{label}, line {line_no}");
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+        let line = trimmed(raw);
         if contains_private_key(line) {
             return Err(InputError::new(at(), Secret::PrivateKey.refusal()));
         }
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
         if contains_recovery_phrase(before_comment(line)) {
             return Err(InputError::new(at(), Secret::RecoveryPhrase.refusal()));
+        }
+        if is_hex_key(before_comment(line)) {
+            return Err(InputError::new(at(), HEX_KEY_REFUSAL));
         }
         let mut tokens = line.split_whitespace();
         let token = tokens.next().unwrap_or_default();

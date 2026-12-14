@@ -4,9 +4,10 @@
 //! key given to a third party, a published BIP 137 signed message).
 //!
 //! Everything here works on text the caller has already read. Nothing here
-//! accepts secrets: input that carries private key material, or what looks
-//! like a recovery phrase where public data is expected, is refused before
-//! parsing (see [`secrets`]). Error messages are fixed texts that name the
+//! accepts secrets: input that carries private key material, what looks like
+//! a recovery phrase where public data is expected, or 64 hexadecimal digits
+//! where an address or an extended key is expected, is refused before parsing
+//! (see [`secrets`]). Error messages are fixed texts that name the
 //! input and at most a position in it; they never repeat the input, nor the
 //! message of a parser, which may quote it.
 

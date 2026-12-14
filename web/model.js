@@ -76,7 +76,9 @@ export function networkOf(address) {
  * Reads one address with the kit's rules: { address, type, network }, or { refusal } with the key of
  * its reason. `parse` is the module's parse_addresses. A text the kit does not read as an address is
  * named when it is clearly the address of another network (`other_chain:<name>`, web/other-chains.js);
- * a private key or a recovery phrase is refused as such, whatever it looks like.
+ * a private key or a recovery phrase is refused as such, whatever it looks like. A bech32 address is
+ * kept in lowercase: written in capitals (BIP 173, the form of QR codes) it is the same address, and
+ * the kit's report names it in lowercase.
  */
 export function readAddress(text, parse) {
   // A text of no known prefix still goes through the kit's parser, which names a private key or a
@@ -84,12 +86,26 @@ export function readAddress(text, parse) {
   const network = networkOf(text) ?? 'bitcoin';
   try {
     const [entry] = JSON.parse(parse(text, network));
-    if (entry) return { address: entry.address, type: typeOf(entry.script_pubkey), network };
+    if (entry) {
+      const address = /^(bc|tb|bcrt)1/i.test(entry.address) ? entry.address.toLowerCase() : entry.address;
+      return { address, type: typeOf(entry.script_pubkey), network };
+    }
   } catch (e) {
     if (/private key|recovery phrase|secret/i.test(String(e?.message ?? e))) return { refusal: 'secret' };
   }
   const other = otherChainOf(text);
   return { refusal: other ? `other_chain:${other.name}` : 'not_address' };
+}
+
+/**
+ * What the address field keeps once a text was given to the list: nothing when an address was
+ * added; one word refused stays, to be corrected, unless it looked like a secret; a refused text of
+ * more than one word is never kept, whether or not the kit named it (an address is one word, a
+ * phrase is several). `refusals` counts the refusals of that text by their key.
+ */
+export function keptInField(text, added, refusals) {
+  const t = text.trim();
+  return added === 0 && !/\s/.test(t) && !refusals.secret ? t : '';
 }
 
 /** The lines of a paste the page reads: trimmed, empty lines and comments (#) left out. */

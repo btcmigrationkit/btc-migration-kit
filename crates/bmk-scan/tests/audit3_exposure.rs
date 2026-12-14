@@ -178,21 +178,10 @@ fn passing_a_key_in_a_listed_p2pk_or_bare_multisig_output_shows_the_hash_outputs
     }
 }
 
-// RED: an unspent P2PK or bare multisig output listed in the facts shows its public key (BIP 362:
-// "Published: included in a confirmed transaction, in a scriptPubKey"), and the report says so for
-// that output (EXPOSED_AT_REST, structural). But the key is not counted as published unless the
-// transaction that created the output is listed too: under facts that say "complete", the P2WPKH,
-// P2PKH and P2SH-P2WPKH outputs of the same key, in the same report, are EXPOSED_ON_SPEND ("no
-// exposure found on chain"). This is the wallet of `combo(KEY)`, or of a Bitcoin Core legacy
-// wallet, whose one key holds coins under several script types.
-// Severity: MOYENNE. The kit's own sources list the funding transactions or scan every block
-// (bmk-sources), so that the key is then published by the transaction; a facts document written
-// by another tool, or by hand, as docs/FACTS-FORMAT.md lets one do, is understated.
-// Proposed fix: in `parse_facts` (bmk-core/src/facts_json.rs), publish the keys the scriptPubKey
-// of every listed unspent output shows (the pushed SEC keys of P2PK and bare multisig, the output
-// key of P2TR), at the output's height, as `extract` does for the outputs of a listed transaction.
-// Vectors (`vectors/migration/`): to replay; they change only if a case holds such an output beside
-// a hash-committed output of the same key. API of bmk-core: unchanged (no new item).
+// Fixed in 0.1.3: `parse_facts` (bmk-core, facts_json.rs) publishes the keys the scriptPubKey of
+// every listed unspent output shows (`extract::output_script_keys`: the pushed SEC keys of P2PK and
+// bare multisig, the output key of P2TR), at the output's height, whether its transaction is listed
+// or not.
 #[test]
 fn breaking_a_key_shown_by_an_unspent_p2pk_or_bare_multisig_output_of_the_facts_shows_its_hash_outputs() {
     let mut understated = Vec::new();

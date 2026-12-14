@@ -38,18 +38,9 @@ test('PASSING: a phrase of the English, Portuguese or Czech list is refused as a
   }
 });
 
-// RED: the page exists in French, Spanish, Italian, Japanese, Korean and Chinese and says in each
-// (e1_text) "Never a private key or a recovery phrase: the page refuses them", and (never_1) that it
-// "refuses one pasted by mistake without repeating it". A recovery phrase of those languages' own
-// BIP 39 list is most often, or always, answered "not a Bitcoin address"; pasted on one line it then
-// stays in the field (web/app.js, commit(): `state.typed = ... !state.refusals.secret ? text.trim() : ''`),
-// where the page promises (dyn.secret) "It was refused and is not kept".
-// Severity: HAUTE (a public statement about security that is false in six of the sixteen languages;
-// nothing leaves the page: an unrecognized text is never sent to a server).
-// Proposed fix: the wider phrase rule of crates/bmk-inputs/tests/audit3_secrets.rs (letters of any
-// script, 3 to 12 per word, and the single characters of the Chinese lists), then a rebuild of
-// wasm/pkg; and in commit(), a refused text of more than one word is never kept in the field.
-// Vectors: unchanged. API of the three crates: unchanged. The npm module changes (a new version).
+// Fixed in 0.1.3: the phrase rule of bmk-inputs (secrets.rs) names the words of every BIP 39 list,
+// in wasm/pkg rebuilt; and web/app.js, commit(), never keeps in the field a refused text of more
+// than one word (keptInField, web/model.js).
 test('BREAKING: a phrase of the list of a language the page is written in is refused as a secret', () => {
   const missed = [];
   for (const list of ['french', 'spanish', 'italian', 'japanese', 'korean', 'simplified-chinese', 'traditional-chinese']) {
@@ -115,17 +106,8 @@ test('INVERSE: an address typed in lowercase shows the coins the report lists fo
   assert.deepEqual([row.outputs, row.value_sats, row.used], [1, 123456, true]);
 });
 
-// RED: an address pasted in capitals (BIP 173 lets a QR code carry it so; mempool.space and
-// blockstream.info answer for it, HTTP 200, read on 2026-12-14) is read, sent to the server and
-// scanned, and the report lists its unspent output; but the report names the address in lowercase
-// and chainRows() looks its outputs up by the text as typed. The row gets `outputs: 0`, and the
-// card of an address that holds coins says "No coins on it now." (dyn.empty_now), or, when its key
-// is visible, "No coins on it now. Do not receive on it again" (dyn.empty_visible); the group then
-// drops "Move these coins".
-// Severity: HAUTE (the page tells a person that an address holding coins is empty).
-// Proposed fix: in web/model.js, chainRows() matches the report's outputs by script (`script_pubkey`
-// of the parsed entry) instead of by the address text; or readAddress() keeps the lowercase form of
-// a bech32 address. Vectors: unchanged. API of the three crates: unchanged.
+// Fixed in 0.1.3: readAddress() (web/model.js) keeps a bech32 address in lowercase, the form the
+// report names it in.
 test('BREAKING: an address pasted in capitals shows the coins the report lists for it', () => {
   const [row] = rowsFor(ADDRESS.toUpperCase());
   assert.deepEqual([row.outputs, row.value_sats], [1, 123456]);
@@ -137,15 +119,8 @@ test('NEUTRAL: a public address is not taken for a secret, in either case', () =
   }
 });
 
-// RED: a valid Taproot address is answered "This looks like a private key or a recovery phrase. It
-// was refused and is not kept." The digits of a bech32 address cut it into runs of letters, and the
-// kit's phrase rule counts twelve runs of 3 to 8 letters in a row as a phrase whatever separates
-// them. This address is the first of the four that crates/bmk-inputs/tests/audit3_addresses.rs
-// finds among 300000 Taproot-form addresses of pseudo-random programs (one in 75000).
-// Severity: HAUTE (the page, the command line and the window cannot check such an address, and the
-// page tells its holder that a public address is a secret).
-// Proposed fix: the one written in that test (digits inside a token no longer separate words),
-// then a rebuild of wasm/pkg. Vectors: unchanged. API of the three crates: unchanged.
+// Fixed in 0.1.3: digits inside a token no longer separate words (bmk-inputs, secrets.rs), in
+// wasm/pkg rebuilt.
 test('BREAKING: a valid Taproot address is read as an address, not refused as a secret', () => {
   const address = 'bc1pvcc0qsg6egh86shgeu2qzecg0ckj6urd6spd2pgn0vws0lvhmg8qzgqcgw';
   assert.deepEqual(readAddress(address, parse_addresses), { address, type: 'type_p2tr', network: 'bitcoin' });
@@ -164,15 +139,8 @@ function funding(n, spk, value) {
   return { hex: raw.toString('hex'), txid: Buffer.from(hash(hash(raw))).reverse().toString('hex') };
 }
 
-// RED: the page reads at most eight unspent outputs of an address (web/esplora-facts.js,
-// `.slice(0, MAX_FUNDING)` on the list of unspent outputs itself, not only on the transactions that
-// fund them), and nothing on the page says so. For an address with twelve unspent outputs the facts
-// hold eight, their `source` sentence says "Unspent outputs as the server listed them", and the card
-// says "8 unspent outputs" with the value of eight.
-// Severity: MOYENNE (the level is right; the coins at stake are understated, without a word).
-// Proposed fix: list every confirmed unspent output the server gives, and keep the limit for the
-// funding transactions read (the kit's facts take an unspent output without its transaction); or
-// say on the card that only the first eight were read. Vectors: unchanged. API: unchanged.
+// Fixed in 0.1.3: web/esplora-facts.js lists every confirmed unspent output the server gives and
+// bounds only the funding transactions it reads.
 test('BREAKING: an address with twelve unspent outputs shows twelve, with their value', async () => {
   const entries = JSON.parse(parse_addresses(ADDRESS, 'bitcoin'));
   const spk = entries[0].script_pubkey;

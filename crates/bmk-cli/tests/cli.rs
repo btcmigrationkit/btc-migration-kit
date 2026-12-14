@@ -291,7 +291,11 @@ fn breaking_every_refusal_has_its_exit_code_and_repeats_no_secret() {
     }
     let o = bmk(&["scan", "--frobnicate"]);
     assert_eq!(code(&o), 2);
-    assert!(stderr(&o).contains("--frobnicate"), "a harmless argument is still shown: {}", stderr(&o));
+    // Fixed in 0.1.3: no argument the parser refused is shown back, harmless or not (it may be a
+    // secret the kit does not name); the answer points at it by its position, and gives the usage.
+    assert!(!stderr(&o).contains("frobnicate"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("unexpected argument: argument 2 of the command line"), "{}", stderr(&o));
+    assert!(stderr(&o).contains("Usage: bmk scan"), "{}", stderr(&o));
     // Input: a private key is refused and not repeated.
     let xprv = "tprv8ZgxMBicQKsPd7Uf69XL1XwhmjHopUGep8GuEiJDZmbQz6o58LninorQAfcKZWARbtRtfnLcJ5MQ2AtHcQJCCRUcMRvmDUjyEmNUWwx8UbK";
     let o = bmk(&["scan", "--network", "regtest", "--facts", &f, "--descriptor", &format!("wpkh({xprv}/0/*)")]);
