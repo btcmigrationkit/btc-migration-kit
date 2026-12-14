@@ -5,7 +5,7 @@ tells the person who downloads them. It covers the releases of this repository,
 [github.com/btcmigrationkit/btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit),
 and nothing else.
 
-Where things stand: no release is signed with a developer certificate yet (neither 0.1.1 nor 0.1.2 is). The
+Where things stand: no release is signed with a developer certificate yet (0.1.1, 0.1.2 and 0.1.3 are not). The
 release workflow is ready to sign along each route below as soon as that route's settings exist
 ([docs/RELEASING.md](docs/RELEASING.md) names them); until then it signs nothing. From the release
 after 0.1.1, every file of a release carries GitHub's attestation of its provenance, and from 0.1.2

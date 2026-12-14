@@ -1,6 +1,240 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 (2026-12-14)
+
+The answers to the third security audit, made on 2026-12-14 on the code of 0.1.2: of its 208
+verdicts, each held by a test, 63 found a defect, two of them critical (the command line repeated a
+recovery phrase or a private key it did not recognise); 61 are fixed here, with the defects their
+fixes found on the way. Locker Vault joins the signers, and the kit reads an account's
+`ur:crypto-account` code as its descriptors. Also in this release: the two defects the proof on the
+main network found, that proof in the guide, `SHA256SUMS` signed with two keys, and a site with a
+header, the chain's figures and a page for custodians. Release notes:
+[docs/release-notes-0.1.3.md](docs/release-notes-0.1.3.md).
+
+### Security
+
+The third security audit read 0.1.2, with the two fixes of the proof on the main network (under
+Fixed, below), in six areas: where the coins go, what a server says, the classification and the
+secrets, the decoders and the custodian's mode, the window, and the release. It gave 208 verdicts,
+each held by a test committed with it: 145 properties held, and 63 defects were found, 2 critical,
+16 high, 23 medium and 22 low. 61 are fixed in this release, each held by the audit's own test
+(`audit3_*.rs`, `audit3-*.test.mjs`) and by tests of its fix in five classes (`fix3_*.rs`,
+`fix3-*.test.mjs`); the release's own are under Release, below. The other two, both low, are not in
+the code: the pictures of the app on the download page were taken before 0.1.1 and show words the
+app has replaced since, and `main` and the release tags are not protected on GitHub yet.
+
+* **Secrets.**
+  * **The command line repeated a secret it did not recognise** (critical, twice). `bmk` wrote back,
+    on its error output, a text it could not use: a recovery phrase of the French, Spanish, Italian,
+    Japanese, Korean or Chinese word lists, a private key of 64 hexadecimal digits, a mini key or an
+    old Electrum seed, given as a path, as an option's value or as an argument (the audit counted 49
+    repetitions of phrases and 19 of keys), where the threat model said that no secret is repeated.
+    The API, the WebAssembly module and the window repeated none. Now a path `bmk` cannot open, read
+    or write is named by its option and its rank, and a command line it cannot read is answered with
+    the kind of the fault, the option, the position of the argument and the usage: never the text
+    given, nor the parser's own message, whether or not it looks like a secret.
+  * **The phrases of the ten BIP 39 word lists are named** (high). Of 22 phrases of each list, the
+    kit named 7 French, 7 Spanish, 12 Italian and no Japanese, Korean or Chinese one: an accented
+    letter cut a word, and a word was 3 to 8 letters of the Latin alphabet. The page and the window
+    answered "not a Bitcoin address", and the page kept the phrase in its field. A word is now 3 to
+    12 letters of a script with case, accents composed or decomposed, 1 to 12 letters of Japanese or
+    Korean, or one Chinese character, and twelve in a row are a phrase wherever one is looked for:
+    the command line, the API, the WebAssembly module, the page and the window. An old Electrum seed
+    with a word of 9 to 12 letters is named too (medium), and the page keeps no refused text of more
+    than one word in its field.
+  * **A Taproot address is no longer taken for a phrase** (high, on the page too). The digits of a
+    bech32 address cut it into runs of letters: 4 in 300,000 valid Taproot addresses read as twelve
+    words, and the list or the descriptor holding one was refused, so its coins could be neither
+    checked nor moved. Letters and digits together (an address, a key, a hash) are never read as
+    words now.
+  * **A private key on a comment line of an address list is refused** (high): the list skipped its
+    comment lines before looking for keys, and was read. Every line is checked now, comments
+    included, and the refusal names the line. A Casascius mini key, and a private key of 64
+    hexadecimal digits where an address or an extended key is expected, are named as private key
+    material (medium): both were taken for an address to correct. 64 digits in a descriptor stay a
+    public key.
+  * **The page finds the coins of an address pasted in capitals** (high): it looked the address up
+    by the text typed, and said "No coins on it now." for an address in capitals, as QR codes write
+    it, beside a report that listed its coins; it keeps a bech32 address in lowercase now. It listed
+    at most eight unspent outputs per address, without saying so (medium): it lists every confirmed
+    one now, only the funding transactions it reads staying eight. An address list saved with a byte
+    order mark is read (low).
+  * **A key that an unspent output shows raises the other outputs of that key** (medium). Under
+    complete facts written by another tool, the P2PKH, P2WPKH and P2SH-P2WPKH outputs of a key that
+    an unspent P2PK or bare multisig output shows came out `EXPOSED_ON_SPEND`, beside that output at
+    `EXPOSED_AT_REST`: a key counted as published only by a transaction the facts list. The keys the
+    script of each unspent output shows (P2PK, bare multisig, a P2TR output key) now count as
+    published at its height, whether or not its transaction is listed. The kit's own sources list
+    those transactions or read every block, so their facts gave the right levels already.
+* **Where the coins go.**
+  * **The new addresses stay within the wallet's gap** (high). Read through a server, the app's way,
+    the first new address came after the highest index any chain of the wallet used: a Taproot
+    account of 26 addresses moved to a SegWit account never used was paid at its indexes 26 to 51,
+    past the 20 unused addresses a wallet looks through, so the wallet, and a restore of its seed,
+    showed nothing of coins that were still the person's. The new addresses now follow the last
+    index the destination's own chain used, under a partial history as under a complete one, and
+    pass any index a descriptor of the wallet with the same keys used; a destination whose first new
+    address would come after 20 unused ones or more is refused.
+  * **A plan made while another waits pays another address** (medium). The facts counted confirmed
+    history only, so an address that a migration still waiting in the mempool paid stayed new, and a
+    second plan to the same account paid it again. The sources now name the wallet's unused
+    addresses that a waiting transaction pays (`mempool_pays`), the plan counts them as used, but
+    for those of a transaction it replaces, and a plan from facts that say nothing of the mempool
+    says so.
+  * **A destination off its account's chains is refused** (medium): `wpkh([fp/84h/1h/0h]tpub/*)` or
+    `.../7/*` was taken, and the plan paid where no wallet derives. A single-key destination whose
+    origin names the purpose 44, 49, 84 or 86 must be on its account's receive or change chain; the
+    refusal names the path given and the one to give.
+  * **A small output left behind is named** (medium). An output of 10,000 sats or less stays while
+    the others of its address move: the plan's transaction then shows the address's key, the small
+    output became `EXPOSED_AT_REST` without a word, and the check after failed for good. The plan
+    names it when its key was not on the chain yet, and the check after takes that level for it,
+    under a check of its own, and never counts it as a deposit.
+  * **Transactions are cut before 2,500 signature operations** (medium): the plan cut by weight
+    only, and 834 bare multisig outputs made one transaction that Bitcoin Core 32.1 refuses
+    (`bad-txns-nonstandard-inputs`). Transactions are cut at 2,500 legacy signature operations too,
+    counted as Core counts them, and a script whose outputs alone pass that limit is refused by
+    name.
+  * **A raise of the fee is promised only when Bitcoin Core takes it** (low): the plan said it
+    replaced the waiting transaction at any higher rate, and Core refuses one made at the next rate
+    up (380 sats of fee against 378: "insufficient fee"). When the facts give the waiting
+    transaction's fee and size (`fee_sats` and `vsize`), the plan says that it replaces it only when
+    it pays what Core asks of a replacement, and otherwise names the rate that would; without them,
+    it gives the rule. The window says the kit's verdict.
+  * **A tip no chain has reached is refused** (low): the plan's lock time is the facts' tip, and a
+    tip of 400,000,000 gave a plan, without a word, whose transaction no node relays before that
+    block. On the main network a tip beyond twice the blocks of ten minutes since the genesis block,
+    by the machine's clock, is refused before any plan.
+* **What a server says.**
+  * **Fulcrum and ElectrumX are read** (high): the Electrum source sent `server.version` twice,
+    which Fulcrum 2.1.3 and ElectrumX 1.20.0 refuse ("server.version already sent"), so a reading
+    from them failed before any script, though the help named Fulcrum. It is sent once per
+    connection, its answer kept.
+  * **A block without proof of work is refused** (high, twice). On the main network a block whose
+    header carried no work was accepted: a server could add ten bitcoins never received to the
+    facts, "checked by Merkle proof", or keep a broadcast for itself and make up six blocks, and the
+    window said "The migration is complete", where the threat model said such a lie is caught at the
+    check after. Every header the kit relies on there must now carry work above a floor pinned in
+    the kit: the target of the retarget period that starts at block 979,776, at most four times
+    easier per retarget after it and never more than sixteen times. A block listed from that
+    checkpoint on counts only with the five blocks above it linked to it; the tip must be at or
+    above the checkpoint, its height read from its first transaction (BIP 34) under a Merkle proof;
+    and a transaction placed in a block its lock time keeps it out of is refused. On every network
+    the tip must be the block the server's chain holds at that height (medium): the plan's lock time
+    is no longer the server's word, where a tip of 2,000,000 was taken. The window's consent screen
+    says what is checked, and that a server with mining hardware could still make up a block.
+  * **A block that arrives during the reading no longer fails it** (medium): the reading failed
+    ("the tip moved during the scan; run again") even when that block held nothing of the wallet,
+    three slow readings in four in the audit. Whatever arrives above the first tip is left out, and
+    only a chain changed at or below that tip fails the reading.
+* **The window.**
+  * **A fee rate typed with a comma is no longer planned at another rate** (high). In the macOS app
+    under an English system, the web view dropped the comma of a number field: "0,15" was planned at
+    15 sat/vB and "1,5" at 15, only the fee cap bounding the loss. The custodian's plan form did the
+    same (medium), and under the engine of Windows' web view the mouse wheel changed the rate under
+    the pointer (medium). The rate fields are text now, read as typed: a comma or a point as the
+    decimal separator, three decimals at most, a whole number with a leading zero refused by name;
+    the wheel and the arrow keys leave them alone.
+  * **A server's words are no longer the window's sentence** (medium): the first 200 characters of a
+    server's error went into the window's alert, links and instructions included, where a server
+    could write what it wanted a person to do. The sentence says the status now, and the server's
+    own words, bounded and with no markup, are folded apart under "What the server said". A 429 page
+    of mempool.space no longer pours its HTML into the sentence (low); a transaction a block already
+    holds, sent again, is "Already in a block" and leads to the check after, no longer a refusal
+    (low); a 2xx answer other than 200 that carries the txid is taken (low).
+  * **Raise the fee after a first confirmation ends** (medium): on a plan of two transactions whose
+    first had confirmed, Raise the fee made the whole plan again, its spent coins included, and the
+    last step said "Not complete yet" for good. It plans again only what still waits, from the chain
+    read last, and the check after holds each transaction to whichever of its versions arrived.
+  * **Closing the window no longer loses the migration** (medium): after a transaction was sent,
+    nothing survived the window, so the arrival could no longer be checked nor the fee raised. The
+    migration is kept, public data only, from the first transaction sent until its check after says
+    complete; the first page then offers to check its arrival or to forget it, and nothing else
+    erases it.
+  * A double click on "Yes, send it" sent the transaction twice (low): it sends once. The last
+    screen named the number of confirmations in the field, not the one the check was made with
+    (low): it names the check's.
+* **The custodian's mode, the local API and the decoders.**
+  * **The gate holds the fee rate each transaction pays** (high): it held the policy's highest rate
+    to the rate the plan states, which nothing tied to the transaction, so a plan stating 2 sat/vB
+    and paying 1,002 passed a policy of 50, its fee bounded only by the policy's fee per
+    transaction. Each transaction's fee over the most it can weigh once signed is held to the limit
+    now, and the rate stated too.
+  * **The audit log has one writer at a time** (medium, twice): its writers read and appended
+    without a lock, so two servers on one log wrote two lines numbered 0, each call answered ok, and
+    the export refused for good. Every program of the kit that appends to it (`bmk`, `bmk-custody`,
+    `bmk-api`, the window) now holds an exclusive lock on the file from its reading to its append,
+    the line's time read under it.
+  * **A call that stops on a defect gives its place back** (medium, twice): a log line without its
+    `event` member made the log's check panic, and the call kept its place among the server's 32
+    until the server answered no one, its owner included. Each member of a line is read by its name,
+    a missing one named as a fault of its line, and a call that stops on a defect answers -32603 and
+    gives its place back.
+  * **The UR decoder's memory is bounded** (medium): mixed frames none of whose fragments was known
+    were kept twice and without bound (66.9 MB for 2,000 frames), and each frame then took longer
+    (1.65 s after 1,500 frames it could not use; low). The mixed frames kept now weigh at most four
+    times the message announced (4 MiB at least), each combining at most 1,024 fragments not yet
+    known, and nothing is computed once the message is complete.
+  * The low ones. A policy that wrote a member twice was read with its last value: it is refused. A
+    CSV field that started with a tab or a carriage return, or held a semicolon, could start a
+    formula in a spreadsheet: each start of a formula takes an apostrophe, white space before it
+    too, and a field with a comma, a semicolon, a tab, a quote or a line break is quoted. The audit
+    log was made readable by the machine's other users, its check took time growing faster than its
+    size (5.2 s for 16,000 empty lines), and the line after the largest sequence number panicked:
+    the log is its owner's only, checked in time linear in its size, and that line is refused. An
+    export cut short left a truncated file where a whole one was: it is written beside, then renamed
+    over it, as `bmk`'s reports, plans, PSBTs and transactions now are. A plan stating an input
+    above 21 million bitcoin was read: such an amount, any sum above it and an output index past
+    2^32, which was cut, are refused, and `bmk finalize` adds amounts with a check. The release
+    build did not check integer overflows: it does, and so does the WebAssembly module's.
+
+Fixing them found more, fixed in this release too:
+
+* **No program of the kit makes a file of a name that looks like a secret.** `bmk --out <phrase>`
+  made a file of that name. A path to write, one of whose parts looks like private key material or a
+  recovery phrase, is refused now, before anything is read or written, named by its option: `bmk`'s
+  `--out`, `--out-dir` and `--log`, `bmk-custody`'s `--approvals`, `--log`, `--out-json` and
+  `--out-csv`, and `bmk-api`'s and `bmk-facts`'s own paths.
+* **No unknown name repeated.** `bmk-api` answered an unknown method or parameter with the name
+  sent, and `bmk-custody` and `bmk-facts` repeated an option they did not know: the API answers with
+  the names it has, and the three programs name an argument they cannot use by its position.
+* **Keys in pieces.** A BIP 38 encrypted key (`6P...`), whole or cut, and an extended private key
+  cut by a line break or spaces were not named: they are now, when the pieces joined make a key
+  whose checksum holds, by every parser, the page and the window.
+* **The page's tip.** The address-check page failed its reading when a block arrived meanwhile, and
+  checked no header's work. It checks the tip as the kit's sources do (the block the server holds at
+  its height; on the main network the header's work, from the same checkpoint and floor, and the
+  first transaction's height under a Merkle proof), and a block on top changes nothing unless it
+  touches an address read. The transactions it lists remain the server's word.
+* **A JSON member written twice.** A plan, a report, the facts, a BIP 329 label line or an approval
+  that wrote a member twice was read with its last value, where a person reads the first: each is
+  refused now, at the line of the second, as a policy is.
+* **A clock set back.** A writer of the audit log appended a line whose time was before the last
+  one's, which breaks the log for good: it is refused, and nothing is written. After a line written
+  by a clock set ahead, a new log is started; the old one still verifies.
+* **The file `bmk-facts` writes beside its output.** Two outputs of the same stem shared it, and a
+  file of the user's named `<stem>.tmp` was overwritten: each write makes a file of its own, new,
+  removed if the write fails.
+* **A destination that shares keys with the wallet.** Under a complete history, a destination with
+  the keys of a used descriptor of the wallet (`wpkh(X/0/*)` beside `tr(X/0/*)`) was paid at index
+  0, whose key is the internal key of a Taproot output already on the chain: such indexes are passed
+  over now.
+* **Electrum and the mempool.** `bmk-facts light` dropped the waiting entries of a script's history:
+  they now name the outputs a waiting transaction spends (`mempool_spends`, written for an Esplora
+  server only before) and the unused addresses it pays.
+* **The window.** An address list whose comment held twelve ordinary words was refused as a phrase:
+  comments are prose, as the kit's parsers read them, and a private key is still refused anywhere. A
+  click after a transaction was sent (another address, another speed, Make the plan) erased the plan
+  sent and the migration kept, and a plan made again spent the same coins: the form is frozen once a
+  transaction is sent, and Raise the fee makes the plan again. The files of the steps after a change
+  are cleared with them, and a field changed after the plan is named on the plan and before the
+  signer.
+  Amounts are written 50 000 sats, a narrow space between the groups of digits, never a comma or a
+  point that could be read as a decimal one. The plan shows the block its transactions are locked
+  to, and the server's tip is read again just before sending: a transaction locked above it is not
+  sent, and both blocks are named. A refused broadcast is titled "Not sent" (it said "Not read"), no
+  call starts while another runs, Raise the fee is no longer offered once the migration is complete,
+  and the window's release build checks integer overflows too.
 
 ### Fixed
 
@@ -17,6 +251,88 @@ Both found by the proof on the main network of 2026-12-13, each with its test in
   coins again. They are no longer deposits; the check "a spent output is gone" says that they are
   still there, and a real payment to a migrated address is still alerted
   (`crates/bmk-plan/tests/plan.rs`). The migration vectors are unchanged.
+
+### Added
+
+* **Locker Vault among the signers** (`--signer locker-vault`, the tenth). It reads the kit's PSBT,
+  version 0, as the parts of a UR `crypto-psbt` code shown to its camera (Sign, then Start QR
+  Scanner), never a file, on Bitcoin's main network only, for the accounts `m/84h/0h/0h` (P2WPKH)
+  and `m/86h/0h/0h` (P2TR) of its recovery phrase: the first address of each by its address alone,
+  the others of their receive and change chains, up to index 999, by the derivation the kit's PSBT
+  gives. It gives back the whole PSBT with its signatures added, never finalized, which
+  `bmk finalize` holds to the plan as any answer. Its format is the one its code reads (not published,
+  read on 2026-12-14): the kit's PSBT needed no change, and an answer its code made from one is
+  among the tests (`crates/bmk-ops/tests/fix3_vault_signer.rs`); like the hardware signers, it has
+  not been tried on the device itself. The command line, the API, the window, the guide and the page
+  for custodians list ten signers ([docs/MIGRATING.md](docs/MIGRATING.md)).
+* **An account's `ur:crypto-account` code, read as its descriptors** (BCR-2020-015; Locker Vault
+  shows one on its "Bitcoin watch-only" screen): its parts, one per line, give the account's receive
+  and change addresses, in `--descriptor-file` (`bmk`, `bmk-facts`), the API's `descriptor_files`
+  and the window's Wallet step, pasted or opened as a file. Each part's checksum and the message's
+  are checked, a private key in it is refused as a secret, an account of another network names the
+  network to choose, and no refusal repeats the code
+  ([docs/guide/find-your-public-data.md](docs/guide/find-your-public-data.md)).
+* **What waits in the mempool, in the facts**: `mempool_pays`, the wallet's unused addresses a
+  waiting transaction pays, and in `mempool_spends` the waiting transaction's fee and virtual size
+  (`fee_sats`, `vsize`) when it spends the wallet's outputs only; `bmk-facts esplora` and `light`
+  write them, and they are never evidence ([docs/FACTS-FORMAT.md](docs/FACTS-FORMAT.md)). The plan
+  counts the first as used addresses and reads the second to say whether it replaces a waiting
+  transaction (Security, above).
+* **The work of the main network's headers**, checked by the kit's sources and by the address-check
+  page against a floor from a checkpoint pinned in the kit, block 979,776 (`bmk_sources::work`),
+  with the tip's height read from its first transaction (Security, above).
+* **In the window**: the migration kept, public data only, until its check after says complete; the
+  plan's lock time on screen, and the server's tip read again before sending; a notice when a field
+  changes after the plan (Security, above).
+
+### The library
+
+`bmk-core` and `bmk-inputs` only add, and `bmk-scan` does not change but for a comment: code written
+for 0.1.2 builds unchanged ([docs/API-STABILITY.md](docs/API-STABILITY.md); no public type is
+added). What they answer changes:
+
+* `bmk-core`: `FactsCounts` (`#[non_exhaustive]`) counts `mempool_pays`; `parse_facts` reads
+  `mempool_pays` and the `fee_sats` and `vsize` of `mempool_spends`, and counts as published, at its
+  height, each key the script of an unspent output shows (P2PK, bare multisig, a P2TR output key),
+  so a level can rise for facts that list such an output without its transaction. A parser of 0.1.2,
+  which refuses unknown members, refuses facts that carry the new ones.
+* `bmk-inputs`: `secrets::is_hex_key`, `secrets::HEX_KEY_REFUSAL`, `secrets::holds_key_in_pieces`,
+  `secrets::path_holds_secret`, and the module `ur_account` (`is_crypto_account`,
+  `crypto_account_descriptors`, `parse_crypto_account`), which
+  `descriptors::parse_descriptor_file_noting` uses. The functions of 0.1.2 keep their signatures and
+  name more as secrets (the phrases of the ten BIP 39 lists, a mini key, a BIP 38 key, a key cut in
+  pieces) and no address; the parsers answer 64 hexadecimal digits, where a key cannot stand, with
+  `HEX_KEY_REFUSAL` instead of "not a valid Bitcoin address"; an address list refuses a private key
+  on a comment line and reads a byte order mark.
+
+The other crates make no promise yet; what to change in code that uses them:
+
+* `bmk-psbt`: `Signer` has a tenth variant, `LockerVault` (`locker-vault`), and `Signer::ALL` holds
+  ten. `Signer` is not `#[non_exhaustive]`: a `match` that names every signer no longer compiles
+  until it names this one.
+* `bmk-plan`: `MAX_STANDARD_LEGACY_SIGOPS` (2,500); `Warning::CutBySignatureOperations`
+  (`cut_by_signature_operations` in a plan's `warnings`) and
+  `PlanError::TooManySignatureOperations`, in enums that are `#[non_exhaustive]`; the check after
+  takes `EXPOSED_AT_REST` for a small output kept on an address the plan spends, under a check of
+  its own, and never counts a kept output as a deposit.
+* `bmk-ops`: `migrate::GAP_LIMIT`, `migrate::INCREMENTAL_RELAY_SAT_KVB`,
+  `migrate::replacement_minimum` and `path_holds_secret`; new refusals (a destination off its
+  account's chains or past the gap limit, a main-network tip beyond the clock, a JSON text that
+  writes a member twice, a plan whose amounts pass 21 million bitcoin) and new texts in
+  `PlanResult::warnings`.
+* `bmk-custody`: `member_written_twice`; `log::next_line` refuses a time before the last line's; the
+  crate depends on `bmk-inputs`.
+* `bmk-transport` and `bmk-finalize`: no change of their API (the UR decoder's bound, the fee's sum
+  checked).
+* `bmk-api`, not published: `INTERNAL_ERROR`, `Slots`, `Slot` and `local::call_at` (`local::call`
+  keeps its signature). Its JSON-RPC interface answers -32603 for a call that stops on a defect, and
+  an unknown method or parameter with the names it has ([docs/API.md](docs/API.md)).
+* `bmk-sources`, not published: the module `work`, `script_scan::check_tip`, `ScriptIndex::coinbase`
+  (with a default), a `network` parameter of `script_scan::scan`, and `Electrum::software()`, which
+  takes `&self` and returns `&str`; `History::waiting`, `WalletScript::chain` and
+  `Scanned::mempool_pays` are new public fields, so a literal of these structs needs them.
+* The WebAssembly module (`wasm/pkg/`) is built again: the secret rules of `bmk-inputs`, the facts
+  parser's new members and the release profile's overflow checks.
 
 ### Documentation
 
@@ -58,6 +374,42 @@ Both found by the proof on the main network of 2026-12-13, each with its test in
     ([.signpath/policies/btc-migration-kit/release-signing.yml](.signpath/policies/btc-migration-kit/release-signing.yml),
     its names to replace with SignPath's), and the two GitHub rulesets to set on `main` and the
     tags `v*`.
+* **The builds hold no secret and no token that writes** (the third security audit, high). In 0.1.2,
+  `.github/workflows/release.yml` compiled the command line and the window, with the build scripts
+  and procedural macros of every crate, in jobs whose token could write the repository and whose
+  later steps receive the signing secrets; on a runner, a step is no boundary. No signing secret was
+  set, but what the notes of 0.1.2 said of the window's build rested on that boundary. The builds
+  now run in jobs that read no secret and whose token can only read (`cli-build`, `window-build`,
+  `tauri-cli`); the jobs that sign and attach (`cli`, `window`) compile nothing, take from an
+  artifact only the plain files they expect, and run Tauri's command line beside the Apple secrets
+  only under the SHA-256 the job that built it wrote. `scripts/release-signing.mjs` holds every job
+  to this, and refuses the layout of 0.1.2.
+* **The tag is checked out by its full name** (medium): given a bare name, `actions/checkout` took a
+  branch of that name before the tag, whose files would then have been attested under the tag. The
+  four checkouts name `refs/tags/...`.
+* **A published release is not built again** (medium): run again on a release signed with both
+  keys, as 0.1.2 is, the workflow replaced its eight files, took one signature off and stopped on
+  the other. It takes both off a draft, and refuses a published release, by hand or by a tag pushed
+  again, before anything is built; [docs/RELEASING.md](docs/RELEASING.md), which said a new run
+  takes the signatures off a published release, says so.
+* **`THIRD-PARTY-LICENSES.txt` in every file** (low): 7 crates linked into the command line and 58
+  into the window ask for their notices in every copy, and the files of 0.1.2 carried the kit's two
+  licences only. Each command-line archive, and each bundle of the window as a resource of the app,
+  now carries the licence and notice files of every crate compiled in, as each package carries them,
+  a text shared by several written once (`scripts/third-party.mjs --licences`).
+* **The keys that check the signatures** (high; the documents, medium): the two signatures of
+  0.1.2's `SHA256SUMS` were attached while `keys/` held its README only, and five sentences of three
+  documents said the key did not exist. The two public keys are in `keys/` (above), and the
+  documents name both signatures and how to check each.
+* **`SECURITY.md`** (low) counted as a vulnerability any file of a release that a rebuild does not
+  give to the byte, while the builds are not proven reproducible: the WebAssembly module rebuilt
+  from its tag to other bytes remains one, and the other files are said not proven reproducible yet.
+* **The download page** (low) no longer calls its release the first one with downloadable files,
+  which 0.1.1 already was, in its sixteen languages.
+* Two findings of the audit are not closed by this release, both low: the pictures of the app on the
+  download page were taken before 0.1.1 and show words the app has replaced since, and `main` and
+  the tags `v*` are not protected on GitHub yet (the two rulesets of
+  [docs/RELEASING.md](docs/RELEASING.md), to set).
 
 ### The site
 

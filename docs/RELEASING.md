@@ -291,7 +291,7 @@ file it signs. The installer has them (Tauri writes them); each program has them
 version resource its build script writes for a Windows target linked by link.exe
 (`crates/bmk-custody/windows-resource.rs`, included by the build script of `bmk-cli`, `bmk-sources`,
 `bmk-custody` and `bmk-api`): product name `BTC Migration Kit`, product and file version the
-kit's (`0.1.2`), publisher `The btc-migration-kit contributors`, the file's own name and a
+kit's (`0.1.3`), publisher `The btc-migration-kit contributors`, the file's own name and a
 description. The build script writes the compiled resource itself, with no resource compiler and no
 crate added (the bytes are those LLVM's `llvm-rc` gives, `crates/bmk-custody/tests/windows_resource.rs`),
 and writes nothing for macOS or Linux. The release reads each program's resource back on Windows
@@ -374,7 +374,7 @@ of the project's reputation included.
 | No hacking tool | The kit reads public descriptors and the chain, and tells a holder which outputs show their key; it scans no network, no port and no password, and attacks nothing | Met by what the kit is |
 | An OSI licence, for every component | The kit: MIT OR Apache-2.0 ([LICENSE-MIT](../LICENSE-MIT), [LICENSE-APACHE](../LICENSE-APACHE)). Its components and their licences: [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), checked by `cargo deny` | To confirm with SignPath: the rust-bitcoin crates (`bitcoin`, `secp256k1`, `miniscript` and their kin) are CC0-1.0, a public-domain dedication OSI has not approved, and `hex_lit` is MITNFA; both are permissive, the rest is OSI-approved |
 | No proprietary code | [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md): every crate of every program, and the fonts, icons and QR code library of the pages, each open source | Met |
-| Maintained, already released, documented | The releases 0.1.0 to 0.1.2, the [CHANGELOG](../CHANGELOG.md), the README and docs.btcmigrationkit.com | Met |
+| Maintained, already released, documented | The releases 0.1.0 to 0.1.3, the [CHANGELOG](../CHANGELOG.md), the README and docs.btcmigrationkit.com | Met |
 | Own project, own binaries | Only the files `.github/workflows/release.yml` builds from this repository's tag are sent to SignPath (the installer, the four programs) | Met |
 | Built from source, verifiably | GitHub-hosted runners, the artifact uploaded by the run itself, the provenance attested; [.signpath/policies/btc-migration-kit/release-signing.yml](../.signpath/policies/btc-migration-kit/release-signing.yml) | Met in the repository; the pipeline policy to add in SignPath |
 | Metadata: product name and version in every file signed | The installer: Tauri; the four programs: their version resource (`crates/bmk-custody/windows-resource.rs`), read back by the release before signing; the artifact configurations above restrict both | Met; the configurations to create in SignPath |
@@ -503,7 +503,7 @@ For more, build the same version from its tag.
 
 ## The first launch
 
-While the files are not signed (0.1.1, 0.1.2, and any release made without the signing settings), each
+While the files are not signed (0.1.1, 0.1.2, 0.1.3, and any release made without the signing settings), each
 system warns once:
 
 * **macOS.** Opening the window from the `.dmg` (drag it to Applications first), macOS says that

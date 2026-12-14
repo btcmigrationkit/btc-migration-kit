@@ -1000,7 +1000,7 @@ test('BREAKING: a file name off the convention, a picture missing, altered, too 
     assert.ok(CONVENTION.every((re) => !re.test(near)), near);
   }
   // Another version gives other names, which the page does not offer.
-  assert.notDeepEqual(offeredFiles('0.1.1'), offeredFiles());
+  assert.notDeepEqual(offeredFiles('0.1.2'), offeredFiles());
   // The pictures, held to their registry: each fault named.
   assert.deepEqual(checkShots(), []);
   const real = (f) => readFileSync(join(WEB_DIR, 'shots', f));
@@ -1165,7 +1165,7 @@ test('BREAKING: a download page without its link to SHA256SUMS, as 0.1.1 was, or
   assert.deepEqual(sumsFaults(`${html}<a href="${want}">SHA256SUMS</a>`), [`${want} linked 2 times`]);
   // Near misses of the name are not the sums, and another version names other sums.
   for (const near of ['SHA256SUMS.txt', 'sha256sums', 'SHA256SUMS.asc']) assert.ok(CONVENTION.every((re) => !re.test(near)) && !/\/SHA256SUMS$/.test(releaseUrl(near)), near);
-  assert.notEqual(releaseUrl(SUMS, '0.1.1'), want);
+  assert.notEqual(releaseUrl(SUMS, '0.1.2'), want);
 });
 
 test('NEUTRAL: with the link to the sums, the eight files\' buttons and names, the links to the release\'s page and the commands stay as they were', () => {

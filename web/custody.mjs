@@ -112,7 +112,8 @@ export const CUSTODY_SHOTS = [
 ];
 
 /** The four audits of 2026-12-13, each figure with its public source: a sentence of the repository's
- * notes, or the tests that hold the verdicts. */
+ * notes, or the tests that hold the verdicts. The security and completeness audits are quoted from
+ * the notes of 0.1.2, the release that fixed them, whichever release the site offers. */
 export const AUDIT_DATE = '2026-12-13';
 export const AUDITS = [
   {
@@ -124,8 +125,8 @@ export const AUDITS = [
     tests: ['crates/bmk-api/tests/audit_api.rs', 'crates/bmk-cli/tests/audit_claims.rs', 'crates/bmk-cli/tests/audit_migration.rs', 'crates/bmk-core/tests/audit_classify.rs', 'crates/bmk-custody/tests/audit_gate.rs', 'crates/bmk-inputs/tests/audit_secrets.rs', 'crates/bmk-sources/tests/audit_reorg.rs', 'scripts/audit-kit.test.mjs'],
     named: [['crates/bmk-cli/tests/docs.rs', 'inverse_every_subcommand_of_bmk_facts_appears_in_the_docs']],
   },
-  { key: 'security', icon: 'shield-check', figure: 16, medium: 5, low: 11, source: `docs/release-notes-${RELEASE.version}.md`, sentence: 'The second security audit found sixteen defects in 0.1.1, none critical: five of medium severity\nand eleven low. All are fixed in this release, each held by a test' },
-  { key: 'completeness', icon: 'route', figure: 6, source: `docs/release-notes-${RELEASE.version}.md`, sentence: '**Six blockers lifted.**' },
+  { key: 'security', icon: 'shield-check', figure: 16, medium: 5, low: 11, source: 'docs/release-notes-0.1.2.md', sentence: 'The second security audit found sixteen defects in 0.1.1, none critical: five of medium severity\nand eleven low. All are fixed in this release, each held by a test' },
+  { key: 'completeness', icon: 'route', figure: 6, source: 'docs/release-notes-0.1.2.md', sentence: '**Six blockers lifted.**' },
   { key: 'comprehension', icon: 'users', figure: 3, source: 'CHANGELOG.md', sentence: 'its three blocking points' },
 ];
 

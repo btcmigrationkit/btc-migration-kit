@@ -22,7 +22,7 @@
       "## Warum die Stufen zählen",
       "BIP 362 baut auf zwei Begriffen von [BIP 360](learn:bip-360-p2mr) auf: lange Offenlegung, für öffentliche Schlüssel, die auf der Blockchain stehen, und kurze Offenlegung, für Schlüssel, die nur erscheinen, solange eine Ausgabe auf ihre Bestätigung wartet. Ein Schlüssel, der schon auf der Blockchain steht, kann so lange untersucht werden, wie Coins dahinter liegen. Darum listet das Kit diese Outputs zuerst, und darum verschiebt es sie zu [Adressen, die sich auf einen Hash festlegen, wie bc1q](learn:why-bc1q-not-bc1p). Den Hintergrund liefert [Quantencomputer und Bitcoin-Schlüssel](learn:quantum-risk-bitcoin).",
       "## Open Source und überprüfbar",
-      "Das Kit ist Open Source, unter der Lizenz MIT oder Apache-2.0, und [sein Code liegt auf GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Es steht bei einer frühen Version, 0.1.2. Es besteht alle Testvektoren von BIP 362 und die 145 Vektoren der Referenzimplementierung des BIP, und die Seite prüft den SHA-256 ihres WebAssembly-Moduls, bevor sie es ausführt. Diese Website wird aus demselben Repository gebaut: Jeder kann sie neu bauen und die Dateien Byte für Byte vergleichen."
+      "Das Kit ist Open Source, unter der Lizenz MIT oder Apache-2.0, und [sein Code liegt auf GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Es steht bei einer frühen Version, 0.1.3. Es besteht alle Testvektoren von BIP 362 und die 145 Vektoren der Referenzimplementierung des BIP, und die Seite prüft den SHA-256 ihres WebAssembly-Moduls, bevor sie es ausführt. Diese Website wird aus demselben Repository gebaut: Jeder kann sie neu bauen und die Dateien Byte für Byte vergleichen."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: eine reine Beobachtungs-Wallet Ihres Bitcoin Core (25 oder neuer), neu gescannt ab einem Startdatum, das Sie angeben. Ihre Skripte bleiben auf Ihrem Knoten, und der Verlauf vor diesem Datum wird nicht gesehen.",
       "- **utxos**: die Menge der nicht ausgegebenen Outputs des Knotens, ohne Verlauf, daher ergeben Outputs mit Hash-Festlegung `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "Das Kit steht bei Version 0.1.2, und sein Code vermerkt eine Grenze des Modus full: Jede Abfrage spielt die gespeicherte Kette im Speicher neu ab, was vorerst eher zu einer Testkette passt als zur Hauptkette.",
+      "Das Kit steht bei Version 0.1.3, und sein Code vermerkt eine Grenze des Modus full: Jede Abfrage spielt die gespeicherte Kette im Speicher neu ab, was vorerst eher zu einer Testkette passt als zur Hauptkette.",
       "## Dann offline einordnen",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",

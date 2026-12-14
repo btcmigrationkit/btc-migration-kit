@@ -6,10 +6,9 @@ Classification" (version 0.8.1), and that move the outputs whose key is visible 
 with the signer their owner already uses. The kit holds no wallet key and signs no transaction;
 only its window broadcasts one, once the person confirms it, through the server they chose.
 
-Status: version 0.1.3, not released yet, with its [CHANGELOG.md](CHANGELOG.md): it can be built from
-source; the app and the command line of the release 0.1.2 can be downloaded for macOS, Windows and
-Linux ([btcmigrationkit.com/download](https://btcmigrationkit.com/download/),
-[docs/RELEASING.md](docs/RELEASING.md)). The files carry no developer
+Status: version 0.1.3, with its [CHANGELOG.md](CHANGELOG.md): the app and the command line can be
+downloaded for macOS, Windows and Linux ([btcmigrationkit.com/download](https://btcmigrationkit.com/download/),
+[docs/RELEASING.md](docs/RELEASING.md)) or built from source. The files carry no developer
 certificate's signature yet; from 0.1.2, their `SHA256SUMS` is signed by the maintainer's two keys
 ([Checking a download](#checking-a-download)). A release signed with certificates, and reproducible
 builds, are planned.
