@@ -209,7 +209,7 @@ export function fileCard(key, title, hint, accept, then) {
   const bad = f && state.badFile === key;
   return h('div', { class: `card file${bad ? ' bad' : f ? ' loaded' : ''}`, 'data-card': key },
     h('span', { class: 'ico' }, icon(bad ? 'circle-alert' : f ? 'circle-check' : 'file', 20)),
-    h('div', { class: 'what' }, h('b', {}, title), h('span', {}, f ? f.name : hint)),
+    h('div', { class: 'what' }, h('b', {}, title), f ? h('span', { title: f.name }, f.name) : h('span', { class: 'hint' }, hint)),
     h('button', { class: 'btn', onclick: () => openFile(key, accept, then), 'data-open': key }, icon('folder', 16), f ? 'Change' : 'Open'));
 }
 
