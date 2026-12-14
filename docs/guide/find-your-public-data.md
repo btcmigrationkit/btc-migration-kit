@@ -191,12 +191,11 @@ On the Krux, choose the type of address with **Wallet**, **Customize**, **Script
 **Extended Public Key**, then **XPUB - QR Code**: the Krux shows the account's key with its origin,
 `[fingerprint/path]xpub...`. Read it with a QR reader and paste it in the app's Wallet step, once
 for each type of address your coins are on, and the Native Segwit one in any case, as for the Jade
-above. Not **XPUB - Text**: the same key, to copy by hand, where one wrong letter breaks it. A key
-written `xpub` does not say its type, and the app reads every type of address from it; to read only
-the one it is, write it as a descriptor: `wpkh([fingerprint/84h/0h/0h]xpub.../<0;1>/*)` for Native
-Segwit, `tr([fingerprint/86h/0h/0h]xpub.../<0;1>/*)` for Taproot. On the command line, `bmk plan`
-takes no extended key: give these descriptors with `--descriptor` to `bmk-facts`, `bmk scan` and
-`bmk plan`, and as the destination the Native Segwit one's receive chain (`.../0/*`), as
+above. Not **XPUB - Text**: the same key, to copy by hand, where one wrong letter breaks it. The
+path of the key's origin names its type, `84h` Native Segwit and `86h` Taproot, and the app reads
+that type only. On the command line, give the keys with `--xpub` to `bmk-facts`, `bmk scan` and
+`bmk plan` (or the descriptors `bmk scan` writes for them, with `--descriptor`), and as the
+destination the receive chain `bmk scan` writes under the Native Segwit key (`.../0/*`), as
 [Migrating your outputs](../MIGRATING.md) shows; sign with `--signer krux`.
 
 Open **Sign**, **PSBT**, then **Load from camera**, and show the Krux the app's code. When the
