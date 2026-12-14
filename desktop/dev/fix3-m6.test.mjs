@@ -10,7 +10,10 @@
 //            its focus);
 //   D (n° 5) a waiting transaction that is the migration's own (sent, replaced by Raise the fee, or of a
 //            version of the plan made before) is said to be the person's, with the kit's verdict on its
-//            replacement; one the window does not know keeps the question it asked.
+//            replacement; one the window does not know keeps the question it asked;
+//   E        a planned output that will not arrive, another version of its transaction having arrived in
+//            its place (the recaptured step 7 of M6 read "17318 sats" and two whole txids), has its amount
+//            and its txids as the page writes them beside it.
 //
 // The kit's answers are written here as the kit gives them. A small document stands for the browser's.
 //
@@ -25,7 +28,7 @@ import { fileCard, state } from '../ui/app.js';
 import {
   PERSONAL_PAGES, PUBLIC_SERVERS, WALLET_FILES_HINT, form, ownTxids, p, rateWarnings, readRate, readingFrom, readingNote,
 } from '../ui/personal.js';
-import { planNote } from '../ui/plain.js';
+import { afterCheck, planNote } from '../ui/plain.js';
 
 const UI = join(dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 
@@ -370,4 +373,58 @@ test('DERIVED: the person\'s own transactions once each, and the kit\'s numbers 
   // Two outputs spent: said in the plural.
   const two = waitingSaid(FIRST, REPLACES).replace(F2, `${F2}, ${'ef'.repeat(32)}:1`);
   assert.match(planNote(two, mine)[1], /spends the same outputs \(/);
+});
+
+// ---- E: a planned output that will not arrive, as the page writes amounts and txids ----------------
+const SECOND = '7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6';
+const F3 = '30a613632f20f93a57a620cbd028a6b2c461a1145ca7b0d350de93c7e42fc561';
+const NNBSP = ' ';
+/** The line the window (personal.js holdVersions) and the kit (bmk-ops after_versions) write for the first version of M6. */
+const REPLACED_LINE = { name: 'a planned output was replaced', ok: true, detail: `${FIRST}:0: 17318 sats, will not arrive: its inputs were spent by ${SECOND}, which replaced it` };
+
+test('PASSING: M6\'s first version that will not arrive reads 17 318 sats and the two txids short, as the page writes them', () => {
+  const c = afterCheck(REPLACED_LINE);
+  assert.equal(c.name, 'Another version of its transaction arrived in its place');
+  assert.equal(c.detail, `fbe4daf25f…1334e184cf:0: 17${NNBSP}318 sats, will not arrive: its inputs were spent by 7f32af0d57…6b8893eca6, which replaced it`);
+  assert.equal(c.ok, true);
+});
+
+test('BREAKING: a line of another shape keeps the kit\'s words as they are, never half put in form', () => {
+  for (const detail of [
+    `${FIRST.slice(1)}:0: 17318 sats, will not arrive: its inputs were spent by ${SECOND}, which replaced it`,
+    `${FIRST}:0: 17318 sats, will arrive`,
+    `${FIRST}: 17318 sats, will not arrive: its inputs were spent by ${SECOND}, which replaced it`,
+    '',
+  ]) assert.equal(afterCheck({ name: 'a planned output was replaced', ok: true, detail }).detail, detail, detail);
+  assert.equal(afterCheck({ name: 'a planned output was replaced', ok: true }).detail, '');
+});
+
+test('NEUTRAL: the other lines of M6\'s step 7 keep their forms', () => {
+  assert.equal(afterCheck({ name: 'the second report was read at a later tip', ok: true, detail: '980113 then 980122' }).detail, 'Block 980,113, then block 980,122');
+  assert.equal(afterCheck({ name: 'a spent output is gone', ok: true, detail: F2 }).detail, F2);
+  assert.equal(afterCheck({ name: 'a planned output arrived, script and amount, confirmed enough', ok: true, detail: `${SECOND}:0: 17218 sats, 7 confirmation(s), 6 asked` }).detail,
+    `7f32af0d57…6b8893eca6:0: 17${NNBSP}218 sats, 7 of 6 confirmations`);
+});
+
+test('INVERSE: the kit\'s own lines of an output that will not arrive read the same way', () => {
+  // bmk-plan after.rs: the outputs its transaction spends are gone, and another pays its address, or none.
+  const instead = afterCheck({ name: 'a planned output arrived, script and amount, confirmed enough', ok: false, detail: `${FIRST}:0: 17318 sats, will not arrive: the outputs its transaction spends are gone, and ${SECOND} pays this address in its place` });
+  assert.equal(instead.detail, `fbe4daf25f…1334e184cf:0: 17${NNBSP}318 sats, will not arrive: the outputs its transaction spends are gone, and 7f32af0d57…6b8893eca6 pays this address in its place`);
+  const none = afterCheck({ name: 'a planned output arrived, script and amount, confirmed enough', ok: false, detail: `${FIRST}:0: 17318 sats, will not arrive: the outputs its transaction spends are gone, and it is not at the tip read` });
+  assert.equal(none.detail, `fbe4daf25f…1334e184cf:0: 17${NNBSP}318 sats, will not arrive: the outputs its transaction spends are gone, and it is not at the tip read`);
+});
+
+test('DERIVED: no amount of a thousand sats or more, nor a whole txid but an old output\'s, is left on step 7 as M6 read it', () => {
+  const lines = [
+    { name: 'the second report was read at a later tip', ok: true, detail: '980113 then 980122' },
+    { name: 'a spent output is gone', ok: true, detail: F2 },
+    { name: 'a planned output arrived, script and amount, confirmed enough', ok: true, detail: `${SECOND}:0: 17218 sats, 7 confirmation(s), 6 asked` },
+    REPLACED_LINE,
+    { ...REPLACED_LINE, detail: `${F3}:1: 1234567 sats, will not arrive: its inputs were spent by ${SECOND}, which replaced it` },
+  ].map(afterCheck);
+  for (const c of lines) {
+    assert.doesNotMatch(c.detail, /\b\d{4,} sats/, c.detail);
+    if (c.name !== 'An old output is spent') assert.doesNotMatch(c.detail, /[0-9a-f]{64}/, c.detail);
+  }
+  assert.match(lines[4].detail, new RegExp(`^30a613632f…c7e42fc561:1: 1${NNBSP}234${NNBSP}567 sats, will not arrive: its inputs were spent by 7f32af0d57…6b8893eca6, which replaced it$`));
 });
