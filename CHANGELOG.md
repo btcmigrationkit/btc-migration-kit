@@ -57,6 +57,15 @@ its tests in the five classes):
   nothing changes. From the Krux's two keys the kit derives 81 wallet scripts and 17 neighbours
   instead of 321 and 14 (`crates/bmk-cli/tests/fix4_devices.rs`,
   `crates/bmk-sources/tests/fix4_devices.rs`).
+* **Sparrow's "Output Descriptor" export is planned** (Sparrow 2.5.7). The file writes its wallet as
+  `<0;1>` and again as `/0/*` and `/1/*`: the server was asked about each script once, the scan
+  derived each twice, and `bmk plan --accept-partial-history` refused, "asked about 81 wallet scripts
+  and the report's scan derived 162", though both had the same files. A descriptor of a file that only
+  writes again what others of the file write is now passed over: a script described twice is one
+  script, derived, counted and listed once, by `bmk-facts`, `bmk scan`, `bmk plan` and the API (the
+  window already skipped the repeats; the WebAssembly module reads no descriptor file). A report that
+  0.1.3 made of such a file holds the repeats: read the facts and scan again
+  (`crates/bmk-cli/tests/fix4_sparrow.rs`).
 * **The Passport's file is named as what it is.** The warning on the multisig sections of a generic
   JSON export called the Passport's file a Coldcard export; `bmk scan`, `bmk-facts` and the window
   now name the format, "Coldcard's format, which a Passport writes too".
@@ -100,7 +109,8 @@ type is added). What they answer changes:
   `descriptors::parse_descriptor_file_noting` uses. `xpub::parse_xpub` reads a key whose origin's
   purpose names a script type as that type only; `parse_xpub_every_type` reads it as 0.1.3 did. The
   `crypto_account` functions of 0.1.3 read a children path's depth and rebuild a code from its mixed
-  parts.
+  parts. `descriptors::parse_descriptor_file` and `parse_descriptor_file_noting` pass over a
+  descriptor that only writes again what others of the file write.
 * `bmk-scan`: the warning on the multisig sections of a generic JSON export names its format, so a
   report of such a file changes by that text.
 
