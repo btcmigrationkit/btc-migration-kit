@@ -354,7 +354,7 @@ fn read_text(path: &Path, limit: u64, what: &str, code: u8) -> Result<(String, S
     Ok((text, sha))
 }
 
-fn print_summary(report: &Report, out: &str) {
+fn print_summary(report: &Report, read: &[bmk_ops::scan::DescriptorRead], out: &str) {
     let mut err = std::io::stderr();
     let s = &report.summary;
     let _ = writeln!(err, "{} {}, BIP 362 {}", report.tool.name, report.tool.version, report.standard.bip362);
@@ -363,6 +363,19 @@ fn print_summary(report: &Report, out: &str) {
         "facts: {} at height {} ({}), history {}",
         report.network, report.facts.tip.height, report.facts.tip.hash, report.facts.history
     );
+    // Each descriptor read, whole, as bmk plan reads it back (--descriptor, --destination): a device's
+    // export shows neither its keys nor its descriptors.
+    for d in read {
+        let _ = writeln!(err, "read: {}: {}", d.label, d.text);
+        for (step, text) in &d.chains {
+            let which = match step {
+                0 => "receive chain".to_string(),
+                1 => "change chain".to_string(),
+                n => format!("chain {n}"),
+            };
+            let _ = writeln!(err, "  {which}: {text}");
+        }
+    }
     let _ = writeln!(err, "outputs: {} ({} sats)", s.total.outputs, s.total.value_sats);
     for (level, t) in &s.by_level {
         let meaning = match level.as_str() {
@@ -416,6 +429,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
     }
     req.facts = read_limited(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
     let report = bmk_ops::scan::run(&req).map_err(|f| fail(f.code, f.message))?;
+    let read = bmk_ops::scan::descriptors_read(&req).map_err(|f| fail(f.code, f.message))?;
 
     let json = report.to_json_pretty();
     let destination = match args.out.as_deref() {
@@ -433,7 +447,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
             "standard output".to_string()
         }
     };
-    print_summary(&report, &destination);
+    print_summary(&report, &read, &destination);
     Ok(())
 }
 

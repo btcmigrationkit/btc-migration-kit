@@ -67,8 +67,11 @@ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json
 bmk scan --network bitcoin --facts facts.json --descriptor-file wallet.json --disclosed-xpub zpub... --out report.json
 ```
 
-A short summary goes to standard error: the facts' tip and history, then the outputs and sats per
-level. The report ([its schema](../../../schema/exposure-report-1.schema.json))
+A short summary goes to standard error: the facts' tip and history, each descriptor read, whole, as
+`bmk plan` reads it back (`read: descriptor file 1, descriptor 1: wpkh([fp/84h/0h/0h]xpub.../<0;1>/*)#...`,
+then `receive chain:` and `change chain:` for a `<0;1>` one: a device's export shows neither its keys
+nor its descriptors, and the destination of `bmk plan` is copied from here), then the outputs and
+sats per level (the report keeps only each descriptor's checksum). The report ([its schema](../../../schema/exposure-report-1.schema.json))
 gives each output its level, its action and the evidence behind it, and ends with its own digest,
 which every later command checks. `--disclosed-xpub` and `--signed-message` mark the outputs they
 concern without changing their level.
@@ -105,7 +108,7 @@ Options:
       --network <NETWORK>         Network: bitcoin, testnet, testnet4, signet or regtest
       --descriptor <DESCRIPTOR>   A public descriptor of the wallet, as given to `bmk scan` (repeatable)
       --descriptor-file <PATH>    A file of the wallet's descriptors, as given to `bmk scan` and read as it reads it (repeatable): one descriptor per line, Bitcoin Core's listdescriptors export, a Coldcard export, or the parts of an account's ur:crypto-account code
-      --destination <DESCRIPTOR>  The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that the same scan derived. tr() is refused
+      --destination <DESCRIPTOR>  The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that the same scan derived, or the receive chain of one given as <0;1>: bmk scan writes each descriptor it read and each of its chains (lines read: and receive chain:), a device's export included. tr() is refused
       --fee-rate <SAT_PER_VB>     The fee rate, in sat/vB: a whole number or a decimal of at most three places (4, 0.5), at least 0.1, the lowest rate a node relays by default (Bitcoin Core's minrelaytxfee since 29.1)
       --max-fee <SATS>            The most one transaction may pay, in sats
       --per-cluster               One transaction per BIP 329 cluster, instead of one for every output
@@ -147,10 +150,14 @@ bmk plan --report report.json --facts facts.json --network bitcoin \
 The destination is one ranged descriptor with one derivation path (not `<0;1>`): another account of
 the wallet, or the receive chain (`.../0/*`) of the wallet's own `<0;1>` descriptor, as Sparrow and
 other wallets export it. It must be one the same scan derived, so that the facts cover its window: a
-descriptor given to `bmk scan`, or a branch of one. With a partial history (`--accept-partial-history`),
-give it to `bmk-facts` and to `bmk scan` as a `--descriptor` of its own as well, so that the kit knows
-which of its addresses the server was asked about; a script the wallet's `<0;1>` descriptor derives
-too is counted once.
+descriptor given to `bmk scan`, or a branch of one. `bmk scan` writes each descriptor it read, whole
+(`read:`), and each chain of a `<0;1>` one (`receive chain:`, `change chain:`), those of a file or a
+device's export included: copy the destination from there. With a partial history
+(`--accept-partial-history`), the kit must know which of its addresses the server was asked about:
+those of a descriptor scanned on its own, or, for a chain of a descriptor given to `bmk scan`, those
+the plan derives again from the descriptors and the files given to `bmk plan`, as the scan derived
+them; give `bmk plan` all of them. A script the wallet's `<0;1>` descriptor and the destination both
+derive is counted once.
 
 The wallet is given to `bmk plan` as it was given to `bmk scan`: each `--descriptor`, and each file
 with `--descriptor-file`, read as `bmk scan` reads it (one descriptor per line, Bitcoin Core's

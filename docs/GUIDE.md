@@ -128,7 +128,10 @@ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json
 bmk report-pdf --report report.json --out report.pdf
 ```
 
-`bmk scan` reads local files only. A short summary goes to standard error; the report is a JSON
+`bmk scan` reads local files only. A short summary goes to standard error, with each descriptor it
+read written whole, and each chain of a `<0;1>` one (from a file or a device's export too, which
+shows neither its keys nor its descriptors: the destination of `bmk plan` is copied from there); the
+report is a JSON
 document ([its schema](../schema/exposure-report-1.schema.json)), and `bmk report-pdf` writes a
 PDF whose bytes depend on the report alone.
 

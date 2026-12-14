@@ -59,7 +59,9 @@ pub(crate) struct PlanArgs {
     #[arg(long = "descriptor-file", value_name = "PATH")]
     descriptor_files: Vec<PathBuf>,
     /// The destination: a ranged, hash-committed descriptor (wpkh, sh(wpkh), wsh, sh(wsh), pkh) that
-    /// the same scan derived. tr() is refused.
+    /// the same scan derived, or the receive chain of one given as <0;1>: bmk scan writes each
+    /// descriptor it read and each of its chains (lines read: and receive chain:), a device's export
+    /// included. tr() is refused.
     #[arg(long, value_name = "DESCRIPTOR")]
     destination: String,
     /// The fee rate, in sat/vB: a whole number or a decimal of at most three places (4, 0.5), at

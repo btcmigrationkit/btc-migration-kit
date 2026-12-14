@@ -56,6 +56,84 @@ pub fn precheck(r: &ScanRequest) -> Result<Network, Failure> {
     Ok(network)
 }
 
+/// A descriptor a scan reads, as the kit writes it: the input it came from and its place there.
+#[derive(Clone, Debug)]
+pub struct DescriptorRead {
+    /// Where it came from: `descriptor 1`, `descriptor file 2, descriptor 1`, `extended public key 3 (wpkh)`.
+    pub label: String,
+    /// The descriptor in its public form, its checksum after `#`: what `bmk plan --descriptor` and
+    /// `--destination` read back to the same descriptor.
+    pub text: String,
+    /// For a descriptor of several chains (`<0;1>`, BIP 389): each chain, its last step and its text,
+    /// its checksum after `#`, the receive chain `/0/*` first.
+    pub chains: Vec<(u32, String)>,
+}
+
+/// The descriptors a scan of `r` reads, in its order, each as the kit writes it: the descriptors
+/// given, every descriptor of each descriptor file (a line, an export, the parts of an account's
+/// code), and the descriptors of each extended public key. A device's export shows neither its
+/// keys nor its descriptors: `bmk scan` writes these, so that a person can give one of them, or one
+/// of its chains, to `bmk plan` (`--destination`). Refused as [`run`] refuses.
+pub fn descriptors_read(r: &ScanRequest) -> Result<Vec<DescriptorRead>, Failure> {
+    let network = precheck(r)?;
+    let mut parsed = Vec::new();
+    let mut inputs = 0;
+    for d in &r.descriptors {
+        inputs += 1;
+        let label = format!("descriptor {inputs}");
+        parsed.push((label.clone(), parse_descriptor(d, network, &label).map_err(input_error)?));
+    }
+    let first_file = inputs + 1;
+    for (k, text) in r.descriptor_files.iter().enumerate() {
+        let label = format!("descriptor file {}", first_file + k);
+        let file = parse_descriptor_file_noting(text, network, &label).map_err(input_error)?;
+        for (j, d) in file.descriptors.into_iter().enumerate() {
+            parsed.push((format!("{label}, descriptor {}", j + 1), d));
+        }
+    }
+    inputs += r.descriptor_files.len();
+    for x in &r.xpubs {
+        inputs += 1;
+        let label = format!("extended public key {inputs}");
+        for (name, d) in parse_xpub(x, network, &label).map_err(input_error)?.descriptors {
+            parsed.push((format!("{label} ({name})"), d));
+        }
+    }
+    Ok(parsed
+        .into_iter()
+        .map(|(label, d)| {
+            let chains = if d.singles.len() > 1 { chains_of(&d.singles) } else { Vec::new() };
+            DescriptorRead { label, text: d.text, chains }
+        })
+        .collect())
+}
+
+/// Each chain of a descriptor of several, by the last step of its keys' derivation path (0 for the
+/// receive chain, 1 for the change chain), as `miniscript` writes it with its checksum.
+fn chains_of(singles: &[bmk_inputs::descriptors::SingleDescriptor]) -> Vec<(u32, String)> {
+    use bmk_inputs::descriptors::SingleForm;
+    use miniscript::descriptor::DescriptorPublicKey;
+    use miniscript::ForEachKey as _;
+    let mut out: Vec<(u32, String)> = singles
+        .iter()
+        .filter_map(|s| match &s.form {
+            SingleForm::Miniscript(d) => {
+                let mut step = None;
+                d.for_each_key(|k| {
+                    if let DescriptorPublicKey::XPub(x) = k {
+                        step = step.or_else(|| x.derivation_path.into_iter().last().map(|c| u32::from(*c)));
+                    }
+                    true
+                });
+                Some((step?, d.to_string()))
+            }
+            _ => None,
+        })
+        .collect();
+    out.sort_by_key(|(step, _)| *step);
+    out
+}
+
 /// Runs the scan.
 pub fn run(r: &ScanRequest) -> Result<Report, Failure> {
     let network = precheck(r)?;

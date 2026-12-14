@@ -109,14 +109,14 @@ fn miniscript_singles(singles: Vec<SingleDescriptor>) -> Vec<Descriptor<Descript
 
 /// The single descriptors of each descriptor given to the plan (the wallet's and the destination),
 /// by its checksum: what [`partial_freshness`] reads to count once a script two inputs of the scan
-/// derive.
-fn given_singles(r: &PlanRequest, network: Network) -> BTreeMap<String, Vec<SingleForm>> {
+/// derive, and to derive again the chains of an input that holds the destination.
+fn given_singles(r: &PlanRequest, network: Network) -> BTreeMap<String, Vec<SingleDescriptor>> {
     r.descriptors
         .iter()
         .map(String::as_str)
         .chain([r.destination])
         .filter_map(|text| parse_descriptor(text, network, "descriptor").ok())
-        .map(|p| (p.checksum, p.singles.into_iter().map(|s| s.form).collect()))
+        .map(|p| (p.checksum, p.singles))
         .collect()
 }
 
@@ -466,7 +466,14 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
     } else {
         let destination_checksum =
             parse_descriptor(r.destination, network, "destination").map_err(input_error)?.checksum;
-        Some(partial_freshness(facts, report, &destination, &destination_checksum, &given_singles(r, network))?)
+        Some(partial_freshness(
+            facts,
+            r.facts,
+            report,
+            &destination,
+            &destination_checksum,
+            &given_singles(r, network),
+        )?)
     };
     // What the server said waits in the mempool (never evidence): the outputs a waiting transaction
     // spends, and the unused scripts of the wallet one pays.
@@ -919,9 +926,12 @@ fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
 /// 1. The facts come from a source that asks a server about the wallet's scripts and about their
 ///    neighbour scripts (the other encodings and wrappers of their keys): `bmk-facts` light,
 ///    esplora or wallet, with the neighbours.
-/// 2. The server was asked about the scripts the report's scan derived, no fewer and no more, and
-///    the destination was scanned as a descriptor of its own: the kit then knows which of its
-///    addresses the server was asked about (the returned window). A script two inputs of the scan
+/// 2. The server was asked about the scripts the report's scan derived, no fewer and no more, and the
+///    kit knows which of the destination's addresses the server was asked about (the returned
+///    window): the destination was scanned as a descriptor of its own, or it is a chain of a
+///    descriptor the scan was given, the receive chain `/0/*` of a wallet read as `<0;1>` from a
+///    device's export, whose chains the plan derives again as the scan did ([`chain_window`]). A
+///    script two inputs of the scan
 ///    derive is counted once, as the server was asked about it once: an input whose single
 ///    descriptors (`given`, by checksum) another input derives too, such as the destination given
 ///    beside the `<0;1>` wallet whose receive chain it is, adds none.
@@ -934,10 +944,11 @@ fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
 /// its key have no transaction the server listed, and the key appears in none.
 pub fn partial_freshness(
     facts: &Value,
+    facts_text: &str,
     report: &Value,
     destination: &Descriptor<DescriptorPublicKey>,
     destination_checksum: &str,
-    given: &BTreeMap<String, Vec<SingleForm>>,
+    given: &BTreeMap<String, Vec<SingleDescriptor>>,
 ) -> Result<u64, Failure> {
     let refuse = |what: String| fail(EXIT_FACTS, format!("partial history refused: {what}"));
     let p = &facts["provenance"];
@@ -967,7 +978,7 @@ pub fn partial_freshness(
         .map(|i| {
             let forms = i["descriptor_checksums"].as_array().filter(|c| !c.is_empty()).and_then(|checksums| {
                 checksums.iter().try_fold(Vec::new(), |mut all, c| {
-                    all.extend(given.get(c.as_str()?)?.iter());
+                    all.extend(given.get(c.as_str()?)?.iter().map(|s| &s.form));
                     Some(all)
                 })
             });
@@ -1000,10 +1011,14 @@ pub fn partial_freshness(
         .flatten()
         .find(|i| i["descriptor_checksums"] == json!([destination_checksum]))
         .and_then(|i| i["scripts"].as_u64())
+        .or_else(|| chain_window(facts_text, report, given, destination))
         .ok_or_else(|| {
             refuse(
-                "the destination must be scanned as a descriptor of its own (--descriptor, for bmk-facts and \
-                 bmk scan alike), so that the kit knows which of its addresses the server was asked about"
+                "the kit cannot tell which of the destination's addresses the server was asked about: give bmk \
+                 plan every descriptor and descriptor file given to bmk scan (--descriptor, --descriptor-file), \
+                 the destination among them or a chain of one of them, such as the receive chain .../0/* of a \
+                 <0;1> descriptor; or scan the destination as a descriptor of its own (--descriptor, for bmk-facts \
+                 and bmk scan alike)"
                     .to_string(),
             )
         })?;
@@ -1018,6 +1033,87 @@ pub fn partial_freshness(
         }
     }
     Ok(window)
+}
+
+/// How many addresses of the destination the scan derived, when the destination is no input of its
+/// own but a chain of a descriptor the scan was given: the receive chain `/0/*` of a wallet read as
+/// `<0;1>` (BIP 389), from a device's export (Jade's, Keystone's `crypto-account`) or written so.
+/// The report gives each input's scripts, not each chain's: the plan derives the scan's items again,
+/// input by input, by the scan's own rule ([`bmk_scan::derivation_reach`]) over the facts, at the gap
+/// limit at which every input derives the number of scripts the report records (each chain's count
+/// grows with the gap limit, so every such limit gives the same chains). None when an input of the
+/// report was not given to the plan, when the destination is no ranged chain of the inputs, or when
+/// no gap limit gives the report's numbers: then nothing says which addresses the server was asked
+/// about, and no destination is taken on a server's word.
+fn chain_window(
+    facts_text: &str,
+    report: &Value,
+    given: &BTreeMap<String, Vec<SingleDescriptor>>,
+    destination: &Descriptor<DescriptorPublicKey>,
+) -> Option<u64> {
+    use bmk_core::ChainFacts as _;
+    use bmk_scan::{derivation_reach, DerivationReach, ScriptUse, MAX_DERIVATION_INDEX, MAX_GAP_LIMIT};
+    // The scan's items, input by input, each descriptor's chains in their order, and what the report
+    // says each input derived.
+    let mut items: Vec<(usize, &SingleDescriptor)> = Vec::new();
+    let mut recorded: Vec<u64> = Vec::new();
+    for (i, input) in report["inputs"].as_array()?.iter().enumerate() {
+        for c in input["descriptor_checksums"].as_array().filter(|c| !c.is_empty())? {
+            items.extend(given.get(c.as_str()?)?.iter().map(|s| (i, s)));
+        }
+        recorded.push(input["scripts"].as_u64()?);
+    }
+    let target = SingleForm::Miniscript(destination.clone());
+    let at: Vec<usize> =
+        items.iter().enumerate().filter(|(_, (_, s))| s.ranged && s.form == target).map(|(k, _)| k).collect();
+    if at.is_empty() {
+        return None;
+    }
+    let facts = bmk_core::facts_json::parse_facts(facts_text).ok()?;
+    let chain = &facts.index;
+    let deriver = bmk_inputs::descriptors::Deriver::default();
+    let ranged: Vec<bool> = items.iter().map(|(_, s)| s.ranged).collect();
+    // What the facts show of each item's scripts, derived once and kept from one gap limit to the next.
+    let mut known: Vec<Vec<ScriptUse>> = vec![Vec::new(); items.len()];
+    let mut reach = |gap: u32| -> Option<DerivationReach> {
+        derivation_reach(&ranged, gap, MAX_DERIVATION_INDEX, &mut |k, start, end| {
+            while known[k].len() < end as usize {
+                let d = deriver.derive(items[k].1, known[k].len() as u32, "descriptor").map_err(|_| ())?;
+                known[k].push(ScriptUse {
+                    used: chain.script_used(&d.script_pubkey),
+                    holding: !chain.unspent_outputs(&d.script_pubkey).is_empty(),
+                });
+            }
+            Ok::<_, ()>(known[k][start as usize..end as usize].to_vec())
+        })
+        .ok()
+    };
+    let totals = |r: &DerivationReach| {
+        let mut t = vec![0u64; recorded.len()];
+        for (k, (i, _)) in items.iter().enumerate() {
+            t[*i] += r.scripts[k];
+        }
+        t
+    };
+    let wanted: u64 = recorded.iter().sum();
+    // The smallest gap limit whose derivation reaches the report's numbers: doubled, then halved.
+    let (mut below, mut gap) = (0u32, 1u32);
+    while totals(&reach(gap)?).iter().sum::<u64>() < wanted {
+        if gap == MAX_GAP_LIMIT {
+            return None;
+        }
+        (below, gap) = (gap, gap.saturating_mul(2).min(MAX_GAP_LIMIT));
+    }
+    while gap - below > 1 {
+        let mid = below + (gap - below) / 2;
+        if totals(&reach(mid)?).iter().sum::<u64>() >= wanted {
+            gap = mid;
+        } else {
+            below = mid;
+        }
+    }
+    let r = reach(gap)?;
+    (totals(&r) == recorded).then(|| at.iter().map(|&k| r.scripts[k]).max().unwrap_or(0))
 }
 
 /// Whether the facts say they come from a server asked about the wallet's scripts one by one, with
