@@ -1,0 +1,294 @@
+// Third audit, the window's steps and what its screens say, in a real browser: the codes drawn for
+// the signer read back into the exact transaction, the "Your signer must show" box held to what the
+// transaction pays, a signer's answer given under the wrong transaction, going back and changing the
+// wallet or the facts, "Raise the fee" on a plan cut in several transactions, and the confirmations the
+// last screen names. The window's own page runs in a headless Chrome in front of the real kit
+// (audit3-bench.mjs); the wallets, the facts and the signed answers are the vectors' (regtest, test
+// keys); the facts read "after" are the vectors' with the outputs each case says confirmed.
+//
+//   CHROME_BIN=... AUDIT3_NODE_MODULES=... node --test desktop/dev/audit3-steps.test.mjs
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { bbqrBytes, chrome, openFile, personalState, readPsbt, scriptOfAddress, startWindow, textOf, toFinalized, toPlan, toReport, toSign, urBytes, vcase } from './audit3-bench.mjs';
+
+const one = vcase('wpkh-at-rest');
+const two = vcase('wpkh-per-cluster');
+const SIGNERS = ['coldcard-q', 'coldcard-mk4', 'keystone-3-pro', 'passport', 'jade', 'seedsigner', 'krux', 'sparrow', 'bitcoin-core'];
+const n = (x) => Number(x).toLocaleString('en-US');
+
+const win = await startWindow();
+const browser = await chrome().catch((e) => { win.stop(); throw e; });
+test.after(async () => {
+  await browser.close();
+  win.stop();
+});
+
+/** The text of the code now drawn for transaction `t`, read from its picture by the browser's own QR reader. */
+const readCode = (page, t) => page.evaluate(async (index) => {
+  const svg = document.querySelector(`[data-p-qr="${index}"] svg`).cloneNode(true);
+  const side = Number(svg.getAttribute('viewBox').split(' ')[2]);
+  const scale = 6;
+  svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  svg.setAttribute('width', side * scale);
+  svg.setAttribute('height', side * scale);
+  const image = new Image();
+  image.src = `data:image/svg+xml;base64,${btoa(new XMLSerializer().serializeToString(svg))}`;
+  await image.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = (side + 8) * scale;
+  canvas.height = (side + 8) * scale;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(image, 4 * scale, 4 * scale);
+  const found = await new BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
+  return found.map((x) => x.rawValue);
+}, t);
+
+/** What the "Your signer must show" box of transaction `t` says: each amount and address, and the fee. */
+const mustShow = (page, t) => page.evaluate((index) => {
+  const box = document.querySelector(`[data-must-show="${index}"]`);
+  return {
+    outputs: [...box.querySelectorAll('li')].map((li) => ({ sats: li.querySelector('b').textContent, address: li.querySelector('.mono').textContent })),
+    fee: box.querySelector('p').textContent,
+  };
+}, t);
+
+test('PASSING: for every signer, the code drawn reads back into the exact transaction, and "Your signer must show" is what that transaction pays', async (t) => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, two);
+  await toPlan(page, two);
+  const plan = await personalState(page, (p) => p.plan.value);
+  assert.equal(plan.digest, JSON.parse(two.plan.text).digest, 'the plan of the vectors');
+  assert.equal(plan.transactions.length, 2);
+  await toSign(page, two, SIGNERS[0]);
+  const read = [];
+  for (const signer of SIGNERS) {
+    await page.click(`[data-p-signer="${signer}"]`);
+    await page.click('[data-action="p-write-psbts"]');
+    await page.waitForSelector('[data-must-show="1"]');
+    const psbts = await personalState(page, (p) => p.psbts.psbts);
+    assert.equal(psbts.length, 2);
+    for (let i = 0; i < psbts.length; i += 1) {
+      const bytes = Buffer.from(psbts[i].base64, 'base64');
+      const psbt = readPsbt(bytes);
+      // The transaction in the PSBT is the plan's, and the box beside the code says what it pays.
+      const planned = plan.transactions[i];
+      assert.deepEqual(psbt.tx.outputs, planned.outputs.map((o) => ({ value: o.value_sats, script: o.script_pubkey })), `${signer} tx ${i + 1}: outputs`);
+      assert.deepEqual(psbt.tx.inputs, planned.inputs.map((x) => x.outpoint), `${signer} tx ${i + 1}: inputs`);
+      assert.equal(psbt.fee, planned.fee_sats, `${signer} tx ${i + 1}: fee`);
+      const box = await mustShow(page, i);
+      assert.deepEqual(box.outputs.map((o) => ({ value: o.sats, script: scriptOfAddress(o.address) })), psbt.tx.outputs.map((o) => ({ value: `${n(o.value)} sats`, script: o.script })), `${signer} tx ${i + 1}: the box`);
+      assert.equal(box.fee, `and ${n(psbt.fee)} sats of fee. If it shows another address, stop: do not sign.`);
+      if (!psbts[i].qr) {
+        assert.equal(await page.locator(`[data-p-qr="${i}"]`).count(), 0, `${signer}: no code`);
+        read.push(`${signer} tx ${i + 1}: file only`);
+        continue;
+      }
+      // Every part of the code, as drawn in turn, read from its picture; then the parts read back.
+      const parts = psbts[i].qr.parts;
+      const seen = new Set();
+      for (let turn = 0; turn < parts.length * 4 && seen.size < parts.length; turn += 1) {
+        const texts = await readCode(page, i);
+        assert.equal(texts.length, 1, `${signer} tx ${i + 1}: one code read from the picture`);
+        const at = parts.findIndex((x) => x.toUpperCase() === texts[0].toUpperCase());
+        assert.notEqual(at, -1, `${signer} tx ${i + 1}: the picture is one of the parts`);
+        seen.add(at);
+        await page.evaluate(() => window.kitWindow.nextFrame());
+      }
+      assert.equal(seen.size, parts.length, `${signer} tx ${i + 1}: every part was drawn`);
+      const carried = psbts[i].qr.kind === 'bbqr' ? await bbqrBytes(parts) : urBytes(parts);
+      assert.ok(carried.bytes.equals(bytes), `${signer} tx ${i + 1}: the code carries the PSBT, byte for byte`);
+      read.push(`${signer} tx ${i + 1}: ${psbts[i].qr.kind}, ${parts.length} part(s), type ${carried.type}`);
+    }
+  }
+  t.diagnostic(read.join('\n'));
+  await page.close();
+});
+
+test('DERIVED: the plan\'s card, the finalize step and the file saved name the amounts of the transaction finalized', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, one);
+  await toPlan(page, one);
+  const planned = JSON.parse(one.plan.text).transactions[0];
+  const out = planned.outputs.reduce((m, o) => m + o.value_sats, 0);
+  const moved = planned.inputs.reduce((m, x) => m + x.value_sats, 0);
+  assert.equal(moved - out, planned.fee_sats);
+  const card = (await textOf(page, 'main')).replace(/\s+/g, ' ');
+  assert.match(card, new RegExp(`Moving ${n(moved)} sats`, 'i'));
+  assert.match(card, new RegExp(`Fees ${n(planned.fee_sats)} sats at 2 sat/vB`, 'i'));
+  await toSign(page, one);
+  await toFinalized(page, one);
+  const done = await personalState(page, (p) => p.finalized[0]);
+  assert.equal(done.hex, one.finalized[0].hex, 'the vectors\' transaction, to the byte');
+  const shown = (await textOf(page, '[data-p-tx="0"]')).replace(/\s+/g, ' ');
+  assert.match(shown, new RegExp(`Sends ${n(out)} sats`, 'i'));
+  assert.match(shown, new RegExp(`Fee ${n(planned.fee_sats)} sats`, 'i'));
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="p-save-tx-0"]')]);
+  const { readFileSync } = await import('node:fs');
+  assert.equal(readFileSync(await download.path(), 'utf8'), `${one.finalized[0].hex}\n`);
+  await page.close();
+});
+
+test('BREAKING: a signer\'s answer given under the other transaction of the plan is refused, and nothing is finalized', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, two);
+  await toPlan(page, two);
+  await toSign(page, two);
+  await page.fill('[data-input="p-answer-0"]', two.answers[1].join('\n'));
+  await page.click('[data-action="p-paste-0"]');
+  await page.click('[data-next="migrate-finalize"]');
+  await page.click('[data-action="p-finalize-0"]');
+  await page.waitForSelector('[data-error]');
+  assert.match(await textOf(page, '[data-error]'), /another transaction/);
+  assert.deepEqual(await personalState(page, (p) => p.finalized), {});
+  assert.equal(await page.locator('[data-action^="p-broadcast"], [data-action="p-save-tx-0"]').count(), 0);
+  await page.close();
+});
+
+test('NEUTRAL: going back and reading another wallet, or other facts, leaves nothing of the plan, the answers or the transaction', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, one);
+  await toPlan(page, one);
+  await toSign(page, one);
+  await toFinalized(page, one);
+  const later = (p) => ({ plan: Boolean(p.plan), psbts: Boolean(p.psbts), answers: Object.keys(p.answers).length, finalized: Object.keys(p.finalized).length, sent: Object.keys(p.sent).length, confirm: p.confirm, after: Boolean(p.after), earlier: p.earlier.length });
+  const NOTHING = { plan: false, psbts: false, answers: 0, finalized: 0, sent: 0, confirm: null, after: false, earlier: 0 };
+  assert.deepEqual(await personalState(page, later), { ...NOTHING, plan: true, psbts: true, answers: 1, finalized: 1 });
+  // Another wallet: the destination's descriptor alone.
+  await page.click('[data-step="wallet"]');
+  await page.fill('[data-input="wallet-text"]', `${one.destination}\n`);
+  await page.click('[data-action="read-wallet"]');
+  await page.waitForFunction(() => window.kitWindow.personal.wallet?.descriptors.length === 1);
+  assert.deepEqual(await personalState(page, (p) => ({ facts: p.facts, report: p.report, source: p.source, form: p.form })), { facts: null, report: null, source: null, form: null });
+  assert.deepEqual(await personalState(page, later), NOTHING);
+  assert.equal(await page.locator('.step.done').count(), 1, 'only the wallet step is done');
+  await page.click('[data-step="migrate-finalize"]');
+  assert.match(await textOf(page, 'main'), /No plan yet/);
+  // The first wallet again, up to its transaction prepared; then other facts for it (those read after the migration).
+  await page.click('[data-step="wallet"]');
+  await page.fill('[data-input="wallet-text"]', `${one.descriptors.join('\n')}\n${one.destination}\n`);
+  await page.click('[data-action="read-wallet"]');
+  await page.waitForFunction(() => window.kitWindow.personal.wallet?.descriptors.length === 2);
+  await page.click('[data-next="chain"]');
+  await openFile(page, '[data-open="p-facts"]', 'facts.json', one.facts);
+  await page.click('[data-next="report"]');
+  await toPlan(page, one);
+  await toSign(page, one);
+  assert.deepEqual(await personalState(page, later), { ...NOTHING, plan: true, psbts: true });
+  await page.click('[data-step="chain"]');
+  await openFile(page, '[data-open="p-facts"]', 'other-facts.json', one.after.facts);
+  await page.waitForFunction((tip) => window.kitWindow.personal.report?.value.facts.tip.height === tip, JSON.parse(one.after.facts).tip.height);
+  assert.deepEqual(await personalState(page, later), NOTHING);
+  await page.close();
+});
+
+/** The facts read after a migration: the vectors', with `utxos` and the tip at `height`. */
+function factsAfter(c, height, utxos) {
+  const f = JSON.parse(c.after.facts);
+  f.tip.height = height;
+  f.tip.hash = height.toString(16).padStart(64, '0');
+  f.utxos = utxos;
+  return JSON.stringify(f);
+}
+
+// RED: "Raise the fee" makes the whole plan again from the chain data read before the migration. On a
+// plan of two transactions whose first confirmed while the second waits, the plan made again holds
+// the first transaction a second time (its coins are spent: it can never be sent) beside the
+// replacement of the second. Once that replacement confirms, every coin is at its new address, yet
+// step 7 holds the result to one plan at a time: the new plan misses its first transaction, the
+// earlier one its second, and the window says "Not complete yet [...] its transaction waits for a
+// block", with "Raise the fee", for good. Severity: MEDIUM (no coin at risk; the person is told to
+// wait or pay again for a migration that is done, and signs a transaction that cannot be sent).
+// Smallest fix: in checkAfter, hold each transaction of the plan to the one of its versions that
+// arrived (this plan's or an earlier one's) and say complete when every one has; and have raiseFee
+// make again only the transactions that still wait (the chain read again first). Changes neither the
+// published vectors nor the crates' API (the check after of the kit already tells each output).
+test('BREAKING: on a plan of two transactions, a fee raised after the first confirmed still ends on "The migration is complete"', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, two);
+  await toPlan(page, two);
+  const first = await personalState(page, (p) => p.plan.value);
+  const before = JSON.parse(two.facts).utxos;
+  const kept = before.find((u) => u.outpoint.endsWith(':2'));
+  const arrived = (plan, i, height) => ({ height, outpoint: `${plan.transactions[i].txid}:0`, script_pubkey: plan.transactions[i].outputs[0].script_pubkey, value_sats: plan.transactions[i].outputs[0].value_sats });
+  // The first transaction confirmed (block 305); the second still waits: its coin is unspent.
+  await page.click('[data-step="migrate-after"]');
+  await openFile(page, '[data-open="p-facts-after"]', 'after-1.json', factsAfter(two, 310, [kept, before.find((u) => u.outpoint.endsWith(':3')), arrived(first, 0, 305)]));
+  await page.waitForSelector('[data-card="p-facts-after"].loaded');
+  await page.click('[data-action="p-check-after"]');
+  await page.waitForSelector('[data-action="raise-fee-after"]');
+  assert.match(await textOf(page, 'main'), /Not complete yet/);
+  // The fee raised: the plan made again, from the same chain data.
+  await page.click('[data-action="raise-fee-after"]');
+  await page.click('[data-action="make-personal-plan"]');
+  await page.waitForSelector('[data-plan-outputs]');
+  const second = await personalState(page, (p) => p.plan.value);
+  assert.equal(second.context.fee_rate_sat_vb, 3);
+  assert.deepEqual(second.transactions.map((x) => x.inputs.map((y) => y.outpoint)), first.transactions.map((x) => x.inputs.map((y) => y.outpoint)), 'the plan made again spends the first transaction\'s coins too');
+  // The replacement of the second transaction confirmed (block 306): every coin planned is at its new address.
+  await page.click('[data-step="migrate-after"]');
+  await openFile(page, '[data-open="p-facts-after"]', 'after-2.json', factsAfter(two, 311, [kept, arrived(first, 0, 305), arrived(second, 1, 306)]));
+  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after'].name === 'after-2.json');
+  await page.click('[data-action="p-check-after"]');
+  await page.waitForFunction(() => window.kitWindow.personal.after);
+  const said = (await textOf(page, 'main')).replace(/\s+/g, ' ');
+  const levels = await personalState(page, (p) => p.after.report.value.summary.by_level.EXPOSED_AT_REST.outputs);
+  assert.equal(levels, 0, 'no output of the wallet is left with its key visible');
+  await page.close();
+  assert.match(said, /The migration is complete/, `step 7 says: ${said.match(/Not complete yet[^.]*\.[^.]*\./)?.[0] ?? said.slice(0, 200)}`);
+});
+
+test('INVERSE: when a reorganisation undoes the transaction after "complete", checking again says not complete and offers to raise the fee', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, one);
+  await toPlan(page, one);
+  await page.click('[data-step="migrate-after"]');
+  await openFile(page, '[data-open="p-facts-after"]', 'after.json', one.after.facts);
+  await page.waitForSelector('[data-card="p-facts-after"].loaded');
+  await page.click('[data-action="p-check-after"]');
+  await page.waitForFunction(() => window.kitWindow.personal.after);
+  assert.match(await textOf(page, 'main'), /The migration is complete/);
+  // The chain read once more: the block that held the transaction is gone, the old coins are unspent again.
+  const tip = JSON.parse(one.after.facts).tip.height;
+  await openFile(page, '[data-open="p-facts-after"]', 'after-reorganised.json', factsAfter(one, tip + 1, JSON.parse(one.facts).utxos));
+  await page.waitForFunction(() => window.kitWindow.state.files['p-facts-after'].name === 'after-reorganised.json');
+  await page.click('[data-action="p-check-after"]');
+  await page.waitForFunction((height) => window.kitWindow.personal.after?.report.value.facts.tip.height === height, tip + 1);
+  const said = (await textOf(page, 'main')).replace(/\s+/g, ' ');
+  assert.match(said, /Not complete yet A planned output has not arrived/);
+  assert.ok(!said.includes('The migration is complete'));
+  assert.equal(await page.locator('[data-action="raise-fee-after"]').count(), 1);
+  assert.equal(await personalState(page, (p) => p.after.result.ok), false);
+  await page.close();
+});
+
+// RED: the last screen writes the number of confirmations of the field as it stands when the page is
+// drawn, not the number the check was made with. Checked with 1 (the transaction has 2), then the
+// field set back to 6 and the step shown again without "Check now": "The migration is complete: every
+// planned output arrived with at least 6 confirmations", beside an arrival table that says "2 of 6".
+// Severity: LOW (the person changed the number; the sentence is false all the same).
+// Smallest fix: keep the number the check was made with in p.after and write that one, or clear
+// p.after when the field changes. Changes neither the vectors nor the crates' API.
+test('DERIVED: "complete [...] with at least N confirmations" names the number the check was made with', async () => {
+  const page = await browser.newPage();
+  await toReport(page, win.origin, one);
+  await toPlan(page, one);
+  const after = JSON.parse(one.after.facts);
+  const arrival = Math.max(...after.utxos.map((u) => u.height));
+  await page.click('[data-step="migrate-after"]');
+  await openFile(page, '[data-open="p-facts-after"]', 'after.json', factsAfter(one, arrival + 1, after.utxos));
+  await page.waitForSelector('[data-card="p-facts-after"].loaded');
+  await page.fill('[data-input="min-conf"]', '1');
+  await page.click('[data-action="p-check-after"]');
+  await page.waitForFunction(() => window.kitWindow.personal.after);
+  assert.match((await textOf(page, 'main')).replace(/\s+/g, ' '), /The migration is complete Every planned output arrived with at least 1 confirmation;/);
+  await page.fill('[data-input="min-conf"]', '6');
+  await page.click('[data-step="migrate-plan"]');
+  await page.click('[data-step="migrate-after"]');
+  const said = (await textOf(page, 'main')).replace(/\s+/g, ' ');
+  const table = await textOf(page, '[data-confirmations]');
+  await page.close();
+  assert.ok(!/The migration is complete Every planned output arrived with at least 6 confirmations/.test(said), `the screen says complete "with at least 6 confirmations" while the arrival table says "${table}"`);
+});
