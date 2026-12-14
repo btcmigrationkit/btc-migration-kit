@@ -9,8 +9,8 @@ use clap::Args;
 use serde_json::{json, Value};
 
 use crate::{
-    fail, read_limited, read_text, shown, Failure, EXIT_FACTS, EXIT_INPUT, EXIT_OUTPUT, EXIT_USAGE, MAX_FACTS_BYTES,
-    MAX_LIST_BYTES,
+    fail, no_secret_path, read_limited, read_text, shown, Failure, EXIT_FACTS, EXIT_INPUT, EXIT_OUTPUT, EXIT_USAGE,
+    MAX_FACTS_BYTES, MAX_LIST_BYTES,
 };
 
 /// A check before broadcast (`bmk finalize`) or after it (`bmk after`) failed.
@@ -72,6 +72,7 @@ pub(crate) struct PlanArgs {
 }
 
 pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
+    no_secret_path(&args.out)?;
     let fee_rate = bmk_ops::migrate::fee_rate(&args.fee_rate).map_err(ops)?;
     bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(ops)?;
     let report = json_of(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
@@ -137,6 +138,11 @@ pub(crate) struct CustodyArgs {
 
 fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Refuses a log path that looks like a secret ([`no_secret_path`]): the log is made when absent.
+fn no_secret_log(c: &CustodyArgs) -> Result<(), Failure> {
+    c.log.as_deref().map_or(Ok(()), no_secret_path)
 }
 
 /// Appends an event to the custodian's log, if one was given: read and appended under the log's
@@ -209,6 +215,8 @@ pub(crate) struct PsbtArgs {
 }
 
 pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
+    no_secret_path(&args.out_dir)?;
+    no_secret_log(&args.custody)?;
     let plan = read_plan(&args.plan)?;
     let custody = custody_gate(&args.custody, &plan.value, "psbt")?;
     let signer = bmk_ops::migrate::signer(&args.signer).map_err(ops)?;
@@ -289,6 +297,8 @@ pub(crate) struct FinalizeArgs {
 }
 
 pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
+    no_secret_path(&args.out)?;
+    no_secret_log(&args.custody)?;
     let plan = read_plan(&args.plan)?;
     if plan.txs.get(args.transaction).is_none() {
         return Err(fail(EXIT_USAGE, format!("the plan has no transaction {}", args.transaction)));

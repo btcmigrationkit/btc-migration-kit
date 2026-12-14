@@ -110,6 +110,29 @@ fn invalid(message: impl Into<String>) -> RpcError {
     RpcError { code: INVALID_PARAMS, message: message.into() }
 }
 
+/// The names of `names`, as a sentence lists them: "a", "a and b", "a, b and c".
+fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// The answer to a method the API does not have: the methods there are ([`METHODS`]), never the
+/// name sent, which a program may have filled with any text, a secret included.
+fn no_method() -> String {
+    format!("no such method: the methods are {}; the name sent is not repeated here", listed(&METHODS))
+}
+
+/// The answer to a parameter a method does not take: the parameters it takes, never the name sent.
+fn unknown_parameter(allowed: &[&str]) -> String {
+    match allowed {
+        [] => "unknown parameter: this method takes none; the name sent is not repeated here".to_string(),
+        _ => format!("unknown parameter: this method takes {}; the name sent is not repeated here", listed(allowed)),
+    }
+}
+
 /// What the server knows of itself, for `getinfo` and `log_verify`.
 #[derive(Clone, Debug, Default)]
 pub struct Server {
@@ -152,10 +175,8 @@ impl<'a> Params<'a> {
             Value::Null => EMPTY.get_or_init(Map::new),
             _ => return Err(invalid("params must be an object of named parameters")),
         };
-        for k in map.keys() {
-            if !allowed.contains(&k.as_str()) {
-                return Err(invalid(format!("unknown parameter {k}")));
-            }
+        if map.keys().any(|k| !allowed.contains(&k.as_str())) {
+            return Err(invalid(unknown_parameter(allowed)));
         }
         Ok(Params { map, allowed })
     }
@@ -525,7 +546,7 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
                 log_event: Some((policy, vec![event])),
             })
         }
-        _ => Err(RpcError { code: METHOD_NOT_FOUND, message: format!("no method {method}") }),
+        _ => Err(RpcError { code: METHOD_NOT_FOUND, message: no_method() }),
     }
 }
 
