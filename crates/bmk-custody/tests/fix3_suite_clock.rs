@@ -18,6 +18,21 @@
 //! n° 5 here: an approval, and a plan or a report given to `bmk-custody`, that writes a member
 //! twice is refused (the policy since the decoders' n° 8). And the command line of `bmk-custody`
 //! names an argument it cannot use by its position, never repeating it.
+//!
+//! n° 1 in `bmk-custody`: no file it writes or makes takes a name that looks like private key
+//! material or a recovery phrase (the approvals `approve` appends to, the log `check`,
+//! `log-checkpoint` and `export` append to, the export's JSON and CSV), by the rule of `bmk`:
+//!
+//!   PASSING   a phrase, an extended private key, a WIF key or a BIP 38 key as the name of any of
+//!             them is refused with exit code 2, no file made, the text not repeated
+//!   BREAKING  the same text as a folder of the path makes no folder, and is refused before any
+//!             input (the policy, the key) is read
+//!   NEUTRAL   ordinary paths, a deep path of plain words included, are written as before, and the
+//!             commands that write nothing are unchanged
+//!   INVERSE   the same text as a path the command only reads is answered as a file that cannot be
+//!             read, or an empty log, never refused as a name
+//!   DERIVED   one fixed refusal for each option, exactly when bmk_inputs::secrets::path_holds_secret
+//!             names a component of the path
 
 #![cfg(unix)]
 
@@ -248,5 +263,153 @@ fn breaking_an_argument_bmk_custody_cannot_use_is_named_by_its_position_never_re
         assert_eq!(o.status.code(), Some(2), "{}", said(&o));
         assert_eq!(String::from_utf8_lossy(&o.stderr), format!("error: {says}\n"));
         assert!(!said(&o).contains("abandon ability"), "{}", said(&o));
+    }
+}
+
+/// The texts typed where a path is expected: a phrase, an extended private key, a WIF key and a
+/// BIP 38 key (from fixed bytes).
+fn secrets() -> Vec<String> {
+    let xprv = Xpriv::new_master(NetworkKind::Main, &[51; 32]).expect("master").to_string();
+    let wif = bitcoin::PrivateKey::new(secret(52), NetworkKind::Main).to_wif();
+    let mut bip38 = vec![0x01, 0x42, 0xc0, 5, 6, 7, 8];
+    bip38.extend([53u8; 32]);
+    vec![PHRASE.to_string(), xprv, wif, bitcoin::base58::encode_check(&bip38)]
+}
+
+const PHRASE: &str = "abandon ability able about above absent absorb abstract absurd abuse access accident";
+
+/// Twelve characters of `secret` in a row, if `said` repeats them.
+fn repeated(said: &str, secret: &str) -> Option<String> {
+    let chars: Vec<char> = secret.chars().collect();
+    chars.windows(12).map(|w| w.iter().collect::<String>()).find(|run| said.contains(run.as_str()))
+}
+
+/// The refusal of a path the command would write, for `option` (`--log`, ...).
+fn refusal(option: &str) -> String {
+    format!(
+        "error: refused {option}: its path looks like private key material or a recovery phrase; no file is made \
+         of that name, nothing was written, and the text is not repeated here\n"
+    )
+}
+
+/// Each command that writes a path, with `path` given to that option and every other argument
+/// a file that is not there: the refusal comes before any of them is read.
+fn writers(d: &Path, path: &str) -> Vec<(Vec<String>, &'static str)> {
+    let missing = s(&d.join("missing"));
+    let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    let export = |option: &str| {
+        let mut a = v(&["export", "--plan", &missing, "--before", &missing, "--policy", &missing]);
+        for o in ["--log", "--out-json", "--out-csv"] {
+            a.push(o.to_string());
+            a.push(if o == option { path.to_string() } else { s(&d.join(format!("x{}", &o[2..]))) });
+        }
+        a
+    };
+    vec![
+        (v(&["approve", "--policy", &missing, "--secret-key-file", &missing, "--approvals", path]), "--approvals"),
+        (v(&["check", "--policy", &missing, "--approvals", &missing, "--plan", &missing, "--log", path]), "--log"),
+        (v(&["log-checkpoint", "--log", path, "--policy", &missing, "--secret-key-file", &missing]), "--log"),
+        (export("--log"), "--log"),
+        (export("--out-json"), "--out-json"),
+        (export("--out-csv"), "--out-csv"),
+    ]
+}
+
+#[test]
+fn passing_a_secret_as_the_name_of_a_file_bmk_custody_writes_is_refused_and_no_file_is_made() {
+    let d = dir("paths-passing");
+    for secret in secrets() {
+        let path = d.join(format!("{secret}.txt"));
+        for (args, option) in writers(&d, &s(&path)) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let o = run(&args);
+            assert_eq!(o.status.code(), Some(2), "{args:?}: {}", said(&o));
+            assert_eq!(String::from_utf8_lossy(&o.stderr), refusal(option), "{args:?}");
+            assert!(!path.exists(), "no file of that name: {args:?}");
+            assert_eq!(repeated(&said(&o), &secret), None, "{}", said(&o));
+        }
+    }
+    assert_eq!(std::fs::read_dir(&d).expect("folder").count(), 0, "nothing written beside it either");
+}
+
+#[test]
+fn breaking_a_secret_as_a_folder_of_the_path_makes_no_folder_and_is_refused_before_any_input_is_read() {
+    let d = dir("paths-breaking");
+    for secret in secrets() {
+        let folder = d.join(&secret);
+        for (args, option) in writers(&d, &s(&folder.join("file.txt"))) {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let o = run(&args);
+            // Every input is missing (exit 3 if read): the path is refused first.
+            assert_eq!(o.status.code(), Some(2), "{args:?}: {}", said(&o));
+            assert!(said(&o).contains(&format!("refused {option}:")), "{}", said(&o));
+            assert!(!folder.exists(), "no folder named by the secret");
+            assert_eq!(repeated(&said(&o), &secret), None, "{}", said(&o));
+        }
+    }
+}
+
+#[test]
+fn neutral_ordinary_paths_are_written_as_before_and_commands_that_write_nothing_are_unchanged() {
+    let d = dir("paths-neutral");
+    let (policy, key, _) = files(&d, 1_000);
+    let deep = d.join("home/user/documents/custody/approvals/today/final/check/policy/signed/kept/here");
+    std::fs::create_dir_all(&deep).expect("folders");
+    for path in [deep.join("approvals.txt"), d.join("approvals.txt")] {
+        assert!(!bmk_inputs::secrets::path_holds_secret(&path));
+        let o = run(&["approve", "--policy", &s(&policy), "--secret-key-file", &s(&key), "--approvals", &s(&path)]);
+        assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+        let text = std::fs::read_to_string(&path).expect("appended");
+        assert!(Approval::from_line(text.trim_end()).expect("an approval").holds());
+    }
+    // Without --approvals the approval is printed, as before; pubkey writes nothing.
+    let o = run(&["approve", "--policy", &s(&policy), "--secret-key-file", &s(&key)]);
+    assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+    assert!(Approval::from_line(String::from_utf8_lossy(&o.stdout).trim_end()).is_ok());
+    let o = run(&["pubkey", "--secret-key-file", &s(&key)]);
+    assert_eq!((o.status.code(), String::from_utf8_lossy(&o.stdout).trim().to_string()), (Some(0), xonly(11)));
+}
+
+#[test]
+fn inverse_a_secret_as_a_path_the_command_only_reads_is_answered_as_unreadable_never_refused_as_a_name() {
+    let d = dir("paths-inverse");
+    let (policy, _, _) = files(&d, 1_000);
+    let plan = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mainnet-proof-2026-12/2-raised/plan.json");
+    for secret in secrets() {
+        let read_only = d.join(format!("{secret}.txt"));
+        // The approvals `check` reads: a file that is not there, not a name refused.
+        let o = run(&["check", "--policy", &s(&policy), "--approvals", &s(&read_only), "--plan", &s(&plan)]);
+        assert_eq!(o.status.code(), Some(3), "{}", said(&o));
+        assert!(said(&o).contains("cannot read the approvals file"), "{}", said(&o));
+        assert_eq!(repeated(&said(&o), &secret), None, "{}", said(&o));
+        // The log `log-verify` reads: absent, it is an empty log, and nothing is made.
+        let o = run(&["log-verify", "--log", &s(&read_only), "--policy", &s(&policy)]);
+        assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+        assert!(!read_only.exists());
+    }
+}
+
+#[test]
+fn derived_one_fixed_refusal_for_each_option_exactly_when_the_rule_names_a_component() {
+    let d = dir("paths-derived");
+    let (policy, key, _) = files(&d, 1_000);
+    let mut cases: Vec<PathBuf> = secrets().iter().map(|x| d.join(x)).collect();
+    cases.push(d.join("approvals.txt"));
+    cases.push(d.join("abandon ability able.txt"));
+    cases.push(d.join(format!("{}/approvals.txt", PHRASE.replace(' ', "/"))));
+    for path in cases {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("folders");
+        }
+        let o = run(&["approve", "--policy", &s(&policy), "--secret-key-file", &s(&key), "--approvals", &s(&path)]);
+        let refused = o.status.code() == Some(2);
+        assert_eq!(refused, bmk_inputs::secrets::path_holds_secret(&path), "{}: {}", path.display(), said(&o));
+        if refused {
+            assert_eq!(String::from_utf8_lossy(&o.stderr), refusal("--approvals"));
+            assert!(!path.exists());
+        } else {
+            assert_eq!(o.status.code(), Some(0), "{}", said(&o));
+            assert!(path.exists());
+        }
     }
 }

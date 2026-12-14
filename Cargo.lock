@@ -188,6 +188,7 @@ version = "0.1.2"
 dependencies = [
  "bitcoin",
  "bmk-core",
+ "bmk-inputs",
  "bmk-plan",
  "bmk-scan",
  "miniscript",

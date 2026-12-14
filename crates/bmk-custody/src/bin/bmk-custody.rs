@@ -17,10 +17,12 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
+use std::path::Path;
 use std::process::ExitCode;
 
 use bitcoin::hex::DisplayHex;
 use bmk_custody::approval::{parse_file, Subject};
+use bmk_inputs::secrets::path_holds_secret;
 use bmk_custody::key::ApproverKey;
 use bmk_custody::{engine, export, log, policy};
 use serde_json::{json, Value};
@@ -98,6 +100,34 @@ fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
         i += 2;
     }
     Ok(out)
+}
+
+/// The options whose path a command writes, or makes when it is absent: the approvals `approve`
+/// appends to, the log `check`, `log-checkpoint` and `export` append to, the files of the export.
+/// The paths a command only reads are not among them.
+fn written_paths(cmd: &str) -> &'static [&'static str] {
+    match cmd {
+        "approve" => &["approvals"],
+        "check" | "log-checkpoint" => &["log"],
+        "export" => &["log", "out-json", "out-csv"],
+        _ => &[],
+    }
+}
+
+/// Refuses a path the command would write or make, when one of its components looks like private
+/// key material or a recovery phrase (`bmk_inputs::secrets::path_holds_secret`, the rule of `bmk`,
+/// `bmk-api` and `bmk-facts`): such a text was typed where a path is expected, and no file takes
+/// its name. Checked before anything is read; the option is named, the text never repeated.
+fn no_secret_paths(cmd: &str, a: &BTreeMap<String, String>) -> Result<(), Failure> {
+    for k in written_paths(cmd) {
+        if a.get(*k).is_some_and(|p| path_holds_secret(Path::new(p))) {
+            return Err(usage(format!(
+                "refused --{k}: its path looks like private key material or a recovery phrase; no file is made of \
+                 that name, nothing was written, and the text is not repeated here"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn get<'a>(a: &'a BTreeMap<String, String>, k: &str) -> Result<&'a str, Failure> {
@@ -297,6 +327,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
     }
     let cmd = argv.first().ok_or_else(|| usage(USAGE))?;
     let a = args(&argv[1..])?;
+    no_secret_paths(cmd, &a)?;
     let mut err = std::io::stderr();
     match cmd.as_str() {
         "pubkey" => {
