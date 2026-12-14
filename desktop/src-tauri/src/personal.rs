@@ -456,7 +456,12 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     let mut addresses = String::new();
     let trimmed = pasted.trim_start();
     let mut documents: Vec<(String, String)> = Vec::new();
-    if trimmed.starts_with('{') || bmk_inputs::coldcard_multisig::is_coldcard_multisig(trimmed) {
+    // A JSON export, a Coldcard multisig setup file or the parts of a `ur:crypto-account` code
+    // (Locker Vault's watch-only export) is read whole, as a file is.
+    if trimmed.starts_with('{')
+        || bmk_inputs::coldcard_multisig::is_coldcard_multisig(trimmed)
+        || bmk_inputs::ur_account::is_crypto_account(trimmed)
+    {
         documents.push(("pasted text".to_string(), pasted.to_string()));
     } else {
         for (n, line) in pasted.lines().enumerate() {
@@ -483,7 +488,8 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
         let t = f["text"].as_str().unwrap_or_default();
         let looks_like_list = !t.contains('(')
             && !t.trim_start().starts_with('{')
-            && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start());
+            && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start())
+            && !bmk_inputs::ur_account::is_crypto_account(t);
         if looks_like_list {
             addresses.push_str(t);
             addresses.push('\n');

@@ -1,7 +1,8 @@
 //! What a scan reads: output descriptors,
 //! extended public keys, address lists, Bitcoin Core `listdescriptors` exports,
-//! and two kinds of off-chain disclosure the user declares (an extended public
-//! key given to a third party, a published BIP 137 signed message).
+//! accounts exported as a `ur:crypto-account` code (Locker Vault's watch-only
+//! export), and two kinds of off-chain disclosure the user declares (an extended
+//! public key given to a third party, a published BIP 137 signed message).
 //!
 //! Everything here works on text the caller has already read. Nothing here
 //! accepts secrets: input that carries private key material, what looks like
@@ -20,6 +21,7 @@ pub mod coldcard_multisig;
 pub mod descriptors;
 pub mod disclosure;
 pub mod secrets;
+pub mod ur_account;
 pub mod xpub;
 
 use core::fmt;

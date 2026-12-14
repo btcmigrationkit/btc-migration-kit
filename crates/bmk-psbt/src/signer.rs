@@ -27,6 +27,12 @@ pub enum Signer {
     Sparrow,
     /// Bitcoin Core 32 (software).
     BitcoinCore,
+    /// Locker Vault, an offline wallet (software, kept offline on a phone or in a browser): a camera,
+    /// no file. It signs on Bitcoin's main network, for the accounts m/84'/0'/0' (P2WPKH) and
+    /// m/86'/0'/0' (P2TR) of its recovery phrase: their first address by its address, any other of
+    /// their receive and change chains (below index 1,000) when the PSBT carries its derivation, as
+    /// the kit's does.
+    LockerVault,
 }
 
 /// How a signer best receives a PSBT by camera.
@@ -53,7 +59,7 @@ pub enum SignerSource {
 
 impl Signer {
     /// Every signer of the bench.
-    pub const ALL: [Signer; 9] = [
+    pub const ALL: [Signer; 10] = [
         Signer::ColdcardQ,
         Signer::ColdcardMk4,
         Signer::Keystone3Pro,
@@ -63,6 +69,7 @@ impl Signer {
         Signer::Krux,
         Signer::Sparrow,
         Signer::BitcoinCore,
+        Signer::LockerVault,
     ];
 
     /// The name the command line takes.
@@ -77,6 +84,7 @@ impl Signer {
             Self::Krux => "krux",
             Self::Sparrow => "sparrow",
             Self::BitcoinCore => "bitcoin-core",
+            Self::LockerVault => "locker-vault",
         }
     }
 
@@ -97,7 +105,9 @@ impl Signer {
         match self {
             Self::ColdcardQ | Self::Krux => QrPreference::Bbqr,
             Self::ColdcardMk4 | Self::BitcoinCore => QrPreference::FileOnly,
-            Self::Keystone3Pro | Self::Passport | Self::Jade | Self::SeedSigner | Self::Sparrow => {
+            // Locker Vault routes `crypto-psbt` and no other PSBT type (not `psbt`), and reads a
+            // version 0 PSBT only (its parser requires the global unsigned transaction).
+            Self::Keystone3Pro | Self::Passport | Self::Jade | Self::SeedSigner | Self::Sparrow | Self::LockerVault => {
                 QrPreference::UrCryptoPsbt
             }
         }
@@ -111,6 +121,8 @@ impl Signer {
             // Coldcard's release notes; Bitcoin Core's PSBT RPCs.
             Self::ColdcardMk4 | Self::BitcoinCore => SignerSource::Source,
             Self::Sparrow => SignerSource::Page,
+            // Locker Vault's own code (not published), read on 2026-12-14 by the kit's authors.
+            Self::LockerVault => SignerSource::Source,
             Self::Keystone3Pro | Self::Passport | Self::Jade | Self::SeedSigner => SignerSource::Unverified,
         }
     }

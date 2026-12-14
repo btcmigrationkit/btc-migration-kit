@@ -3,7 +3,9 @@
 // open-source project by the team behind" the authors' project, linked to its site), and the section
 // "Who we are" of the page for custodians, which names the same project and, once, its wallet. The
 // kit itself stays independent: the app (desktop/), the crates, the command line and the technical
-// documentation name none of its authors' products, which scripts/repo-checks.mjs holds.
+// documentation name none of its authors' products, which scripts/repo-checks.mjs holds, but for the
+// offline signer, named among the signers the kit prepares its transactions for, beside the others
+// (the owner's decision of 2026-12-14; repo-checks.mjs SIGNER_NAMES).
 //
 // The names are written here once, never translated, and never shortened: the project, its wallet
 // (the browser extension) and its offline signer. The texts of the sixteen languages hold
