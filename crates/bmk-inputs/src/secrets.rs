@@ -4,7 +4,11 @@
 //! Recognized by their form:
 //!
 //! * private key material: an extended private key (BIP 32 and SLIP-132
-//!   versions), a WIF private key, or a Casascius mini private key;
+//!   versions), a WIF private key, a Casascius mini private key, or a BIP 38
+//!   encrypted private key (`6P...`); an extended private key or a BIP 38 key
+//!   written in pieces across white space (cut by a line break, as a wrapped
+//!   line leaves it) is one too, when its pieces joined are a key whose
+//!   checksum holds;
 //! * a recovery phrase: 12 or more words in a row, whatever separates them
 //!   (spaces, commas, line breaks, numbering, brackets). A word is a run of
 //!   letters, in any script: 3 to 12 letters of a script with case (Latin,
@@ -95,19 +99,117 @@ fn is_mini_key(token: &str) -> bool {
         && sha256::Hash::hash(format!("{token}?").as_bytes()).to_byte_array()[0] == 0
 }
 
-/// Whether `text` contains an extended private key, a WIF private key or a
-/// mini private key.
+/// Whether `text` contains an extended private key, a WIF private key, a
+/// mini private key or a BIP 38 encrypted private key.
 ///
 /// The check looks at every run of base58 characters: a run that starts with
 /// an extended private key prefix, or that decodes as a WIF private key, is
 /// private key material. A mini key is looked for in the runs of letters and
 /// digits that stand apart (base64's `+`, `/` and `=` do not set them apart,
-/// so that a signature or an address is never cut into one).
+/// so that a signature or an address is never cut into one). A BIP 38 key,
+/// and an extended private key written in pieces across white space, are
+/// found by [`holds_key_in_pieces`].
 pub fn contains_private_key(text: &str) -> bool {
     text.split(|c: char| !is_base58(c)).any(|token| {
         (token.len() >= 100 && XPRV_PREFIXES.iter().any(|p| token.starts_with(p)))
             || ((51..=52).contains(&token.len()) && PrivateKey::from_wif(token).is_ok())
     }) || text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))).any(is_mini_key)
+        || holds_key_in_pieces(text)
+}
+
+/// Characters of an extended key in base58check: 78 bytes and a checksum of
+/// 4, for every version of [`XPRV_PREFIXES`].
+const EXTENDED_KEY_CHARS: usize = 111;
+
+/// Characters of a BIP 38 encrypted private key in base58check: 39 bytes and
+/// a checksum of 4, always starting `6P`.
+const BIP38_CHARS: usize = 58;
+
+/// The length in base58 characters of the key `start` begins, if it begins
+/// one: a BIP 38 key (`6P`) or an extended private key.
+fn key_chars(start: &str) -> Option<usize> {
+    if start.starts_with("6P") {
+        Some(BIP38_CHARS)
+    } else if XPRV_PREFIXES.iter().any(|p| start.starts_with(p)) {
+        Some(EXTENDED_KEY_CHARS)
+    } else {
+        None
+    }
+}
+
+/// Whether more characters after `start` may still begin a key ([`key_chars`]).
+fn may_begin_key(start: &str) -> bool {
+    "6P".starts_with(start) || XPRV_PREFIXES.iter().any(|p| p.starts_with(start))
+}
+
+/// Whether `candidate` is, in base58check, a key of its prefix whose checksum
+/// holds: a BIP 38 key (39 bytes, `0x01` then `0x42`, or `0x43` for one made
+/// by EC multiplication) or an extended key (78 bytes).
+fn is_key_text(candidate: &str) -> bool {
+    match bitcoin::base58::decode_check(candidate) {
+        Ok(payload) if candidate.starts_with("6P") => {
+            payload.len() == 39 && payload[0] == 0x01 && matches!(payload[1], 0x42 | 0x43)
+        }
+        Ok(payload) => payload.len() == 78,
+        Err(_) => false,
+    }
+}
+
+/// Whether a key begins at byte `start` of `text`, where a run of base58
+/// characters begins: its characters are read on across white space, so that
+/// a key cut by a line break or a space, its pieces joined, is found.
+fn key_at(text: &str, start: usize) -> bool {
+    let mut key = String::new();
+    let mut length = None;
+    for c in text[start..].chars() {
+        if is_base58(c) {
+            key.push(c);
+            if length.is_none() {
+                if !may_begin_key(&key) {
+                    return false;
+                }
+                length = key_chars(&key);
+            }
+            if length == Some(key.len()) {
+                return is_key_text(&key);
+            }
+        } else if !c.is_whitespace() {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether `text` holds a BIP 38 encrypted private key, or an extended private
+/// key or a BIP 38 key written in pieces across white space (a key wrapped at
+/// a line's end, or pasted in parts): from the start of each run of base58
+/// characters, the runs that follow it past white space only are joined, and
+/// their first 58 or 111 characters, when they start with `6P` or with the
+/// prefix of an extended private key, must be such a key in base58check whose
+/// checksum holds. The checksum keeps every address, descriptor and extended
+/// public key out: none is named.
+pub fn holds_key_in_pieces(text: &str) -> bool {
+    let mut after_base58 = false;
+    for (i, c) in text.char_indices() {
+        let base58 = is_base58(c);
+        if base58 && !after_base58 && key_at(text, i) {
+            return true;
+        }
+        after_base58 = base58;
+    }
+    false
+}
+
+/// Whether a path holds, in one of its components (a folder's or the file's
+/// name), private key material or what looks like a recovery phrase
+/// ([`find_secret`]): such a text was typed where a path is expected, and the
+/// kit's programs make no file or folder of it. Each component is read alone,
+/// so that a deep path of plain words is no phrase.
+pub fn path_holds_secret(path: &std::path::Path) -> bool {
+    path.components().any(|c| match c {
+        std::path::Component::Normal(name) => find_secret(&name.to_string_lossy()).is_some(),
+        _ => false,
+    })
 }
 
 /// Whether `text`, white space around it aside, is 64 hexadecimal digits,
