@@ -28,6 +28,7 @@ and `crates/bmk-cli/tests/mainnet_matrix.rs` replays them offline with the kit a
 | Small Taproot outputs | 21 Taproot outputs of 500 sats | a new SegWit account (`m/84h/0h/1h`), from its index 0 | blockstream.info | Bitcoin Core | the window: two transactions, one per BIP 329 label, the second sent at 0.1 sat/vB then replaced with **Raise the fee** | [42eaa305...9d03](https://mempool.space/tx/42eaa305b5bac50141cf570a449ef21188e3323155967783d190df239b629d03) (block 980,086); 37693d9f...3dac, replaced by [632d087d...968c](https://mempool.space/tx/632d087dc518ff75d13d9fe97b050ac651d8b0b0910d1396be7fb06b78e6968c) (block 980,100); 2,469 sats of fee |
 | A multisig | the 2-of-3 multisig's output whose keys the chain shows (2,750 sats) | a new address of the same multisig | a public Electrum server (Fulcrum 2.1.3), every transaction it relied on proved by its Merkle path | two Bitcoin Core wallets | the custodian's mode: a policy approved by two approvers, the gate, the signed log, the export | [4e9023a7...105b](https://mempool.space/tx/4e9023a7257384fb1abff759bf984ada4ec64b53e6d548957cdc47810395105b), 158 sats of fee, block 980,079 |
 | Locker Vault | the Taproot output of a Locker Vault account (3,000 sats) | the account's own SegWit receive chain, index 0 | mempool.space | Locker Vault: the PSBT shown to its camera as 14 animated parts, its answer read back the same way | the command line, the wallet given as the account's watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
+| The local API | the three outputs the first migration left on the account's SegWit chain (7,783 sats), in two groups of BIP 329 labels | new addresses of the same account | mempool.space | Bitcoin Core | the local API (`bmk-api`): the report, the plans, the PSBTs, the finalization and the check after; the second transaction sent at 0.1 sat/vB, then replaced by a plan made again at 1.1 | [51400a3c...9c09](https://mempool.space/tx/51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09) (block 980,108); 81dcf7a0...f603, replaced by [7e8c19af...29c3](https://mempool.space/tx/7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3) (block 980,109); 340 sats of fee |
 
 Before each transaction was sent, every output was checked to belong to the wallet it was planned
 for (Bitcoin Core's `getaddressinfo`), the fee to stay under the plan's cap, and the kit's checks at
@@ -91,6 +92,20 @@ Each of these is fixed in 0.1.3, with its tests in the five classes:
   "Block not found" for it, and the window took that for a final refusal, with no **Try again**. The
   source now asks again, as for a refusal for load, and the window offers **Try again** and
   **Choose another server**.
+
+* **A plan made again moved the migration's own new outputs** (the local API): read through a
+  public server, the outputs a migration has just paid are "Not known" like the others, and the plans
+  made again to send the rest and to raise its fee planned to move the first transaction's output
+  once more. A plan now takes the earlier plans of the same migration (`earlier_plans` in the API,
+  `--earlier-plan` on the command line; the window gives its own) and leaves where they are the
+  outputs they paid.
+* **No check after held a migration made of several plans** (the local API): the check after took
+  one plan, while the first transaction came from the first plan and the replacement from the third.
+  It now takes the earlier plans too, and says complete when each transaction arrived in one of its
+  versions, as the window already did.
+* **A replaced output read as waiting** (the local API): "0 confirmation(s), 6 asked" for an output
+  whose inputs another transaction had spent. The check after now says that it will not arrive, and
+  which transaction spent its inputs.
 
 ## What the matrix does not show
 
