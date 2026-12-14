@@ -223,7 +223,7 @@ test('NEUTRAL: without the way to the page for custodians, every other page is t
   assert.equal(FILES.get('data/exposure-census.json').toString('utf8'), `${JSON.stringify(CENSUS, null, 2)}\n`);
   for (const name of pages()) assert.ok(html(name).includes(`<meta http-equiv="Content-Security-Policy" content="${csp()}">`), name);
   // The page for custodians runs no script of its own.
-  for (const lang of LANGUAGES) assert.deepEqual([...custodyPage(lang).matchAll(/<script([^>]*)>/g)].map((m) => m[1].trim()), ['type="application/ld+json"'], lang);
+  for (const lang of LANGUAGES) assert.deepEqual([...custodyPage(lang).matchAll(/<script([^>]*)>/g)].map((m) => m[1].trim()), ['type="application/ld+json"', `type="module" src="${'../'.repeat(custodyPath(lang).split('/').filter(Boolean).length)}lang-offer.js"`], lang);
 });
 
 // ---- INVERSE -------------------------------------------------------------------------------------------

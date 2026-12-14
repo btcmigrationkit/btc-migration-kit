@@ -721,7 +721,7 @@ test('BREAKING: a near miss of another network\'s address is not named: a wrong 
   }
 });
 
-test('NEUTRAL: the tool page is the same with or without the learn pages but for their section and their link; no learn page runs a script; a Bitcoin address is never named as another network\'s', () => {
+test('NEUTRAL: the tool page is the same with or without the learn pages but for their section and their link; no learn page runs a script but the offer of the language, the 404 none at all; a Bitcoin address is never named as another network\'s', () => {
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   for (const lang of LANGUAGES) {
     const full = renderPage(lang, template, '00', '0.8.1');
@@ -737,7 +737,9 @@ test('NEUTRAL: the tool page is the same with or without the learn pages but for
   for (const [name, bytes] of FILES) {
     if (!name.endsWith('.html') || (!name.includes('learn/') && name !== '404.html')) continue;
     const html = bytes.toString('utf8');
-    assert.ok(!/<script(?! type="application\/ld\+json")/.test(html), `${name} runs a script`);
+    const offers = html.match(/<script type="module" src="(?:\.\.\/)*lang-offer\.js"><\/script>/g) ?? [];
+    assert.equal(offers.length, name === '404.html' ? 0 : 1, `${name}: the offer of the language`);
+    assert.ok(!/<script(?! type="application\/ld\+json")/.test(html.replace(offers[0] ?? '', '')), `${name} runs a script`);
     assert.ok(html.includes(`content="${csp()}"`), `${name}: the same CSP`);
   }
   for (const text of BITCOIN) {
@@ -1035,7 +1037,7 @@ test('BREAKING: a file name off the convention, a picture missing, altered, too 
   }
 });
 
-test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only the site\'s files and runs only its own script, which reads nothing and sends nothing', () => {
+test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only the site\'s files and runs only its own script and the offer of the language, which keep and send nothing', () => {
   assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
@@ -1047,13 +1049,15 @@ test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only 
       assert.ok(FILES.has(target(file, m[1])), `${lang} loads ${m[1]}, which the site does not hold`);
     }
     const scripts = [...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1].trim());
-    assert.deepEqual(scripts, ['type="application/ld+json"', `type="module" src="${'../'.repeat(downloadPath(lang).split('/').filter(Boolean).length)}download.js"`], lang);
+    const up = '../'.repeat(downloadPath(lang).split('/').filter(Boolean).length);
+    assert.deepEqual(scripts, ['type="application/ld+json"', `type="module" src="${up}download.js"`, `type="module" src="${up}lang-offer.js"`], lang);
     assert.ok(!/ style=/.test(html) && !/ on[a-z]+=/.test(html), `${lang}: no inline style or handler`);
   }
   // The script asks for nothing and imports nothing: it reads what the browser says of itself.
   const script = FILES.get('download.js').toString('utf8');
   assert.equal(script, readFileSync(join(WEB_DIR, 'download.js'), 'utf8'));
   assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|\bimport\b|localStorage|document\.cookie|\.src\s*=/.test(script), 'download.js reaches nothing');
+  assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|sessionStorage|document\.cookie|\.src\s*=/.test(FILES.get('lang-offer.js').toString('utf8')), 'lang-offer.js reaches nothing');
   // The pages that had no script still run none; only the download page loads download.js.
   for (const [name, bytes] of FILES) {
     if (!name.endsWith('.html')) continue;

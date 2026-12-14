@@ -991,3 +991,25 @@ html:lang(ar) .menu-panel a { font-size: 17px; }
   .b362-keys { grid-template-columns: minmax(0, 1fr); gap: 3px; }
   .b362-keys dd { margin-bottom: 9px; }
 }
+
+/* The offer of the visitor's language (lang-offer.js): one card under the header, over nothing that is needed. */
+.lang-offer { position: fixed; z-index: 60; top: 78px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px; padding-inline-start: 16px;
+  background: var(--raised); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 48px rgb(0 0 0 / 55%); color: var(--ink); }
+.lang-offer p { margin: 0; font-size: 15px; font-weight: 700; }
+.lang-offer-answers { display: flex; gap: 8px; }
+.lang-offer-yes, .lang-offer-no { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px;
+  border-radius: 10px; font: inherit; font-size: 14px; font-weight: 750; text-decoration: none; cursor: pointer; }
+.lang-offer-yes { background: var(--orange); border: 1px solid var(--orange); color: var(--orange-ink); }
+.lang-offer-yes:hover { background: var(--orange-2); }
+.lang-offer-no { background: transparent; border: 1px solid var(--line-2); color: var(--ink); }
+.lang-offer-no:hover { background: var(--panel); }
+.lang-offer-close { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; background: none; border: 0; border-radius: 10px; color: var(--muted); cursor: pointer; }
+.lang-offer-close:hover { color: var(--ink); background: var(--panel); }
+@media (max-width: 640px) {
+  .lang-offer { top: 6px; left: 12px; right: 12px; transform: none; width: auto; max-width: none; }
+  .lang-offer p { flex: 1; min-width: 0; }
+  .lang-offer-close { order: 2; }
+  .lang-offer-answers { order: 3; flex-basis: 100%; }
+  .lang-offer-answers > * { flex: 1; min-height: 44px; }
+}

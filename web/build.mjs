@@ -62,7 +62,7 @@ export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
 export const SIGNING_POLICY = `${REPO}/blob/main/CODE-SIGNING-POLICY.md`;
 /** The page's own files; og.png is the picture a shared link shows, touch-icon.png the mark a phone
  * puts on its home screen (both drawn by web/og.mjs). */
-export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'lang-offer.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
 export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'LICENSE-Inter.txt'];
 export const MODULE_FILES = ['bmk_wasm.js', 'bmk_wasm_bg.wasm'];
 const OG_LOCALE = {
@@ -953,7 +953,8 @@ export function renderNotFound(template, census = loadCensus()) {
 ${rows}
 </ul>
 </div>`;
-  return keepTogether(fill(template, dict, {
+  // No script here: a page nobody meant to reach is offered no language.
+  return keepTogether(fill(template.replace('\n<script type="module" src="{{root}}lang-offer.js"></script>', ''), dict, {
     lang: 'en',
     lang_code: 'EN',
     dir: 'ltr',

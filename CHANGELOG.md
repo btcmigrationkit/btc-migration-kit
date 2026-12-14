@@ -12,6 +12,11 @@ The desktop app's checks run in their own workflow (`.github/workflows/desktop.y
 push as before. The site is published once every job of `ci` passed, and no longer waits for them:
 the app is not what the site serves.
 
+Whoever arrives on the site in a language their browser does not put first is offered theirs, in
+it, and is taken to the same page (`web/lang-offer.js`). Nothing is kept on the device: the offer
+is not made from one page of the site to the next, which the pages tell by their referrer, now
+sent to their own origin (`same-origin`) and still to no other.
+
 ## 0.1.4 (2026-12-14)
 
 The hardware signers on Bitcoin's main network: the Coldcard Q and Mk4, the Keystone 3 Pro, the

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{{csp}}">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
 <title>{{t:meta.title}}</title>
 <meta name="description" content="{{t:meta.description}}">
 <link rel="canonical" href="{{canonical}}">
@@ -29,6 +29,7 @@
 <script type="application/ld+json">{{jsonld}}</script>
 <script type="application/json" id="page-data">{{page_data}}</script>
 <script type="module" src="{{root}}app.js"></script>
+<script type="module" src="{{root}}lang-offer.js"></script>
 </head>
 <body>
 <a class="skip" href="#check">{{t:header.skip}}</a>

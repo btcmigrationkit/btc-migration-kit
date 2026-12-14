@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="{{csp}}">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="same-origin">
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
 {{head_links}}
@@ -26,6 +26,7 @@
 <link rel="preload" href="{{root}}fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{root}}style.css">
 {{jsonld}}{{head_more}}
+<script type="module" src="{{root}}lang-offer.js"></script>
 </head>
 <body class="{{body_class}}">
 <a class="skip" href="#content">{{t:learn.skip}}</a>
