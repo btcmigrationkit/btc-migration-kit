@@ -16,6 +16,18 @@
         "46eec1b1abfc7394eb200884357f091ac29974c2a2cd7d1c52220a852b350275:0",
         "e9a29cc6e73e95e38ebd6b091310c48021f08f96e1a280230069690a1ff2e346:26"
       ]
+    },
+    {
+      "for": "release-cli",
+      "txid": "30a613632f20f93a57a620cbd028a6b2c461a1145ca7b0d350de93c7e42fc561",
+      "hex": "release-cli/funding.hex",
+      "fee_sats": 260,
+      "block": 980122,
+      "spends": [
+        "51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09:0",
+        "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:0",
+        "7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3:1"
+      ]
     }
   ],
   "keys_made_visible": [
@@ -129,6 +141,15 @@
       "fee_sats": 110,
       "outcome": "confirmed",
       "block": 980116
+    },
+    {
+      "dir": "release-cli",
+      "transaction": 0,
+      "hex": "release-cli/tx.hex",
+      "txid": "d31d451a2be3e62aab53862e248e7c3d29d9dcd0c8339a16869620fca55facea",
+      "fee_sats": 100,
+      "outcome": "confirmed",
+      "block": 980149
     }
   ],
   "return": {
@@ -144,9 +165,5 @@
       "multisig",
       "vault-account"
     ]
-  },
-  "to_come": [
-    "a third funding: the outputs local-api paid, moved to the Taproot index 22 of the matrix's wallet",
-    "a migration with the command line of the release, downloaded"
-  ]
+  }
 }

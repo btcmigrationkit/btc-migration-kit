@@ -41,6 +41,9 @@
 //!               keep, is held to its report by DERIVED); the check after of the raised plan, alone or
 //!               with the first one before it, says complete at six confirmations, and not yet at two,
 //!               nor while the first transaction waited;
+//!             * the command line of the release 0.1.3 as downloaded (`--keep-undetermined` given, with
+//!               no output at UNDETERMINED to keep): the report, the plan, the PSBT and the transaction
+//!               the release wrote, made again by the kit as it is now, and the check after;
 //!   BREAKING  a signature changed in each signer's answer (Bitcoin Core's Schnorr and ECDSA, a
 //!             cosigner's of the multisig, Locker Vault's), by the command line and by the local API,
 //!             facts that are not the report's, a plan whose fee was rewritten, the multisig with one
@@ -48,14 +51,17 @@
 //!   NEUTRAL   the replay leaves every file of the folder as it is; the custodian's log, copied and
 //!             appended to by the gate, keeps its lines first, its chain and its checkpoint; the wallet
 //!             of the small Taproot outputs as it was pasted, in Bitcoin Core's notation, gives the
-//!             report of the window's reading, to the byte;
+//!             report of the window's reading, to the byte; the release's plan made without
+//!             `--keep-undetermined` is the same, its report having no output at UNDETERMINED;
 //!   INVERSE   each transaction gives back its txid, spends exactly the inputs of its plan and pays its
 //!             outputs, at its fee, and nothing else: without its signatures it is the plan's unsigned
 //!             transaction; each raise spends what the transaction it replaces spent, pays the same
 //!             addresses, at a higher rate, and its own size on top of the replaced fee (BIP 125); the
 //!             return spends exactly what the migrations it names paid, and pays the proof's wallet;
 //!             the funding of the window's last migration spends the return's output and the first
-//!             funding's change, both the proof wallet's, and pays the output the migration moved;
+//!             funding's change, both the proof wallet's, and pays the output the migration moved; the
+//!             funding of the release's migration spends every output the local API's confirmed
+//!             transactions paid, and pays the output that migration moved;
 //!             Locker Vault's code, its four chains and Bitcoin Core's descriptors of the account find
 //!             the same output;
 //!   DERIVED   the guide's page on the matrix and the folder's README cite exactly the txids the chain
@@ -334,6 +340,20 @@ fn window_raise() -> Planned {
         rate: "0.1",
         max_fee: "300",
         options: Vec::new(),
+    }
+}
+
+/// The migration with the command line of the release, as it was called: the wallet as it was pasted
+/// for the window's last migration, the destination its third descriptor (the proof wallet's SegWit
+/// receive chain), 1 sat/vB under 150 sats, the small outputs included and the outputs at UNDETERMINED
+/// kept where they are.
+fn release_cli() -> Planned {
+    Planned {
+        wallet: descriptor_args("release-cli/wallet-input.txt"),
+        destination: nth_line("release-cli/wallet-input.txt", 3),
+        rate: "1",
+        max_fee: "150",
+        options: strings(&["--include-small", "--keep-undetermined"]),
     }
 }
 
@@ -666,6 +686,27 @@ fn replay_window_raise(dir: &Path) {
     assert_eq!(code(&o), 7, "the first transaction waiting, not yet: {}", stderr(&o));
 }
 
+/// The migration with the command line of the release made again in `dir`: the report, the plan, the
+/// PSBT and the transaction the release wrote, then the report after and the check after.
+fn replay_release_cli(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    let at = |f: &str| matrix(&format!("release-cli/{f}"));
+    let wallet = descriptor_args("release-cli/wallet-input.txt");
+    ok(&scan(&at("facts.json"), &wallet, &dir.join("report.json")), "the report");
+    same_report(&dir.join("report.json"), "release-cli/report.json", "the report");
+    ok(&release_cli().run(&at("report.json"), &at("facts.json"), &dir.join("plan.json")), "the plan");
+    same(&dir.join("plan.json"), "release-cli/plan.json", "the plan");
+    ok(&psbt(&at("plan.json"), &at("facts.json"), "bitcoin-core", dir, &[]), "the PSBT");
+    same(&dir.join("tx-0.psbt.txt"), "release-cli/tx-0.psbt.txt", "the PSBT");
+    let o = finalize(&at("plan.json"), &at("tx-0.psbt.txt"), &[at("tx-0.signed.psbt.txt")], &dir.join("tx.hex"), &[]);
+    ok(&o, "the transaction");
+    same(&dir.join("tx.hex"), "release-cli/tx.hex", "the finalized transaction");
+    finalized(&o, "release-cli");
+    ok(&scan(&at("after/facts-after.json"), &wallet, &dir.join("report-after.json")), "the report after");
+    same_report(&dir.join("report-after.json"), "release-cli/after/report-after.json", "the report after");
+    ok(&after(&at("plan.json"), &at("report.json"), &at("after/report-after.json"), "6"), "the check after");
+}
+
 /// Every call the local API was made in the migration through it, in its order: its name, its method
 /// and its parameters, and the result it answered.
 fn local_api_calls() -> Vec<(String, String, Value, Value)> {
@@ -874,6 +915,23 @@ fn passing_the_windows_last_migration_is_made_again_and_both_versions_of_its_pla
 }
 
 #[test]
+fn passing_the_release_command_line_made_the_files_the_kit_makes_again_and_its_check_after_holds() {
+    let dir = scratch("release-cli");
+    replay_release_cli(&dir);
+    // The plan moves the Taproot output whose key the chain shows, the only output the report finds,
+    // and keeps nothing: no output is at UNDETERMINED for `--keep-undetermined` to keep.
+    let plan = json(&matrix("release-cli/plan.json"));
+    let report = json(&matrix("release-cli/report.json"));
+    let levels: Vec<&Value> = report["outputs"].as_array().unwrap().iter().map(|o| &o["level"]).collect();
+    assert_eq!(levels, [&json!("EXPOSED_AT_REST")], "the report's outputs");
+    assert_eq!(plan["kept"], json!([]), "nothing kept");
+    let inputs = plan["transactions"][0]["inputs"].as_array().unwrap();
+    assert_eq!(inputs.len(), 1, "one output moved");
+    assert_eq!(inputs[0]["outpoint"], report["outputs"][0]["outpoint"], "the report's output");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn breaking_a_signature_changed_in_each_signers_answer_is_refused_and_no_transaction_is_written() {
     let dir = scratch("signatures");
     let write = |name: &str, answer: &Psbt| {
@@ -991,6 +1049,7 @@ fn breaking_facts_that_are_not_the_reports_are_refused_by_every_plan_and_no_plan
             "local-api/3-raised/facts.json",
         ),
         ("the window once more", window_raise(), "window-raise/report.json", "window-raise/facts.json"),
+        ("the release's command line", release_cli(), "release-cli/report.json", "release-cli/facts.json"),
     ]
     .into_iter()
     .enumerate()
@@ -1039,6 +1098,12 @@ fn breaking_a_plan_whose_fee_was_rewritten_is_refused_and_no_transaction_is_writ
             "window-raise/2-raised/plan.json",
             "window-raise/2-raised/tx-1.psbt.txt",
             "window-raise/2-raised/tx-1.signed.psbt.txt",
+        ),
+        (
+            "the release's command line",
+            "release-cli/plan.json",
+            "release-cli/tx-0.psbt.txt",
+            "release-cli/tx-0.signed.psbt.txt",
         ),
     ]
     .into_iter()
@@ -1105,6 +1170,7 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
     replay_vault_account(&dir.join("vault"));
     replay_local_api(&dir.join("local-api"));
     replay_window_raise(&dir.join("window-raise"));
+    replay_release_cli(&dir.join("release-cli"));
 
     // The gate appending to a copy of the custodian's log: its lines first and unchanged, then the
     // replay's four (the gate of bmk psbt, the PSBT written, the gate of bmk finalize, the transaction
@@ -1129,6 +1195,15 @@ fn neutral_the_replay_leaves_the_folder_as_it_is_and_the_custodians_log_keeps_it
         "pasted",
     );
     same_report(&pasted, "small-taproot/report.json", "the wallet as it was pasted");
+
+    // The release's plan made again without `--keep-undetermined` is the same, to the byte: its report has
+    // no output at UNDETERMINED for the option to keep.
+    let at = |f: &str| matrix(&format!("release-cli/{f}"));
+    let mut without = release_cli();
+    without.options.retain(|o| o != "--keep-undetermined");
+    let plan = dir.join("release-plan-without-keep.json");
+    ok(&without.run(&at("report.json"), &at("facts.json"), &plan), "the plan without --keep-undetermined");
+    same(&plan, "release-cli/plan.json", "the plan without --keep-undetermined");
 
     assert_eq!(folder_sums(), before, "the folder, after the replay");
     let _ = std::fs::remove_dir_all(&dir);
@@ -1298,6 +1373,46 @@ fn inverse_the_funding_of_the_windows_last_migration_spends_the_proofs_two_outpu
         assert_eq!(input["value_sats"].as_u64(), Some(tx.output[0].value.to_sat()), "{step}: its amount");
     }
     let fee = spent.iter().map(|o| o.value.to_sat()).sum::<u64>() - tx.output[0].value.to_sat();
+    assert_eq!(fee, funding["fee_sats"].as_u64().unwrap(), "its fee");
+}
+
+#[test]
+fn inverse_the_funding_of_the_releases_migration_spends_what_the_local_api_paid_and_pays_the_one_it_moved() {
+    let ids = txids();
+    let fundings = ids["fundings"].as_array().unwrap();
+    let funding = fundings.iter().find(|f| f["for"] == "release-cli").expect("the funding of release-cli");
+    let tx: Transaction = deserialize_hex(read(&matrix(funding["hex"].as_str().unwrap())).trim()).unwrap();
+    let txid = tx.compute_txid().to_string();
+    assert_eq!(txid, funding["txid"].as_str().unwrap(), "its txid");
+
+    // What it spends, as txids.json names it: every output the local API's confirmed transactions paid,
+    // and nothing else.
+    let spends: Vec<String> = tx.input.iter().map(|i| i.previous_output.to_string()).collect();
+    let named: Vec<String> =
+        funding["spends"].as_array().unwrap().iter().map(|o| o.as_str().unwrap().to_string()).collect();
+    assert_eq!(spends, named, "what it spends");
+    let mut paid: BTreeMap<String, u64> = BTreeMap::new();
+    for m in migrations().into_iter().filter(|m| m.dir.starts_with("local-api/") && m.outcome == "confirmed") {
+        let made = m.tx();
+        for (n, o) in made.output.iter().enumerate() {
+            paid.insert(format!("{}:{n}", made.compute_txid()), o.value.to_sat());
+        }
+    }
+    let spent: BTreeSet<String> = spends.iter().cloned().collect();
+    assert_eq!(spent, paid.keys().cloned().collect::<BTreeSet<_>>(), "what the local API's transactions paid");
+
+    // What it pays: one output, the Taproot index 22 of the matrix's wallet, the one the migration's plan
+    // spends, and at its fee.
+    let window = nth_line("release-cli/wallet-input.txt", 1);
+    let taproot =
+        Descriptor::<DescriptorPublicKey>::from_str(&window).unwrap().at_derivation_index(22).unwrap().script_pubkey();
+    assert_eq!(tx.output.len(), 1, "one output");
+    assert_eq!(tx.output[0].script_pubkey, taproot, "the Taproot index 22 of the matrix's wallet");
+    let plan = json(&matrix("release-cli/plan.json"));
+    let input = &plan["transactions"][0]["inputs"][0];
+    assert_eq!(input["outpoint"].as_str(), Some(format!("{txid}:0").as_str()), "the output the migration moves");
+    assert_eq!(input["value_sats"].as_u64(), Some(tx.output[0].value.to_sat()), "its amount");
+    let fee = paid.values().sum::<u64>() - tx.output[0].value.to_sat();
     assert_eq!(fee, funding["fee_sats"].as_u64().unwrap(), "its fee");
 }
 
@@ -1486,6 +1601,8 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("window-raise/2-raised/report.json", None),
         ("window-raise/after/report-confirming.json", None),
         ("window-raise/after/report-after.json", None),
+        ("release-cli/report.json", Some("release-cli/facts.json")),
+        ("release-cli/after/report-after.json", Some("release-cli/after/facts-after.json")),
     ];
     for (report, facts) in reports {
         let r = json(&matrix(report));
@@ -1519,6 +1636,7 @@ fn derived_every_report_holds_its_digest_and_its_facts_and_every_plan_names_its_
         ("local-api/3-raised/plan.json", "local-api/3-raised/report.json"),
         ("window-raise/1-first/plan.json", "window-raise/report.json"),
         ("window-raise/2-raised/plan.json", "window-raise/2-raised/report.json"),
+        ("release-cli/plan.json", "release-cli/report.json"),
     ] {
         let p = json(&matrix(plan));
         assert!(bmk_plan::digest_holds(&p), "{plan}: its digest");

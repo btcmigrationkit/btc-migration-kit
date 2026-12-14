@@ -4,8 +4,8 @@ The files of the migrations version 0.1.3 of the kit made on Bitcoin's main netw
 release, each by a path [the proof of 0.1.2](../mainnet-proof-2026-12/README.md) had not taken: other
 address types, a 2-of-3 multisig in the custodian's mode, a Locker Vault account, three chain
 sources, the local API, the command line and the window, and a raise of the fee through the local
-API alone; and last, the window once more, on the code that became the release, as the proof of
-0.1.2 went. The guide tells what each migration found and what 0.1.3 fixed:
+API alone; then the window once more, on the code that became the release, as the proof of 0.1.2
+went; and last, the command line of the release itself, as downloaded. The guide tells what each migration found and what 0.1.3 fixed:
 [The matrix on the main network](../../docs/guide/mainnet-matrix.md).
 
 Public data only: the wallets' public descriptors and Locker Vault's watch-only code (they give
@@ -25,6 +25,21 @@ was built from `420fa58` and called the local API of the same commits; the secon
 the account's code; the tools of `local-api` were built from `f1eaabf`; the window of
 `window-raise` was built from `8fceaa3`. Every report names version 0.1.3.
 
+`release-cli` ran the release itself: `bmk` and `bmk-facts` of `bmk-0.1.3-aarch64-apple-darwin.tar.gz`,
+downloaded from the release `v0.1.3` (built by its workflow from the tag, commit `b9e76f9`), nothing
+built again, after these checks, in the folder of the download (the two public keys are those of
+[keys/](../../keys/README.md)):
+
+```
+shasum -a 256 -c SHA256SUMS --ignore-missing
+gh attestation verify bmk-0.1.3-aarch64-apple-darwin.tar.gz --repo btcmigrationkit/btc-migration-kit
+minisign -Vm SHA256SUMS -p minisign.pub
+minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub
+```
+
+The sums held, the attestation named the release workflow at the tag `v0.1.3`, and both signatures
+held, with the trusted comment `btc-migration-kit 0.1.3 SHA256SUMS, signed by the maintainer`.
+
 ## The migrations
 
 | Folder | What moved | To | Chain read through | Signed by | Through | Transaction |
@@ -35,6 +50,7 @@ the account's code; the tools of `local-api` were built from `f1eaabf`; the wind
 | `vault-account` | the Taproot output of a Locker Vault account (3,000 sats) | index 0 of the account's own SegWit receive chain | mempool.space | Locker Vault, through its camera: the PSBT shown as 14 parts, its answer read as 9 | the command line, the account given as its watch-only code (`ur:crypto-account`) | [0fcf87e0...7b12](https://mempool.space/tx/0fcf87e00c0aafc405b601583c965af743fafd4bc3d24d37ae5ebccd71247b12), 100 sats of fee, block 980,082 |
 | `local-api` | the 3 outputs `three-address-types` had paid, their level undetermined by a partial history (7,783 sats), under two BIP 329 labels | indexes 6 to 8 of the same SegWit receive chain | mempool.space | Bitcoin Core | the local API alone, every call and every answer kept: one transaction per label, the second sent at 0.1 sat/vB, then raised to 1.1 sat/vB | [51400a3c...9c09](https://mempool.space/tx/51400a3cbce9ca51d000be537cdcd13a541a7a41ca63b4e03461c1e72f989c09), 110 sats of fee, block 980,108; `81dcf7a0...f603`, 21 sats of fee, replaced by [7e8c19af...29c3](https://mempool.space/tx/7e8c19af17033c5107106f6eb6c2575f3bd0b1d6f7ccc79080d2c629639429c3), 230 sats of fee, block 980,109 |
 | `window-raise` | a Taproot output of 17,328 sats, whose key the chain shows | index 3 of the proof wallet's SegWit receive chain | mempool.space | Bitcoin Core | the window, as the proof of 0.1.2 went: sent at 0.1 sat/vB, then raised to 1.1 sat/vB with **Raise the fee** | `fbe4daf2...84cf`, 10 sats of fee, replaced by [7f32af0d...eca6](https://mempool.space/tx/7f32af0d57e85fd9bf493fadfca5b200e306bdcabec3564dd19a506b8893eca6), 110 sats of fee, block 980,116 |
+| `release-cli` | a Taproot output of 7,183 sats, whose key the chain shows | index 17 of the proof wallet's SegWit receive chain | a public Electrum server (Fulcrum 2.1.3) | Bitcoin Core | the command line of the release 0.1.3, downloaded: `bmk-facts light`, `bmk scan`, `bmk plan --keep-undetermined`, `bmk psbt`, `bmk finalize`, `bmk after` | [d31d451a...face](https://mempool.space/tx/d31d451a2be3e62aab53862e248e7c3d29d9dcd0c8339a16869620fca55facea), 100 sats of fee, block 980,149 |
 
 A replaced transaction leaves mempool.space's mempool, and its page there may no longer show it: the
 hex of `37693d9f...3dac` is `small-taproot/2-second/tx-1.hex`, that of `81dcf7a0...f603`
@@ -59,6 +75,14 @@ The coin `window-raise` moved came from the proof's wallet too, made the same wa
 (its funding, block 980,109): it spent the return's output and the change of the first funding,
 17,528 sats, and paid 17,328 sats to the Taproot index 21 of the matrix's wallet, 200 sats of fee.
 Its hex is `window-raise/funding.hex`.
+
+The coin `release-cli` moved was what `local-api` had paid, gathered by Bitcoin Core alone in
+[30a61363...c561](https://mempool.space/tx/30a613632f20f93a57a620cbd028a6b2c461a1145ca7b0d350de93c7e42fc561)
+(its funding, block 980,122): it spent the three outputs of `local-api`'s two confirmed transactions,
+7,443 sats, and paid 7,183 sats to the Taproot index 22 of the matrix's wallet, 260 sats of fee. Its
+hex is `release-cli/funding.hex`. The plan's new address is index 17 of the proof wallet's receive
+chain, not 4: when the chain was read, two transactions waited in the mempool paying its indexes 10
+and 16, and a plan counts an address a waiting transaction pays as used.
 
 ## The files
 
@@ -109,6 +133,11 @@ report only).
 | `window-raise/1-first/` | The plan at 0.1 sat/vB, made from `report.json` and `facts.json`, its PSBT for Bitcoin Core, the answer and the transaction, sent and then replaced (`tx-1.*`, as the window saves them) |
 | `window-raise/2-raised/` | The report of the window's check while it waited (block 980,113), the plan of **Raise the fee** made from it at 1.1 sat/vB, its PSBT, the answer and the transaction |
 | `window-raise/after/` | The reports of the window's checks at two confirmations (`report-confirming.json`) and at six (`report-after.json`) |
+| `release-cli/wallet-input.txt` | The wallet given to the release's command line: the same four descriptors as `window-raise`'s; the destination is the third |
+| `release-cli/funding.hex` | The funding of the coin it moved |
+| `release-cli/facts.json`, `report.json`, `plan.json` | What `bmk-facts light`, `bmk scan` and `bmk plan` of the release wrote |
+| `release-cli/tx-0.psbt.txt`, `tx-0.signed.psbt.txt`, `tx.hex` | The PSBT `bmk psbt` wrote, Bitcoin Core's answer, and the transaction `bmk finalize` wrote |
+| `release-cli/after/` | The facts and the report read at six confirmations, by the same server |
 | `return/tx.hex` | The return |
 | `txids.json` | The txids, their outcome and their block |
 | `replay.sh` | Every file made again with the command line, and compared |
@@ -124,12 +153,6 @@ confirmations, not yet.
 With any one of its three plans, the check after of `local-api` says the migration is not complete
 (`api/14-after-plan-1` to `api/16-after-plan-3`, and `bmk after`): each plan holds a transaction that
 was never sent, though every output arrived.
-
-## Still to come
-
-After the release, this folder will take a third funding (the outputs `local-api` paid, moved to the
-Taproot index 22 of the matrix's wallet) and a migration made with the command line of the release,
-downloaded.
 
 ## Check it yourself
 
