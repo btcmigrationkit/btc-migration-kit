@@ -8,4 +8,3 @@ __pycache__/
 /desktop/src-tauri/target
 /desktop/src-tauri/gen
 /scripts/ngrave-reference/node_modules
-/scripts/ngrave-reference/package-lock.json
