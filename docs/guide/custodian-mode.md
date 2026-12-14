@@ -64,12 +64,13 @@ every check, and both quorums.
 
 ## 3. Signers
 
-The PSBTs for the signer chosen: a file to save, and for a signer that reads QR codes, a code whose
-parts turn. Without the plan's approvals, nothing is written, and the refusal is logged.
+The PSBTs for the signer chosen: a file to save, and for a signer that reads QR codes, a code, in
+parts that turn when the PSBT needs more than one. Without the plan's approvals, nothing is written,
+and the refusal is logged.
 
-![The PSBT for a Coldcard Q, as an animated QR code](images/custodian/08-signers.png)
+![The PSBT for a Coldcard Q, as a BBQr code](images/custodian/08-signers.png)
 
-*The PSBT for the signer chosen: a Coldcard Q reads a BBQr code whose parts turn; Bitcoin Core gets a file.*
+*The PSBT for the signer chosen among ten, Locker Vault among them: a Coldcard Q reads a BBQr code, here of one part; Bitcoin Core gets a file.*
 
 ## 4. Finalize
 
@@ -109,7 +110,8 @@ The batch for reporting, as JSON and CSV, tied to the head of the audit log.
 
 ## 7. Audit log
 
-The log verified: its head, its checkpoints, and every entry read as a sentence.
+The log verified: its head, the checkpoints approvers signed, the policies in force, and every entry
+with its time and what it records.
 
 ![The audit log after two refusals](images/custodian/06-log-refusals.png)
 
@@ -117,7 +119,7 @@ The log verified: its head, its checkpoints, and every entry read as a sentence.
 
 ![The audit log verified](images/custodian/14-log.png)
 
-*The log verified: its head, its checkpoints, and every entry read as a sentence.*
+*The log verified: ten entries, the chain holds; its head, to publish or to have an approver sign as a checkpoint (none yet here); every entry with its time and what it records.*
 
 ## Try it yourself
 

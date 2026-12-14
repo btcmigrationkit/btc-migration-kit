@@ -16,7 +16,8 @@
 //   * the one sentence on the review of BIP 362, in the exact words the owner gave, never
 //     paraphrased and never translated;
 //   * the pictures of the app (web/shots/custody-*.webp), cropped from the window's walk
-//     (desktop/dev/smoke.mjs, docs/guide/images/custodian/) and held to their size and SHA-256;
+//     (desktop/dev/smoke.mjs, docs/guide/images/custodian/), encoded as WebP by headless Chrome
+//     (Page.captureScreenshot, quality 80) and held to their size and SHA-256;
 //   * the proof on the main chain: its page is linked only once it exists (`live`), which the deploy
 //     checks against the network (node web/custody.mjs --check-links); until then the page says, in
 //     neutral words, that it comes next.
@@ -96,7 +97,7 @@ export const ATTESTATION_COMMAND = 'gh attestation verify <file> --repo btcmigra
  * a crop of the window's walk (the source picture of docs/guide/images/custodian/, and the region). */
 export const STEPS = [
   { key: 'policy', icon: 'shield-check', from: '04-policy.png', crop: [0, 0, 1440, 900] },
-  { key: 'plan', icon: 'list-checks', from: '07-plan-held.png', crop: [236, 802, 1204, 752] },
+  { key: 'plan', icon: 'list-checks', from: '07-plan-held.png', crop: [236, 838, 1204, 752] },
   { key: 'signers', icon: 'qr-code', from: '08-signers.png', crop: [0, 0, 1440, 900] },
   { key: 'finalize', icon: 'send', from: '11-finalized.png', crop: [0, 0, 1440, 900] },
   { key: 'after', icon: 'history', from: '12-after.png', crop: [0, 0, 1440, 900] },
@@ -106,13 +107,13 @@ export const STEPS = [
 
 /** The pictures, files of the site in web/shots/: size and SHA-256, held by the build. */
 export const CUSTODY_SHOTS = [
-  { file: 'custody-policy.webp', width: 1440, height: 900, sha256: '204b3aba6e18f62f34d8da86ca7562265bbab69676e968c458e3313e3b3e305c', step: 'policy' },
-  { file: 'custody-plan.webp', width: 1204, height: 752, sha256: '929a14e4166fe43a3ec3ca3ff9d321f448d36851104101654a32ba3efe98a8aa', step: 'plan' },
-  { file: 'custody-signers.webp', width: 1440, height: 900, sha256: '97f9aaa660bb760d7b7e00d336a0a5c69305d5bd5610c55ca4eec6a73690c11e', step: 'signers' },
-  { file: 'custody-finalize.webp', width: 1440, height: 900, sha256: 'e4d317f574af4c61eb1f9b6961e176024f23e06cad606dcd9cfd190e056b1076', step: 'finalize' },
-  { file: 'custody-after.webp', width: 1440, height: 900, sha256: 'c8e373ba14dcc36302f6bbdd891e98c90465f1e54c9fc1a5d0ff1423178f318f', step: 'after' },
-  { file: 'custody-export.webp', width: 1440, height: 900, sha256: 'a842537339152054a4eaeae063987cfefdba6b1b3cd86ce8dceed001049a9026', step: 'export' },
-  { file: 'custody-log.webp', width: 1440, height: 900, sha256: '3a0464d0536fdd32f816fb13f82f38bb819d288333dc90f31e5194b533f3c6af', step: 'log' },
+  { file: 'custody-policy.webp', width: 1440, height: 900, sha256: 'cfa92e78e69ba7f2bdae83bdbdf07fff6faa910fa68c6d48965a3666ca32965e', step: 'policy' },
+  { file: 'custody-plan.webp', width: 1204, height: 752, sha256: '914e522986b08a1513d7fce31e0856771995d773dc0179bcc045745d5de06522', step: 'plan' },
+  { file: 'custody-signers.webp', width: 1440, height: 900, sha256: 'b1cbb799373d0489f6326fd7e75568dde79a482b6b074b201e4334a276fa67b3', step: 'signers' },
+  { file: 'custody-finalize.webp', width: 1440, height: 900, sha256: '2216c5b5919a9249e0e1649f13f28bf94c5fb27360bfde86716c49ac8714d92d', step: 'finalize' },
+  { file: 'custody-after.webp', width: 1440, height: 900, sha256: 'dadca2061e16f2122f89d69cc4bfc5270a6f1b70eb99163eb047d690e0c444d6', step: 'after' },
+  { file: 'custody-export.webp', width: 1440, height: 900, sha256: '3d2779fdc4b1f72d1645b2e510a3c6eb02d1e7a66d598b8e9b80a0ad96b5fd5b', step: 'export' },
+  { file: 'custody-log.webp', width: 1440, height: 900, sha256: '374de12c0032b3f4cd82d66d18d27b3c0afa595e771964fa02c098d29ecfb3ac', step: 'log' },
 ];
 
 /** The four audits of 2026-12-13, each figure with its public source: a sentence of the repository's
