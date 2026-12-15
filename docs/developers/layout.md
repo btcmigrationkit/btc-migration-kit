@@ -55,6 +55,7 @@ Where each part lives.
   `scripts/sign-sums.mjs` makes both signatures.
 * `fuzz/`: libFuzzer targets (nightly, outside the workspace).
 * `schema/`, `vectors/` (`reference/`: the 145 vectors of the reference implementation;
-  `migration/`: the end-to-end migration vectors),
+  `migration/`: the end-to-end migration vectors; `known-answers-975019/`: real outputs of the
+  main network with their level at block 975,019, and how to read them again),
   `examples/`, `docs/` (`API-STABILITY.md`: which public types may grow without a breaking release,
   and why the others may not).

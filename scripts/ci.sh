@@ -23,7 +23,9 @@
 #            differential bench against the reference implementation of BIP 362, read from the
 #            checkout KIT_REFERENCE_DIR names (github.com/duncan0k/pubkey-exposure-classification),
 #            on its vectors and on every report of the migration vectors (vectors/migration/), and the
-#            keys the facts' unspent outputs show (scripts/fix3-differential.test.mjs);
+#            keys the facts' unspent outputs show (scripts/fix3-differential.test.mjs), and the
+#            offline parts of the known answers' reading at block 975,019
+#            (vectors/known-answers-975019/refetch.test.mjs; the kit's replay of them is in test);
 #            without it the step fails: a bench not run is not a bench passed
 #   wasm     the WebAssembly modules (crates/bmk-wasm): rebuilt from a copy of the sources and
 #            compared byte for byte with wasm/pkg/manifest.json and wasm/pkg-page/manifest.json (the
@@ -122,6 +124,7 @@ step_vectors() {
     BMK_BIN="$TARGET_DIR/release/bmk" PYTHONDONTWRITEBYTECODE=1 python3 -I bench/differential/diff.py \
         --reference "$KIT_REFERENCE_DIR" migration vectors/migration/migration-vectors-1.json || return 1
     cargo build --locked --package bmk-cli && node --test scripts/fix3-differential.test.mjs || return 1
+    node --test vectors/known-answers-975019/refetch.test.mjs || return 1
     # NGRAVE's own libraries (MIT), pinned by their lock file, the reference the kit's sign-request,
     # sign-response and account codes are held to; installed without running any of their scripts.
     npm ci --ignore-scripts --no-audit --no-fund --prefix scripts/ngrave-reference && node --test scripts/fix4-ngrave.test.mjs

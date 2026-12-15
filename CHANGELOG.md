@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+Known answers at block 975,019, in `vectors/known-answers-975019/`: real outputs of the main
+network, of every output type, with the level BIP 362 gives each at the block of the exposure
+census the site shows. Their facts were read from mempool.space and from blockstream.info with the
+kit's own Esplora reader, pinned at the block, and kept only where the two servers agree to the
+byte; each level was established by rules written apart from the kit's code, and checked against
+the lookups of btc-exposure-index. The kit's tests replay them offline, and `refetch.mjs` reads
+them again from the chain. `bmk-facts esplora` has two new options for it: `--height H` reads the
+chain as it stood at block H, every history entry above it left out, and `--request-interval MS`
+spaces every request by MS milliseconds, for a public server that asks for one request a second.
+
 The site has a page on BIP 362, [btcmigrationkit.com/bip-362/](https://btcmigrationkit.com/bip-362/),
 in its 16 languages: an address or a `scriptPubKey` classified in the browser, its history read from
 a public server on request, the BIP's table of output types and its script vectors as samples. It

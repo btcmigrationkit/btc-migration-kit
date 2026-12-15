@@ -502,3 +502,179 @@ fn derived_the_documents_state_the_numbers_the_code_holds() {
     assert!(said.contains("is made again four times too, waiting 1, 2, 4 and 8 seconds"), "THREAT-MODEL.md");
     assert!(said.contains("stops after 4 hours"), "THREAT-MODEL.md");
 }
+
+// ---- A spacing between requests ------------------------------------------------------------
+//
+// A public server may ask its users to keep to a rate, one request a second for instance: the known
+// answers at block 975,019 were read from mempool.space and blockstream.info that way.
+
+/// A server of the chain that notes when each request arrives.
+fn timed() -> (Fake, Arc<Mutex<Vec<Instant>>>) {
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let kept = times.clone();
+    let server = fake(move |path, _| {
+        kept.lock().expect("times").push(Instant::now());
+        plain(path)
+    });
+    (server, times)
+}
+
+fn gaps(times: &Arc<Mutex<Vec<Instant>>>) -> Vec<Duration> {
+    let times = times.lock().expect("times").clone();
+    times.windows(2).map(|w| w[1].duration_since(w[0])).collect()
+}
+
+#[test]
+fn passing_a_request_interval_starts_every_request_that_long_after_the_one_before() {
+    let (server, times) = timed();
+    let mut es = patient(&server.url, None);
+    es.request_interval = Some(Duration::from_millis(150));
+    read(&mut es).expect("facts");
+    let gaps = gaps(&times);
+    assert!(gaps.len() >= 4, "{gaps:?}");
+    assert!(gaps.iter().all(|g| *g >= Duration::from_millis(140)), "{gaps:?}");
+}
+
+#[test]
+fn inverse_without_a_request_interval_the_requests_follow_each_other() {
+    let (server, times) = timed();
+    read(&mut patient(&server.url, None)).expect("facts");
+    let gaps = gaps(&times);
+    assert!(gaps.iter().any(|g| *g < Duration::from_millis(100)), "not spaced: {gaps:?}");
+}
+
+#[test]
+fn neutral_a_request_interval_changes_nothing_in_the_facts() {
+    let server = fake(|path, _| plain(path));
+    let plain_facts = read(&mut patient(&server.url, None)).expect("facts");
+    let mut es = patient(&server.url, None);
+    es.request_interval = Some(Duration::from_millis(20));
+    let spaced = read(&mut es).expect("facts");
+    assert_eq!(text(&spaced), text(&plain_facts));
+}
+
+#[test]
+fn passing_the_command_spaces_its_requests_by_request_interval() {
+    let (server, times) = timed();
+    let (o, out) = bmk_facts(&server.url, "interval", &["--request-interval", "60"]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(out.exists());
+    let gaps = gaps(&times);
+    assert!(gaps.len() >= 4 && gaps.iter().all(|g| *g >= Duration::from_millis(55)), "{gaps:?}");
+}
+
+#[test]
+fn breaking_a_request_interval_that_is_not_a_number_of_milliseconds_is_refused_before_any_request() {
+    let server = fake(|path, _| plain(path));
+    for bad in ["0", "-1", "1.5", "soon", "60001"] {
+        let (o, out) = bmk_facts(&server.url, "bad-interval", &["--request-interval", bad]);
+        let err = String::from_utf8_lossy(&o.stderr).to_string();
+        assert_eq!(o.status.code(), Some(2), "{bad}: {err}");
+        assert!(err.contains("--request-interval is a whole number of milliseconds, from 1 to 60000"), "{bad}: {err}");
+        assert!(!out.exists(), "{bad}");
+    }
+    assert!(server.asked().is_empty());
+}
+
+#[test]
+fn derived_the_help_and_the_reference_state_the_request_interval() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let flat = |path: &str| {
+        let text = std::fs::read_to_string(root.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for path in ["crates/bmk-sources/src/bin/help.txt", "docs/command-line/reference/bmk-facts.md"] {
+        let said = flat(path);
+        assert!(said.contains("[--request-interval MS]"), "{path}");
+        assert!(said.contains("1000 keeps to one request a second"), "{path}");
+    }
+    assert!(flat("docs/command-line/reference/bmk-facts.md").contains("from 1 to 60,000"));
+}
+
+// ---- A reading at a block below the tip -----------------------------------------------------
+
+/// Block 1 pays key 1; block 2 spends that output to a stranger, publishing key 1.
+fn spent_chain() -> Chain {
+    use bitcoin::{OutPoint, Transaction, TxIn, TxOut, Witness};
+    let fund = coinbase(1, vec![(p2wpkh(1), 50_000)]);
+    let spend = Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![TxIn {
+            previous_output: OutPoint::new(fund.compute_txid(), 0),
+            witness: Witness::from_slice(&[vec![0x30; 71], pubkey(1).to_bytes()]),
+            ..Default::default()
+        }],
+        output: vec![TxOut { value: bitcoin::Amount::from_sat(40_000), script_pubkey: p2wpkh(9) }],
+    };
+    Chain::regtest(vec![vec![], vec![fund], vec![spend]])
+}
+
+fn spent_server() -> Fake {
+    fake(|path, _| {
+        let (status, body) = spent_chain().route(path);
+        Reply::Answer(status, Vec::new(), body)
+    })
+}
+
+fn at(server: &Fake, height: Option<u32>) -> Result<Value, String> {
+    let mut es = patient(&server.url, None);
+    es.at_height = height;
+    read(&mut es)
+}
+
+fn count(facts: &Value, member: &str) -> usize {
+    facts[member].as_array().map_or(0, Vec::len)
+}
+
+#[test]
+fn passing_a_reading_at_a_lower_block_holds_the_chain_as_it_stood_there() {
+    let server = spent_server();
+    let facts = at(&server, Some(1)).expect("facts at block 1");
+    assert_eq!(facts["tip"]["height"], 1);
+    assert_eq!(count(&facts, "utxos"), 1, "the output is unspent at block 1");
+    assert_eq!(count(&facts, "transactions"), 1, "the spend of block 2 is left out");
+    assert_eq!(facts["provenance"]["unconfirmed_ignored"], 1);
+    assert!(facts["source"].as_str().expect("source").contains("read as the chain stood at block 1"));
+}
+
+#[test]
+fn inverse_read_at_the_tip_the_same_output_is_spent() {
+    let server = spent_server();
+    let facts = at(&server, None).expect("facts at the tip");
+    assert_eq!(facts["tip"]["height"], 2);
+    assert_eq!((count(&facts, "utxos"), count(&facts, "transactions")), (0, 2));
+}
+
+#[test]
+fn neutral_a_reading_at_the_tip_s_own_height_holds_the_same_facts_and_no_reading_below_asks_the_mempool() {
+    let server = spent_server();
+    let named = at(&server, Some(2)).expect("at 2");
+    let plain = at(&server, None).expect("at the tip");
+    for member in ["tip", "utxos", "transactions"] {
+        assert_eq!(named[member], plain[member], "{member}");
+    }
+    let quiet = spent_server();
+    at(&quiet, Some(1)).expect("at 1");
+    assert!(quiet.asked().iter().all(|p| !p.ends_with("/txs/mempool")), "{:?}", quiet.asked());
+}
+
+#[test]
+fn breaking_a_block_above_the_server_s_tip_or_not_a_height_is_refused() {
+    let server = spent_server();
+    let e = at(&server, Some(3)).expect_err("above the tip");
+    assert!(e.contains("block 3 is above the Esplora server's tip, block 2"), "{e}");
+    let (o, out) = bmk_facts(&server.url, "bad-height", &["--height", "two"]);
+    assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!out.exists());
+}
+
+#[test]
+fn derived_the_help_and_the_reference_state_the_reading_at_a_block() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for path in ["crates/bmk-sources/src/bin/help.txt", "docs/command-line/reference/bmk-facts.md"] {
+        let text = std::fs::read_to_string(root.join(path)).expect(path);
+        let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(said.contains("[--height H]") && said.contains("as it stood at block H"), "{path}");
+    }
+}

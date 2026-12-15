@@ -35,6 +35,10 @@ Which text of BIP 362 the kit implements, what it is held to, and how to run the
 * With both sources, every vector passes: 11 of 11 script vectors, 13 of 13 history conditions
   and 4 of 4 Appendix A rows of the BIP text, 145 of 145 reference vectors and their 60
   classification targets.
+* `vectors/known-answers-975019/` holds real outputs of the main network and their level at block
+  975,019, the block of the exposure census: facts read from two public Esplora servers and pinned
+  at the block, the levels established apart from the kit, and the recipe to read them again
+  (its `README.md`). `crates/bmk-sources/tests/known_answers_975019.rs` replays them offline.
 * Where BIP 362 leaves a choice open, this implementation follows the conventions of the reference
   implementation, so both give the same level for the same bytes: script decoding stops at the
   first incomplete push; a P2PK output is one 33- or 65-byte push and `OP_CHECKSIG`, whatever the

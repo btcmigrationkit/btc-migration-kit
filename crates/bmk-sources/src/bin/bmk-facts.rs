@@ -58,6 +58,8 @@ const HELP: &str = include_str!("help.txt");
 const MAX_GAP_LIMIT: u32 = 100_000;
 /// The longest `--time-limit`, in minutes: thirty days.
 const MAX_TIME_LIMIT_MINUTES: u64 = 30 * 24 * 60;
+/// The longest `--request-interval` taken, in milliseconds: one minute.
+const MAX_REQUEST_INTERVAL_MS: u64 = 60_000;
 /// The input size limits of `bmk scan`: facts 256 MiB, descriptor files and address lists 64 MiB.
 const MAX_FACTS_BYTES: u64 = 256 << 20;
 const MAX_LIST_BYTES: u64 = 64 << 20;
@@ -141,6 +143,15 @@ impl Args {
             usage(format!("--time-limit is a whole number of minutes, from 1 to {MAX_TIME_LIMIT_MINUTES}"))
         })?;
         Ok(Duration::from_secs(minutes * 60))
+    }
+    /// `--request-interval MS`: the least time between the starts of two requests to the server.
+    fn request_interval(&self) -> Result<Option<Duration>, Failure> {
+        let Some(ms) = self.opt("request-interval") else { return Ok(None) };
+        let ms = ms.parse::<u64>().ok().filter(|m| (1..=MAX_REQUEST_INTERVAL_MS).contains(m));
+        let ms = ms.ok_or_else(|| {
+            usage(format!("--request-interval is a whole number of milliseconds, from 1 to {MAX_REQUEST_INTERVAL_MS}"))
+        })?;
+        Ok(Some(Duration::from_millis(ms)))
     }
     fn gap_limit(&self) -> Result<u32, Failure> {
         let g: u32 =
@@ -549,6 +560,12 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let out = a.get("out")?;
             let mut es = esplora::Esplora::new(&o.esplora, o.reach, o.transport).map_err(usage)?;
             es.time_limit = Some(a.time_limit()?);
+            es.request_interval = a.request_interval()?;
+            es.at_height = a
+                .opt("height")
+                .map(|h| h.parse::<u32>())
+                .transpose()
+                .map_err(|_| usage("--height must be a block height"))?;
             let remote = bmk_sources::resolve_all(&es.url().authority(), Reach::AllowRemote)
                 .is_ok_and(|socks| socks.iter().any(|sock| !sock.ip().is_loopback()));
             if remote {

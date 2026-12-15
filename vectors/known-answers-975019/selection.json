@@ -1,0 +1,208 @@
+{
+  "format": "bmk-known-answers-selection/1",
+  "network": "bitcoin",
+  "height": 975019,
+  "block_hash": "0000000000000000000158c9898f947463d71d98c97f1dad1639e25114a1dae6",
+  "scripts": [
+    {
+      "id": "p2pk-block-1",
+      "script_pubkey": "410496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858eeac",
+      "why": "The coinbase of block 1, an uncompressed key never moved, and later payments to the same script: a reused P2PK script."
+    },
+    {
+      "id": "p2pk-block-6",
+      "script_pubkey": "410408ce279174b34c077c7b2043e3f3d45a588b85ef4ca466740f848ead7fb498f0a795c982552fdfa41616a7c0333a269d62108588e260fd5a48ac8e4dbf49e2bcac",
+      "why": "The coinbase of block 6, a P2PK output never moved."
+    },
+    {
+      "id": "p2pk-block-7",
+      "script_pubkey": "4104a59e64c774923d003fae7491b2a7f75d6b7aa3f35606a8ff1cf06cd3317d16a41aa16928b1df1f631f31f28c7da35d4edad3603adb2338c4d4dd268f31530555ac",
+      "why": "The coinbase of block 7: the key this output shows is the key of p2pkh-block-7-key."
+    },
+    {
+      "id": "p2pk-hybrid-valid",
+      "script_pubkey": "410719c980631d9039e3abe7768ec96e91c97cb85073c579d3c8eebe12ec86f42fbf08be7bd54fa7ebe9dad426b6777bdb6ccaa00a69ff040ca526f67ccdd2bf40d3ac",
+      "why": "The one P2PK output of the UTXO set at the block whose key is hybrid (prefix 07) and valid, named by btc-exposure-index: BIP 362 counts it as a public key, the census's curve check, which takes 02, 03 and 04 only, does not."
+    },
+    {
+      "id": "p2pk-hybrid-invalid-a",
+      "script_pubkey": "4107f63413412743adb1bf4bd9b9dc5f65db763c46faeccc55e43df3924179899cdd96c8fda9494c2e86a67d117dd2a6ec8ff058399de55b27910123f1e5937e77acac",
+      "why": "A P2PK output whose 65-byte key, prefix 07, is not a point of the curve: no valid key. Named by btc-exposure-index."
+    },
+    {
+      "id": "p2pk-hybrid-invalid-b",
+      "script_pubkey": "4106da9be28d6e6266ddc0bc71b09032f3a810ffc917b5876e23a03c118f24f6a84dae4a9a5244fbf47860bc0760102d6bde6257bfcb7155d3dd66b97181119f98c5ac",
+      "why": "The same with the prefix 06, from the same transaction."
+    },
+    {
+      "id": "p2ms-counterparty",
+      "script_pubkey": "512102a4c87fece0fad476ab5b230d9d68e1e0b86f51fb9a89a06695172989d82c1b922116000000010000000016c4b47004b000000000000000000000000000000000000052ae",
+      "why": "A 1-of-2 bare multisig output of a Counterparty transaction in block 330,000: one valid key, the sender's, and one data push."
+    },
+    {
+      "id": "p2ms-whitepaper",
+      "script_pubkey": "51213e0a7374617274787265660a3138323732370a2525454f460a000000000000000051ae",
+      "why": "The last output of the transaction that holds the Bitcoin white paper, block 230,009: a 1-of-1 bare multisig whose only key is data, not a point."
+    },
+    {
+      "id": "p2pkh-block-7-key",
+      "script_pubkey": "76a9143a9759a48cd85654ae8e9e64359d3d8570e444a288ac",
+      "why": "The P2PKH script of the key of block 7, paid many times and never spent: no spend of its own, but its key is published by the coinbase of block 7 (p2pk-block-7). Exposed through another output type."
+    },
+    {
+      "id": "p2pkh-reused-800000",
+      "script_pubkey": "76a9145c2e4bf3011d079af9c1e7000cc032524efbca6588ac",
+      "why": "A P2PKH script spent at or below the block whose last payment, change in block 800,000, is still unspent: a reused address."
+    },
+    {
+      "id": "p2pkh-reused-spent-after",
+      "script_pubkey": "76a91442e6ec4d6178238d30f5bcb44463fcd52b65da1788ac",
+      "why": "A P2PKH script spent before the block, paid again in block 975,018, and that payment spent after the block."
+    },
+    {
+      "id": "p2pkh-reused-974662",
+      "script_pubkey": "76a914449da9bd4ff044f0eef45636d6832f9b0142197688ac",
+      "why": "A P2PKH script spent at or below the block, paid again in block 974,662, spent again after the block: spent, then refunded."
+    },
+    {
+      "id": "p2pkh-fresh-a",
+      "script_pubkey": "76a9140e7509c8c20c5866b3db6d4b789ee6c3a016d35f88ac",
+      "why": "A P2PKH script paid once, in block 785,000, never spent."
+    },
+    {
+      "id": "p2pkh-fresh-b",
+      "script_pubkey": "76a9143692fc3c78e2bf03089090bbd472af86f918ce6088ac",
+      "why": "Another, from the same block."
+    },
+    {
+      "id": "p2pkh-spent-after-a",
+      "script_pubkey": "76a9143f16a4d42189bc790cca7884fe5a88a8e24cdbf088ac",
+      "why": "A P2PKH script paid in block 975,014 and first spent after the block: judged as it stood at the block."
+    },
+    {
+      "id": "p2pkh-spent-after-b",
+      "script_pubkey": "76a9142b5b6b308ddeeabc24170f7ebfad4c404cecadb188ac",
+      "why": "Another, paid in block 975,018."
+    },
+    {
+      "id": "p2wpkh-reused-a",
+      "script_pubkey": "0014037800ed9315e948857778a0936ac78c9fa18187",
+      "why": "A P2WPKH script spent four times at or below the block, holding a payment of block 974,813 spent after it."
+    },
+    {
+      "id": "p2wpkh-fresh-a",
+      "script_pubkey": "00141ec7e4b57c1dbf1c72fcb743cc911f108336a618",
+      "why": "A P2WPKH script paid once, 2 BTC in block 974,000, never spent."
+    },
+    {
+      "id": "p2wpkh-fresh-b",
+      "script_pubkey": "001409e6fc1d9ab3b741a7639cfabc64c8553940dac5",
+      "why": "A P2WPKH script paid once in block 975,016, never spent."
+    },
+    {
+      "id": "p2wpkh-fresh-c",
+      "script_pubkey": "00140a8e3b2decf15a8a7999970369c9a608f6f5ae48",
+      "why": "The same, block 975,018."
+    },
+    {
+      "id": "p2wpkh-fresh-at-the-block",
+      "script_pubkey": "00140d2088b9ad4ac95d6d4f591ee2b29331e9c250bd",
+      "why": "A P2WPKH script paid once, in block 975,019 itself."
+    },
+    {
+      "id": "p2wpkh-spent-after-a",
+      "script_pubkey": "0014039a98ba5c77dc7d15a0cccec767b9a650f6743c",
+      "why": "A P2WPKH script paid in block 975,017 and first spent after the block."
+    },
+    {
+      "id": "p2wpkh-spent-after-b",
+      "script_pubkey": "00140525f69f043064653fca32cbf8fdc2b8a3ac4e37",
+      "why": "A P2WPKH script holding two payments at the block, from blocks 949,011 and 975,018, one spent after the block."
+    },
+    {
+      "id": "p2wpkh-spent-after-c",
+      "script_pubkey": "00140a5ad3383a7257ef53466c7aac0c2a5a8af47578",
+      "why": "A P2WPKH script paid in block 975,019 and spent after it."
+    },
+    {
+      "id": "p2sh-reused",
+      "script_pubkey": "a914c5a2f4a53a29729964b2d5fe3f0e95d490758f7487",
+      "why": "A P2SH script spent six times at or below the block, holding two payments at it."
+    },
+    {
+      "id": "p2sh-fresh-a",
+      "script_pubkey": "a9143648a536bc35446b7f045362f684c57f7e60362187",
+      "why": "A P2SH script paid twice, in blocks 919,958 and 920,000, never spent."
+    },
+    {
+      "id": "p2sh-fresh-b",
+      "script_pubkey": "a9140e68d280730cd7f3eb0eb3a26b7ad14ad19afbcd87",
+      "why": "A P2SH script paid once, in block 974,000, never spent."
+    },
+    {
+      "id": "p2wsh-reused",
+      "script_pubkey": "0020703a5564876a077e49327a216facb17aa078d58bdff13f979bcd6766d409b521",
+      "why": "A P2WSH script spent at or below the block, its witness script revealed, holding two payments at it."
+    },
+    {
+      "id": "p2wsh-fresh",
+      "script_pubkey": "002055857c335034cef19aa7e2c8984eb66079ac3486f15f9ea606ecabe1a362aea8",
+      "why": "A P2WSH script paid once, 3 BTC in block 975,017, never spent."
+    },
+    {
+      "id": "p2wsh-spent-after-a",
+      "script_pubkey": "0020010cf504d8c39277282a9bea7e2ecf9d466251c57b64441683321e8d9b736011",
+      "why": "A P2WSH script paid in block 975,014 and spent after the block."
+    },
+    {
+      "id": "p2wsh-spent-after-b",
+      "script_pubkey": "00201aa75ba5a1e46d044e7b07905a93849d22b592c904b54349db1a99905b77ed48",
+      "why": "The same, paid in block 975,017 and spent in block 975,021."
+    },
+    {
+      "id": "p2tr-reused",
+      "script_pubkey": "51208a06d2dabae360345efc6232b6bb534207fe1591524592c52883c64603584a7e",
+      "why": "A Taproot script spent once, holding two payments of block 790,007: exposed by its output key whatever its history."
+    },
+    {
+      "id": "p2tr-reused-spent-after",
+      "script_pubkey": "51208ebfe749de34aba06d181b0edbf53fd35a85ba53e143f305374ecd0fea023acc",
+      "why": "A Taproot script spent at or below the block, paid in the block, spent after it."
+    },
+    {
+      "id": "p2tr-fresh",
+      "script_pubkey": "51209b71dabc2e8be2e00ad6a0a3c26c039f69a46c9deb1aa19fd28e026233ddc803",
+      "why": "A Taproot script paid once, in block 975,019, never spent."
+    },
+    {
+      "id": "p2tr-key-0101",
+      "script_pubkey": "51200101010101010101010101010101010101010101010101010101010101010101",
+      "why": "A Taproot output key of 32 bytes 01, a valid x-coordinate: paid several times, one payment spent."
+    },
+    {
+      "id": "p2tr-invalid-key",
+      "script_pubkey": "51200000000000000000000000000000000000000000000000000000000000000000",
+      "why": "A Taproot output key of 32 zero bytes, not the x-coordinate of a point: no valid key, never spent."
+    },
+    {
+      "id": "witness-v16-2-bytes",
+      "script_pubkey": "6002751e",
+      "why": "The BIP 173 example address bc1sw50qgdz25j (witness version 16, a 2-byte program): four payments at the block, one taken after it, as anyone can."
+    },
+    {
+      "id": "witness-v2-16-bytes",
+      "script_pubkey": "5210751e76e8199196d454941c45d1b3a323",
+      "why": "The BIP 173 example address bc1zw508d6qejxtdg4y5r3zarvaryvaxxpcs (witness version 2, a 16-byte program): two payments at the block, one taken after it."
+    },
+    {
+      "id": "witness-v1-40-bytes",
+      "script_pubkey": "5128751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6",
+      "why": "The BIP 173 and BIP 350 example of witness version 1 with a 40-byte program, not Taproot: six payments at the block, five taken after it."
+    },
+    {
+      "id": "nonstandard-mt-gox",
+      "script_pubkey": "76a90088ac",
+      "why": "The P2PKH script with an empty push where the key hash belongs (2011): 23 outputs, 2,609 BTC, that no key can spend. btc-exposure-index counts it as mt_gox_malformed."
+    }
+  ]
+}

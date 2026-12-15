@@ -161,6 +161,12 @@ is read by the system's `curl` (run without a shell, `-q` so that no `.curlrc` a
 redirect, every answer bounded, the address the kit checked pinned with `--resolve`). A public
 instance needs `--allow-remote`: it sees every script asked, and its operator can link them. On
 the regtest scenarios, its facts are those electrs gives, byte for byte in what they list.
+`--request-interval MS` starts every request at least MS milliseconds after the one before, for a
+public server that asks for a rate. `--height H` reads the chain as it stood at block H of the
+server's best chain: the server's tip is checked as usual, block H's header and first transaction
+as a tip's are (but for the kit's checkpoint, which an older block is below), every history entry
+above H is left out as one above the tip is, and the mempool is not asked. The known answers of
+`vectors/known-answers-975019/` were read so.
 
 ### `wallet`: a watch-only wallet of your Bitcoin Core
 

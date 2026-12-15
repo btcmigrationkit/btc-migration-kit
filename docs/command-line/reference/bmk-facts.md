@@ -19,12 +19,16 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
       in the kit), and the tip's height is read from its first transaction (BIP 34).
   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
+                   [--request-interval MS] [--height H]
       An Esplora server (electrs in its Esplora flavour, a mempool backend: give its API path,
       for example http://127.0.0.1:8999/api). The same partial history as light, read page by
       page to the end, each transaction checked by a Merkle proof against its block header, the
       headers and the tip checked as light does. An
       https:// address is read through the system's curl (the kit holds no TLS code). A public
       instance needs --allow-remote: it sees every script asked and can link them.
+      --request-interval MS starts each request at least MS milliseconds after the one before
+      (1000 keeps to one request a second, as a public server may ask). --height H reads the
+      chain as it stood at block H of the server's best chain: entries above it are left out.
   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N INPUTS --birthday DATE
                    --out PATH [--wallet NAME] [--gap-limit N] [--no-neighbours] [--allow-remote]
       A watch-only wallet of your Bitcoin Core (25 or later), named NAME (bmk-facts-watch by
@@ -120,7 +124,12 @@ of the same keys; `--no-neighbours` leaves them out), and can link them. A publi
 you for load after a few hundred requests: the kit waits and asks again four times (or the wait the
 server asks in `Retry-After`, a minute at most; more, and it stops at once and says it), then stops
 and writes nothing; after a refusal it spaces its requests by a second, until 30 answers in a row
-come without one. An `https://` address is read through your system's `curl`. Your own Esplora (for
+come without one. `--request-interval MS` spaces every request by MS milliseconds from the start,
+from 1 to 60,000 (`1000` keeps to one request a second, the rate a public server may ask of a long
+reading); it changes nothing in the facts. `--height H` reads the chain as it stood at block H
+of the server's best chain, below its tip: every history entry above that block is left out, as one
+above the tip is, the mempool is not asked, and the facts are those of block H (the known answers at
+block 975,019 were read so). An `https://` address is read through your system's `curl`. Your own Esplora (for
 example electrs in its Esplora flavour) is read the same way, without `--allow-remote` when it is on
 this machine:
 
