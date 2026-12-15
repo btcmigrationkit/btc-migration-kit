@@ -59,7 +59,10 @@ By default the page checks addresses on the visitor's device and sends nothing. 
 chooses to read the chain, the page asks the public server the visitor picks, with the addresses in
 the requests, only once the visitor has ticked "I understand that this server will see these
 addresses, together". The page sets no cookie and has no analytics. It is hosted by GitHub Pages,
-which receives each visit as any web host does.
+which receives each visit as any web host does. The home page shows a presentation video, played by
+YouTube: the page asks YouTube for nothing until the visitor clicks the video; then YouTube's player
+(from youtube-nocookie.com) opens in the page and receives that visit, as any web host does, under
+Google's own policy (https://policies.google.com/privacy).
 
 ### The servers' own policies
 

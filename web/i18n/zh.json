@@ -26,6 +26,14 @@
     "fact_3_title": "开源",
     "fact_3_text": "BIP 362 及其测试向量"
   },
+  "video": {
+    "watch": "观看：80 秒了解 BTC Migration Kit",
+    "note": "英语视频，附英文字幕",
+    "from": "通过 YouTube 播放",
+    "title": "80 秒了解 BTC Migration Kit",
+    "close": "关闭视频",
+    "youtube": "在 YouTube 上观看"
+  },
   "wizard": {
     "step_1": "地址",
     "step_2": "检查",
@@ -116,6 +124,7 @@
     "local_1": "任何地址都不会被发送到任何地方。",
     "local_2": "无账户、无 Cookie、无统计分析。",
     "local_3": "页面及其模块都是静态文件。",
+    "video": "介绍视频仅在您点击后由 YouTube 播放。",
     "server_title": "使用公共服务器",
     "server_1": "只查询你选择的服务器。",
     "server_2": "它能看到这些地址、你检查的时间，以及它们属于同一组。",

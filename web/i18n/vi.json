@@ -26,6 +26,14 @@
     "fact_3_title": "Mã nguồn mở",
     "fact_3_text": "BIP 362, kèm các vectơ kiểm thử"
   },
+  "video": {
+    "watch": "Xem: BTC Migration Kit trong 80 giây",
+    "note": "Video tiếng Anh, có phụ đề",
+    "from": "Phát từ YouTube",
+    "title": "BTC Migration Kit trong 80 giây",
+    "close": "Đóng video",
+    "youtube": "Xem trên YouTube"
+  },
   "wizard": {
     "step_1": "Địa chỉ",
     "step_2": "Kiểm tra",
@@ -116,6 +124,7 @@
     "local_1": "Không địa chỉ nào được gửi đi đâu cả.",
     "local_2": "Không tài khoản, không cookie, không phân tích truy cập.",
     "local_3": "Trang và mô-đun của nó là các tệp tĩnh.",
+    "video": "Video giới thiệu được phát bởi YouTube, chỉ khi bạn nhấn vào.",
     "server_title": "Với một máy chủ công khai",
     "server_1": "Chỉ hỏi máy chủ bạn chọn.",
     "server_2": "Máy chủ thấy các địa chỉ, thời điểm bạn kiểm tra chúng, và rằng chúng đi cùng nhau.",

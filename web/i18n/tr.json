@@ -26,6 +26,14 @@
     "fact_3_title": "Açık kaynak",
     "fact_3_text": "Test vektörleriyle birlikte BIP 362"
   },
+  "video": {
+    "watch": "İzleyin: 80 saniyede BTC Migration Kit",
+    "note": "İngilizce video, altyazılı",
+    "from": "YouTube üzerinden oynatılır",
+    "title": "80 saniyede BTC Migration Kit",
+    "close": "Videoyu kapat",
+    "youtube": "YouTube'da izle"
+  },
   "wizard": {
     "step_1": "Adresler",
     "step_2": "Kontrol",
@@ -116,6 +124,7 @@
     "local_1": "Hiçbir adres hiçbir yere gönderilmez.",
     "local_2": "Hesap yok, çerez yok, analitik yok.",
     "local_3": "Sayfa ve modülü statik dosyalardır.",
+    "video": "Tanıtım videosu YouTube tarafından, yalnızca üzerine tıkladığınızda oynatılır.",
     "server_title": "Herkese açık bir sunucuyla",
     "server_1": "Yalnızca seçtiğiniz sunucuya sorulur.",
     "server_2": "Adresleri, onları ne zaman kontrol ettiğinizi ve birlikte olduklarını görür.",

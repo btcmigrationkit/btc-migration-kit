@@ -39,7 +39,8 @@
 #            (web/bip362.test.mjs, wasm/pkg-page/), and the page for custodians, the line
 #            that says who makes the kit and the download page's check of a file (web/custody.test.mjs),
 #            and what the third audit held of the page and what its fixes ask (web/audit3-*.test.mjs,
-#            web/fix3-*.test.mjs)
+#            web/fix3-*.test.mjs), and the home page's presentation video, its window, its files and
+#            its structured data (web/video.test.mjs)
 #   desktop  the kit's window (desktop/): its page and development server against the kit's bmk-api
 #            and the window's own commands (desktop/dev/window.test.mjs), the comprehension audit of
 #            its pages (desktop/dev/audit-ux.test.mjs) and what that audit and the completeness audit
@@ -129,7 +130,7 @@ step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wa
 step_web() {
     node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs web/lang-offer.test.mjs web/indexnow.test.mjs \
         web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs \
-        web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs web/bip362.test.mjs
+        web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs web/bip362.test.mjs web/video.test.mjs
 }
 step_desktop() {
     cargo build --locked --package bmk-api --package bmk-custody || return 1
