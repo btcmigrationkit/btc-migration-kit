@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: is your Bitcoin public key exposed?",
     "description": "Paste a Bitcoin address and see if its public key is already on the chain, per BIP 362. It runs in your browser: nothing is sent unless you pick a server.",
     "og_title": "Is your Bitcoin public key already on the chain?",
-    "og_description": "A free, open-source check for Bitcoin addresses, following BIP 362. It runs in your browser."
+    "og_description": "BTC Migration Kit finds Bitcoin outputs whose public key is already on the chain (BIP 362) and moves them to fresh addresses with the signer you already use. Open source: browser, CLI or desktop app."
   },
   "header": {
     "language": "Language",

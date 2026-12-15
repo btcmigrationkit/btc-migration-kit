@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: khóa công khai Bitcoin của bạn đã lộ chưa?",
     "description": "Dán một địa chỉ Bitcoin để xem khóa công khai của nó đã có trên blockchain chưa, theo BIP 362. Chạy trong trình duyệt; không gửi gì trừ khi bạn chọn máy chủ.",
     "og_title": "Khóa công khai Bitcoin của bạn đã có trên blockchain chưa?",
-    "og_description": "Công cụ kiểm tra địa chỉ Bitcoin miễn phí, mã nguồn mở, theo BIP 362. Chạy trong trình duyệt của bạn."
+    "og_description": "BTC Migration Kit tìm các đầu ra Bitcoin có khóa công khai đã nằm trên chuỗi (BIP 362) và chuyển chúng sang địa chỉ mới bằng thiết bị ký bạn vẫn dùng. Mã nguồn mở: trình duyệt, CLI, máy tính."
   },
   "header": {
     "language": "Ngôn ngữ",

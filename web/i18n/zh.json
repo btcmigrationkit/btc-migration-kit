@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit：你的比特币公钥已经暴露了吗？",
     "description": "粘贴比特币地址，按照 BIP 362 查看其公钥是否已在链上公开。在浏览器中运行；除非你选择服务器，否则不发送任何内容。",
     "og_title": "你的比特币公钥已经在链上了吗？",
-    "og_description": "免费、开源的比特币地址检查工具，遵循 BIP 362，在你的浏览器中运行。"
+    "og_description": "BTC Migration Kit 找出公钥已在链上的比特币输出（BIP 362），并用你平时的签名设备把它们转到新地址。开源，可在浏览器、命令行或桌面应用中使用。"
   },
   "header": {
     "language": "语言",
