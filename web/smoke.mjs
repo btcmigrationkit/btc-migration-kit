@@ -102,7 +102,7 @@ import { REPO, build, custodyPath, downloadPath, learnPath } from './build.mjs';
 import { AUTHORS } from './authors.mjs';
 import { MAILTO } from './custody.mjs';
 import { LANGUAGES, RTL, load, loadLearn } from './i18n/check.mjs';
-import { plainOf } from './learn.mjs';
+import { ARTICLES, plainOf } from './learn.mjs';
 import { fill, isolate } from './model.js';
 
 const CHROME = process.env.CHROME_BIN;
@@ -197,6 +197,11 @@ const check = (label, ok, detail = '') => {
 
 await send('Network.enable');
 await send('Runtime.enable');
+// The visitor's browser speaks the language of the page it opens, so that the offer of another
+// language (lang-offer.js, held by web/lang-offer.test.mjs) does not lie over the header this smoke test
+// measures: the offer is fixed at the top of a phone's screen, over the mark and the language button.
+await send('Page.enable');
+await send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(Navigator.prototype, 'languages', { get: () => [document.documentElement.lang] }); Object.defineProperty(Navigator.prototype, 'language', { get: () => document.documentElement.lang });" });
 const t = JSON.parse(readFileSync(join(dist, 'index.html'), 'utf8').match(/id="page-data">(.*?)<\/script>/s)[1]);
 const shots = process.env.SMOKE_SHOTS;
 // Widths are measured against the html element's clientWidth: on a phone the window's innerWidth
@@ -614,7 +619,7 @@ for (const lang of LANGUAGES) {
     await send('Page.navigate', { url: `${origin}/${learnPath(lang, slug ?? undefined)}` });
     await waitFor(`document.readyState === 'complete' && document.fonts.status === 'loaded'`);
     const seen = await evaluate(`[document.documentElement.lang, document.documentElement.dir, document.querySelector('h1')?.textContent ?? '', document.querySelectorAll('.learn-cards li').length]`);
-    const want = [lang, RTL.has(lang) ? 'rtl' : 'ltr', slug ? plainOf(loadLearn(lang)[slug].title) : load(lang).learn.hub_title, slug ? 4 : 12];
+    const want = [lang, RTL.has(lang) ? 'rtl' : 'ltr', slug ? plainOf(loadLearn(lang)[slug].title) : load(lang).learn.hub_title, slug ? 4 : ARTICLES.length];
     if (seen.some((v, i) => v !== want[i])) learnWrong.push(`${name}: ${JSON.stringify(seen)}`);
     for (const width of [1280, 390]) {
       await viewport(width);

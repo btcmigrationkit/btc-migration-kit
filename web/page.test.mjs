@@ -732,7 +732,8 @@ test('NEUTRAL: the tool page is the same with or without the learn pages but for
     assert.equal(stripped, bare, lang);
     // The address check itself: its wizard, its page data and its structured data come first, as in W1.
     const ld = ldOf(page(lang));
-    assert.deepEqual(ld.map((x) => x['@type']), ['WebApplication', 'FAQPage', 'Organization', 'WebSite'], lang);
+    // The presentation video's VideoObject (2026-12-15) comes last (web/video.test.mjs).
+    assert.deepEqual(ld.map((x) => x['@type']), ['WebApplication', 'FAQPage', 'Organization', 'WebSite', 'VideoObject'], lang);
   }
   for (const [name, bytes] of FILES) {
     if (!name.endsWith('.html') || (!name.includes('learn/') && name !== '404.html')) continue;
@@ -1038,7 +1039,8 @@ test('BREAKING: a file name off the convention, a picture missing, altered, too 
 });
 
 test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only the site\'s files and runs only its own script and the offer of the language, which keep and send nothing', () => {
-  assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
+  // frame-src since 2026-12-15: YouTube's player of the home page's video, created on a click (web/video.test.mjs).
+  assert.equal(csp(), "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; frame-src https://www.youtube-nocookie.com; connect-src 'self' https://blockstream.info https://btcscan.org https://mempool.bitaroo.net https://mempool.ninja https://mempool.space; base-uri 'none'; form-action 'none'");
   for (const lang of LANGUAGES) {
     const html = downloadPage(lang);
     const file = `${downloadPath(lang)}index.html`;

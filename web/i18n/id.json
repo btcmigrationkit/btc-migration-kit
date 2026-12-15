@@ -26,6 +26,14 @@
     "fact_3_title": "Open source",
     "fact_3_text": "BIP 362, dengan vektor ujinya"
   },
+  "video": {
+    "watch": "Tonton: BTC Migration Kit dalam 80 detik",
+    "note": "Video berbahasa Inggris, dengan teks",
+    "from": "Diputar dari YouTube",
+    "title": "BTC Migration Kit dalam 80 detik",
+    "close": "Tutup video",
+    "youtube": "Tonton di YouTube"
+  },
   "wizard": {
     "step_1": "Alamat",
     "step_2": "Pemeriksaan",
@@ -116,6 +124,7 @@
     "local_1": "Tidak ada alamat yang dikirim ke mana pun.",
     "local_2": "Tanpa akun, tanpa cookie, tanpa analitik.",
     "local_3": "Halaman dan modulnya adalah file statis.",
+    "video": "Video presentasi diputar oleh YouTube, hanya setelah Anda mengekliknya.",
     "server_title": "Dengan server publik",
     "server_1": "Hanya server yang Anda pilih yang dihubungi.",
     "server_2": "Server itu melihat alamat, kapan Anda memeriksanya, dan bahwa alamat-alamat itu saling terkait.",

@@ -26,6 +26,14 @@
     "fact_3_title": "오픈소스",
     "fact_3_text": "BIP 362와 그 테스트 벡터"
   },
+  "video": {
+    "watch": "영상: 80초로 보는 BTC Migration Kit",
+    "note": "영어 영상, 자막 포함",
+    "from": "YouTube에서 재생",
+    "title": "80초로 보는 BTC Migration Kit",
+    "close": "영상 닫기",
+    "youtube": "YouTube에서 보기"
+  },
   "wizard": {
     "step_1": "주소",
     "step_2": "확인",
@@ -116,6 +124,7 @@
     "local_1": "어떤 주소도 어디로도 전송되지 않습니다.",
     "local_2": "계정 없음, 쿠키 없음, 분석 도구 없음.",
     "local_3": "페이지와 모듈은 정적 파일입니다.",
+    "video": "소개 영상은 클릭할 때에만 YouTube에서 재생됩니다.",
     "server_title": "공개 서버 사용",
     "server_1": "선택한 서버에만 조회합니다.",
     "server_2": "서버는 주소, 확인한 시각, 그리고 주소들이 한 묶음이라는 사실을 봅니다.",

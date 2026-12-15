@@ -31,6 +31,10 @@
 // of wasm/pkg/ with the export classify_script, checked against its own manifest, served under
 // pkg/page/). Every footer, the home page's section on the levels and the article that explains the
 // BIP link it.
+// The home page's presentation video (VIDEO, YOUTUBE_ID: in English with captions, played by YouTube):
+// its picture, the site's own, under the hero's text, opens it in a modal window (web/video.js) whose
+// player is created on the click only; its VideoObject is in the home page's structured data and in
+// the sitemap.
 // The same sources give the same bytes: no date is read from a clock.
 //
 //   node web/build.mjs          writes web/dist/
@@ -66,7 +70,85 @@ export const SIGNING_POLICY = `${REPO}/blob/main/CODE-SIGNING-POLICY.md`;
  * pages are new: the file `<key>.txt` at the root holds the key, and the engine reads it to know the site is the
  * sender's. A key is public by design (web/indexnow.test.mjs). */
 export const INDEXNOW_KEY = 'ecf6753450a05c9df4d8525f7096a027';
-export const ASSETS = [`${INDEXNOW_KEY}.txt`, 'style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'lang-offer.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+export const ASSETS = [`${INDEXNOW_KEY}.txt`, 'style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'lang-offer.js', 'video.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+
+/**
+ * The presentation video of the home page (2026-12-15), in English with English captions, played by
+ * YouTube (YOUTUBE_ID) so that a play on the site counts as one there. The home page shows the
+ * site's own picture of it under the hero's text, a link to its page on YouTube; web/video.js opens
+ * a modal window instead and only then creates YouTube's player in it (youtube-nocookie.com), removed
+ * again when the window closes: before the click the page asks YouTube for nothing. Its structured data
+ * (a VideoObject) and the sitemap describe it to search engines, with the site's poster.
+ */
+export const VIDEO = {
+  dir: 'video',
+  poster: 'btc-migration-kit-en.jpg',
+  thumb: 'btc-migration-kit-en-thumb.jpg',
+  seconds: 83,
+  duration: 'PT1M23S',
+  uploadDate: '2026-12-15',
+  // The poster and the thumbnail are one frame of the opening scene (0 to 7.13 s), taken once the
+  // counters have stopped: they count up and reach their final values only around 6.3 s (at 5.5 s the
+  // share reads 33.99%). The frame at `at` shows the figures below, which are the census's own
+  // (web/data/exposure-census.json, the first counter of the home page); web/video.test.mjs holds them
+  // there. Taken with: ffmpeg -ss 6.9 -i presentation-en.mp4 -frames:v 1 -vf scale=1280:720 -q:v 3
+  // (768:432 for the thumbnail).
+  posterFrame: { at: 6.9, sceneEnd: 7.13, settled: 6.3, btc: '7,164,754', share: '35.63%', height: '975,019' },
+  name: 'BTC Migration Kit in 80 seconds: public key exposure, BIP 362, BIP 360 (P2MR) and BIP 361',
+  description: 'More than seven million bitcoin already have their public key visible on chain, and a Taproot address shows it from its very first payment. '
+    + 'BTC Migration Kit is an open-source tool that classifies each of your addresses under BIP 362, prepares the move of exposed coins to fresh addresses, then checks on chain that everything arrived. '
+    + 'You do not have to wait for BIP 360 (P2MR, Pay-to-Merkle-Root) or BIP 361 to do the part that is up to you: you sign with the device you already use, by file or QR code, and the tool never touches your private keys.',
+};
+/** The video's pictures, in web/video/, served under /video/. */
+export const VIDEO_FILES = [VIDEO.poster, VIDEO.thumb];
+/** A file of the video, at its absolute address. */
+export const videoUrl = (file) => `${SITE}/${VIDEO.dir}/${file}`;
+/**
+ * The video on YouTube: its id, or '' for none. Set, the home page shows the video, its VideoObject
+ * and the sitemap name its player and its page there, and the CSP lets the player's frame in (and
+ * nothing else of YouTube); empty, the home page is the page without the video.
+ */
+export const YOUTUBE_ID = 'xyFzRDFJbBQ';
+/** What YouTube takes as a video id: eleven letters, digits, hyphens or underscores. */
+export const YOUTUBE_ID_FORMAT = /^[A-Za-z0-9_-]{11}$/;
+/** The origin of YouTube's player that keeps no cookie until the video plays: the one frame the CSP
+ * allows. */
+export const YOUTUBE_PLAYER = 'https://www.youtube-nocookie.com';
+/**
+ * The addresses of a video on YouTube, or null for no id: its embed address (for the structured data
+ * and the sitemap), its page, and the player the window creates on the click (playing at once, no
+ * other video suggested at the end, the captions on, YouTube's words in the page's language). An id
+ * YouTube would refuse stops the build.
+ */
+export function youtubeOf(id, lang = 'en') {
+  if (!id) return null;
+  if (!YOUTUBE_ID_FORMAT.test(id)) throw new Error(`YOUTUBE_ID ${JSON.stringify(id)} is not a YouTube video id`);
+  return {
+    embed: `https://www.youtube.com/embed/${id}`,
+    watch: `https://www.youtube.com/watch?v=${id}`,
+    player: `${YOUTUBE_PLAYER}/embed/${id}?autoplay=1&rel=0&cc_load_policy=1&hl=${lang}`,
+  };
+}
+
+/** The home page's VideoObject (null without a video): the site's poster, YouTube's player and page. */
+export function videoLd(youtubeId = YOUTUBE_ID) {
+  const yt = youtubeOf(youtubeId);
+  if (!yt) return null;
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    '@id': `${SITE}/#video`,
+    name: VIDEO.name,
+    description: VIDEO.description,
+    thumbnailUrl: [videoUrl(VIDEO.poster)],
+    uploadDate: VIDEO.uploadDate,
+    duration: VIDEO.duration,
+    embedUrl: yt.embed,
+    url: yt.watch,
+    inLanguage: 'en',
+    publisher: { '@id': `${SITE}/#organization` },
+  };
+}
 export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'LICENSE-Inter.txt'];
 export const MODULE_FILES = ['bmk_wasm.js', 'bmk_wasm_bg.wasm'];
 const OG_LOCALE = {
@@ -79,14 +161,16 @@ const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace
 /** JSON to write inside a <script> element: no "</" can close it. */
 const scriptJson = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 
-/** The page's Content-Security-Policy. */
-export function csp() {
+/** The page's Content-Security-Policy: with a video on YouTube (`youtubeId`), the frame of its player,
+ * from YOUTUBE_PLAYER only. */
+export function csp(youtubeId = YOUTUBE_ID) {
   return [
     "default-src 'none'",
     "script-src 'self' 'wasm-unsafe-eval'",
     "style-src 'self'",
     "font-src 'self'",
     "img-src 'self'",
+    ...(youtubeOf(youtubeId) ? [`frame-src ${YOUTUBE_PLAYER}`] : []),
     `connect-src 'self' ${serverOrigins().join(' ')}`,
     "base-uri 'none'",
     "form-action 'none'",
@@ -134,7 +218,7 @@ const pageWasmSha256 = () => sha256(readFileSync(join(PAGE_PKG, 'bmk_wasm_bg.was
 export const ORGANIZATION = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: BRAND, url: `${SITE}/`, logo: `${SITE}/touch-icon.png`, sameAs: [REPO] };
 const WEBSITE = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: BRAND, url: `${SITE}/`, inLanguage: LANGUAGES, publisher: { '@id': ORGANIZATION['@id'] } };
 
-function jsonLd(lang, dict) {
+function jsonLd(lang, dict, youtubeId = YOUTUBE_ID) {
   const faq = [1, 2, 3, 4, 5, 6, 7].map((i) => ({
     '@type': 'Question',
     name: lookup(dict, `faq.q${i}`),
@@ -157,6 +241,7 @@ function jsonLd(lang, dict) {
     { '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang, mainEntity: faq },
     { '@context': 'https://schema.org', ...ORGANIZATION },
     { '@context': 'https://schema.org', ...WEBSITE },
+    ...(youtubeOf(youtubeId) ? [videoLd(youtubeId)] : []),
   ];
 }
 
@@ -323,8 +408,43 @@ function custodyCall(lang, dict, root) {
   return `<p class="cu-call"><span class="cu-call-ic">${iconSvg('landmark', 17)}</span><span class="cu-call-text">${escapeHtml(dict.custody.home_text)}</span><a class="how-link cu-call-link" href="${root}${custodyPath(lang)}">${escapeHtml(dict.custody.nav)} ${arrow}</a></p>`;
 }
 
-/** One language's page. With no article (`articles` empty), the page holds no link to the learn pages. */
-export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICLES, census = loadCensus()) {
+/**
+ * The home page's video, under the hero's text (empty without one): its picture, the site's own, and
+ * its words, a link to its page on YouTube; the modal window web/video.js opens instead, which holds
+ * no player until the click (`data-player`, the address of the frame it then creates) and a plain link
+ * to the page on YouTube.
+ */
+function videoBlock(lang, dict, root, youtubeId) {
+  const yt = youtubeOf(youtubeId, lang);
+  if (!yt) return '';
+  const e = escapeHtml;
+  const v = dict.video;
+  const out = iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"');
+  return `      <a class="video-open" id="video-open" href="${e(yt.watch)}" aria-haspopup="dialog" aria-controls="video-dialog">
+        <span class="video-thumb"><img src="${root}${VIDEO.dir}/${VIDEO.thumb}" width="768" height="432" alt="" decoding="async"><span class="video-play">${iconSvg('play', 20)}</span></span>
+        <span class="video-words"><b>${e(v.watch)}</b><span>${e(v.note)}</span><small>${e(v.from)}</small></span>
+      </a>
+      <dialog class="video-dialog" id="video-dialog" aria-labelledby="video-title" aria-modal="true" data-player="${e(yt.player)}" data-title="${e(v.title)}">
+        <div class="video-panel">
+          <div class="video-head"><h2 id="video-title">${e(v.title)}</h2><button type="button" class="video-close" aria-label="${e(v.close)}">${iconSvg('x', 20)}</button></div>
+          <div class="video-frame"></div>
+          <p class="video-more"><a class="how-link video-yt" href="${e(yt.watch)}">${e(v.youtube)} ${out}</a></p>
+        </div>
+      </dialog>
+`;
+}
+
+/** The home page's head, for a shared link: the video's player on YouTube (empty without one). */
+function videoOg(youtubeId) {
+  const yt = youtubeOf(youtubeId);
+  if (!yt) return '';
+  return [`<meta property="og:video" content="${yt.embed}">`, `<meta property="og:video:secure_url" content="${yt.embed}">`, '<meta property="og:video:type" content="text/html">',
+    '<meta property="og:video:width" content="1280">', '<meta property="og:video:height" content="720">', ''].join('\n');
+}
+
+/** One language's page. With no article (`articles` empty), the page holds no link to the learn pages.
+ * `youtubeId` is YOUTUBE_ID unless a test gives another. */
+export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICLES, census = loadCensus(), youtubeId = YOUTUBE_ID) {
   const dict = load(lang);
   const root = rootOf(pathOf(lang));
   const pageData = {
@@ -339,7 +459,7 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     lang,
     lang_code: lang.toUpperCase(),
     dir: RTL.has(lang) ? 'rtl' : 'ltr',
-    csp: csp(),
+    csp: csp(youtubeId),
     canonical: urlOf(lang),
     site: SITE,
     repo: REPO,
@@ -350,8 +470,12 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     langs_menu: languageMenu(lang, root, pathOf),
     og_locale: OG_LOCALE[lang],
     og_alternates: LANGUAGES.filter((l) => l !== lang).map((l) => `<meta property="og:locale:alternate" content="${OG_LOCALE[l]}">`).join('\n'),
-    jsonld: scriptJson(jsonLd(lang, dict)),
+    jsonld: scriptJson(jsonLd(lang, dict, youtubeId)),
     page_data: scriptJson(pageData),
+    video: videoBlock(lang, dict, root, youtubeId),
+    video_og: videoOg(youtubeId),
+    video_privacy: youtubeOf(youtubeId) ? `<li>${iconSvg('check', 15)} ${escapeHtml(dict.privacy.video)}</li>` : '',
+    video_script: youtubeOf(youtubeId) ? `<script type="module" src="${root}video.js"></script>\n` : '',
     bip362,
     learn_home: articles.length ? learnSection(lang, dict, loadLearn(lang), articles, root) : '',
     learn_foot: articles.length ? `    <a class="foot-learn" href="${root}${learnPath(lang)}">${escapeHtml(dict.learn.nav)}</a>\n` : '',
@@ -1005,12 +1129,32 @@ export function sitemapPages(articles = ARTICLES) {
   ];
 }
 
-export function sitemap(articles = ARTICLES) {
+/** The video of the home page as Google's video sitemap describes it, under each home page's address:
+ * the site's poster and YouTube's player (empty without a video). */
+export function sitemapVideo(youtubeId = YOUTUBE_ID) {
+  const yt = youtubeOf(youtubeId);
+  if (!yt) return '';
+  const xml = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return [
+    '    <video:video>',
+    `      <video:thumbnail_loc>${videoUrl(VIDEO.poster)}</video:thumbnail_loc>`,
+    `      <video:title>${xml(VIDEO.name)}</video:title>`,
+    `      <video:description>${xml(VIDEO.description)}</video:description>`,
+    `      <video:player_loc>${yt.embed}</video:player_loc>`,
+    `      <video:duration>${VIDEO.seconds}</video:duration>`,
+    `      <video:publication_date>${VIDEO.uploadDate}</video:publication_date>`,
+    '    </video:video>',
+  ].join('\n');
+}
+
+export function sitemap(articles = ARTICLES, youtubeId = YOUTUBE_ID) {
+  const video = sitemapVideo(youtubeId);
   const urls = sitemapPages(articles).flatMap(({ urlIn, lastmod }) => {
     const alternates = [...LANGUAGES.map((l) => `    <xhtml:link rel="alternate" hreflang="${l}" href="${urlIn(l)}"/>`), `    <xhtml:link rel="alternate" hreflang="x-default" href="${urlIn('en')}"/>`].join('\n');
-    return LANGUAGES.map((l) => `  <url>\n    <loc>${urlIn(l)}</loc>\n${lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''}${alternates}\n  </url>`);
+    const more = urlIn === urlOf && video ? `\n${video}` : '';
+    return LANGUAGES.map((l) => `  <url>\n    <loc>${urlIn(l)}</loc>\n${lastmod ? `    <lastmod>${lastmod}</lastmod>\n` : ''}${alternates}${more}\n  </url>`);
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"${video ? ' xmlns:video="http://www.google.com/schemas/sitemap-video/1.1"' : ''}>\n${urls.join('\n')}\n</urlset>\n`;
 }
 
 /** Builds the site into `out` (created) and returns its manifest. `census` is the counters' data
@@ -1065,6 +1209,8 @@ export function build(out, { census = loadCensus() } = {}) {
   writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate, census));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));
   for (const name of FONTS) cpSync(join(WEB_DIR, 'fonts', name), join(out, 'fonts', name));
+  mkdirSync(join(out, VIDEO.dir), { recursive: true });
+  for (const name of VIDEO_FILES) cpSync(join(WEB_DIR, VIDEO.dir, name), join(out, VIDEO.dir, name));
   writeFileSync(join(out, 'sitemap.xml'), sitemap());
   writeFileSync(join(out, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
   const files = [...tree(out)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: sha256(bytes) }));

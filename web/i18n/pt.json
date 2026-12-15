@@ -26,6 +26,14 @@
     "fact_3_title": "Código aberto",
     "fact_3_text": "BIP 362, com seus vetores de teste"
   },
+  "video": {
+    "watch": "Assista: BTC Migration Kit em 80 segundos",
+    "note": "Vídeo em inglês, com legendas",
+    "from": "Reproduzido pelo YouTube",
+    "title": "BTC Migration Kit em 80 segundos",
+    "close": "Fechar o vídeo",
+    "youtube": "Assistir no YouTube"
+  },
   "wizard": {
     "step_1": "Endereços",
     "step_2": "Verificação",
@@ -116,6 +124,7 @@
     "local_1": "Nenhum endereço é enviado a lugar algum.",
     "local_2": "Sem conta, sem cookies, sem métricas de uso.",
     "local_3": "A página e o seu módulo são arquivos estáticos.",
+    "video": "O vídeo de apresentação é reproduzido pelo YouTube, só quando você clica nele.",
     "server_title": "Com um servidor público",
     "server_1": "Só o servidor que você escolher é consultado.",
     "server_2": "Ele vê os endereços, quando você os verificou e que eles estão juntos.",

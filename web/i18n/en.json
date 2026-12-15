@@ -26,6 +26,14 @@
     "fact_3_title": "Open source",
     "fact_3_text": "BIP 362, with its test vectors"
   },
+  "video": {
+    "watch": "Watch: BTC Migration Kit in 80 seconds",
+    "note": "Video in English, with captions",
+    "from": "Plays from YouTube",
+    "title": "BTC Migration Kit in 80 seconds",
+    "close": "Close the video",
+    "youtube": "Watch on YouTube"
+  },
   "wizard": {
     "step_1": "Addresses",
     "step_2": "Check",
@@ -116,6 +124,7 @@
     "local_1": "No address is sent anywhere.",
     "local_2": "No account, no cookie, no analytics.",
     "local_3": "The page and its module are static files.",
+    "video": "The presentation video is played by YouTube, only once you click it.",
     "server_title": "With a public server",
     "server_1": "Only the server you choose is asked.",
     "server_2": "It sees the addresses, when you checked them, and that they go together.",

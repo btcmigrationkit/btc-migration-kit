@@ -18,7 +18,7 @@
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="BTC Migration Kit">
-<meta property="og:locale" content="{{og_locale}}">
+{{video_og}}<meta property="og:locale" content="{{og_locale}}">
 {{og_alternates}}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0a0d14">
@@ -30,7 +30,7 @@
 <script type="application/json" id="page-data">{{page_data}}</script>
 <script type="module" src="{{root}}app.js"></script>
 <script type="module" src="{{root}}lang-offer.js"></script>
-</head>
+{{video_script}}</head>
 <body>
 <a class="skip" href="#check">{{t:header.skip}}</a>
 <a class="gh-ribbon" href="{{repo}}" aria-label="{{t:header.github}}"><span>{{icon:github:14}}GitHub</span></a>
@@ -59,7 +59,7 @@
       <p class="eyebrow pill"><span class="coin">{{icon:bitcoin:14}}</span>{{t:hero.eyebrow}}</p>
       <h1><span>{{t:hero.title_1}}</span><span>{{t:hero.title_2}}</span></h1>
       <p class="sub">{{t:hero.sub}}</p>
-    </div>
+{{video}}    </div>
   </section>
 
   <section class="tool" id="check" aria-labelledby="wizard-title">
@@ -149,7 +149,7 @@
       <div class="privacy">
         <div class="privacy-card">
           <h3>{{icon:monitor:19}} {{t:privacy.local_title}}</h3>
-          <ul><li>{{icon:check:15}} {{t:privacy.local_1}}</li><li>{{icon:check:15}} {{t:privacy.local_2}}</li><li>{{icon:check:15}} {{t:privacy.local_3}}</li></ul>
+          <ul><li>{{icon:check:15}} {{t:privacy.local_1}}</li><li>{{icon:check:15}} {{t:privacy.local_2}}</li><li>{{icon:check:15}} {{t:privacy.local_3}}</li>{{video_privacy}}</ul>
         </div>
         <div class="privacy-card">
           <h3>{{icon:server:19}} {{t:privacy.server_title}}</h3>

@@ -191,6 +191,48 @@ h1, h2, h3 { text-wrap: balance; }
 .facts b { display: block; font-size: 15px; font-weight: 750; letter-spacing: -0.01em; }
 .facts span { display: block; font-size: 13.5px; color: var(--muted); }
 
+/* The presentation video (web/video.js): under the hero's text, its picture and its words are one link
+   to its page on YouTube, which the script opens in a modal window holding YouTube's player. The play
+   mark keeps pointing the way a video runs in every language. */
+.video-open { display: inline-flex; align-items: center; gap: 14px; margin: 22px 0 0; padding: 8px; padding-inline-end: 20px; max-width: 100%;
+  border: 1px solid var(--line-2); border-radius: 16px; background: rgba(16, 20, 31, 0.72); color: var(--ink); text-decoration: none; text-align: start; }
+.video-open:hover { border-color: rgba(247, 147, 26, 0.55); background: var(--raised); }
+.video-open:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+.video-thumb { position: relative; flex: none; width: 156px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: var(--night); border: 1px solid var(--line); }
+.video-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.video-play { position: absolute; inset: 0; margin: auto; width: 40px; height: 40px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--orange); color: var(--orange-ink); box-shadow: 0 6px 18px rgb(0 0 0 / 45%); }
+.video-play .ic { translate: 1px 0; }
+.video-play path { fill: currentColor; }
+.video-words { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.video-words b { font-size: 15.5px; font-weight: 750; letter-spacing: -0.01em; line-height: 1.3; }
+.video-words span { font-size: 13.5px; color: var(--muted); }
+.video-words small { font-size: 12px; color: var(--dim); }
+@media (prefers-reduced-motion: no-preference) {
+  .video-open { transition: border-color 0.15s, background-color 0.15s; }
+  .video-play { transition: transform 0.15s; }
+  .video-open:hover .video-play { transform: scale(1.07); }
+}
+/* The window: the page behind it does not scroll while it is open. */
+html.video-locked { overflow: hidden; }
+.video-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; overflow: hidden;
+  border: 1px solid var(--line-2); border-radius: 18px; background: var(--panel); color: var(--ink); box-shadow: 0 40px 120px rgb(0 0 0 / 70%); }
+.video-dialog::backdrop { background: rgb(5 7 12 / 84%); }
+.video-panel { display: flex; flex-direction: column; }
+.video-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px; padding-inline-start: 18px; }
+.video-head h2 { margin: 0; font-size: 16px; font-weight: 750; letter-spacing: -0.01em; line-height: 1.3; }
+.video-close { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0;
+  background: none; border: 0; border-radius: 10px; color: var(--muted); cursor: pointer; }
+.video-close:hover { color: var(--ink); background: var(--raised); }
+.video-close:focus-visible { outline: 2px solid var(--orange); outline-offset: -2px; }
+.video-frame { width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 150px); background: #000; }
+.video-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
+.video-more { margin: 0; padding: 10px 18px 14px; font-size: 14px; }
+@keyframes video-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: no-preference) {
+  .video-dialog[open] { animation: video-in 0.18s ease-out; }
+}
+
 /* The wizard */
 .tool { position: relative; z-index: 2; }
 .wizard { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 24px; overflow: hidden;
@@ -755,6 +797,13 @@ html:lang(ar) .menu-panel a { font-size: 17px; }
   .logo img { width: 34px; height: 34px; }
   .wordmark { font-size: 16px; }
   .hero { padding: 34px 0 18px; }
+  .video-open { width: 100%; gap: 12px; padding-inline-end: 14px; margin-top: 18px; }
+  .video-thumb { width: 116px; border-radius: 8px; }
+  .video-play { width: 34px; height: 34px; }
+  .video-words b { font-size: 14.5px; }
+  .video-words span { font-size: 13px; }
+  .video-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }
+  .video-head { padding-inline-start: 14px; }
   .census-top { padding-top: 18px; }
   .census-head { margin-bottom: 12px; }
   .census { grid-template-columns: minmax(0, 1fr); gap: 10px; }
