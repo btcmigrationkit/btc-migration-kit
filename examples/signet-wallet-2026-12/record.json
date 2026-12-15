@@ -1,0 +1,186 @@
+{
+  "format": "bmk-signet-wallet-record/1",
+  "network": "signet",
+  "date": "2026-12-15",
+  "addresses": "addresses.txt",
+  "birthday": "2026-09-16",
+  "birthday_unix": 1789516800,
+  "first_height": 322484,
+  "first_block_time": 1789641540,
+  "tip": {
+    "hash": "00000010135e1ad8610acaa15f4f809a20478b37d843d74589b1ae6d70b0c70d",
+    "height": 335271
+  },
+  "transactions": 83,
+  "utxos": 16,
+  "listed_sha256": "f2627c562732d05eeb68843e1d7e6f1b9e3c3d1931fb4264ca4371cee6404ca1",
+  "evidence_transactions": [
+    "233effae7b2627da85cd3bbe43f0bf2accb1b0d296e436297a6e54ca747adb58",
+    "6416f5a1faf968a542199a413dd53250ee8c366fe2771122238631e714d837b3",
+    "7784b8c61975b9078e6c4e11b2ac139da779e7bbdbe845e5cf02708df1ab5102",
+    "c8b97a0125721a380fcd2f3a99d780619b89bd3411dea025c4aebbd335dc257f"
+  ],
+  "wallet": {
+    "tip": {
+      "hash": "00000010135e1ad8610acaa15f4f809a20478b37d843d74589b1ae6d70b0c70d",
+      "height": 335271
+    },
+    "transactions": 83,
+    "utxos": 16,
+    "merkle_proofs_checked": 83,
+    "server": "127.0.0.1:38442",
+    "server_kind": "bitcoin-core-wallet",
+    "remote": false,
+    "listed_sha256": "f2627c562732d05eeb68843e1d7e6f1b9e3c3d1931fb4264ca4371cee6404ca1",
+    "facts_sha256_without_source": "06be756931e4756c860503239c0a05e24eb1a904977f60fe93b8969be00d5f08",
+    "levels_sha256": "c382183502dd7cef1b6a38200050dae59e3b0c43a04d6e6b4569f59ce3f5f73c",
+    "name": "bmk-m2h-signet",
+    "software": "/Satoshi:32.1.0/",
+    "pruneheight": 319426,
+    "pruneheight_time": 1787735980,
+    "calls": 390,
+    "rescans": 5
+  },
+  "esplora": {
+    "tip": {
+      "hash": "00000010135e1ad8610acaa15f4f809a20478b37d843d74589b1ae6d70b0c70d",
+      "height": 335271
+    },
+    "transactions": 83,
+    "utxos": 16,
+    "merkle_proofs_checked": 83,
+    "server": "https://mempool.space/signet/api",
+    "server_kind": "esplora",
+    "remote": true,
+    "listed_sha256": "f2627c562732d05eeb68843e1d7e6f1b9e3c3d1931fb4264ca4371cee6404ca1",
+    "facts_sha256_without_source": "06be756931e4756c860503239c0a05e24eb1a904977f60fe93b8969be00d5f08",
+    "levels_sha256": "c382183502dd7cef1b6a38200050dae59e3b0c43a04d6e6b4569f59ce3f5f73c",
+    "requests": 773,
+    "spacing_seconds_min": 1.05
+  },
+  "levels": [
+    {
+      "outpoint": "047cc2fb1159b8aefea1da217653cf6d39d0072e69c57c5c02f2482e0c7da3cb:6",
+      "level": "UNDETERMINED",
+      "rules": [
+        "partial_history"
+      ]
+    },
+    {
+      "outpoint": "233effae7b2627da85cd3bbe43f0bf2accb1b0d296e436297a6e54ca747adb58:0",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "2713b747efec4cdadc461526628e6aa56fef397cd625b58b7636c60d72cefa1a:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "31fc297907f3d21bc000e12b907fa034c065ac155b792681c58d7e565e0a031e:256",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "341f77e2521c17e0fec3e508a4f7f73e5f9d20ca821d1fd4d3d6ff076881cf95:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "3a6e8e0fc0d3cae5e0f741b9c6e79d61b128b432540f0565033ed9e35c92a7af:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "53920e11899a45319b5e135015171e1812bcf40696752ca80e9a625abfeb2ec6:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "5915f02f67055335e8f898cbaba158f73f8fde13274b495d5599b7b70c1de3f5:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_revealed_script"
+      ]
+    },
+    {
+      "outpoint": "611563a16a0efc34647712fa7489160db69fee2f775dd324c7858c39625d4832:129",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "6416f5a1faf968a542199a413dd53250ee8c366fe2771122238631e714d837b3:0",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "structural_public_key"
+      ]
+    },
+    {
+      "outpoint": "65ff945d798415cee7237560684ca9ee27c8845015d2eb0a95ebcf072c4ff57e:0",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "6d66a52ee65af1ae2d1fd53fd922962844fcc92d8951f063114f05b26b7fd769:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "859ff865e780061008de0d5fe64806951fdfa8103e28f63a2834bcc852ac1ce3:96",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "93ff5c6869d00a1a687db17ab6e31327acb4008fca6df219b487c080f8230635:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "c00e405f6e1cfe9af34f323c16456a6c302aefcf1e14302d8ac68563a85b6a29:1",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "own_spend_count",
+        "derived_published_key"
+      ]
+    },
+    {
+      "outpoint": "dfb67f4519dd29420b322ceb439ea5476ec065cb568300f6680b89f2647c4301:0",
+      "level": "EXPOSED_AT_REST",
+      "rules": [
+        "derived_published_key"
+      ]
+    }
+  ]
+}
