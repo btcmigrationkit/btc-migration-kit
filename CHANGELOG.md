@@ -22,6 +22,13 @@ it, and is taken to the same page (`web/lang-offer.js`). Nothing is kept on the 
 is not made from one page of the site to the next, which the pages tell by their referrer, now
 sent to their own origin (`same-origin`) and still to no other.
 
+`bmk-facts wallet`, the watch-only wallet of the user's own Bitcoin Core, is now proven on signet as
+well as on regtest: the five signet addresses of the kit's first proof of concept, read by a pruned
+Bitcoin Core 32.1 node rescanned from 2026-09-16 and by mempool.space's Esplora at the same block
+335,271, gave the same 83 transactions, the same 16 unspent outputs and the same levels. The run is recorded in
+[examples/signet-wallet-2026-12](examples/signet-wallet-2026-12) and replayed offline by
+`crates/bmk-cli/tests/signet_wallet.rs`.
+
 ## 0.1.4 (2026-12-14)
 
 The hardware signers on Bitcoin's main network: the Coldcard Q and Mk4, the Keystone 3 Pro, the
