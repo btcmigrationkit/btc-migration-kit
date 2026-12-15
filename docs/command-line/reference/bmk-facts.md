@@ -12,14 +12,21 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
 
   bmk-facts light  --electrum HOST:PORT --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]
-                   [--time-limit MINUTES]
+                   [--time-limit MINUTES] [--request-interval MS] [--batch-size N]
+                   [--max-prevout-fetches N]
       An Electrum server (electrs, Fulcrum, ElectrumX). Partial history: outputs without evidence
       come out UNDETERMINED. Every listed transaction is checked by a Merkle proof against its block
       header; on the main network every header must carry the work the network asks (a floor pinned
-      in the kit), and the tip's height is read from its first transaction (BIP 34).
+      in the kit), and the tip's height is read from its first transaction (BIP 34). A server not
+      on this machine is asked 10 calls a batch and one request a second, and at most 2000 previous
+      transactions are fetched for the scripts the listed transactions spend; one on this machine
+      100 calls a batch, unspaced, every one fetched. --batch-size N (1 to 100), --request-interval
+      MS and --max-prevout-fetches N set them. A transaction that would need more previous
+      transactions than the bound is left out of the facts, which say so: what it alone shows
+      is not evidence, and outputs come out UNDETERMINED for it, never at a lower level.
   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
-                   [--request-interval MS] [--height H]
+                   [--request-interval MS] [--height H] [--max-prevout-fetches N]
       An Esplora server (electrs in its Esplora flavour, a mempool backend: give its API path,
       for example http://127.0.0.1:8999/api). The same partial history as light, read page by
       page to the end, each transaction checked by a Merkle proof against its block header, the
@@ -29,6 +36,8 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
       --request-interval MS starts each request at least MS milliseconds after the one before
       (1000 keeps to one request a second, as a public server may ask). --height H reads the
       chain as it stood at block H of the server's best chain: entries above it are left out.
+      --max-prevout-fetches N bounds the previous transactions fetched as for light (2000 by
+      default for a server not on this machine, no bound on this one).
   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N INPUTS --birthday DATE
                    --out PATH [--wallet NAME] [--gap-limit N] [--no-neighbours] [--allow-remote]
       A watch-only wallet of your Bitcoin Core (25 or later), named NAME (bmk-facts-watch by
@@ -151,6 +160,29 @@ the server's tip is that block.
 ```
 bmk-facts light --electrum 127.0.0.1:50001 --network bitcoin --descriptor-file wallet.json --out facts.json
 ```
+
+A public server (a Fulcrum or an ElectrumX of the community) is read with `--allow-remote`, and
+politely by default: 10 calls a batch, one request a second at most (the rate at which Fulcrum's
+default throttle lets a client's calls through to its node), and at most 2,000 previous
+transactions fetched for the scripts the listed transactions spend, which takes a little over three
+minutes. `--batch-size N` (1 to 100), `--request-interval MS` (1 to 60,000) and
+`--max-prevout-fetches N` (1 to 10,000,000) set them otherwise; your own server on another machine
+of your network reads fast with `--batch-size 100 --request-interval 1`. A server on this machine is
+read as before: 100 calls a batch, unspaced, every previous transaction fetched. The pace changes no
+evidence in the facts; the bound may, as below. For example:
+
+```
+bmk-facts light --electrum electrum.example.org:50001 --allow-remote --network bitcoin --xpub zpub... --out facts.json
+```
+
+One transaction can spend tens of thousands of outputs, and each needs its previous transaction:
+some scripts are spent by a transaction of 24,313 inputs, hours of requests at that pace. The kit
+completes first the transactions that need the fewest; one that would pass the bound is left out of
+the facts, and the facts' `source` text and the error output say how many were left out and how
+many previous transactions they would have needed. What such a transaction alone shows is not
+evidence: an output it alone would show exposed comes out `UNDETERMINED`, the fail-closed level of a
+partial history, never a lower one. The unspent outputs are those of a whole reading. `esplora`
+takes `--max-prevout-fetches` the same way.
 
 ## `bmk-facts wallet`
 

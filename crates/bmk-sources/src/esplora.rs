@@ -62,7 +62,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
-use crate::script_scan::{branch_proves, check_past_block, check_tip, scan, History, ScriptIndex};
+use crate::script_scan::{branch_proves, check_past_block, check_tip, scan_bounded, History, ScriptIndex};
 use crate::{counted, first_reached, resolve_all, work, Attempt, Provenance, Reach};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
@@ -262,6 +262,10 @@ pub struct Esplora {
     /// default: at the tip). Every history entry above it is left out, as one above the tip is, and
     /// the mempool is not asked: the facts are those of that block.
     pub at_height: Option<u32>,
+    /// The most previous transactions a reading fetches for the scripts the listed transactions spend
+    /// (`None` by default: every one). Past it, a transaction that would need more is left out of the
+    /// facts, which say so ([`crate::script_scan::scan_bounded`]).
+    pub max_prevout_fetches: Option<usize>,
     /// What a long reading says meanwhile (on the error output by default).
     pub progress: Progress,
     /// Requests of a reading tried again after a time out or a failure in passing. The facts do not
@@ -311,6 +315,7 @@ impl Esplora {
             time_limit: Some(TIME_LIMIT),
             request_interval: None,
             at_height: None,
+            max_prevout_fetches: None,
             progress: Progress::default(),
             failures_retried: 0,
             started: None,
@@ -1042,7 +1047,12 @@ fn read_facts(
             block
         }
     };
-    let found = scan(&mut *es, parsed, gap_limit, neighbours, tip.height, network)?;
+    let bound = es.max_prevout_fetches;
+    let found = scan_bounded(&mut *es, parsed, gap_limit, neighbours, tip.height, network, bound)?;
+    let left_out = found.left_out_words();
+    if let Some(words) = &left_out {
+        es.progress.note(words);
+    }
     // Pages read at several moments. A block added on top shifts nothing: every entry above the
     // first tip was left out, and pages follow the last txid seen. A chain that changed at or below
     // the first tip (a reorganisation) may have, and fails the reading.
@@ -1067,7 +1077,7 @@ fn read_facts(
     let source = format!(
         "light mode: Esplora server {server}{}, indexed by script, so the history is partial. \
          {}{} wallet scripts asked{}; {} requests, {} bytes received{}; {} {} ignored{}. \
-         The server saw every script asked{}.",
+         The server saw every script asked{}.{}",
         if es.transport() == Transport::Curl { " (read through curl)" } else { "" },
         match es.at_height {
             Some(h) => format!("read as the chain stood at block {h}, below the server's tip; "),
@@ -1098,17 +1108,25 @@ fn read_facts(
                  (mempool_spends: named to the person, never counted)"
             ),
         },
-        if es.remote { ", and it is not on this machine: its operator can link them" } else { "" }
+        if es.remote { ", and it is not on this machine: its operator can link them" } else { "" },
+        left_out.map(|w| format!(" {w}.")).unwrap_or_default()
     );
     let summary = format!(
-        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}",
+        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}",
         tip.height,
         tip.hash,
         counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
         counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
         counted(found.transactions.len() as u64, "transaction", "transactions"),
         counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(es.requests, "request", "requests")
+        counted(es.requests, "request", "requests"),
+        match found.left_out {
+            0 => String::new(),
+            n => format!(
+                "; {} (--max-prevout-fetches)",
+                counted(n as u64, "transaction left out", "transactions left out")
+            ),
+        }
     );
     let mut facts = json!({
         "format": "chain-facts/1",

@@ -116,7 +116,12 @@ Pointed at a server that is not on this machine, `light`, `esplora`, `utxos` and
 Esplora may refuse you for load after a few hundred requests (the kit waits and asks again four
 times, or waits what the server asks when that is a minute or less, then stops and writes nothing;
 after a refusal it spaces its requests by a second, until 30 answers in a row come without one;
-blockstream.info's free use is limited by the hour). A server can also leave a transaction out: a
+blockstream.info's free use is limited by the hour). A public Electrum server is asked politely by
+default: 10 calls a batch and one request a second, and at most 2,000 previous transactions are
+fetched for the scripts your transactions spend (`--batch-size`, `--request-interval` and
+`--max-prevout-fetches` set them otherwise; `esplora` takes the last too). A transaction that would
+need more is left out of the facts, which say so, as the error output does: an output only it would
+show exposed comes out `UNDETERMINED`. A server can also leave a transaction out: a
 Merkle proof shows that a transaction is in a block, never that no other one is. Only `full` closes
 that.
 

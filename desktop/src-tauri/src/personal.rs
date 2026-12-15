@@ -708,6 +708,9 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
                 gap_limit,
                 neighbours: true,
                 wait_tip: None,
+                request_interval: None,
+                batch_size: None,
+                max_prevout_fetches: None,
             },
         ),
     }

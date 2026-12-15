@@ -18,7 +18,11 @@
 //! and wrappers of the same keys (P2PK, P2PKH, P2WPKH, P2SH-P2WPKH, an untweaked P2TR) and of the
 //! same script (P2SH, P2WSH, P2SH-P2WSH). The parents of every listed transaction are fetched for
 //! the scripts their spent outputs carry, unless the server gives those scripts itself (a node,
-//! from its undo data).
+//! from its undo data). A reading may bound how many parents it fetches ([`scan_bounded`]): the
+//! transactions that need the fewest are completed first, and a transaction whose parents would pass
+//! the bound is left out of the facts, so that what it would show is not evidence there (an output
+//! only it shows exposed comes out `UNDETERMINED`, the history being partial); the facts' `source`
+//! text says how many were left out.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -157,9 +161,34 @@ pub struct Scanned {
     /// lists as waiting in its mempool pays, with that transaction's txid. Never evidence: a plan does
     /// not take it as a new address.
     pub mempool_pays: Vec<Value>,
+    /// The bound on the parent transactions fetched, when the reading set one.
+    pub prevout_limit: Option<usize>,
+    /// Parent transactions fetched for the scripts of the outputs the listed transactions spend.
+    pub parents_fetched: usize,
+    /// Transactions of the wallet's history left out of `transactions`: their parents would have
+    /// passed [`Scanned::prevout_limit`].
+    pub left_out: usize,
+    /// The parent transactions they would still have needed.
+    pub parents_not_fetched: usize,
 }
 
 impl Scanned {
+    /// What the facts' `source` text and the error output say when transactions were left out for the
+    /// bound on parent transactions; `None` when none was.
+    pub fn left_out_words(&self) -> Option<String> {
+        if self.left_out == 0 {
+            return None;
+        }
+        Some(format!(
+            "{} of the wallet's transactions left out of these facts: the outputs they spend would have needed \
+             {} more previous transactions, past the limit of {} (--max-prevout-fetches). What they would show \
+             is not evidence here: an output that only they show exposed comes out UNDETERMINED",
+            self.left_out,
+            self.parents_not_fetched,
+            self.prevout_limit.unwrap_or_default()
+        ))
+    }
+
     /// Writes `mempool_spends` and `mempool_pays` into `facts`, each when it names something: a file
     /// without them says nothing waits for the wallet, as far as the server said.
     pub fn write_mempool(&self, facts: &mut Value) {
@@ -181,6 +210,24 @@ pub fn scan<I: ScriptIndex>(
     neighbours: bool,
     tip_height: u32,
     network: Network,
+) -> Result<Scanned, String> {
+    scan_bounded(ix, parsed, gap_limit, neighbours, tip_height, network, None)
+}
+
+/// [`scan`], fetching at most `prevout_limit` parent transactions (`None`: every one). The listed
+/// transactions whose parents are already at hand come first, then those that need the fewest more
+/// (by txid among equals); one whose parents would pass the bound is left out of `transactions`, and
+/// counted in [`Scanned::left_out`]. The unspent outputs and the Merkle proofs are as without a bound:
+/// nothing but evidence is lost, and a source's history being partial, an output without evidence
+/// comes out `UNDETERMINED`, never at a lower level.
+pub fn scan_bounded<I: ScriptIndex>(
+    ix: &mut I,
+    parsed: &[ParsedDescriptor],
+    gap_limit: u32,
+    neighbours: bool,
+    tip_height: u32,
+    network: Network,
+    prevout_limit: Option<usize>,
 ) -> Result<Scanned, String> {
     let mut hist: BTreeMap<ScriptBuf, History> = BTreeMap::new();
     let mut txs: BTreeMap<Txid, Transaction> = BTreeMap::new();
@@ -242,6 +289,7 @@ pub fn scan<I: ScriptIndex>(
     let neighbours_with_history = near.iter().filter(|s| !hist[*s].confirmed.is_empty()).count();
 
     // Prevout scripts: given by the server, or read from the parents of the listed transactions.
+    let (mut left_out, mut parents_not_fetched) = (0, 0);
     let listed: Vec<Txid> = txs.keys().copied().collect();
     let mut given: BTreeMap<Txid, Vec<Option<ScriptBuf>>> = BTreeMap::new();
     for t in &listed {
@@ -255,18 +303,19 @@ pub fn scan<I: ScriptIndex>(
             given.insert(*t, scripts);
         }
     }
-    let parents: BTreeSet<Txid> = txs
-        .iter()
-        .filter(|(t, _)| !given.contains_key(*t))
-        .flat_map(|(_, tx)| tx.input.iter().map(|i| i.previous_output))
-        .filter(|op| !op.is_null())
-        .map(|op| op.txid)
-        .collect();
+    let (parents, kept_out) = parents_within(&txs, &given, prevout_limit);
+    if !kept_out.is_empty() {
+        let missing: BTreeSet<Txid> = kept_out.values().flatten().filter(|p| !parents.contains(*p)).copied().collect();
+        (left_out, parents_not_fetched) = (kept_out.len(), missing.len());
+    }
     let mut all = txs.clone();
     fetch_txs(ix, &parents, &mut all)?;
 
     let mut transactions = Vec::new();
     for t in &listed {
+        if kept_out.contains_key(t) {
+            continue;
+        }
         let tx = &txs[t];
         let mut prevouts = Vec::new();
         for (n, i) in tx.input.iter().enumerate() {
@@ -391,7 +440,53 @@ pub fn scan<I: ScriptIndex>(
         unconfirmed: hist.values().map(|h| h.unconfirmed as u64).sum(),
         mempool_spends,
         mempool_pays,
+        prevout_limit,
+        parents_fetched: parents.len(),
+        left_out,
+        parents_not_fetched,
     })
+}
+
+/// The parent transactions to fetch for the transactions of `txs` whose spent outputs the server did
+/// not give (`given`), at most `limit` of them, and the transactions left out for the bound, each with
+/// the parents it lacks. A parent already in `txs` costs nothing. The transactions are taken by the
+/// number of parents they still need, fewest first, then by txid: the same answers give the same
+/// choice.
+fn parents_within(
+    txs: &BTreeMap<Txid, Transaction>,
+    given: &BTreeMap<Txid, Vec<Option<ScriptBuf>>>,
+    limit: Option<usize>,
+) -> (BTreeSet<Txid>, BTreeMap<Txid, BTreeSet<Txid>>) {
+    let mut need: Vec<(Txid, BTreeSet<Txid>)> = txs
+        .iter()
+        .filter(|(t, _)| !given.contains_key(*t))
+        .map(|(t, tx)| {
+            let lacking = tx
+                .input
+                .iter()
+                .map(|i| i.previous_output)
+                .filter(|op| !op.is_null() && !txs.contains_key(&op.txid))
+                .map(|op| op.txid)
+                .collect();
+            (*t, lacking)
+        })
+        .collect();
+    let mut parents = BTreeSet::new();
+    let mut kept_out = BTreeMap::new();
+    let Some(limit) = limit else {
+        parents.extend(need.into_iter().flat_map(|(_, lacking)| lacking));
+        return (parents, kept_out);
+    };
+    need.sort_by(|(a, x), (b, y)| x.len().cmp(&y.len()).then(a.cmp(b)));
+    for (t, lacking) in need {
+        let more = lacking.iter().filter(|p| !parents.contains(*p)).count();
+        if parents.len() + more <= limit {
+            parents.extend(lacking);
+        } else {
+            kept_out.insert(t, lacking);
+        }
+    }
+    (parents, kept_out)
 }
 
 /// A transaction listed under two scripts must be at one height.

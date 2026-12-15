@@ -184,6 +184,13 @@ impl Progress {
         ));
     }
 
+    /// Says `what` at once, led by the reading's name.
+    pub fn note(&self, what: &str) {
+        let who = self.state().who;
+        let who = if who.is_empty() { "bmk-facts" } else { who };
+        (self.say)(&format!("{who}: {what}"));
+    }
+
     /// What was answered, and what is left of the step under way.
     pub fn where_it_is(&self) -> String {
         let s = self.state();

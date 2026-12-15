@@ -338,6 +338,9 @@ fn light(server: &str) -> Result<Value, String> {
         gap_limit: 20,
         neighbours: true,
         wait_tip: None,
+        request_interval: None,
+        batch_size: None,
+        max_prevout_fetches: None,
     };
     let waits = Waits {
         idle: Duration::from_secs(1),

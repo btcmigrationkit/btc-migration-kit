@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+`bmk-facts light` asks a public Electrum server politely, and no longer reads for hours: a public
+Fulcrum read with the kit got batches of 100 calls at once, and a transaction of 24,313 inputs made
+the reading fetch some 24,460 previous transactions, without a bound or a word. A server not on this
+machine is now asked 10 calls a batch (`--batch-size N`, 1 to 100) and one request a second at most
+(`--request-interval MS`, as `esplora` has), and at most 2,000 previous transactions are fetched
+(`--max-prevout-fetches N`, which `esplora` takes too, with the same default for a server not on
+this machine). A transaction that would need more is left out of the facts; their `source` text and
+the error output say how many and what they would have needed, and what it alone would show is not
+evidence: an output comes out `UNDETERMINED` for it, never at a lower level. A server on this
+machine is read as before. `light` now also warns, as `esplora` does, that a server not on this
+machine sees every script of the wallet, which the guide already said.
+
 Known answers at block 975,019, in `vectors/known-answers-975019/`: real outputs of the main
 network, of every output type, with the level BIP 362 gives each at the block of the exposure
 census the site shows. Their facts were read from mempool.space and from blockstream.info with the

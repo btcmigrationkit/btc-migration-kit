@@ -2,9 +2,11 @@
 //!
 //!   bmk-facts light  --electrum HOST:PORT --network N (--descriptor D | --descriptor-file F | --xpub K | --addresses F)...
 //!                    --out PATH [--gap-limit N] [--no-neighbours] [--wait-tip HASH] [--allow-remote]
-//!                    [--time-limit MINUTES]
+//!                    [--time-limit MINUTES] [--request-interval MS] [--batch-size N]
+//!                    [--max-prevout-fetches N]
 //!   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N (inputs as above) --out PATH
 //!                    [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
+//!                    [--request-interval MS] [--height H] [--max-prevout-fetches N]
 //!   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N (inputs as above) --birthday DATE
 //!                    --out PATH [--wallet NAME] [--gap-limit N] [--no-neighbours] [--allow-remote]
 //!   bmk-facts full   --rest http://HOST:PORT --index-dir DIR --network N (inputs as above) --out PATH
@@ -60,6 +62,8 @@ const MAX_GAP_LIMIT: u32 = 100_000;
 const MAX_TIME_LIMIT_MINUTES: u64 = 30 * 24 * 60;
 /// The longest `--request-interval` taken, in milliseconds: one minute.
 const MAX_REQUEST_INTERVAL_MS: u64 = 60_000;
+/// The largest `--max-prevout-fetches` taken.
+const MAX_PREVOUT_FETCHES: usize = 10_000_000;
 /// The input size limits of `bmk scan`: facts 256 MiB, descriptor files and address lists 64 MiB.
 const MAX_FACTS_BYTES: u64 = 256 << 20;
 const MAX_LIST_BYTES: u64 = 64 << 20;
@@ -152,6 +156,23 @@ impl Args {
             usage(format!("--request-interval is a whole number of milliseconds, from 1 to {MAX_REQUEST_INTERVAL_MS}"))
         })?;
         Ok(Some(Duration::from_millis(ms)))
+    }
+    /// `--batch-size N`: the most calls in one Electrum batch.
+    fn batch_size(&self) -> Result<Option<usize>, Failure> {
+        let Some(n) = self.opt("batch-size") else { return Ok(None) };
+        let n = n.parse::<usize>().ok().filter(|n| (1..=electrum::BATCH).contains(n));
+        let n =
+            n.ok_or_else(|| usage(format!("--batch-size is a whole number of calls, from 1 to {}", electrum::BATCH)))?;
+        Ok(Some(n))
+    }
+    /// `--max-prevout-fetches N`: the most previous transactions a reading fetches.
+    fn max_prevout_fetches(&self) -> Result<Option<usize>, Failure> {
+        let Some(n) = self.opt("max-prevout-fetches") else { return Ok(None) };
+        let n = n.parse::<usize>().ok().filter(|n| (1..=MAX_PREVOUT_FETCHES).contains(n));
+        let n = n.ok_or_else(|| {
+            usage(format!("--max-prevout-fetches is a whole number of transactions, from 1 to {MAX_PREVOUT_FETCHES}"))
+        })?;
+        Ok(Some(n))
     }
     fn gap_limit(&self) -> Result<u32, Failure> {
         let g: u32 =
@@ -539,10 +560,30 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 gap_limit: a.gap_limit()?,
                 neighbours: !a.flag("no-neighbours"),
                 wait_tip,
+                request_interval: a.request_interval()?,
+                batch_size: a.batch_size()?,
+                max_prevout_fetches: a.max_prevout_fetches()?,
             };
             let waits = Waits { time_limit: Some(a.time_limit()?), ..Waits::default() };
+            let out = a.get("out")?;
+            let b = light::bounds(&o).map_err(source)?;
+            if b.remote {
+                eprintln!(
+                    "warning: {} is not on this machine: it will see every script of the wallet, and its \
+                     operator can link them; the facts and the report say so. It is asked {} calls a batch, {}, \
+                     and at most {} previous transactions are fetched (--batch-size, --request-interval, \
+                     --max-prevout-fetches)",
+                    o.electrum,
+                    b.pace.batch,
+                    match b.pace.interval {
+                        Some(i) => format!("a request every {} ms at most", i.as_millis()),
+                        None => "requests unspaced".to_string(),
+                    },
+                    b.max_prevout_fetches.map_or_else(|| "all".to_string(), |n| n.to_string())
+                );
+            }
             let (facts, summary) = light::facts_with(&parsed, &o, &waits).map_err(reading)?;
-            write_json(a.get("out")?, &facts)?;
+            write_json(out, &facts)?;
             eprintln!("{summary}");
             Ok(())
         }
@@ -568,6 +609,11 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 .map_err(|_| usage("--height must be a block height"))?;
             let remote = bmk_sources::resolve_all(&es.url().authority(), Reach::AllowRemote)
                 .is_ok_and(|socks| socks.iter().any(|sock| !sock.ip().is_loopback()));
+            es.max_prevout_fetches = match a.max_prevout_fetches()? {
+                Some(n) => Some(n),
+                None if remote => Some(light::REMOTE_MAX_PREVOUT_FETCHES),
+                None => None,
+            };
             if remote {
                 eprintln!(
                     "warning: {} is not on this machine: it will see every script of the wallet, and its \

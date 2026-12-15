@@ -713,6 +713,9 @@ fn light_facts(record: &str, tolerant: bool) -> Result<Value, String> {
             gap_limit: 20,
             neighbours: true,
             wait_tip: None,
+            request_interval: None,
+            batch_size: None,
+            max_prevout_fetches: None,
         },
     )
     .map(|(facts, _)| facts)
