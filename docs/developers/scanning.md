@@ -139,6 +139,14 @@ the main network every header must carry the work the network asks (a floor pinn
 a listed block from the kit's checkpoint on counts only with the five blocks above it linked to
 it, and the tip's height is read from its first transaction (BIP 34); the neighbour scripts (other encodings and wrappers of the same keys and
 scripts) are asked too (`--no-neighbours` to skip them). Unconfirmed history is never a fact.
+A server that is not on this machine is asked 10 calls a batch and one request a second at most,
+every connection of the reading keeping to the same clock (`electrum::Pace`), and at most 2,000
+previous transactions are fetched (`script_scan::scan_bounded`): the listed transactions that need
+the fewest come first, by txid among equals, and one that would pass the bound is left out of the
+facts, its count said in their `source` text and on the error output. The unspent outputs and the
+Merkle proofs are those of a whole reading; only evidence is lost, and the history being partial,
+an output without it comes out `UNDETERMINED`. `--batch-size`, `--request-interval` and
+`--max-prevout-fetches` set them; a server on this machine is read as before.
 
 ### `esplora`: an Esplora server
 
@@ -162,7 +170,8 @@ redirect, every answer bounded, the address the kit checked pinned with `--resol
 instance needs `--allow-remote`: it sees every script asked, and its operator can link them. On
 the regtest scenarios, its facts are those electrs gives, byte for byte in what they list.
 `--request-interval MS` starts every request at least MS milliseconds after the one before, for a
-public server that asks for a rate. `--height H` reads the chain as it stood at block H of the
+public server that asks for a rate; `--max-prevout-fetches N` bounds the previous transactions as
+in `light`, 2,000 by default for a server not on this machine. `--height H` reads the chain as it stood at block H of the
 server's best chain: the server's tip is checked as usual, block H's header and first transaction
 as a tip's are (but for the kit's checkpoint, which an older block is below), every history entry
 above H is left out as one above the tip is, and the mempool is not asked. The known answers of

@@ -28,6 +28,14 @@
 //! The scan itself ([`crate::script_scan`]) is shared with the Esplora source ([`crate::esplora`]).
 //! A reading waits, sends again what failed in passing and says where it is as [`crate::patience`]
 //! says ([`facts_with`]); none of it changes the facts written.
+//!
+//! A server that is not on this machine, a public one most often, is asked politely by default
+//! ([`bounds`]): ten calls a batch, a request a second at most ([`Pace::for_server`]), and at most
+//! [`REMOTE_MAX_PREVOUT_FETCHES`] previous transactions fetched for the scripts the listed
+//! transactions spend. One transaction can spend tens of thousands of outputs: past the bound, the
+//! transactions that would need more are left out of the facts, which say so, and the error output
+//! too ([`crate::script_scan::scan_bounded`]). A server on this machine is read as before: a
+//! hundred calls a batch, nothing spaced, every parent fetched.
 
 use std::str::FromStr;
 use std::time::{Duration, Instant};
@@ -39,10 +47,14 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
-use crate::electrum::{poll_tip, scripthash, Electrum, BATCH};
+use crate::electrum::{poll_tip, scripthash, Electrum, Pace};
 use crate::patience::{Progress, Waits};
-use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
-use crate::{counted, work, Provenance, Reach};
+use crate::script_scan::{branch_proves, check_tip, scan_bounded, History, ScriptIndex};
+use crate::{counted, resolve_all, work, Provenance, Reach};
+
+/// The most previous transactions a reading from a server that is not on this machine fetches by
+/// default: at [`crate::electrum::REMOTE_BATCH`] calls a second, a little over three minutes.
+pub const REMOTE_MAX_PREVOUT_FETCHES: usize = 2000;
 
 pub struct LightOptions {
     pub electrum: String,
@@ -51,6 +63,53 @@ pub struct LightOptions {
     pub gap_limit: u32,
     pub neighbours: bool,
     pub wait_tip: Option<BlockHash>,
+    /// The least time between the starts of two requests; `None`: by where the server is
+    /// ([`Pace::for_server`]).
+    pub request_interval: Option<Duration>,
+    /// The most calls in one batch, from 1 to [`crate::electrum::BATCH`]; `None`: by where the server is.
+    pub batch_size: Option<usize>,
+    /// The most previous transactions fetched; `None`: by where the server is
+    /// ([`REMOTE_MAX_PREVOUT_FETCHES`] on another machine, no bound on this one).
+    pub max_prevout_fetches: Option<usize>,
+}
+
+impl LightOptions {
+    /// The options of a reading of `electrum`, every bound left to the kit.
+    pub fn new(electrum: impl Into<String>, reach: Reach, network: Network) -> Self {
+        LightOptions {
+            electrum: electrum.into(),
+            reach,
+            network,
+            gap_limit: 20,
+            neighbours: true,
+            wait_tip: None,
+            request_interval: None,
+            batch_size: None,
+            max_prevout_fetches: None,
+        }
+    }
+}
+
+/// What a reading of [`LightOptions`] keeps to.
+#[derive(Clone, Debug)]
+pub struct Bounds {
+    /// Whether an address of the server is not a loopback address.
+    pub remote: bool,
+    pub pace: Pace,
+    /// The most previous transactions fetched; `None`: no bound.
+    pub max_prevout_fetches: Option<usize>,
+}
+
+/// The pace and the bound on previous transactions of a reading of `o`: as `o` sets them, else by
+/// where the server is (any address of its name not a loopback address makes it remote).
+pub fn bounds(o: &LightOptions) -> Result<Bounds, String> {
+    let remote = resolve_all(&o.electrum, o.reach)?.iter().any(|sock| !sock.ip().is_loopback());
+    let max_prevout_fetches = match o.max_prevout_fetches {
+        Some(n) => Some(n),
+        None if remote => Some(REMOTE_MAX_PREVOUT_FETCHES),
+        None => None,
+    };
+    Ok(Bounds { remote, pace: Pace::for_server(remote, o.request_interval, o.batch_size), max_prevout_fetches })
 }
 
 impl ScriptIndex for Electrum {
@@ -126,7 +185,7 @@ fn said(el: &mut Electrum, step: &'static str, calls: &[(String, Value)]) -> Res
         el.progress().step(step, "read", calls.len());
     }
     let mut out = Vec::with_capacity(calls.len());
-    for chunk in calls.chunks(BATCH) {
+    for chunk in calls.chunks(el.batch_size()) {
         out.extend(el.batch(chunk)?);
         el.progress().advance(chunk.len());
     }
@@ -165,11 +224,12 @@ pub fn facts(parsed: &[ParsedDescriptor], o: &LightOptions) -> Result<(Value, St
     facts_with(parsed, o, &Waits::default())
 }
 
-/// [`facts`], waiting for the server as `waits` says.
+/// [`facts`], waiting for the server as `waits` says, at the pace and within the bound of [`bounds`].
 pub fn facts_with(parsed: &[ParsedDescriptor], o: &LightOptions, waits: &Waits) -> Result<(Value, String), String> {
     let started = Instant::now();
+    let b = bounds(o)?;
     let _beat = waits.progress.begin("electrum", "call");
-    let connect = || Electrum::reading(&o.electrum, o.reach, waits, started);
+    let connect = || Electrum::reading(&o.electrum, o.reach, waits, &b.pace, started);
     let tip = poll_tip(connect, o.wait_tip, Duration::from_secs(90))?;
     let mut el = connect()?;
     let server = el.software().to_string();
@@ -183,7 +243,11 @@ pub fn facts_with(parsed: &[ParsedDescriptor], o: &LightOptions, waits: &Waits) 
     still_at(&mut el, &tip)?;
     check_tip(&mut el, o.network, &tip)?;
 
-    let found = scan(&mut el, parsed, o.gap_limit, o.neighbours, tip.height, o.network)?;
+    let found = scan_bounded(&mut el, parsed, o.gap_limit, o.neighbours, tip.height, o.network, b.max_prevout_fetches)?;
+    let left_out = found.left_out_words();
+    if let Some(words) = &left_out {
+        waits.progress.note(words);
+    }
     still_at(&mut el, &tip)?;
     let provenance = Provenance {
         mode: "light",
@@ -200,7 +264,7 @@ pub fn facts_with(parsed: &[ParsedDescriptor], o: &LightOptions, waits: &Waits) 
     let source = format!(
         "light mode: Electrum server {} ({server}), indexed by script, so the history is partial. \
          {} wallet scripts asked{}; {} calls, {} bytes received; {} unconfirmed history entries ignored. \
-         The server saw every script asked.",
+         The server saw every script asked.{}",
         o.electrum,
         found.wallet_scripts,
         if o.neighbours {
@@ -213,17 +277,25 @@ pub fn facts_with(parsed: &[ParsedDescriptor], o: &LightOptions, waits: &Waits) 
         },
         el.calls,
         el.bytes_in,
-        found.unconfirmed
+        found.unconfirmed,
+        left_out.map(|w| format!(" {w}.")).unwrap_or_default()
     );
     let summary = format!(
-        "light: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}",
+        "light: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}",
         tip.height,
         tip.hash,
         counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
         counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
         counted(found.transactions.len() as u64, "transaction", "transactions"),
         counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(el.calls, "electrum call", "electrum calls")
+        counted(el.calls, "electrum call", "electrum calls"),
+        match found.left_out {
+            0 => String::new(),
+            n => format!(
+                "; {} (--max-prevout-fetches)",
+                counted(n as u64, "transaction left out", "transactions left out")
+            ),
+        }
     );
     let mut facts = json!({
         "format": "chain-facts/1",

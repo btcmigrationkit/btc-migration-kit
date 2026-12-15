@@ -6,10 +6,15 @@
 //! again on a new connection, up to [`MAX_FAILURE_RETRIES`] times, and the reading stops at its time
 //! limit ([`crate::patience`]). Outside one (the window's fee estimates and its broadcast) nothing is
 //! sent again. A server's error is its answer, never asked again.
+//!
+//! A reading keeps to a [`Pace`]: at most so many calls in one batch, and, when it says so, every
+//! request (one line: a call or a batch) started at least so long after the one before, across every
+//! connection of the reading. Outside one, the batches hold [`BATCH`] calls and nothing is spaced.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bitcoin::hashes::{sha256, Hash};
@@ -24,8 +29,66 @@ use crate::{connect_any, resolve_all, Reach};
 /// The first call of every connection.
 const VERSION: &str = "server.version";
 
-/// Calls per batch request.
-pub(crate) const BATCH: usize = 100;
+/// Calls per batch request at most, and per batch to a server on this machine by default.
+pub const BATCH: usize = 100;
+
+/// Calls per batch to a server that is not on this machine, by default ([`Pace::for_server`]).
+pub const REMOTE_BATCH: usize = 10;
+
+/// The least time between the starts of two requests to a server that is not on this machine, by
+/// default: with [`REMOTE_BATCH`] calls a request, ten calls a second, the rate at which Fulcrum's
+/// default throttle lets a client's calls to its node through (`bitcoind_throttle`, ten a second).
+pub const REMOTE_REQUEST_INTERVAL: Duration = Duration::from_secs(1);
+
+/// How fast a reading asks: the most calls in one batch, and the least time between the starts of
+/// two requests (one line written: a call or a batch, the first `server.version` of a connection
+/// included). Clones share the time of the last request, so every connection of one reading keeps
+/// to it.
+#[derive(Clone, Debug)]
+pub struct Pace {
+    /// The least time between the starts of two requests; `None`: they follow each other.
+    pub interval: Option<Duration>,
+    /// The most calls in one batch, from 1 to [`BATCH`].
+    pub batch: usize,
+    last: Arc<Mutex<Option<Instant>>>,
+}
+
+impl Default for Pace {
+    /// [`BATCH`] calls a batch, nothing spaced: the pace outside a reading, and on this machine.
+    fn default() -> Self {
+        Pace::new(None, BATCH)
+    }
+}
+
+impl Pace {
+    /// `batch` is brought within 1 to [`BATCH`].
+    pub fn new(interval: Option<Duration>, batch: usize) -> Self {
+        Pace { interval, batch: batch.clamp(1, BATCH), last: Arc::default() }
+    }
+
+    /// The pace of a reading from a server `remote` or on this machine, `interval` and `batch` as the
+    /// caller set them, else by where the server is: on this machine [`BATCH`] calls a batch and
+    /// nothing spaced, as before; on another, [`REMOTE_BATCH`] calls a batch and
+    /// [`REMOTE_REQUEST_INTERVAL`] between requests.
+    pub fn for_server(remote: bool, interval: Option<Duration>, batch: Option<usize>) -> Self {
+        let (interval, batch) = if remote {
+            (interval.or(Some(REMOTE_REQUEST_INTERVAL)), batch.unwrap_or(REMOTE_BATCH))
+        } else {
+            (interval, batch.unwrap_or(BATCH))
+        };
+        Pace::new(interval, batch)
+    }
+
+    /// Waits until the next request may start, and notes that it starts now.
+    fn wait_turn(&self) {
+        let Some(interval) = self.interval else { return };
+        let mut last = self.last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(rest) = last.and_then(|l| interval.checked_sub(l.elapsed())) {
+            std::thread::sleep(rest);
+        }
+        *last = Some(Instant::now());
+    }
+}
 
 /// Longest reply line accepted, in bytes (a batch of 100 raw transactions of 400 kB fits).
 pub const MAX_LINE: u64 = 64 << 20;
@@ -66,6 +129,7 @@ pub struct Electrum {
     address: String,
     reach: Reach,
     waits: Waits,
+    pace: Pace,
     /// When the reading under way started; `None` outside one.
     started: Option<Instant>,
     /// The connection failed: the next batch opens another.
@@ -86,15 +150,22 @@ pub struct Electrum {
 
 impl Electrum {
     pub fn connect(addr: &str, reach: Reach) -> Result<Self, String> {
-        Self::open(addr, reach, Waits::default(), None)
+        Self::open(addr, reach, Waits::default(), Pace::default(), None)
     }
 
-    /// A connection of a reading started at `started`, which waits and tries again as `waits` says.
-    pub(crate) fn reading(addr: &str, reach: Reach, waits: &Waits, started: Instant) -> Result<Self, String> {
-        Self::open(addr, reach, waits.clone(), Some(started))
+    /// A connection of a reading started at `started`, which waits and tries again as `waits` says and
+    /// keeps to `pace` (shared with the reading's other connections).
+    pub(crate) fn reading(
+        addr: &str,
+        reach: Reach,
+        waits: &Waits,
+        pace: &Pace,
+        started: Instant,
+    ) -> Result<Self, String> {
+        Self::open(addr, reach, waits.clone(), pace.clone(), Some(started))
     }
 
-    fn open(addr: &str, reach: Reach, waits: Waits, started: Option<Instant>) -> Result<Self, String> {
+    fn open(addr: &str, reach: Reach, waits: Waits, pace: Pace, started: Option<Instant>) -> Result<Self, String> {
         let (writer, reader, remote) = dial(addr, reach, &waits)?;
         let mut client = Electrum {
             writer,
@@ -102,6 +173,7 @@ impl Electrum {
             address: addr.to_string(),
             reach,
             waits,
+            pace,
             started,
             broken: false,
             next_id: 1,
@@ -119,6 +191,11 @@ impl Electrum {
     /// What a long reading says meanwhile.
     pub(crate) fn progress(&self) -> &Progress {
         &self.waits.progress
+    }
+
+    /// The most calls this connection puts in one batch.
+    pub(crate) fn batch_size(&self) -> usize {
+        self.pace.batch
     }
 
     /// A connection that failed: the next batch opens another.
@@ -158,10 +235,10 @@ impl Electrum {
         Ok(self.batch(&[(method.to_string(), params)])?.remove(0))
     }
 
-    /// Sends the calls in batches and returns their results in order.
+    /// Sends the calls in batches of the pace's size at most and returns their results in order.
     pub fn batch(&mut self, calls: &[(String, Value)]) -> Result<Vec<Value>, String> {
         let mut out = Vec::with_capacity(calls.len());
-        for chunk in calls.chunks(BATCH) {
+        for chunk in calls.chunks(self.pace.batch) {
             out.extend(self.send(chunk)?);
         }
         Ok(out)
@@ -220,8 +297,9 @@ impl Electrum {
         self.exchange(chunk)
     }
 
-    /// Writes one batch and reads its reply.
+    /// Writes one batch, when the pace lets it start, and reads its reply.
     fn exchange(&mut self, chunk: &[(String, Value)]) -> Result<(Vec<Value>, u64), Trouble> {
+        self.pace.wait_turn();
         let first = self.next_id;
         let requests: Vec<Value> = chunk
             .iter()
