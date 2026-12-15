@@ -9,12 +9,16 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
       in the kit), and the tip's height is read from its first transaction (BIP 34).
   bmk-facts esplora --esplora http(s)://HOST[:PORT][/PREFIX] --network N INPUTS --out PATH
                    [--gap-limit N] [--no-neighbours] [--allow-remote] [--time-limit MINUTES]
+                   [--request-interval MS] [--height H]
       An Esplora server (electrs in its Esplora flavour, a mempool backend: give its API path,
       for example http://127.0.0.1:8999/api). The same partial history as light, read page by
       page to the end, each transaction checked by a Merkle proof against its block header, the
       headers and the tip checked as light does. An
       https:// address is read through the system's curl (the kit holds no TLS code). A public
       instance needs --allow-remote: it sees every script asked and can link them.
+      --request-interval MS starts each request at least MS milliseconds after the one before
+      (1000 keeps to one request a second, as a public server may ask). --height H reads the
+      chain as it stood at block H of the server's best chain: entries above it are left out.
   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N INPUTS --birthday DATE
                    --out PATH [--wallet NAME] [--gap-limit N] [--no-neighbours] [--allow-remote]
       A watch-only wallet of your Bitcoin Core (25 or later), named NAME (bmk-facts-watch by

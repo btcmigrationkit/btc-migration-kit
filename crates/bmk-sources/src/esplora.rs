@@ -62,7 +62,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
-use crate::script_scan::{branch_proves, check_tip, scan, History, ScriptIndex};
+use crate::script_scan::{branch_proves, check_past_block, check_tip, scan, History, ScriptIndex};
 use crate::{counted, first_reached, resolve_all, work, Attempt, Provenance, Reach};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
@@ -254,6 +254,14 @@ pub struct Esplora {
     pub request_timeout: Duration,
     /// Longest a whole reading ([`facts_from`]) may last ([`TIME_LIMIT`] by default); `None`: no limit.
     pub time_limit: Option<Duration>,
+    /// The least time between the starts of two requests, whatever the server answers (`None` by
+    /// default: the requests follow each other, spaced only after a refusal for load). For a public
+    /// server that asks its users to stay under a rate, such as one request a second.
+    pub request_interval: Option<Duration>,
+    /// Read the chain as it stood at this block of the server's best chain, below its tip (`None` by
+    /// default: at the tip). Every history entry above it is left out, as one above the tip is, and
+    /// the mempool is not asked: the facts are those of that block.
+    pub at_height: Option<u32>,
     /// What a long reading says meanwhile (on the error output by default).
     pub progress: Progress,
     /// Requests of a reading tried again after a time out or a failure in passing. The facts do not
@@ -301,6 +309,8 @@ impl Esplora {
             requests: 0,
             request_timeout: REQUEST_TIMEOUT,
             time_limit: Some(TIME_LIMIT),
+            request_interval: None,
+            at_height: None,
             progress: Progress::default(),
             failures_retried: 0,
             started: None,
@@ -367,7 +377,8 @@ impl Esplora {
     /// carries `Retry-After` (seconds, or an HTTP date) is tried again after that wait instead of the
     /// doubled one when it is [`MAX_RETRY_AFTER`] seconds or less; when it is more, nothing is tried
     /// again and the error says how long the server asks to wait. Without the header, the waits
-    /// double from [`Esplora::retry_delay`].
+    /// double from [`Esplora::retry_delay`]. With [`Esplora::request_interval`] set, every request
+    /// starts that long after the start of the one before, at least.
     ///
     /// In a reading, a try that timed out or failed in passing is made again up to
     /// [`MAX_FAILURE_RETRIES`] times, the waits doubling from [`Esplora::retry_delay`]; a gateway's
@@ -381,8 +392,10 @@ impl Esplora {
         self.tried = 0;
         loop {
             self.progress.within(self.started, self.time_limit)?;
-            if let (true, Some(last)) = (self.paced, self.last_start) {
-                if let Some(rest) = self.retry_delay.checked_sub(last.elapsed()) {
+            let paced = if self.paced { self.retry_delay } else { Duration::ZERO };
+            let spacing = paced.max(self.request_interval.unwrap_or(Duration::ZERO));
+            if let Some(last) = self.last_start {
+                if let Some(rest) = spacing.checked_sub(last.elapsed()) {
                     std::thread::sleep(rest);
                 }
             }
@@ -900,6 +913,10 @@ impl ScriptIndex for Esplora {
     }
 
     fn mempool_txids(&mut self, script: &ScriptBuf) -> Result<Vec<Txid>, String> {
+        // A reading of a block below the tip says nothing of what waits to be mined now.
+        if self.at_height.is_some() {
+            return Ok(Vec::new());
+        }
         self.mempool(script)
     }
 
@@ -1008,8 +1025,23 @@ fn read_facts(
             network_name(network)
         ));
     }
-    let tip = es.tip()?;
-    check_tip(&mut *es, network, &tip)?;
+    let tip = match es.at_height {
+        None => {
+            let tip = es.tip()?;
+            check_tip(&mut *es, network, &tip)?;
+            tip
+        }
+        Some(height) => {
+            let top = es.tip()?;
+            if height > top.height {
+                return Err(format!("block {height} is above the Esplora server's tip, block {}", top.height));
+            }
+            check_tip(&mut *es, network, &top)?;
+            let block = ChainTip { height, hash: es.hash_at(height)? };
+            check_past_block(&mut *es, network, &block)?;
+            block
+        }
+    };
     let found = scan(&mut *es, parsed, gap_limit, neighbours, tip.height, network)?;
     // Pages read at several moments. A block added on top shifts nothing: every entry above the
     // first tip was left out, and pages follow the last txid seen. A chain that changed at or below
@@ -1034,9 +1066,13 @@ fn read_facts(
     };
     let source = format!(
         "light mode: Esplora server {server}{}, indexed by script, so the history is partial. \
-         {} wallet scripts asked{}; {} requests, {} bytes received{}; {} unconfirmed history entries ignored{}. \
+         {}{} wallet scripts asked{}; {} requests, {} bytes received{}; {} {} ignored{}. \
          The server saw every script asked{}.",
         if es.transport() == Transport::Curl { " (read through curl)" } else { "" },
+        match es.at_height {
+            Some(h) => format!("read as the chain stood at block {h}, below the server's tip; "),
+            None => String::new(),
+        },
         found.wallet_scripts,
         if neighbours {
             format!(
@@ -1050,6 +1086,11 @@ fn read_facts(
         es.bytes_in,
         if es.retries > 0 { format!(", {} tried again after a refusal for load", es.retries) } else { String::new() },
         found.unconfirmed,
+        if es.at_height.is_some() {
+            "history entries above that block or unconfirmed"
+        } else {
+            "unconfirmed history entries"
+        },
         match found.mempool_spends.len() {
             0 => String::new(),
             n => format!(

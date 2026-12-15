@@ -88,6 +88,17 @@ pub trait ScriptIndex {
 /// above the kit's checkpoint, and its first transaction must state its height (BIP 34) under a
 /// Merkle proof: that height becomes the lock time of the plan's transactions.
 pub fn check_tip<I: ScriptIndex>(ix: &mut I, network: Network, tip: &ChainTip) -> Result<(), String> {
+    check_block(ix, network, tip, true)
+}
+
+/// [`check_tip`] for a block below the tip, read as the chain stood there (`bmk-facts esplora
+/// --height`): the same checks, but for the kit's checkpoint, which a block older than it is below
+/// (the server's own tip is checked against it first).
+pub fn check_past_block<I: ScriptIndex>(ix: &mut I, network: Network, block: &ChainTip) -> Result<(), String> {
+    check_block(ix, network, block, false)
+}
+
+fn check_block<I: ScriptIndex>(ix: &mut I, network: Network, tip: &ChainTip, checkpoint: bool) -> Result<(), String> {
     let header = ix.header(tip.height).map_err(|e| {
         format!(
             "the server names block {} ({}) as its tip, and its chain holds no block at that height: {e}",
@@ -104,7 +115,7 @@ pub fn check_tip<I: ScriptIndex>(ix: &mut I, network: Network, tip: &ChainTip) -
     }
     if network == Network::Bitcoin {
         work::check_header(tip.height, &header)?;
-        if tip.height < work::CHECKPOINT_HEIGHT {
+        if checkpoint && tip.height < work::CHECKPOINT_HEIGHT {
             return Err(format!(
                 "the server's tip, block {}, is below block {}, which the main network has reached: the server is \
                  behind, or its chain is not the main network's",
