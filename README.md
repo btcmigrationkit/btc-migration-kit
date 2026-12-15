@@ -59,7 +59,7 @@ confirm it, through the server you chose.
 
 ![The app's report step: the unspent outputs of a wallet, their BIP 362 level and what to do](web/shots/migrate-report.webp)
 
-Status: version 0.1.4, with its [CHANGELOG.md](CHANGELOG.md). The app and the command line can be
+Status: version 0.1.5, with its [CHANGELOG.md](CHANGELOG.md). The app and the command line can be
 downloaded or built from source. A release signed with certificates, and reproducible builds, are
 planned.
 

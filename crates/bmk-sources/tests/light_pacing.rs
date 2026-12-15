@@ -528,9 +528,17 @@ fn derived_the_numbers_and_the_documents_agree() {
     }
     let guide = flat("docs/GUIDE.md");
     assert!(guide.contains("--max-prevout-fetches") && guide.contains("one request a second"), "GUIDE.md");
-    let changelog = flat("CHANGELOG.md");
-    let unreleased = changelog.split("## Unreleased").nth(1).expect("Unreleased").split("## ").next().expect("section");
+    // The changelog's first entry: Unreleased while the change is not released, then the release that
+    // carries it (0.1.5). An entry is a level-two heading; its `###` sections are inside it.
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let changelog = std::fs::read_to_string(root.join("CHANGELOG.md")).expect("CHANGELOG.md");
+    let first = changelog.split("\n## ").nth(1).expect("an entry");
+    assert!(
+        first.starts_with("Unreleased") || first.starts_with("0.1.5 "),
+        "CHANGELOG: {}",
+        &first[..first.len().min(40)]
+    );
     for option in ["--request-interval", "--batch-size", "--max-prevout-fetches"] {
-        assert!(unreleased.contains(option), "CHANGELOG: {option}");
+        assert!(first.contains(option), "CHANGELOG: {option}");
     }
 }

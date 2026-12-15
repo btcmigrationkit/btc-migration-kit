@@ -163,9 +163,9 @@ test('PASSING: the programs of the release last published state their version, n
         }
     }
     // "No file is signed with a developer certificate yet" (README.md), "no release is signed with a
-    // developer certificate yet (0.1.1, 0.1.2, 0.1.3 and 0.1.4 are not)" (CODE-SIGNING-POLICY.md).
+    // developer certificate yet (0.1.1, 0.1.2, 0.1.3, 0.1.4 and 0.1.5 are not)" (CODE-SIGNING-POLICY.md).
     assert.match(prose('README.md'), /No file is signed with a developer certificate yet/);
-    assert.match(prose('CODE-SIGNING-POLICY.md'), /no release is signed with a developer certificate yet \(0\.1\.1, 0\.1\.2, 0\.1\.3 and 0\.1\.4 are not\)/);
+    assert.match(prose('CODE-SIGNING-POLICY.md'), /no release is signed with a developer certificate yet \(0\.1\.1, 0\.1\.2, 0\.1\.3, 0\.1\.4 and 0\.1\.5 are not\)/);
     for (const name of ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api']) assert.equal(b.programs['x86_64-pc-windows-msvc'][name].authenticode_bytes, 0, `${name}.exe: no Authenticode signature`);
     assert.equal(b.windows.setup.authenticode_bytes, 0, 'the installer: no Authenticode signature');
     assert.equal(b.windows.setup.personal, 0);

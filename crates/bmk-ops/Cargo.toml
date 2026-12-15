@@ -1,6 +1,6 @@
 [package]
 name = "bmk-ops"
-description = "The operations of the migration kit on values in memory (scan, plan, PSBTs, finalization, the check after, the custodian's check), shared by the bmk command and the local API so that both give the same results. No I/O."
+description = "The operations of BTC Migration Kit on values in memory (scan, plan, PSBTs, finalization, the check after, the custodian's check), shared by the bmk command and the local API so that both give the same results. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

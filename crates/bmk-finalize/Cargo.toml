@@ -1,6 +1,6 @@
 [package]
 name = "bmk-finalize"
-description = "Signatures in, transaction out, for the btc-migration-kit: each signature received is verified against a sighash recomputed from the plan, multisig included, then the finalized transaction is held to the plan byte for byte before anything is broadcast."
+description = "Signatures in, transaction out, for BTC Migration Kit: each signature received is verified against a sighash recomputed from the plan, multisig included, then the finalized transaction is held to the plan byte for byte before anything is broadcast."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

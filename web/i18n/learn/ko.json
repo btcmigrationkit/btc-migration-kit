@@ -22,7 +22,7 @@
       "## 등급이 중요한 이유",
       "BIP 362는 [BIP 360](learn:bip-360-p2mr)의 두 용어를 바탕으로 합니다. 블록체인에 놓인 공개 키에 대한 장기 노출과, 지출이 확인을 기다리는 동안에만 나타나는 키에 대한 단기 노출입니다. 이미 블록체인에 있는 키는 그 뒤에 코인이 있는 한 계속 연구될 수 있습니다. 이 키트가 그런 출력을 먼저 보여 주고, [bc1q 같은 해시 커밋 주소](learn:why-bc1q-not-bc1p)로 옮기는 이유입니다. 배경은 [양자 컴퓨팅과 비트코인 키](learn:quantum-risk-bitcoin)에 있습니다.",
       "## 오픈 소스이며 검증할 수 있음",
-      "이 키트는 MIT 또는 Apache-2.0 라이선스의 오픈 소스이며, [코드는 GitHub에 있습니다](https://github.com/btcmigrationkit/btc-migration-kit). 아직 초기 버전인 0.1.4입니다. BIP 362의 모든 테스트 벡터와 BIP 참조 구현의 145개 벡터를 통과하며, 페이지는 WebAssembly 모듈을 실행하기 전에 그 SHA-256을 확인합니다. 이 사이트는 같은 저장소에서 빌드되며, 누구나 다시 빌드해 파일을 바이트 단위로 비교할 수 있습니다."
+      "이 키트는 MIT 또는 Apache-2.0 라이선스의 오픈 소스이며, [코드는 GitHub에 있습니다](https://github.com/btcmigrationkit/btc-migration-kit). 아직 초기 버전인 0.1.5입니다. BIP 362의 모든 테스트 벡터와 BIP 참조 구현의 145개 벡터를 통과하며, 페이지는 WebAssembly 모듈을 실행하기 전에 그 SHA-256을 확인합니다. 이 사이트는 같은 저장소에서 빌드되며, 누구나 다시 빌드해 파일을 바이트 단위로 비교할 수 있습니다."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: 내 Bitcoin Core(25 이상)의 감시 전용 지갑을, 내가 정한 시작일부터 다시 스캔합니다. 스크립트는 내 노드에 머물며, 시작일 이전의 기록은 보이지 않습니다.",
       "- **utxos**: 노드의 미지출 출력 집합으로, 기록이 없으므로 해시 커밋 출력은 `UNDETERMINED`가 됩니다.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "키트는 0.1.4 버전이며, 코드에는 full 모드의 한계가 적혀 있습니다. 질의할 때마다 저장된 체인을 메모리에서 다시 재생하므로, 지금은 메인 체인보다 테스트 체인에 알맞습니다.",
+      "키트는 0.1.5 버전이며, 코드에는 full 모드의 한계가 적혀 있습니다. 질의할 때마다 저장된 체인을 메모리에서 다시 재생하므로, 지금은 메인 체인보다 테스트 체인에 알맞습니다.",
       "## 그다음 오프라인으로 스캔",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",

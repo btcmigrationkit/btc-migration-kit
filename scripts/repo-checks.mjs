@@ -22,6 +22,9 @@
 //             shows, its README and the two licence files, documents its public items, uses only
 //             published crates, and its documentation names no internal work unit; a link into
 //             the repository on GitHub (as a README on crates.io or npm needs) leads to a file of it;
+//   brand     every crate's description, the window's and the npm package's name the kit "BTC Migration
+//             Kit", and no other way (btc-migration-kit, the migration kit);
+//   pins      every `bmk-*` dependency that states a version states the workspace's;
 //   readme    the README has one badge for each check of the CI, contents that list its sections,
 //             a way back to the top at the end of each, one command in each block of code, said in
 //             a line before it, and pictures that are files of the repository.
@@ -392,6 +395,60 @@ export function keywordFindings(files, read) {
     return out;
 }
 
+/** The kit's name, as people search it and as the site, the window and the installer write it. */
+export const BRAND = 'BTC Migration Kit';
+/** The other ways a description might name the kit, once BRAND is taken out: the repository's name, "the migration kit", the name in another case. */
+export const OTHER_NAMES = /btc[- ]?migration[- ]?kit|migration[- ]kit/i;
+/** The packages whose description a registry, a package manager or a store shows: every crate, the window and the npm package. */
+export const DESCRIBED = (files) => [...files.filter((f) => /^crates\/[^/]+\/Cargo\.toml$/.test(f)), 'desktop/src-tauri/Cargo.toml', 'wasm/package.json'].filter((f) => files.includes(f));
+
+/**
+ * The faults of the kit's name in the descriptions: each crate's (published or not), the window's
+ * and the npm package's names the kit BRAND, written so, and no other way ("btc-migration-kit",
+ * "the migration kit", "BTC migration kit").
+ */
+export function brandFindings(files, read) {
+    const out = [];
+    for (const f of DESCRIBED(files)) {
+        const text = read(f);
+        let description;
+        if (f.endsWith('.json')) {
+            try {
+                description = JSON.parse(text).description ?? '';
+            } catch {
+                out.push(`brand: ${f} cannot be read as JSON`);
+                continue;
+            }
+        } else {
+            // A TOML basic string is read as JSON reads a string; any other form, as it is written.
+            const raw = manifestOf(text).field('description') ?? '';
+            description = /^"(?:[^"\\]|\\.)*"$/.test(raw) ? JSON.parse(raw) : raw;
+        }
+        if (!description.includes(BRAND)) out.push(`brand: the description of ${f} does not name ${BRAND}`);
+        const other = description.replaceAll(BRAND, '').match(OTHER_NAMES);
+        if (other) out.push(`brand: the description of ${f} names the kit "${other[0]}", not ${BRAND}`);
+    }
+    return out;
+}
+
+/**
+ * The faults of the version the kit's crates are pinned at: each `bmk-*` dependency that states a
+ * version, in the workspace's Cargo.toml and in any crate's or the window's, states the workspace's
+ * own, so that a crate published uses the crates of its release and no other (Cargo takes 0.1.4
+ * for ^0.1.4 and would build 0.1.5 against an older published crate).
+ */
+export function pinFindings(files, read, version) {
+    const out = [];
+    if (!version) return out;
+    for (const f of ['Cargo.toml', 'desktop/src-tauri/Cargo.toml', ...files.filter((x) => /^crates\/[^/]+\/Cargo\.toml$/.test(x))]) {
+        if (!files.includes(f)) continue;
+        for (const m of read(f).matchAll(/^(bmk-[a-z]+)\s*=\s*\{[^}\n]*\bversion\s*=\s*"([^"]+)"/gm)) {
+            if (m[2] !== version) out.push(`version: ${f} pins ${m[1]} at ${m[2]}, not the kit's ${version}`);
+        }
+    }
+    return out;
+}
+
 /** The checks a CI workflow shows on GitHub, by name: each step of the matrix of scripts/ci.sh,
  * each runner of a job played on several, and every other job by its id. */
 export function ciCheckNames(workflow) {
@@ -471,6 +528,8 @@ export function findings(root = ROOT) {
     out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     out.push(...publishFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
     out.push(...keywordFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
+    out.push(...brandFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
+    out.push(...pinFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     out.push(...readmeFindings(readFileSync(join(root, 'README.md'), 'utf8'), workflows, (p) => existsSync(join(root, p))));
     return out;
 }
@@ -478,7 +537,7 @@ export function findings(root = ROOT) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const found = findings();
     for (const f of found) console.error(`repo-checks: ${f}`);
-    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, test names, the CI's steps, version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))} and the publication all hold`);
+    if (found.length === 0) console.log(`repo-checks: ${repoFiles().length} files, links, names, texts, test names, the CI's steps, version ${kitVersion(readFileSync(join(ROOT, 'Cargo.toml'), 'utf8'))}, the pins of the kit's crates, the kit's name in every description and the publication all hold`);
     process.exit(found.length === 0 ? 0 : 1);
 }
 

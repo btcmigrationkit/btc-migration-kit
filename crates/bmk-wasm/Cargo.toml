@@ -1,6 +1,6 @@
 [package]
 name = "bmk-wasm"
-description = "The kit's classification core (bmk-core, bmk-inputs, bmk-scan) compiled to WebAssembly for a browser page: an address list scanned against a facts document, the report byte for byte the command line's."
+description = "The classification core of BTC Migration Kit (bmk-core, bmk-inputs, bmk-scan) compiled to WebAssembly for a browser page: an address list scanned against a facts document, the report byte for byte the command line's."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

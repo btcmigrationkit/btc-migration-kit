@@ -1,6 +1,6 @@
 [package]
 name = "bmk-core"
-description = "BIP 362 output public key exposure classification: levels, evidence extraction and chain facts. No I/O, no network."
+description = "BIP 362 output public key exposure classification, the core of BTC Migration Kit: levels, evidence extraction and chain facts. No I/O, no network."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

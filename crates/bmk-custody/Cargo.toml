@@ -1,6 +1,6 @@
 [package]
 name = "bmk-custody"
-description = "Custodian mode of the btc-migration-kit: a policy signed by a quorum of its approvers and held to each plan before its PSBTs and before broadcast, BIP 340 approvals, and an append-only audit log whose alteration is detectable. The library performs no I/O; the bmk-custody command signs with an approver's key, never a wallet's."
+description = "Custodian mode of BTC Migration Kit: a policy signed by a quorum of its approvers and held to each plan before its PSBTs and before broadcast, BIP 340 approvals, and an append-only audit log whose alteration is detectable. The library performs no I/O; the bmk-custody command signs with an approver's key, never a wallet's."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

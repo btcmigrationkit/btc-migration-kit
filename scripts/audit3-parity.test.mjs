@@ -10,8 +10,8 @@
 //             local API to the same bytes;
 //   BREAKING  a list of another network and facts of another network are refused by both in the same
 //             words;
-//   NEUTRAL   wasm/pkg holds the files its manifest hashes, and the module says it is version 0.1.4;
-//   INVERSE   (online) the files of @btcmigrationkit/wasm 0.1.4 on npm are the files of wasm/pkg;
+//   NEUTRAL   wasm/pkg holds the files its manifest hashes, and the module says it is version 0.1.5;
+//   INVERSE   (online) the files of @btcmigrationkit/wasm 0.1.5 on npm are the files of wasm/pkg;
 //   DERIVED   (online) the page of btcmigrationkit.com loads that same module and glue.
 
 import { test } from 'node:test';
@@ -61,10 +61,10 @@ test('BREAKING: a list and facts of another network are refused by the module an
   }
 });
 
-test('NEUTRAL: wasm/pkg holds the files its manifest hashes, and the module is version 0.1.4', () => {
+test('NEUTRAL: wasm/pkg holds the files its manifest hashes, and the module is version 0.1.5', () => {
   for (const a of manifest.artifacts) assert.equal(sha256(readFileSync(join(PKG_DIR, a.file))), a.sha256, a.file);
-  assert.equal(JSON.parse(kit_info()).module_version, '0.1.4');
-  assert.equal(JSON.parse(readFileSync(join(KIT_DIR, 'wasm', 'package.json'), 'utf8')).version, '0.1.4');
+  assert.equal(JSON.parse(kit_info()).module_version, '0.1.5');
+  assert.equal(JSON.parse(readFileSync(join(KIT_DIR, 'wasm', 'package.json'), 'utf8')).version, '0.1.5');
 });
 
 /** The files of a .tgz, by name. */
@@ -87,9 +87,9 @@ const get = async (url) => {
   return Buffer.from(await res.arrayBuffer());
 };
 
-test('INVERSE: the files of @btcmigrationkit/wasm 0.1.4 on npm are the files of wasm/pkg', { skip: !online && 'AUDIT3_ONLINE=1 reads the registry' }, async () => {
-  const meta = JSON.parse((await get('https://registry.npmjs.org/@btcmigrationkit/wasm/0.1.4')).toString('utf8'));
-  assert.equal(meta.version, '0.1.4');
+test('INVERSE: the files of @btcmigrationkit/wasm 0.1.5 on npm are the files of wasm/pkg', { skip: !online && 'AUDIT3_ONLINE=1 reads the registry' }, async () => {
+  const meta = JSON.parse((await get('https://registry.npmjs.org/@btcmigrationkit/wasm/0.1.5')).toString('utf8'));
+  assert.equal(meta.version, '0.1.5');
   const tgz = await get(meta.dist.tarball);
   assert.equal(createHash('sha1').update(tgz).digest('hex'), meta.dist.shasum);
   const files = untar(tgz);

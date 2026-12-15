@@ -1,55 +1,104 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-16)
 
-`bmk-facts light` asks a public Electrum server politely, and no longer reads for hours: a public
-Fulcrum read with the kit got batches of 100 calls at once, and a transaction of 24,313 inputs made
-the reading fetch some 24,460 previous transactions, without a bound or a word. A server not on this
-machine is now asked 10 calls a batch (`--batch-size N`, 1 to 100) and one request a second at most
-(`--request-interval MS`, as `esplora` has), and at most 2,000 previous transactions are fetched
-(`--max-prevout-fetches N`, which `esplora` takes too, with the same default for a server not on
-this machine). A transaction that would need more is left out of the facts; their `source` text and
-the error output say how many and what they would have needed, and what it alone would show is not
-evidence: an output comes out `UNDETERMINED` for it, never at a lower level. A server on this
-machine is read as before. `light` now also warns, as `esplora` does, that a server not on this
-machine sees every script of the wallet, which the guide already said.
+The chain read with more care, and checked against the main network: `bmk-facts light` asks a public
+Electrum server politely and bounds what it fetches, `bmk-facts esplora` reads the chain as it stood
+at a block, the kit is held to known answers for real outputs at block 975,019, and the watch-only
+wallet of the user's own Bitcoin Core is proven on signet. The site has a page on BIP 362, learn
+pages on the proposals around it, a presentation video, and its pages, the crates and the npm
+package name the kit "BTC Migration Kit" for the engines and registries that list it. Release notes:
+[docs/release-notes-0.1.5.md](docs/release-notes-0.1.5.md).
 
-Known answers at block 975,019, in `vectors/known-answers-975019/`: real outputs of the main
-network, of every output type, with the level BIP 362 gives each at the block of the exposure
-census the site shows. Their facts were read from mempool.space and from blockstream.info with the
-kit's own Esplora reader, pinned at the block, and kept only where the two servers agree to the
-byte; each level was established by rules written apart from the kit's code, and checked against
-the lookups of btc-exposure-index. The kit's tests replay them offline, and `refetch.mjs` reads
-them again from the chain. `bmk-facts esplora` has two new options for it: `--height H` reads the
-chain as it stood at block H, every history entry above it left out, and `--request-interval MS`
-spaces every request by MS milliseconds, for a public server that asks for one request a second.
+### Changed
 
-The site has a page on BIP 362, [btcmigrationkit.com/bip-362/](https://btcmigrationkit.com/bip-362/),
-in its 16 languages: an address or a `scriptPubKey` classified in the browser, its history read from
-a public server on request, the BIP's table of output types and its script vectors as samples. It
-runs `wasm/pkg-page/`, the module with one more export, `classify_script`; the module of `wasm/pkg/`
-and the npm package are unchanged, byte for byte.
+* **`bmk-facts light` asks a public Electrum server politely, and no longer reads for hours.** A
+  public Fulcrum read with the kit got batches of 100 calls at once, and a transaction of 24,313
+  inputs made the reading fetch some 24,460 previous transactions, without a bound or a word. A
+  server not on this machine is now asked 10 calls a batch (`--batch-size N`, 1 to 100) and one
+  request a second at most (`--request-interval MS`, as `esplora` has), and at most 2,000 previous
+  transactions are fetched (`--max-prevout-fetches N`, which `esplora` takes too, with the same
+  default for a server not on this machine). A transaction that would need more is left out of the
+  facts; their `source` text and the error output say how many and what they would have needed, and
+  what it alone would show is not evidence: an output comes out `UNDETERMINED` for it, never at a
+  lower level. A server on this machine is read as before. `light` now also warns, as `esplora`
+  does, that a server not on this machine sees every script of the wallet, which the guide already
+  said (`crates/bmk-sources/tests/light_pacing.rs`).
 
-The desktop app's checks run in their own workflow (`.github/workflows/desktop.yml`), on every
-push as before. The site is published once every job of `ci` passed, and no longer waits for them:
-the app is not what the site serves.
+### Added
 
-The learn pages now cover the proposals around BIP 362, in the 16 languages: P2MR explained and compared
-with Taproot, BIP 361 explained, BIP 360, BIP 361 and BIP 362 compared, and "do you have to wait for
-BIP 360?". Their facts were read in the BIPs on 2026-12-14, and the page on BIP 362 links to them.
-The site no longer says the kit is not audited: its FAQ tells how it is tested.
+* **`bmk-facts esplora --height H`** reads the chain as it stood at block H of the server's best
+  chain: block H's header and first transaction are checked as a tip's are, every history entry
+  above it is left out and the mempool is not asked. **`--request-interval MS`** spaces every
+  request by MS milliseconds, for a public server that asks for one request a second. Neither
+  changes the facts of a reading at the tip (`crates/bmk-sources/tests/fix4_esplora.rs`).
+* **Known answers at block 975,019**, in `vectors/known-answers-975019/`: 103 real outputs of 40
+  scripts of the main network, of every output type, with the level BIP 362 gives each at the block
+  of the exposure census the site shows. Their facts were read from mempool.space and from
+  blockstream.info with `bmk-facts esplora --height 975019`, and kept only where the two servers
+  agree to the byte; each level was established by rules written apart from the kit's code, and
+  checked against the lookups of btc-exposure-index. The kit's tests replay them offline
+  (`crates/bmk-sources/tests/known_answers_975019.rs`), and `refetch.mjs` reads them again from the
+  chain; its offline parts run in the step `vectors` of the CI.
+* **`bmk-facts wallet` proven on signet**, the watch-only wallet of the user's own Bitcoin Core, so
+  far proven on regtest only: the five signet addresses of the kit's first proof of concept, read
+  by a pruned Bitcoin Core 32.1 node rescanned from 2026-09-16 and by mempool.space's Esplora at the
+  same block 335,271, gave the same 83 transactions, the same 16 unspent outputs and the same
+  levels. The run is recorded in [examples/signet-wallet-2026-12](examples/signet-wallet-2026-12)
+  and replayed offline by `crates/bmk-cli/tests/signet_wallet.rs`.
 
-Whoever arrives on the site in a language their browser does not put first is offered theirs, in
-it, and is taken to the same page (`web/lang-offer.js`). Nothing is kept on the device: the offer
-is not made from one page of the site to the next, which the pages tell by their referrer, now
-sent to their own origin (`same-origin`) and still to no other.
+### The library
 
-`bmk-facts wallet`, the watch-only wallet of the user's own Bitcoin Core, is now proven on signet as
-well as on regtest: the five signet addresses of the kit's first proof of concept, read by a pruned
-Bitcoin Core 32.1 node rescanned from 2026-09-16 and by mempool.space's Esplora at the same block
-335,271, gave the same 83 transactions, the same 16 unspent outputs and the same levels. The run is recorded in
-[examples/signet-wallet-2026-12](examples/signet-wallet-2026-12) and replayed offline by
-`crates/bmk-cli/tests/signet_wallet.rs`.
+No published crate's code changes: code written for 0.1.4 builds unchanged, and the reports are
+the same but for the tool's version. What crates.io shows changes:
+
+* **The descriptions name the kit "BTC Migration Kit"**, as the site and the window do, where they
+  wrote "btc-migration-kit" or "the migration kit"; so do the internal crates', the window's and the
+  npm package's.
+* **Keywords people search by**: `bip362` on every package whose description names BIP 362 and on
+  `bmk-custody` and `bmk-finalize` (`bmk-inputs` takes it for `bip380`), `quantum` on `bmk-core` for
+  `classification`, `exposure` on `bmk-scan` for `report`; the npm package has thirteen keywords
+  instead of five (`bip-362`, `public-key-exposure`, `taproot` and `quantum` among them).
+  `scripts/repo-checks.mjs` holds the keywords to what each registry finds, and every description
+  to the kit's name.
+
+### The site
+
+* **A page on BIP 362**, [btcmigrationkit.com/bip-362/](https://btcmigrationkit.com/bip-362/), in its
+  16 languages: an address or a `scriptPubKey` classified in the browser, its history read from a
+  public server on request, the BIP's table of output types and its script vectors as samples. It
+  runs `wasm/pkg-page/`, the module with one more export, `classify_script`; the module of
+  `wasm/pkg/` and the npm package change only by the version they state.
+* **Learn pages on the proposals around BIP 362**, in the 16 languages: P2MR explained and compared
+  with Taproot, BIP 361 explained, BIP 360, BIP 361 and BIP 362 compared, and "do you have to wait
+  for BIP 360?". Their facts were read in the BIPs on 2026-12-14, and the page on BIP 362 links to
+  them. The site no longer says the kit is not audited: its FAQ tells how it is tested.
+* **The presentation video** in the home page's hero, whole on the first screen, its words in the
+  16 languages: the site's own picture of it until a click, then YouTube's player
+  (youtube-nocookie.com) in a window of the page; nothing is asked of YouTube before the click. The
+  privacy section and [PRIVACY.md](PRIVACY.md) say so.
+* **The kit's name for the engines**: every page's structured data names the kit "BTC Migration
+  Kit", with `btcmigrationkit` and `btcmigrationkit.com` as its other spellings, and points to its
+  pages elsewhere (the GitHub organisation and repository, `bmk-core` on crates.io, the npm
+  package); the build stops if a page names the kit otherwise. The card text that link previews
+  show and directories copy describes the whole kit in the 16 languages, under 200 characters,
+  never "free".
+* **IndexNow**: the site holds its key file at its root, so that Bing and the other engines that
+  take the protocol can be told of its new pages.
+* **A visitor's own language**: whoever arrives in a language their browser does not put first is
+  offered theirs, in it, and taken to the same page (`web/lang-offer.js`). Nothing is kept on the
+  device: the offer is not made from one page of the site to the next, which the pages tell by
+  their referrer, now sent to their own origin (`same-origin`) and still to no other.
+* **The download page** offers 0.1.5.
+
+### The CI
+
+* The desktop app's checks run in their own workflow (`.github/workflows/desktop.yml`), on every
+  push as before. The site is published once every job of `ci` passed, and no longer waits for
+  them: the app is not what the site serves.
+* The records of what 0.1.4 published were taken again after its release
+  (`scripts/audit3-data/`). They now tell each attempt of the release's run before the one that
+  published, and a job of a release may have been run again only because no machine took it.
 
 ## 0.1.4 (2026-12-14)
 
