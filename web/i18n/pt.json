@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: sua chave pública de Bitcoin está exposta?",
     "description": "Cole um endereço Bitcoin e veja se a chave pública dele já está na blockchain (BIP 362). Roda no navegador; nada é enviado sem você escolher um servidor.",
     "og_title": "Sua chave pública de Bitcoin já está na blockchain?",
-    "og_description": "Uma verificação gratuita e de código aberto para endereços Bitcoin, segundo o BIP 362. Roda no seu navegador."
+    "og_description": "BTC Migration Kit encontra as saídas Bitcoin cuja chave pública já está na cadeia (BIP 362) e as move para endereços novos com o seu signatário de sempre. Código aberto: navegador, CLI ou desktop."
   },
   "header": {
     "language": "Idioma",

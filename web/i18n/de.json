@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: Ist Ihr öffentlicher Bitcoin-Schlüssel offengelegt?",
     "description": "Bitcoin-Adresse einfügen: Steht ihr öffentlicher Schlüssel schon auf der Blockchain (BIP 362)? Läuft im Browser; ohne gewählten Server wird nichts gesendet.",
     "og_title": "Steht Ihr öffentlicher Bitcoin-Schlüssel schon auf der Blockchain?",
-    "og_description": "Eine kostenlose Open-Source-Prüfung für Bitcoin-Adressen nach BIP 362. Sie läuft in Ihrem Browser."
+    "og_description": "BTC Migration Kit findet Bitcoin-Outputs, deren öffentlicher Schlüssel schon on-chain ist (BIP 362), und bringt sie mit Ihrem gewohnten Signiergerät an neue Adressen. Open Source: Web, CLI, Desktop."
   },
   "header": {
     "language": "Sprache",

@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: apakah kunci publik Bitcoin Anda terekspos?",
     "description": "Tempel alamat Bitcoin: apakah kunci publiknya sudah ada di blockchain (BIP 362)? Berjalan di browser; tak ada yang dikirim kecuali Anda memilih server.",
     "og_title": "Apakah kunci publik Bitcoin Anda sudah ada di blockchain?",
-    "og_description": "Pemeriksaan alamat Bitcoin yang gratis dan open source, sesuai BIP 362. Berjalan di browser Anda."
+    "og_description": "BTC Migration Kit menemukan output Bitcoin yang kunci publiknya sudah di rantai (BIP 362) dan memindahkannya ke alamat baru dengan penanda tangan Anda yang biasa. Open source: browser, CLI, desktop."
   },
   "header": {
     "language": "Bahasa",

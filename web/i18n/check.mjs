@@ -11,7 +11,10 @@
 // cannot break after a prefix (ל‑Taproot). The articles of the learn pages
 // (web/i18n/learn/<lang>.json) are held to their own master by web/learn.mjs (checkLearn): there,
 // quantum computing may be a subject, and the states and promises built on it stay out; the rest
-// holds there too. Exit 1 with the list of faults of both.
+// holds there too. The home page's card text (meta.og_description, read by link previews and by the
+// directories that list the kit) names the kit, describes it whole without the word free in any of the
+// sixteen languages (FREE), and stays within OG_DESCRIPTION_MAX characters. Exit 1 with the list of
+// faults of both.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -43,6 +46,14 @@ export const FEAR = [
   /(?<!\p{L})(vulnerab\p{L}*|vulnérab\p{L}*|at risk|in danger|à risque|en danger|en riesgo|em risco|a rischio|in pericolo|verwundbar|gefährdet|savunmasız|risk altında|rentan|berisiko|dễ bị tấn công|có nguy cơ)(?!\p{L})/iu,
   /уязвим|под угрозой|脆弱|危険|危险|リスク|有风险|취약|위험|פגיע|בסיכון|عرضة للخطر|معرّض للخطر|असुरक्षित|जोखिम/u,
 ];
+/** Free (of charge), in the sixteen languages: never in the home page's card text (meta.og_description),
+ * which the directories copy into their listing of the kit. */
+export const FREE = [
+  /(?<!\p{L})(free|gratuit[eoa]?s?|gratuitamente|gratuitement|kostenlos\p{L}*|gratis|ücretsiz|miễn phí)(?!\p{L})/iu,
+  /бесплатн|無料|免费|免費|무료|مجان|חינם|חינמי|मुफ़्त|मुफ्त|निःशुल्क/iu,
+];
+/** The most characters of meta.og_description in any language: a link preview cuts beyond. */
+export const OG_DESCRIPTION_MAX = 200;
 /** French sets a space that cannot break before ? ! ; : and inside « » (U+202F or U+00A0). */
 export const FRENCH_SPACING = /[ ][?!;:»]|«[ ]/;
 /** Hebrew joins a one-letter prefix to a Latin word or a number with a hyphen (ל-Taproot, ב-2026):
@@ -117,6 +128,12 @@ export function check(lang, dict = load(lang)) {
     // French: a sign never starts a line. Hebrew: a prefix never ends one.
     if (lang === 'fr' && FRENCH_SPACING.test(v)) faults.push(`${lang}: ${k} has a breakable space beside a sign`);
     if (lang === 'he' && HEBREW_BREAKABLE_PREFIX.test(v)) faults.push(`${lang}: ${k} joins a prefix with a hyphen a line can break after`);
+  }
+  const og = own.get('meta.og_description');
+  if (og !== undefined) {
+    if (!og.includes('BTC Migration Kit')) faults.push(`${lang}: meta.og_description does not name BTC Migration Kit`);
+    for (const word of FREE) if (word.test(og)) faults.push(`${lang}: meta.og_description says free (${word})`);
+    if ([...og].length > OG_DESCRIPTION_MAX) faults.push(`${lang}: meta.og_description is longer than ${OG_DESCRIPTION_MAX} characters`);
   }
   return faults;
 }

@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit : votre clé publique Bitcoin est-elle exposée ?",
     "description": "Collez une adresse Bitcoin et voyez si sa clé publique est déjà sur la blockchain, selon le BIP 362. Tout se passe dans votre navigateur, sauf serveur choisi.",
     "og_title": "Votre clé publique Bitcoin est-elle déjà sur la blockchain ?",
-    "og_description": "Une vérification gratuite et open source des adresses Bitcoin, selon le BIP 362. Elle s'exécute dans votre navigateur."
+    "og_description": "BTC Migration Kit repère les sorties Bitcoin dont la clé publique est déjà sur la chaîne (BIP 362) et les envoie à des adresses neuves avec votre signataire habituel. Open source : web, CLI ou bureau."
   },
   "header": {
     "language": "Langue",

@@ -4,7 +4,7 @@
     "title": "BTC Migration Kit: Bitcoin açık anahtarınız görünür mü?",
     "description": "Bir Bitcoin adresi yapıştırın, açık anahtarının blok zincirinde olup olmadığını görün (BIP 362). Tarayıcıda çalışır; sunucu seçmezseniz veri gönderilmez.",
     "og_title": "Bitcoin açık anahtarınız zaten blok zincirinde mi?",
-    "og_description": "Bitcoin adresleri için ücretsiz, açık kaynaklı bir kontrol, BIP 362'ye göre. Tarayıcınızda çalışır."
+    "og_description": "BTC Migration Kit, açık anahtarı zaten zincirde olan Bitcoin çıktılarını bulur (BIP 362) ve onları her zamanki imzalayıcınızla yeni adreslere taşır. Açık kaynak: tarayıcı, CLI veya masaüstü."
   },
   "header": {
     "language": "Dil",
