@@ -10,7 +10,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/bmk-core"
 readme = "README.md"
-keywords = ["bitcoin", "bip362", "public-key", "exposure", "classification"]
+keywords = ["bitcoin", "bip362", "public-key", "exposure", "quantum"]
 categories = ["cryptography::cryptocurrencies"]
 # Published on crates.io (docs/PUBLISHING.md): the sources, the examples, this README and the two
 # licences. The tests stay in the repository: they read its vectors and documents.

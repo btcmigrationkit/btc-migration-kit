@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, tagsAtHead, ciCheckNames, readmeFindings } from './repo-checks.mjs';
+import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, tagsAtHead, ciCheckNames, readmeFindings, keywordFindings, CRATES_KEYWORD, NPM_KEYWORD, SEARCH_TERM } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -335,4 +335,86 @@ test('DERIVED: the README is short, names what the repository holds (the four co
     assert.ok(PUBLISHED.includes('bmk-core') && README.includes('img.shields.io/crates/v/bmk-core'));
     assert.ok(README.includes(`img.shields.io/npm/v/${encodeURIComponent(JSON.parse(readRepo('wasm/package.json')).name)}`));
     for (const page of ['what-it-does', 'scanning', 'migration', 'site', 'verification', 'layout']) assert.ok(README.includes(`](docs/developers/${page}.md)`), page);
+});
+
+// The words the registries find the packages by (crates.io keywords, npm keywords).
+const keywordsOf = (text) => [...(manifestOf(text).field('keywords') ?? '').matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+const withKeywords = (file, from, to) => {
+    const text = readRepo(file);
+    assert.ok(text.includes(from), `${file} holds ${from}`);
+    return repoWith({ [file]: text.replace(from, to) });
+};
+
+test('PASSING: every published crate and the npm package carry keywords their registry finds, bip362 wherever BIP 362 is named', () => {
+    assert.deepEqual(keywordFindings(FILES, readRepo), []);
+    for (const crate of ['bmk-core', 'bmk-inputs', 'bmk-scan']) assert.ok(keywordsOf(readRepo(`crates/${crate}/Cargo.toml`)).includes(SEARCH_TERM), crate);
+    assert.ok(JSON.parse(readRepo('wasm/package.json')).keywords.includes(SEARCH_TERM));
+});
+
+test('BREAKING: a keyword crates.io or npm would not find as written, a repeat, a claim, BIP 362 named without bip362: each found', () => {
+    const core = 'keywords = ["bitcoin", "bip362", "public-key", "exposure", "quantum"]';
+    const cases = [
+        ['keywords = ["bitcoin", "bip362", "public key", "exposure", "quantum"]', 'has the keyword "public key"'],
+        ['keywords = ["bitcoin", "bip362", "Public-Key", "exposure", "quantum"]', 'has the keyword "Public-Key"'],
+        ['keywords = ["bitcoin", "bip362", "public-key-exposure-levels", "exposure", "quantum"]', 'has the keyword "public-key-exposure-levels"'],
+        ['keywords = ["bitcoin", "bip362", "362bip", "exposure", "quantum"]', 'has the keyword "362bip"'],
+        ['keywords = ["bitcoin", "bip362", "bitcoin", "exposure", "quantum"]', 'repeats bitcoin'],
+        ['keywords = ["bitcoin", "bip362", "public-key", "exposure", "quantum-safe"]', 'a protection the levels do not give'],
+        ['keywords = ["bitcoin", "public-key", "exposure", "quantum"]', 'names BIP 362 but not the keyword bip362'],
+    ];
+    for (const [to, says] of cases) {
+        const found = keywordFindings(...withKeywords('crates/bmk-core/Cargo.toml', core, to));
+        assert.equal(found.length, 1, to);
+        assert.ok(found[0].startsWith('keywords: crates/bmk-core/Cargo.toml ') && found[0].includes(says), found[0]);
+    }
+});
+
+test('NEUTRAL: an internal crate, and a published crate whose description does not name BIP 362, are held to no search term', () => {
+    // bmk-cli is not published: its keywords, whatever they are, are not the registries'.
+    const cli = readRepo('crates/bmk-cli/Cargo.toml').replace(/^description = .*$/m, (d) => `${d}\nkeywords = ["Not A Keyword", "x", "x"]`);
+    assert.deepEqual(keywordFindings(...repoWith({ 'crates/bmk-cli/Cargo.toml': cli })), []);
+    // bmk-transport moves PSBTs: its description does not name BIP 362, nor need its keywords.
+    assert.ok(!/BIP 362/.test(manifestOf(readRepo('crates/bmk-transport/Cargo.toml')).field('description')));
+    assert.ok(!keywordsOf(readRepo('crates/bmk-transport/Cargo.toml')).includes(SEARCH_TERM));
+    // The check reads and changes nothing: the same findings twice, the files as they were.
+    const before = readRepo('crates/bmk-core/Cargo.toml');
+    assert.deepEqual(keywordFindings(FILES, readRepo), keywordFindings(FILES, readRepo));
+    assert.equal(readRepo('crates/bmk-core/Cargo.toml'), before);
+});
+
+test('INVERSE: the npm package, the other registry, is held to the same rules as the crates', () => {
+    const pkg = JSON.parse(readRepo('wasm/package.json'));
+    const as = (keywords) => repoWith({ 'wasm/package.json': JSON.stringify({ ...pkg, keywords }, null, 2) });
+    assert.deepEqual(keywordFindings(...as(pkg.keywords.filter((k) => k !== SEARCH_TERM))), ['keywords: wasm/package.json names BIP 362 but not the keyword bip362']);
+    assert.deepEqual(keywordFindings(...as([...pkg.keywords, 'Bitcoin Wallet'])), ['keywords: wasm/package.json has the keyword "Bitcoin Wallet", which its registry does not find as written']);
+    assert.deepEqual(keywordFindings(...as([...pkg.keywords, 'wasm'])), ['keywords: wasm/package.json repeats wasm']);
+    // And the way back: the package without its keywords loses the search term, the crates keep theirs.
+    const found = keywordFindings(...as(undefined));
+    assert.deepEqual(found, ['keywords: wasm/package.json names BIP 362 but not the keyword bip362']);
+});
+
+test('DERIVED: the shapes match crates.io and npm, the keywords from before this change are found, and the published keywords are the ones this change sets', () => {
+    for (const ok of ['bitcoin', 'bip362', 'audit-log', 'c++', 'snake_case', 'a'.repeat(20)]) assert.ok(CRATES_KEYWORD.test(ok), ok);
+    for (const no of ['', '1bip', 'a'.repeat(21), 'two words', 'Bitcoin', 'caf\u00e9']) assert.ok(!CRATES_KEYWORD.test(no), no);
+    for (const ok of ['bip-362', 'public-key-exposure', 'wasm']) assert.ok(NPM_KEYWORD.test(ok), ok);
+    for (const no of ['-bip', 'bip-', 'Bip', 'two words']) assert.ok(!NPM_KEYWORD.test(no), no);
+    // The keywords before this change: bmk-inputs named BIP 362 without bip362, which the check now finds.
+    const old = withKeywords('crates/bmk-inputs/Cargo.toml', 'keywords = ["bitcoin", "bip362", "descriptor", "xpub", "wallet"]', 'keywords = ["bitcoin", "descriptor", "xpub", "bip380", "wallet"]');
+    assert.deepEqual(keywordFindings(...old), ['keywords: crates/bmk-inputs/Cargo.toml names BIP 362 but not the keyword bip362']);
+    // The keywords as published next, crate by crate, five at most (crates.io refuses a sixth).
+    const expected = {
+        'bmk-core': ['bitcoin', 'bip362', 'public-key', 'exposure', 'quantum'],
+        'bmk-inputs': ['bitcoin', 'bip362', 'descriptor', 'xpub', 'wallet'],
+        'bmk-scan': ['bitcoin', 'bip362', 'scanner', 'exposure', 'wallet'],
+        'bmk-plan': ['bitcoin', 'migration', 'psbt', 'wallet', 'bip362'],
+        'bmk-psbt': ['bitcoin', 'psbt', 'bip174', 'bip370', 'signer'],
+        'bmk-transport': ['bitcoin', 'psbt', 'qr-code', 'ur', 'bbqr'],
+        'bmk-finalize': ['bitcoin', 'psbt', 'finalize', 'bip362', 'migration'],
+        'bmk-custody': ['bitcoin', 'custody', 'bip362', 'audit-log', 'policy'],
+        'bmk-ops': ['bitcoin', 'bip362', 'migration', 'wallet', 'psbt'],
+    };
+    for (const [crate, keywords] of Object.entries(expected)) {
+        assert.deepEqual(keywordsOf(readRepo(`crates/${crate}/Cargo.toml`)), keywords, crate);
+        assert.ok(keywords.length <= 5, crate);
+    }
 });

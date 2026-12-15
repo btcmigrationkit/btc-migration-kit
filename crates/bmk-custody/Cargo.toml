@@ -10,7 +10,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/bmk-custody"
 readme = "README.md"
-keywords = ["bitcoin", "custody", "policy", "audit-log", "approval"]
+keywords = ["bitcoin", "custody", "bip362", "audit-log", "policy"]
 categories = ["cryptography::cryptocurrencies"]
 # Published on crates.io (docs/PUBLISHING.md): the sources, the examples, this README and the two
 # licences, and the build script with the file it includes (the Windows version resource of
