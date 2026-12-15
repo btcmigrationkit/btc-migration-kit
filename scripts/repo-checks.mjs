@@ -356,6 +356,42 @@ export function publishFindings(files, read) {
     return out;
 }
 
+/** What crates.io takes as a keyword: ASCII, a letter first, then letters, digits, `_`, `-` or `+`, at most 20 characters; lower case here, as people search. */
+export const CRATES_KEYWORD = /^[a-z][a-z0-9_+-]{0,19}$/;
+/** What npm finds a package by: lower case words joined by `-`. */
+export const NPM_KEYWORD = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** The term people search the kit by: every package whose description names BIP 362 carries it. */
+export const SEARCH_TERM = 'bip362';
+
+/**
+ * The faults of the words the registries find the packages by: each published crate's keywords as
+ * crates.io takes them, without repeats or a claim, and `bip362` on each crate whose description
+ * names BIP 362; the same for the keywords of the npm package wasm/package.json.
+ */
+export function keywordFindings(files, read) {
+    const out = [];
+    const check = (where, keywords, description, shape) => {
+        for (const k of keywords) {
+            if (!shape.test(k)) out.push(`keywords: ${where} has the keyword "${k}", which its registry does not find as written`);
+            if (CLAIMS.test(k)) out.push(`keywords: ${where} has the keyword "${k}", a protection the levels do not give`);
+        }
+        const repeated = keywords.filter((k, i) => keywords.indexOf(k) !== i);
+        if (repeated.length > 0) out.push(`keywords: ${where} repeats ${[...new Set(repeated)].join(', ')}`);
+        if (/BIP 362/.test(description) && !keywords.includes(SEARCH_TERM)) out.push(`keywords: ${where} names BIP 362 but not the keyword ${SEARCH_TERM}`);
+    };
+    for (const f of files.filter((x) => /^crates\/[^/]+\/Cargo\.toml$/.test(x))) {
+        const c = manifestOf(read(f));
+        if (!c.published) continue;
+        const keywords = [...(c.field('keywords') ?? '').matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+        check(f, keywords, c.field('description') ?? '', CRATES_KEYWORD);
+    }
+    if (files.includes('wasm/package.json')) {
+        const pkg = JSON.parse(read('wasm/package.json'));
+        check('wasm/package.json', pkg.keywords ?? [], pkg.description ?? '', NPM_KEYWORD);
+    }
+    return out;
+}
+
 /** The checks a CI workflow shows on GitHub, by name: each step of the matrix of scripts/ci.sh,
  * each runner of a job played on several, and every other job by its id. */
 export function ciCheckNames(workflow) {
@@ -434,6 +470,7 @@ export function findings(root = ROOT) {
     for (const s of workflow) if (!script.includes(s)) out.push(`ci: the workflow runs ${s}, which scripts/ci.sh does not declare`);
     out.push(...versionFindings(files, (f) => readFileSync(join(root, f), 'utf8'), kitVersion(readFileSync(join(root, 'Cargo.toml'), 'utf8'))));
     out.push(...publishFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
+    out.push(...keywordFindings(files, (f) => readFileSync(join(root, f), 'utf8')));
     out.push(...readmeFindings(readFileSync(join(root, 'README.md'), 'utf8'), workflows, (p) => existsSync(join(root, p))));
     return out;
 }

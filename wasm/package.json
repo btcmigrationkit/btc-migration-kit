@@ -5,9 +5,17 @@
   "keywords": [
     "bitcoin",
     "bip362",
-    "webassembly",
+    "bip-362",
+    "public-key",
+    "public-key-exposure",
+    "exposure",
+    "quantum",
+    "taproot",
+    "scanner",
+    "address",
     "wallet",
-    "public-key"
+    "webassembly",
+    "wasm"
   ],
   "homepage": "https://btcmigrationkit.com",
   "bugs": {
