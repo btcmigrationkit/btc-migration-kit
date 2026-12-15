@@ -1,6 +1,6 @@
 [package]
 name = "bmk-plan"
-description = "Migration planner of the btc-migration-kit: which outputs move, in what order, to which fresh hash-committed destinations, at what fee, and what each plan links. No I/O."
+description = "Migration planner of BTC Migration Kit: which outputs move, in what order, to which fresh hash-committed destinations, at what fee, and what each plan links. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

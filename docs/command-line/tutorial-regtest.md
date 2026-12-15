@@ -112,7 +112,7 @@ bmk report-pdf --report report.json --out report.pdf
 ```
 
 ```text
-btc-migration-kit 0.1.4, BIP 362 0.8.1
+btc-migration-kit 0.1.5, BIP 362 0.8.1
 facts: regtest at height 103 (0eef40d1ac35ecb6ed8c7d7ce5f3f95d79ba1297041c3c5a55b6e489b57f5717), history complete
 outputs: 3 (89997180 sats)
   EXPOSED_AT_REST         1 outputs           30000000 sats  action MIGRATE
@@ -278,7 +278,7 @@ full: tip 109 (03d01b7ef920b40927e20f812fd54f653f3bcc341041225f52eacd443581fa13)
 ```
 
 ```text
-btc-migration-kit 0.1.4, BIP 362 0.8.1
+btc-migration-kit 0.1.5, BIP 362 0.8.1
 facts: regtest at height 109 (03d01b7ef920b40927e20f812fd54f653f3bcc341041225f52eacd443581fa13), history complete
 outputs: 3 (89996961 sats)
   EXPOSED_AT_REST         0 outputs                  0 sats  action MIGRATE
