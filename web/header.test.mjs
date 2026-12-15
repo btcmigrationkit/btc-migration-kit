@@ -11,8 +11,10 @@
 //            header: the kit's mark, then Check, Learn, Docs, For custodians (added on 2026-12-13) and
 //            Download, each with its icon and its word in the page's language, Download the main
 //            action, then the language button, and the same five in the phone's menu; the
-//            page the reader is on is marked; the main content opens with the figures: the three
-//            counters on the home page, the band of the first one on every other page;
+//            page the reader is on is marked; the main content opens with the figures: the band of
+//            the first counter on every page (on the home page too since 2026-12-15, so that its hero
+//            and the presentation video fit the first screen), the home page's three counters under
+//            its address check;
 //   BREAKING  a page without the header, without one of the buttons or with them out of order, a
 //            button that leads elsewhere (another language, another page, another site), an icon
 //            loaded from another origin (in a page or in the stylesheet), a page whose main content
@@ -194,14 +196,33 @@ function figuresOf(html) {
   };
 }
 
-/** What is wrong with the figures a page opens with: none, in the wrong place, another value. */
+/** The home page's three counters, where they are (under the address check since 2026-12-15). */
+function countersOf(html) {
+  const section = html.match(/<section class="census-top" id="census"[\s\S]*?<\/section>/)?.[0];
+  return section ? figuresOf(`<main>${section}</main>`) : null;
+}
+
+/** What is wrong with the figures a page opens with, and with the home page's counters: none, in the
+ * wrong place, another value. */
 function figuresFaults({ name, html, lang, kind }, c = CENSUS) {
-  const f = figuresOf(html);
-  const wantKind = kind === 'home' ? 'counters' : 'band';
-  if (!f.first || f.kind !== wantKind) return [kind === 'home' ? 'the main content does not open with the counters' : 'the main content does not open with the band of the figures'];
+  const band = figuresOf(html);
+  if (!band.first || band.kind !== 'band') return ['the main content does not open with the band of the figures'];
+  const faults = [];
+  const checked = [[band, ['visible']]];
+  if (kind === 'home') {
+    const counters = countersOf(html);
+    if (!counters) return ['the home page has no counters'];
+    if (html.indexOf('id="census"') < html.indexOf('id="check"')) faults.push('the counters come before the address check');
+    checked.push([counters, LEVELS.map((l) => l.key)]);
+  }
+  for (const [f, keys] of checked) faults.push(...figureFaults(name, lang, f, keys, c));
+  return faults;
+}
+
+/** What is wrong with one set of figures (the band, or the home page's counters). */
+function figureFaults(name, lang, f, keys, c) {
   const faults = [];
   const w = written(lang, c);
-  const keys = kind === 'home' ? LEVELS.map((l) => l.key) : ['visible'];
   if (f.figures.map((x) => x.key).join() !== keys.join()) faults.push(`the figures are ${f.figures.map((x) => x.key).join(', ')}`);
   const dict = load(lang);
   for (const x of f.figures) {
@@ -246,16 +267,16 @@ test('PASSING: every page, in the sixteen languages, opens with the header: the 
   }
 });
 
-test('PASSING: the main content of every page opens with the figures: the home page with its three counters, every other page with the band of the first one', () => {
+test('PASSING: the main content of every page opens with the figures, the band of the first one; the home page shows its three counters under the address check', () => {
   for (const p of pages()) {
     assert.deepEqual(figuresFaults(p), [], p.name);
     const main = p.html.match(/<main\b[^>]*>\n?([\s\S]*?)<\/main>/)[1];
-    // Nothing comes before them in the main content: not the crumbs, not the title.
-    assert.ok(/^\s*<section class="census-(top|band)/.test(main), p.name);
+    // Nothing comes before them in the main content: not the crumbs, not the title, not the hero.
+    assert.ok(/^\s*<section class="census-band/.test(main), p.name);
   }
   // On the home page, the bitcoins behind a key already visible come first, with their share, the
   // sentence that says what it means, and the block they were counted at.
-  const home = figuresOf(pageOf('index.html').html);
+  const home = countersOf(pageOf('index.html').html);
   assert.deepEqual([home.figures[0].key, home.figures[0].btc, home.figures[0].share], ['visible', '7,164,754', '35.63% of all bitcoins']);
   assert.ok(home.section.includes(`<span class="tally-text">${load('en').census.visible_text}</span>`));
   assert.equal(home.at, 'At block 975,019, on November 8, 2026.');
@@ -316,9 +337,12 @@ test('BREAKING: a page whose main content does not open with the figures, or who
   const nf = pageOf('404.html');
   for (const p of [home, learn, dl, nf]) assert.deepEqual(figuresFaults(p), [], p.name);
   const altered = (p, fn) => figuresFaults({ ...p, html: fn(p.html) });
-  // No figures, as the learn pages were; the counters down the home page, where they were before.
+  // No figures, as the learn pages were; the home page without its band, without its counters, or
+  // with the counters before the address check.
   assert.deepEqual(altered(learn, (h) => h.replace(/<section class="census-band[\s\S]*?<\/section>\n/, '')), ['the main content does not open with the band of the figures']);
-  assert.deepEqual(altered(home, (h) => { const s = h.match(/ {2}<section class="census-top"[\s\S]*?<\/section>\n\n/)[0]; return h.replace(s, '').replace('  <section class="sec" id="move"', `${s}  <section class="sec" id="move"`); }), ['the main content does not open with the counters']);
+  assert.deepEqual(altered(home, (h) => h.replace(/<section class="census-band[\s\S]*?<\/section>\n/, '')), ['the main content does not open with the band of the figures']);
+  assert.deepEqual(altered(home, (h) => h.replace(/ {2}<section class="census-top"[\s\S]*?<\/section>\n\n/, '')), ['the home page has no counters']);
+  assert.deepEqual(altered(home, (h) => { const s = h.match(/ {2}<section class="census-top"[\s\S]*?<\/section>\n\n/)[0]; return h.replace(s, '').replace('  <section class="tool" id="check"', `${s}  <section class="tool" id="check"`); }), ['the counters come before the address check']);
   // The band after the crumbs, as a section further down would be.
   assert.deepEqual(altered(dl, (h) => { const s = h.match(/<section class="census-band[\s\S]*?<\/section>\n/)[0]; return h.replace(s, '').replace('</nav>\n<div class="dl-hero">', `</nav>\n${s}<div class="dl-hero">`); }), ['the main content does not open with the band of the figures']);
   // Another value: the band of the 404 page with a figure of its own, the home page's second counter changed.
@@ -353,7 +377,7 @@ test('BREAKING: a page whose main content does not open with the figures, or who
 test('NEUTRAL: without the header\'s buttons, the phone\'s menu and the figures, every page is the page built without them, byte for byte; the download page\'s files and sums, the CSP and each page\'s scripts stay as they were', () => {
   const template = readFileSync(join(WEB_DIR, 'template.html'), 'utf8');
   const learnTemplate = readFileSync(join(WEB_DIR, 'learn.html'), 'utf8');
-  const bareHome = template.replace('    {{nav}}\n', '').replace('    {{menu}}\n', '').replace(/ {2}<section class="census-top"[\s\S]*?<\/section>\n\n/, '');
+  const bareHome = template.replace('    {{nav}}\n', '').replace('    {{menu}}\n', '').replace(/ {2}<section class="census-top"[\s\S]*?<\/section>\n\n/, '').replace('{{band}}', '');
   const bareLearn = learnTemplate.replace('    {{nav}}\n', '').replace('    {{menu}}\n', '').replace('{{figures}}', '');
   assert.notEqual(bareHome, template);
   assert.notEqual(bareLearn, learnTemplate);
@@ -412,7 +436,7 @@ test('INVERSE: each figure, read back from the page, is its value in the census 
   let read = 0;
   for (const p of pages()) {
     const f = figuresOf(p.html);
-    for (const x of f.figures) {
+    for (const x of [...f.figures, ...(p.kind === 'home' ? countersOf(p.html).figures : [])]) {
       const level = CENSUS.levels[x.key];
       // The number the reader sees, its separators dropped, is the file's satoshis in whole bitcoins.
       assert.equal(digits(x.btc), Math.round(level.sats / 1e8), `${p.name} ${x.key}`);
@@ -425,7 +449,7 @@ test('INVERSE: each figure, read back from the page, is its value in the census 
     assert.equal(f.time, CENSUS.block_time, p.name);
     assert.equal(digits(f.atHeight), CENSUS.height, `${p.name}: ${f.at}`);
   }
-  assert.equal(read, 16 * 3 + (16 * (4 + ARTICLES.length) + 1), 'three counters on each home page, one figure on every other page');
+  assert.equal(read, 16 * 3 + (16 * (5 + ARTICLES.length) + 1), 'three counters on each home page, one figure in the band of every page');
 });
 
 test('INVERSE: each button leads to the page that names it, in the same language, and that page marks it; the band leads to the method inside the home page\'s disclosure', () => {

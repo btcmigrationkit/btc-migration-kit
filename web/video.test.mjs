@@ -124,13 +124,20 @@ test('PASSING: every home page shows the link, its picture and its words in its 
     const html = home(lang);
     const dict = load(lang);
     const root = rootOf(lang);
-    const hero = html.match(/<section class="hero">[\s\S]*?<\/section>/)[0];
+    const hero = html.match(/<section class="hero with-video">[\s\S]*?<\/section>/)[0];
     const link = hero.match(/<a class="video-open" id="video-open" href="([^"]+)" aria-haspopup="dialog" aria-controls="video-dialog">([\s\S]*?)<\/a>/);
     assert.ok(link, `${lang}: the link`);
     assert.equal(link[1], `https://www.youtube.com/watch?v=${ID}`, `${lang}: without the script, the video's page`);
-    assert.ok(link[2].includes(`<img src="${root}video/${VIDEO.thumb}" width="768" height="432" alt="" decoding="async">`), `${lang}: the site's own picture`);
+    assert.ok(link[2].includes(`<img src="${root}video/${VIDEO.thumb}" srcset="${root}video/${VIDEO.thumb} 768w, ${root}video/${VIDEO.poster} 1280w" sizes="(min-width: 1024px) 480px, calc(100vw - 36px)" width="768" height="432" alt="" fetchpriority="high">`), `${lang}: the site's own picture, its box reserved`);
     assert.ok(link[2].includes(`<b>${escaped(dict.video.watch)}</b><span>${escaped(dict.video.note)}</span><small>${escaped(dict.video.from)}</small>`), `${lang}: its words`);
-    assert.ok(hero.indexOf('class="sub"') < hero.indexOf('id="video-open"') && html.indexOf('id="video-open"') < html.indexOf('id="check"'), `${lang}: under the hero's text, before the address check`);
+    // In the hero: after the title, before the paragraph (the order a phone shows; a laptop sets the
+    // video beside the text), before the address check.
+    assert.ok(hero.indexOf('</h1>') < hero.indexOf('id="video-open"') && hero.indexOf('id="video-open"') < hero.indexOf('class="sub"') && html.indexOf('id="video-open"') < html.indexOf('id="check"'), `${lang}: in the hero, after the title, before the paragraph`);
+    // The main content opens with the band of the first counter, then the hero; the three counters
+    // come under the address check.
+    const main = html.match(/<main>\n([\s\S]*?)<\/main>/)[1];
+    assert.ok(/^<section class="census-band lv-visible"[\s\S]*?<\/section>\n {2}<section class="hero with-video">/.test(main), `${lang}: the band, then the hero`);
+    assert.ok(html.indexOf('id="check"') < html.indexOf('id="census"'), `${lang}: the counters under the address check`);
     const dialog = hero.match(/<dialog class="video-dialog" id="video-dialog" aria-labelledby="video-title" aria-modal="true" data-player="([^"]+)" data-title="([^"]+)">([\s\S]*?)<\/dialog>/);
     assert.ok(dialog, `${lang}: the window`);
     assert.equal(dialog[1], escaped(playerOf(lang)), `${lang}: the player it will create`);
@@ -283,6 +290,7 @@ test('NEUTRAL: the id changes the video\'s parts only: its link and window, its 
       .replace(/ {6}<a class="video-open"[\s\S]*?<\/dialog>\n/, '')
       .replace(/<li><svg[^>]*>(?:(?!<\/svg>).)*<\/svg> [^<]*YouTube[^<]*<\/li>/, '')
       .replace(' frame-src https://www.youtube-nocookie.com;', '')
+      .replace('<section class="hero with-video">', '<section class="hero">')
       .replace(/<script type="application\/ld\+json">(.*?)<\/script>/s, (_, json) => `<script type="application/ld+json">${JSON.stringify(JSON.parse(json).filter((x) => x['@type'] !== 'VideoObject')).replace(/</g, '\\u003c')}</script>`);
     assert.equal(without, render(lang, ''), lang);
   }
@@ -354,6 +362,11 @@ test('INVERSE: YouTube\'s player speaks the page\'s language; Arabic and Hebrew 
     assert.ok(play.includes('class="ic"') && !play.includes('flip'), `${lang}: the play mark does not turn`);
   }
   assert.ok(LUCIDE.play, 'the play mark is drawn from web/icons.js, no CDN');
+  // The picture's box is kept before the picture arrives (16:9, and the image's own size); on a laptop
+  // the hero's grid sets the video in its second column, which Arabic and Hebrew put on the left.
+  const cssText = readFileSync(join(WEB_DIR, 'style.css'), 'utf8');
+  assert.match(cssText, /\.video-thumb \{[^}]*aspect-ratio: 16 \/ 9;/);
+  assert.match(cssText, /@media \(min-width: 1024px\) \{[\s\S]*?\.hero\.with-video \.video-open \{ grid-column: 2;/);
   const css = readFileSync(join(WEB_DIR, 'style.css'), 'utf8');
   const rules = [...css.matchAll(/[^{}]*\.video-[^{}]*\{[^}]*\}/g)].map((m) => m[0]);
   assert.ok(rules.length > 10);

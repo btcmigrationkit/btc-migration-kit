@@ -47,19 +47,12 @@
 </header>
 
 <main>
-  <section class="census-top" id="census" aria-label="{{t:census.title}}">
-    <div class="wrap">
-{{census}}
-{{custody_call}}
-    </div>
-  </section>
-
-  <section class="hero">
+{{band}}  <section class="hero{{hero_class}}">
     <div class="wrap">
       <p class="eyebrow pill"><span class="coin">{{icon:bitcoin:14}}</span>{{t:hero.eyebrow}}</p>
       <h1><span>{{t:hero.title_1}}</span><span>{{t:hero.title_2}}</span></h1>
-      <p class="sub">{{t:hero.sub}}</p>
-{{video}}    </div>
+{{video}}      <p class="sub">{{t:hero.sub}}</p>
+    </div>
   </section>
 
   <section class="tool" id="check" aria-labelledby="wizard-title">
@@ -84,6 +77,13 @@
         <li><span class="fi">{{icon:cloud-off:18}}</span><div><b>{{t:hero.fact_2_title}}</b><span>{{t:hero.fact_2_text}}</span></div></li>
         <li><span class="fi">{{icon:code-xml:18}}</span><div><b>{{t:hero.fact_3_title}}</b><span>{{t:hero.fact_3_text}}</span></div></li>
       </ul>
+    </div>
+  </section>
+
+  <section class="census-top" id="census" aria-label="{{t:census.title}}">
+    <div class="wrap">
+{{census}}
+{{custody_call}}
     </div>
   </section>
 

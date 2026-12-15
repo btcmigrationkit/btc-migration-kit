@@ -388,17 +388,19 @@ for (const lang of LANGUAGES) {
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await sleep(200);
+    // The home page opens with the band of the first counter since 2026-12-15, as every other page:
+    // its hero and the presentation video fit the first screen.
     const first = await evaluate(`(() => { window.scrollTo(0, 0); const main = document.querySelector('main');
-      if (main.firstElementChild?.id !== 'census') return 'the main content opens with ' + (main.firstElementChild?.className || 'nothing');
+      if (!main.firstElementChild?.classList.contains('census-band')) return 'the main content opens with ' + (main.firstElementChild?.className || 'nothing');
       const header = document.querySelector('header.top').getBoundingClientRect();
-      const t = document.querySelector('#census .tally'); const parts = [t.querySelector('.tally-label'), t.querySelector('.tally-btc'), t.querySelector('.tally-share')].map((e) => e.getBoundingClientRect());
+      const t = main.firstElementChild; const parts = [t.querySelector('.band-btc'), t.querySelector('.band-share'), t.querySelector('.band-label')].map((e) => e.getBoundingClientRect());
       if (parts.some((r) => r.top < header.bottom || r.bottom > ${height})) return 'the first figure runs from ' + Math.round(Math.min(...parts.map((r) => r.top))) + ' to ' + Math.round(Math.max(...parts.map((r) => r.bottom)));
       return ''; })()`);
     if (first) low.push(`${lang}@${width}x${height}: ${first}`);
     if (width < 600) await evaluate(`document.querySelector('.nav-menu').open = true`);
     await click(width < 600 ? '.menu-panel .nav-check' : '.top-nav .nav-check');
     const reached = await waitFor(`(() => { const r = document.querySelector('.field').getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight && location.hash === '#check'; })()`, 5000);
-    if (!reached) toCheck.push(`${lang}@${width}x${height}`);
+    if (!reached) toCheck.push(`${lang}@${width}x${height}: ${await evaluate(`(() => { const r = document.querySelector('.field').getBoundingClientRect(); return 'the field at ' + Math.round(r.top) + ' to ' + Math.round(r.bottom) + ', scrolled ' + Math.round(scrollY) + ', ' + (location.hash || 'no hash'); })()`)}`);
     await evaluate(`(() => { const d = document.querySelector('.nav-menu'); d.open = false; history.replaceState(null, '', location.pathname); window.scrollTo(0, 0); return true; })()`);
   }
   await viewport(1280);
@@ -434,6 +436,67 @@ check('DERIVED: no page is wider than a desktop window or a phone, and its heade
 check('PASSING: in every language the figures come first under the header, the first of them whole on the first screen of a laptop (1280 by 800) and of a phone', low.length === 0, low.join(' '));
 check('PASSING: in every language the header\'s Check, in its row on a laptop and in the menu on a phone, brings the address field on screen', toCheck.length === 0, toCheck.join(' '));
 check('DERIVED: in every language, on a laptop and a phone, the GitHub ribbon covers nothing of the language button, opens the repository, and sits on the button\'s side', ribbon.length === 0, ribbon.join(' '));
+
+// The presentation video in the hero (web/video.js, 2026-12-15), in every language, at the screens the
+// owner named: a laptop of 1280 by 720, 1366 by 768 and 1440 by 900, and a phone of 390 by 844.
+//
+//   PASSING   its picture and its words are whole on the first screen, under the header, nothing
+//             scrolled;
+//   BREAKING  with the offer of another language shown (lang-offer.js, drawn as it draws it), the
+//             offer covers nothing of it, and it is still whole on the first screen;
+//   NEUTRAL   its picture keeps a 16:9 box whether the picture has loaded or not: nothing moves when
+//             it arrives; no frame and no request to YouTube before a click;
+//   INVERSE   on a laptop the video sits on the end side of the text (right, or left in Arabic and
+//             Hebrew), beside the title; on a phone it comes after the title and before the paragraph;
+//   DERIVED   the address field follows close: whole on the first screen of 1440 by 900, its top on
+//             the first screen of 1366 by 768, within 40 px of the first screen of 1280 by 720.
+const VIDEO_SCREENS = [[1280, 720], [1366, 768], [1440, 900], [390, 844]];
+const videoLow = [];
+const videoCovered = [];
+const videoShift = [];
+const videoSide = [];
+const videoField = [];
+const MEASURE_VIDEO = `(() => {
+  window.scrollTo(0, 0);
+  const box = (s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height }; };
+  return { card: box('.video-open'), thumb: box('.video-thumb'), h1: box('.hero h1'), sub: box('.hero .sub'), header: box('header.top'), offer: box('.lang-offer'), field: box('.field'),
+    width: document.documentElement.clientWidth, height: window.innerHeight, rtl: document.documentElement.dir === 'rtl', frames: document.querySelectorAll('iframe').length,
+    youtube: performance.getEntriesByType('resource').filter((e) => /youtube|ytimg|googlevideo/.test(e.name)).length };
+})()`;
+for (const lang of LANGUAGES) {
+  for (const [width, height] of VIDEO_SCREENS) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    await open(lang === 'en' ? 'index.html' : `${lang}/index.html`);
+    await sleep(150);
+    const at = `${lang}@${width}x${height}`;
+    const m = await evaluate(MEASURE_VIDEO);
+    if (!m.card || m.card.top < m.header.bottom || m.card.bottom > m.height) videoLow.push(`${at}: ${m.card ? `${Math.round(m.card.top)} to ${Math.round(m.card.bottom)}` : 'no video'}`);
+    if (m.thumb && Math.abs(m.thumb.width * 9 / 16 - m.thumb.height) > 1.5) videoShift.push(`${at}: ${Math.round(m.thumb.width)} by ${Math.round(m.thumb.height)}`);
+    if (m.frames || m.youtube) videoShift.push(`${at}: ${m.frames} frame(s), ${m.youtube} request(s) to YouTube before a click`);
+    if (width >= 1024) {
+      const end = m.rtl ? m.thumb.right < m.width / 2 : m.thumb.left > m.width / 2;
+      const beside = m.thumb.top < m.h1.bottom && m.thumb.bottom > m.h1.top;
+      if (!end || !beside) videoSide.push(`${at}: the video is not beside the title on the end side`);
+      if (m.field.top > (width === 1280 ? m.height + 40 : m.height) || (width === 1440 && m.field.bottom > m.height)) videoField.push(`${at}: the field at ${Math.round(m.field.top)} to ${Math.round(m.field.bottom)}`);
+    } else if (!(m.h1.bottom <= m.card.top && m.card.bottom <= m.sub.top)) videoSide.push(`${at}: the video is not between the title and the paragraph`);
+    // The same picture box before its picture: the image hidden, the box the same.
+    const unloaded = await evaluate(`(() => { const i = document.querySelector('.video-thumb img'); const before = document.querySelector('.video-open').getBoundingClientRect().height; i.style.display = 'none'; const after = document.querySelector('.video-open').getBoundingClientRect().height; i.style.display = ''; return Math.abs(before - after); })()`);
+    if (unloaded > 0.5) videoShift.push(`${at}: the video's box moves by ${unloaded} px without its picture`);
+    // The offer of another language, drawn as lang-offer.js draws it.
+    const other = lang === 'en' ? 'fr' : 'en';
+    await evaluate(`import(location.origin + '/lang-offer.js').then((m) => { m.drawOffer(document, '${other}', '#'); return true; })`);
+    await sleep(100);
+    const o = await evaluate(MEASURE_VIDEO);
+    const overlap = o.offer && !(o.offer.bottom <= o.card.top || o.offer.top >= o.card.bottom || o.offer.right <= o.card.left || o.offer.left >= o.card.right);
+    if (!o.offer || overlap || o.card.bottom > o.height) videoCovered.push(`${at}: ${o.offer ? `offer ${Math.round(o.offer.top)} to ${Math.round(o.offer.bottom)}, video ${Math.round(o.card.top)} to ${Math.round(o.card.bottom)}` : 'no offer drawn'}`);
+  }
+}
+await viewport(1280);
+check('PASSING: in every language the presentation video, its picture and its words, is whole on the first screen of 1280 by 720, 1366 by 768, 1440 by 900 and of a phone of 390 by 844, nothing scrolled', videoLow.length === 0, videoLow.join(' '));
+check('BREAKING: with the offer of another language shown, the offer covers nothing of the video, still whole on the first screen, in every language and on every screen', videoCovered.length === 0, videoCovered.join(' '));
+check('NEUTRAL: the video\'s picture keeps its 16:9 box with or without its picture, and the page holds no frame and asks YouTube nothing before a click', videoShift.length === 0, videoShift.join(' '));
+check('INVERSE: on a laptop the video sits beside the title on the end side, left in Arabic and Hebrew, right in the others; on a phone it comes between the title and the paragraph', videoSide.length === 0, videoSide.join(' '));
+check('DERIVED: the address field follows the hero close: whole on the first screen of 1440 by 900, its top on that of 1366 by 768, within 40 px of that of 1280 by 720', videoField.length === 0, videoField.join(' '));
 
 // Addresses of other networks (lot W3), in every language: an Ethereum address is refused with its
 // network named, beside the field and once added; a near miss (a wrong EIP-55 checksum) keeps the

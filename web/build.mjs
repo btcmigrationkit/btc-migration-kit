@@ -17,8 +17,10 @@
 // fold into a menu that opens without a script (a <details>, as the language button). Every page's
 // footer links the code signing policy (CODE-SIGNING-POLICY.md, on GitHub). Under the header, every
 // page shows the exposure counters of web/data/exposure-census.json (web/census.mjs), refused unless
-// its levels add up to its total: on the home page the three counters, first of all; on every other
-// page a band of the first one; the file is served too, at /data/exposure-census.json.
+// its levels add up to its total: every page opens with a band of the first one (the home page since
+// 2026-12-15, so that its hero and the presentation video fit the first screen), and the home page
+// shows the three counters under the address check; the file is served too, at
+// /data/exposure-census.json.
 // The page for custodians (/custodians/, in every language), rendered from web/learn.html,
 // web/custody.mjs's registry (its figures read from the repository, its links, its pictures in
 // web/shots/) and the texts `custody` of each language: the header leads to it, beside Download, and
@@ -421,7 +423,7 @@ function videoBlock(lang, dict, root, youtubeId) {
   const v = dict.video;
   const out = iconSvg('arrow-up-right', 14).replace('class="ic"', 'class="ic flip"');
   return `      <a class="video-open" id="video-open" href="${e(yt.watch)}" aria-haspopup="dialog" aria-controls="video-dialog">
-        <span class="video-thumb"><img src="${root}${VIDEO.dir}/${VIDEO.thumb}" width="768" height="432" alt="" decoding="async"><span class="video-play">${iconSvg('play', 20)}</span></span>
+        <span class="video-thumb"><img src="${root}${VIDEO.dir}/${VIDEO.thumb}" srcset="${root}${VIDEO.dir}/${VIDEO.thumb} 768w, ${root}${VIDEO.dir}/${VIDEO.poster} 1280w" sizes="(min-width: 1024px) 480px, calc(100vw - 36px)" width="768" height="432" alt="" fetchpriority="high"><span class="video-play">${iconSvg('play', 30)}</span></span>
         <span class="video-words"><b>${e(v.watch)}</b><span>${e(v.note)}</span><small>${e(v.from)}</small></span>
       </a>
       <dialog class="video-dialog" id="video-dialog" aria-labelledby="video-title" aria-modal="true" data-player="${e(yt.player)}" data-title="${e(v.title)}">
@@ -472,6 +474,10 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     og_alternates: LANGUAGES.filter((l) => l !== lang).map((l) => `<meta property="og:locale:alternate" content="${OG_LOCALE[l]}">`).join('\n'),
     jsonld: scriptJson(jsonLd(lang, dict, youtubeId)),
     page_data: scriptJson(pageData),
+    // The home page opens, as every page, with the band of the first counter (its method in the
+    // home page's own counters, further down): the hero and its video fit the first screen.
+    band: renderBand(census, dict, lang, '#census-method'),
+    hero_class: youtubeOf(youtubeId) ? ' with-video' : '',
     video: videoBlock(lang, dict, root, youtubeId),
     video_og: videoOg(youtubeId),
     video_privacy: youtubeOf(youtubeId) ? `<li>${iconSvg('check', 15)} ${escapeHtml(dict.privacy.video)}</li>` : '',
