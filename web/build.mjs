@@ -216,9 +216,52 @@ const pageGlue = await import(join(PAGE_PKG, 'bmk_wasm.js'));
 pageGlue.initSync({ module: readFileSync(join(PAGE_PKG, 'bmk_wasm_bg.wasm')) });
 const pageWasmSha256 = () => sha256(readFileSync(join(PAGE_PKG, 'bmk_wasm_bg.wasm')));
 
-/** The kit as an organisation: its name, its site, its mark and its public repository. */
-export const ORGANIZATION = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: BRAND, url: `${SITE}/`, logo: `${SITE}/touch-icon.png`, sameAs: [REPO] };
-const WEBSITE = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: BRAND, url: `${SITE}/`, inLanguage: LANGUAGES, publisher: { '@id': ORGANIZATION['@id'] } };
+/** The other spellings of the kit's name a search engine should take for the same name: the name
+ * written as one word, as in the domain, and the domain itself. The structured data gives them as
+ * alternateName beside BRAND, so that "BTC Migration Kit" and "btcmigrationkit" name one thing. */
+export const ALTERNATE_NAMES = ['btcmigrationkit', 'btcmigrationkit.com'];
+/** The GitHub organisation that holds the kit's public repositories. */
+export const GITHUB_ORG = 'https://github.com/btcmigrationkit';
+/** The pages elsewhere that are the kit's own and name it: its GitHub organisation and repository,
+ * its first crate on crates.io and its module on npm. Each links back to the site. */
+export const SAME_AS = [GITHUB_ORG, REPO, 'https://crates.io/crates/bmk-core', 'https://www.npmjs.com/package/@btcmigrationkit/wasm'];
+/** The kit as an organisation: its name and its other spellings, its site, its mark and its pages elsewhere. */
+export const ORGANIZATION = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: BRAND, alternateName: ALTERNATE_NAMES, url: `${SITE}/`, logo: `${SITE}/touch-icon.png`, sameAs: SAME_AS };
+/** The site: the name a search engine shows for it (BRAND) and its other spellings. */
+export const WEBSITE = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: BRAND, alternateName: ALTERNATE_NAMES, url: `${SITE}/`, inLanguage: LANGUAGES, publisher: { '@id': ORGANIZATION['@id'] } };
+
+/** Where a page of SAME_AS may live: the hosts of the kit's own pages elsewhere. */
+export const SAME_AS_HOSTS = ['github.com', 'crates.io', 'www.npmjs.com'];
+
+/**
+ * Holds the structured data of a page to the kit's name: every WebSite, Organization and
+ * WebApplication it holds names the kit BRAND, written so, with its other spellings, and an
+ * Organization points only to the kit's own pages elsewhere (SAME_AS_HOSTS, over https). Throws,
+ * naming the entry and what is wrong, so that the build stops before a page names the kit otherwise.
+ */
+export function checkBrandLd(entries) {
+  const named = entries.filter((e) => ['WebSite', 'Organization', 'WebApplication'].includes(e?.['@type']));
+  if (!named.some((e) => e['@type'] === 'WebSite') || !named.some((e) => e['@type'] === 'Organization')) {
+    throw new Error('structured data: the page names no WebSite or no Organization');
+  }
+  for (const e of named) {
+    const what = `structured data: ${e['@type']}`;
+    if (e.name !== BRAND) throw new Error(`${what}: name ${JSON.stringify(e.name)}, not ${JSON.stringify(BRAND)}`);
+    if (JSON.stringify(e.alternateName) !== JSON.stringify(ALTERNATE_NAMES)) throw new Error(`${what}: alternateName ${JSON.stringify(e.alternateName)}, not ${JSON.stringify(ALTERNATE_NAMES)}`);
+    if (e['@type'] !== 'Organization') continue;
+    if (!Array.isArray(e.sameAs) || e.sameAs.length === 0) throw new Error(`${what}: no sameAs`);
+    for (const link of e.sameAs) {
+      let url;
+      try {
+        url = new URL(link);
+      } catch {
+        throw new Error(`${what}: sameAs ${JSON.stringify(link)} is not an address`);
+      }
+      if (url.protocol !== 'https:' || !SAME_AS_HOSTS.includes(url.host)) throw new Error(`${what}: sameAs ${link} is not one of the kit's own pages`);
+    }
+  }
+  return entries;
+}
 
 function jsonLd(lang, dict, youtubeId = YOUTUBE_ID) {
   const faq = [1, 2, 3, 4, 5, 6, 7].map((i) => ({
@@ -226,11 +269,12 @@ function jsonLd(lang, dict, youtubeId = YOUTUBE_ID) {
     name: lookup(dict, `faq.q${i}`),
     acceptedAnswer: { '@type': 'Answer', text: lookup(dict, `faq.a${i}`) },
   }));
-  return [
+  return checkBrandLd([
     {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
-      name: 'BTC Migration Kit',
+      name: BRAND,
+      alternateName: ALTERNATE_NAMES,
       url: urlOf(lang),
       description: lookup(dict, 'meta.description'),
       inLanguage: lang,
@@ -239,12 +283,13 @@ function jsonLd(lang, dict, youtubeId = YOUTUBE_ID) {
       browserRequirements: 'JavaScript, WebAssembly',
       isAccessibleForFree: true,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      publisher: { '@id': ORGANIZATION['@id'] },
     },
     { '@context': 'https://schema.org', '@type': 'FAQPage', inLanguage: lang, mainEntity: faq },
     { '@context': 'https://schema.org', ...ORGANIZATION },
     { '@context': 'https://schema.org', ...WEBSITE },
     ...(youtubeOf(youtubeId) ? [videoLd(youtubeId)] : []),
-  ];
+  ]);
 }
 
 /**
