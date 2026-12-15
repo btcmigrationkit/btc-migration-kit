@@ -1,0 +1,1651 @@
+{
+  "format": "bmk-known-answers/1",
+  "network": "bitcoin",
+  "height": 975019,
+  "block_hash": "0000000000000000000158c9898f947463d71d98c97f1dad1639e25114a1dae6",
+  "bip362": "0.8.1",
+  "servers": [
+    "mempool.space",
+    "blockstream.info"
+  ],
+  "read_on": "2026-12-15",
+  "scripts": [
+    {
+      "id": "p2pk-block-1",
+      "script_pubkey": "410496b538e853519c726a2c91e61ec11600ae1390813a627c66fb8be7947be63c52da7589379515d4e0a604f8141781e62294721166bf621e73a82cbf2342c858eeac",
+      "type": "p2pk",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 3
+    },
+    {
+      "id": "p2pk-block-6",
+      "script_pubkey": "410408ce279174b34c077c7b2043e3f3d45a588b85ef4ca466740f848ead7fb498f0a795c982552fdfa41616a7c0333a269d62108588e260fd5a48ac8e4dbf49e2bcac",
+      "type": "p2pk",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2pk-block-7",
+      "script_pubkey": "4104a59e64c774923d003fae7491b2a7f75d6b7aa3f35606a8ff1cf06cd3317d16a41aa16928b1df1f631f31f28c7da35d4edad3603adb2338c4d4dd268f31530555ac",
+      "type": "p2pk",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2pk-hybrid-valid",
+      "script_pubkey": "410719c980631d9039e3abe7768ec96e91c97cb85073c579d3c8eebe12ec86f42fbf08be7bd54fa7ebe9dad426b6777bdb6ccaa00a69ff040ca526f67ccdd2bf40d3ac",
+      "type": "p2pk",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "unknown",
+      "outputs": 1
+    },
+    {
+      "id": "p2pk-hybrid-invalid-a",
+      "script_pubkey": "4107f63413412743adb1bf4bd9b9dc5f65db763c46faeccc55e43df3924179899cdd96c8fda9494c2e86a67d117dd2a6ec8ff058399de55b27910123f1e5937e77acac",
+      "type": "p2pk",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "the output script holds no valid public key"
+      ],
+      "census": "unknown",
+      "outputs": 1
+    },
+    {
+      "id": "p2pk-hybrid-invalid-b",
+      "script_pubkey": "4106da9be28d6e6266ddc0bc71b09032f3a810ffc917b5876e23a03c118f24f6a84dae4a9a5244fbf47860bc0760102d6bde6257bfcb7155d3dd66b97181119f98c5ac",
+      "type": "p2pk",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "the output script holds no valid public key"
+      ],
+      "census": "unknown",
+      "outputs": 1
+    },
+    {
+      "id": "p2ms-counterparty",
+      "script_pubkey": "512102a4c87fece0fad476ab5b230d9d68e1e0b86f51fb9a89a06695172989d82c1b922116000000010000000016c4b47004b000000000000000000000000000000000000052ae",
+      "type": "p2ms",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2ms-whitepaper",
+      "script_pubkey": "51213e0a7374617274787265660a3138323732370a2525454f460a000000000000000051ae",
+      "type": "p2ms",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "the output script holds no valid public key"
+      ],
+      "census": "unknown",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-block-7-key",
+      "script_pubkey": "76a9143a9759a48cd85654ae8e9e64359d3d8570e444a288ac",
+      "type": "p2pkh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "a key it commits to is published by 8aa673bc752f2851fd645d6a0a92917e967083007d9c1684f9423b100540673f at height 7"
+      ],
+      "census": "visible",
+      "outputs": 13
+    },
+    {
+      "id": "p2pkh-reused-800000",
+      "script_pubkey": "76a9145c2e4bf3011d079af9c1e7000cc032524efbca6588ac",
+      "type": "p2pkh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "3 confirmed spends of the script at or below the block, the first at height 799988",
+        "a key it commits to is published by 8ce70bc21efd68a25b0647e8bc682c9706ed2e464d514edef33ef7c2d4779801 at height 800000"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-reused-spent-after",
+      "script_pubkey": "76a91442e6ec4d6178238d30f5bcb44463fcd52b65da1788ac",
+      "type": "p2pkh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "3 confirmed spends of the script at or below the block, the first at height 930089",
+        "a key it commits to is published by f3d7a7aeb0f906474bcc2883053334e85ffb9ec67789d774a272fd2d891f7950 at height 930089"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-reused-974662",
+      "script_pubkey": "76a914449da9bd4ff044f0eef45636d6832f9b0142197688ac",
+      "type": "p2pkh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "2 confirmed spends of the script at or below the block, the first at height 974000",
+        "a key it commits to is published by e1328da6c3445fbf59c961568097ec397a22c8115fb3303b3a9adec1bb943806 at height 974662"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-fresh-a",
+      "script_pubkey": "76a9140e7509c8c20c5866b3db6d4b789ee6c3a016d35f88ac",
+      "type": "p2pkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-fresh-b",
+      "script_pubkey": "76a9143692fc3c78e2bf03089090bbd472af86f918ce6088ac",
+      "type": "p2pkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-spent-after-a",
+      "script_pubkey": "76a9143f16a4d42189bc790cca7884fe5a88a8e24cdbf088ac",
+      "type": "p2pkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975074, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2pkh-spent-after-b",
+      "script_pubkey": "76a9142b5b6b308ddeeabc24170f7ebfad4c404cecadb188ac",
+      "type": "p2pkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975084, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-reused-a",
+      "script_pubkey": "0014037800ed9315e948857778a0936ac78c9fa18187",
+      "type": "p2wpkh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "4 confirmed spends of the script at or below the block, the first at height 966180",
+        "a key it commits to is published by 63953e65e5d8215c53f8d883de809625546c8af6f00e1ac19a09710f499b2063 at height 971135"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-fresh-a",
+      "script_pubkey": "00141ec7e4b57c1dbf1c72fcb743cc911f108336a618",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-fresh-b",
+      "script_pubkey": "001409e6fc1d9ab3b741a7639cfabc64c8553940dac5",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-fresh-c",
+      "script_pubkey": "00140a8e3b2decf15a8a7999970369c9a608f6f5ae48",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-fresh-at-the-block",
+      "script_pubkey": "00140d2088b9ad4ac95d6d4f591ee2b29331e9c250bd",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-spent-after-a",
+      "script_pubkey": "0014039a98ba5c77dc7d15a0cccec767b9a650f6743c",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975225, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2wpkh-spent-after-b",
+      "script_pubkey": "00140525f69f043064653fca32cbf8fdc2b8a3ac4e37",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 976198, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 2
+    },
+    {
+      "id": "p2wpkh-spent-after-c",
+      "script_pubkey": "00140a5ad3383a7257ef53466c7aac0c2a5a8af47578",
+      "type": "p2wpkh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975396, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2sh-reused",
+      "script_pubkey": "a914c5a2f4a53a29729964b2d5fe3f0e95d490758f7487",
+      "type": "p2sh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "6 confirmed spends of the script at or below the block, the first at height 797282",
+        "a key it commits to is published by b8517813517a4f44e8446c1eb145bdb0f096cca8672431231132f6ad52dfff44 at height 975016"
+      ],
+      "census": "visible",
+      "outputs": 2
+    },
+    {
+      "id": "p2sh-fresh-a",
+      "script_pubkey": "a9143648a536bc35446b7f045362f684c57f7e60362187",
+      "type": "p2sh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 2
+    },
+    {
+      "id": "p2sh-fresh-b",
+      "script_pubkey": "a9140e68d280730cd7f3eb0eb3a26b7ad14ad19afbcd87",
+      "type": "p2sh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wsh-reused",
+      "script_pubkey": "0020703a5564876a077e49327a216facb17aa078d58bdff13f979bcd6766d409b521",
+      "type": "p2wsh",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "1 confirmed spend of the script at or below the block, the first at height 974357"
+      ],
+      "census": "visible",
+      "outputs": 2
+    },
+    {
+      "id": "p2wsh-fresh",
+      "script_pubkey": "002055857c335034cef19aa7e2c8984eb66079ac3486f15f9ea606ecabe1a362aea8",
+      "type": "p2wsh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds no record for it at height 980287, above the block"
+      ],
+      "census": "spend",
+      "outputs": 1
+    },
+    {
+      "id": "p2wsh-spent-after-a",
+      "script_pubkey": "0020010cf504d8c39277282a9bea7e2ecf9d466251c57b64441683321e8d9b736011",
+      "type": "p2wsh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975101, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2wsh-spent-after-b",
+      "script_pubkey": "00201aa75ba5a1e46d044e7b07905a93849d22b592c904b54349db1a99905b77ed48",
+      "type": "p2wsh",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "grounds": [
+        "no spend of the script and no key it commits to in the facts at or below the block, and the history is partial",
+        "btc-exposure-index holds a record for it, which the script's own spend at height 975021, above the block, explains; a disclosure at or below the block elsewhere is not ruled out"
+      ],
+      "census": null,
+      "outputs": 1
+    },
+    {
+      "id": "p2tr-reused",
+      "script_pubkey": "51208a06d2dabae360345efc6232b6bb534207fe1591524592c52883c64603584a7e",
+      "type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 2
+    },
+    {
+      "id": "p2tr-reused-spent-after",
+      "script_pubkey": "51208ebfe749de34aba06d181b0edbf53fd35a85ba53e143f305374ecd0fea023acc",
+      "type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2tr-fresh",
+      "script_pubkey": "51209b71dabc2e8be2e00ad6a0a3c26c039f69a46c9deb1aa19fd28e026233ddc803",
+      "type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 1
+    },
+    {
+      "id": "p2tr-key-0101",
+      "script_pubkey": "51200101010101010101010101010101010101010101010101010101010101010101",
+      "type": "p2tr",
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "grounds": [
+        "the output script holds 1 valid public key"
+      ],
+      "census": "visible",
+      "outputs": 3
+    },
+    {
+      "id": "p2tr-invalid-key",
+      "script_pubkey": "51200000000000000000000000000000000000000000000000000000000000000000",
+      "type": "p2tr",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "the output script holds no valid public key"
+      ],
+      "census": "unknown",
+      "outputs": 12
+    },
+    {
+      "id": "witness-v16-2-bytes",
+      "script_pubkey": "6002751e",
+      "type": "witness_unknown",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "unrecognized output type: witness version 16, 2-byte program"
+      ],
+      "census": "unknown",
+      "outputs": 4
+    },
+    {
+      "id": "witness-v2-16-bytes",
+      "script_pubkey": "5210751e76e8199196d454941c45d1b3a323",
+      "type": "witness_unknown",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "unrecognized output type: witness version 2, 16-byte program"
+      ],
+      "census": "unknown",
+      "outputs": 2
+    },
+    {
+      "id": "witness-v1-40-bytes",
+      "script_pubkey": "5128751e76e8199196d454941c45d1b3a323f1433bd6751e76e8199196d454941c45d1b3a323f1433bd6",
+      "type": "witness_unknown",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "unrecognized output type: witness version 1, 40-byte program"
+      ],
+      "census": "unknown",
+      "outputs": 6
+    },
+    {
+      "id": "nonstandard-mt-gox",
+      "script_pubkey": "76a90088ac",
+      "type": "nonstandard",
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "grounds": [
+        "unrecognized output type: a script of no standard form"
+      ],
+      "census": "unknown",
+      "outputs": 23
+    }
+  ],
+  "entries": [
+    {
+      "outpoint": "0e3e2357e806b6cdb1f70b54c3a3a17b6714ee1f0e68bebb44a74b1efd512098:0",
+      "script": "p2pk-block-1",
+      "type": "p2pk",
+      "value_sats": 5000000000,
+      "height": 1,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "a2e6580599d949ebcdebd85888e7abbf3ce5113bbaa276bb2ce0b722fcaa3aa2:1",
+      "script": "p2pk-block-1",
+      "type": "p2pk",
+      "value_sats": 777,
+      "height": 957235,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "308bc3b8c3987ce86f2af1c32a6e8727f18cb151604b26ab0ce6b21ae5b500b1:0",
+      "script": "p2pk-block-1",
+      "type": "p2pk",
+      "value_sats": 5000,
+      "height": 908451,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "20251a76e64e920e58291a30d4b212939aae976baca40e70818ceaa596fb9d37:0",
+      "script": "p2pk-block-6",
+      "type": "p2pk",
+      "value_sats": 5000000000,
+      "height": 6,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "8aa673bc752f2851fd645d6a0a92917e967083007d9c1684f9423b100540673f:0",
+      "script": "p2pk-block-7",
+      "type": "p2pk",
+      "value_sats": 5000000000,
+      "height": 7,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "519c79dc444009744e5dec35817d0a7530ba3601aed58ac34837397134177db8:2",
+      "script": "p2pk-hybrid-valid",
+      "type": "p2pk",
+      "value_sats": 2817,
+      "height": 707034,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "657aecafe66d729d2e2f6f325fcc4acb8501d8f02512d1f5042a36dd1bbd21d1:34",
+      "script": "p2pk-hybrid-invalid-a",
+      "type": "p2pk",
+      "value_sats": 1,
+      "height": 230217,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "657aecafe66d729d2e2f6f325fcc4acb8501d8f02512d1f5042a36dd1bbd21d1:100",
+      "script": "p2pk-hybrid-invalid-b",
+      "type": "p2pk",
+      "value_sats": 1,
+      "height": 230217,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "61d57d6aae4b28fbc4278c87fdc65882b6b0b51e8ce7964a9f8b7a7d48e172d3:1",
+      "script": "p2ms-counterparty",
+      "type": "p2ms",
+      "value_sats": 1000,
+      "height": 330000,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "54e48e5f5c656b26c3bca14a8c95aa583d07ebe84dde3b7dd4a78f4e4186e713:945",
+      "script": "p2ms-whitepaper",
+      "type": "p2ms",
+      "value_sats": 1,
+      "height": 230009,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "f41b40b2229e2fba87b6f6cc8b38a119f872e6eb90066ebeda701e9bd94bce0c:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 546,
+      "height": 950011,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "a7a25d9626272b167723bbb2d54902d821bdfe34d363bd2577d38f1e23bdb80f:1",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 1000,
+      "height": 759095,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "16f1700c7e2868c3199befd3ae5f454a7ae0e9371ebd49c58ba64063a333a01e:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 2000000,
+      "height": 202155,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "49c21170fb1744dc0eadb8afa5c1052d4953aa41484e5bf9ac176a05b1fa9136:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 2659,
+      "height": 879462,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "72fff186d0c98823588c378bef22e2e9410d606f99c2b090d5af8ada7fc54137:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 600,
+      "height": 881012,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "86605d353aaae38414445c460d33d48fef6491bd196033c8068ebdea69860061:1",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 1800,
+      "height": 850257,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "8319cd37209641ff5e8bdde3a7eda7b9684b0b1ca9b8ef2220ff357bc71a138b:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 548,
+      "height": 905373,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "e06b906e2b2375bed5e5e1e52efc99885f7affb708eff9aa34bbc12234e47d94:0",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 2000,
+      "height": 843596,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "9ba35f27db33b9936d913ad2e4ab9e11800f8c63b579ebeb57f3d8ff44c53bb1:1",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 251030,
+      "height": 805613,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "dfa327e160b0e68390065158a4fb86c91f7219c8a47bd2c5a2b16f4bf2cec1b6:265",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 546,
+      "height": 950467,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "8f716720ef9caf72149e262748e543df1fc2996cb5ae95d6cec2678dd06601ce:16",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 588,
+      "height": 564789,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3a2b6cde0813bec598a3702b5a7a1c38022fa9869c64f33b4d51a080f93fb1e4:1",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 82854,
+      "height": 645295,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "406eaaad8756ff80d5fda77986eabea0f52e66e0d549118215f857a9c31ebfee:6281",
+      "script": "p2pkh-block-7-key",
+      "type": "p2pkh",
+      "value_sats": 547,
+      "height": 961655,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "8ce70bc21efd68a25b0647e8bc682c9706ed2e464d514edef33ef7c2d4779801:1",
+      "script": "p2pkh-reused-800000",
+      "type": "p2pkh",
+      "value_sats": 1516,
+      "height": 800000,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "de3aaee999b08bffc28af02379b8459c7f67b9bf0ec09f495f8a7e5d42babf46:1",
+      "script": "p2pkh-reused-spent-after",
+      "type": "p2pkh",
+      "value_sats": 58612884,
+      "height": 975018,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": 979763
+    },
+    {
+      "outpoint": "e1328da6c3445fbf59c961568097ec397a22c8115fb3303b3a9adec1bb943806:1",
+      "script": "p2pkh-reused-974662",
+      "type": "p2pkh",
+      "value_sats": 130530,
+      "height": 974662,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": 976910
+    },
+    {
+      "outpoint": "a1d52d69947ab74f78788852a9658a2d63fd1e9b6793ee6a1bfdab84b83a1eb8:1",
+      "script": "p2pkh-fresh-a",
+      "type": "p2pkh",
+      "value_sats": 1763,
+      "height": 785000,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "0c9dc41f0e5df03d99eaff9016111c05a66a013e0634a1799d4eca11f0ef6318:1",
+      "script": "p2pkh-fresh-b",
+      "type": "p2pkh",
+      "value_sats": 1238,
+      "height": 785000,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3d5c2da83d00dafaf1e2432b1c7ff3c3ba238ea79be44080b06faa1c5ff6d320:1",
+      "script": "p2pkh-spent-after-a",
+      "type": "p2pkh",
+      "value_sats": 123732959,
+      "height": 975014,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975074
+    },
+    {
+      "outpoint": "df29f88d7d517ad21c1fcd7ea976c4e909e15cafecffc2a6ae18981cb41d4fcd:0",
+      "script": "p2pkh-spent-after-b",
+      "type": "p2pkh",
+      "value_sats": 24515,
+      "height": 975018,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975084
+    },
+    {
+      "outpoint": "df89f8b68a38cd8431b9f2fb5d93917a268a9f5a46b3625fa19325bef1780e22:22",
+      "script": "p2wpkh-reused-a",
+      "type": "p2wpkh",
+      "value_sats": 756115,
+      "height": 974813,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": 975542
+    },
+    {
+      "outpoint": "6e00f00957d8ae84b4a059a67762485cc407ec165d686fb969538ab049bb4c5e:1",
+      "script": "p2wpkh-fresh-a",
+      "type": "p2wpkh",
+      "value_sats": 200000000,
+      "height": 974000,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "ed1273f0b53582d36f7477b756fe012e8a7c352e0261c6a220170d8263249258:2",
+      "script": "p2wpkh-fresh-b",
+      "type": "p2wpkh",
+      "value_sats": 730171,
+      "height": 975016,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "e3edce4a5760e6cb403748ef715fe9ed4446c199cd75b51f90a140d39070b2ba:4",
+      "script": "p2wpkh-fresh-c",
+      "type": "p2wpkh",
+      "value_sats": 484824,
+      "height": 975018,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "2a53671f9298b80e54fa355b29023bcd4651b2d579921945cadf626f994d1ea7:2",
+      "script": "p2wpkh-fresh-at-the-block",
+      "type": "p2wpkh",
+      "value_sats": 300000,
+      "height": 975019,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "6b890529256a4980fa95fd6324654ed2f5084959b33cdd052925ab1f8aa6934e:0",
+      "script": "p2wpkh-spent-after-a",
+      "type": "p2wpkh",
+      "value_sats": 786000,
+      "height": 975017,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975225
+    },
+    {
+      "outpoint": "fd3e3dbccfe84097debfafcdee9292beef566df44b9443f9ebd0d2bc75ca0947:0",
+      "script": "p2wpkh-spent-after-b",
+      "type": "p2wpkh",
+      "value_sats": 58072,
+      "height": 975018,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "74a111c2c91ce6cd949eaaf342f5785ccd13b538ba55dd77fd24cb00dc5614ae:0",
+      "script": "p2wpkh-spent-after-b",
+      "type": "p2wpkh",
+      "value_sats": 2447,
+      "height": 949011,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 976198
+    },
+    {
+      "outpoint": "165b779828a7b1f55a13ab1ff7d3e5b70de0bc849acb3c87f9df52faa4cb626b:4",
+      "script": "p2wpkh-spent-after-c",
+      "type": "p2wpkh",
+      "value_sats": 160000,
+      "height": 975019,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975396
+    },
+    {
+      "outpoint": "a82be80c862bda7682bef128b3b9966879dd0e8635d8e5ef2b306443b92e2e36:0",
+      "script": "p2sh-reused",
+      "type": "p2sh",
+      "value_sats": 600,
+      "height": 879007,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "b8517813517a4f44e8446c1eb145bdb0f096cca8672431231132f6ad52dfff44:1",
+      "script": "p2sh-reused",
+      "type": "p2sh",
+      "value_sats": 35512,
+      "height": 975016,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "e450bf6ba6d232ee42e4a3d7a87d8723a91af60eb51baac3065786544ad28363:5",
+      "script": "p2sh-fresh-a",
+      "type": "p2sh",
+      "value_sats": 21210,
+      "height": 919958,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "69c3b7b9b684515ed03327599225a322b6c687d7b9d358106c13f651927e4988:4",
+      "script": "p2sh-fresh-a",
+      "type": "p2sh",
+      "value_sats": 17152,
+      "height": 920000,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "6c4c318c58aa36731c3a6e0189ed1c337937526b3488ca0878c7d4ff86d115b4:5",
+      "script": "p2sh-fresh-b",
+      "type": "p2sh",
+      "value_sats": 106476714,
+      "height": 974000,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "43ddf2a3a6af3ba65b64f9402b9fa08621f3212f23cc41ee599d102c2b5cb061:13",
+      "script": "p2wsh-reused",
+      "type": "p2wsh",
+      "value_sats": 20476,
+      "height": 974473,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "67f66bc21be142960a8192ed6e92aa71a957a74a052eb630b7baada64b33766d:2",
+      "script": "p2wsh-reused",
+      "type": "p2wsh",
+      "value_sats": 102413,
+      "height": 975014,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "47a7ca0d6ed67497d4626284e618cc715a9298b10a54e3dbba673c4af8a5f6a4:0",
+      "script": "p2wsh-fresh",
+      "type": "p2wsh",
+      "value_sats": 299997478,
+      "height": 975017,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "EXPOSED_ON_SPEND",
+      "census": "spend",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3d805d23e732ba0e274c5163d7dcb2395f2da005f4169b091568a4b63fcc0eb5:0",
+      "script": "p2wsh-spent-after-a",
+      "type": "p2wsh",
+      "value_sats": 1497360,
+      "height": 975014,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975101
+    },
+    {
+      "outpoint": "556ed96d6bde5d3f0094ee81ad5f879abac26cce75b287345caed697d4695af6:8",
+      "script": "p2wsh-spent-after-b",
+      "type": "p2wsh",
+      "value_sats": 470987,
+      "height": 975017,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": null,
+      "census": null,
+      "later_spend_height": 975021
+    },
+    {
+      "outpoint": "05da1536ae72cb8a417f761944cb5c3287ea4841e2596bef34d848bf32f9656d:0",
+      "script": "p2tr-reused",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790007,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "710b5766079d194fa586cca48dddee5b8af1f684b95bc21d070df13f790f4ca5:2",
+      "script": "p2tr-reused",
+      "type": "p2tr",
+      "value_sats": 226297,
+      "height": 790007,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "d04b03fff17d1bfef9b33c71c86bbaa0b02477aa491da8a7bd26c22efc67a9e2:1",
+      "script": "p2tr-reused-spent-after",
+      "type": "p2tr",
+      "value_sats": 1798,
+      "height": 975019,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": 975653
+    },
+    {
+      "outpoint": "a4096880f97f9587f4ecbad0391c5e2c69dcc0698f9014deaa46d9476ecb1403:0",
+      "script": "p2tr-fresh",
+      "type": "p2tr",
+      "value_sats": 16253,
+      "height": 975019,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "b214ce2526f5b62a79f631a861ef30ef0688d2459a6102818fbb79a4c17aef1e:0",
+      "script": "p2tr-key-0101",
+      "type": "p2tr",
+      "value_sats": 22830,
+      "height": 718315,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "2648960dc200ad0eb795c5682941f11c7b6c5c9647ff3a1ea8b1d064feb5f263:0",
+      "script": "p2tr-key-0101",
+      "type": "p2tr",
+      "value_sats": 2771,
+      "height": 718019,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "4037f1fbe407001c56250ab4546ee194736a4d05c5af15070446b2a788835ac7:8",
+      "script": "p2tr-key-0101",
+      "type": "p2tr",
+      "value_sats": 35241,
+      "height": 952056,
+      "level": "EXPOSED_AT_REST",
+      "level_if_history_complete": "EXPOSED_AT_REST",
+      "census": "visible",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "bc5de3717944e62769e51cb39ca9d563bf999feacab5930ee6c20c556de7901b:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 891506,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "113ed73aa115a445dd5f4b6f30e1abc628b849626a6c10942d925b2d814dfd30:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 1000,
+      "height": 907406,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "486f6ad778fc746197478c506cd9591d22cc4e58ddf1ac12ccc9d4161dcd6537:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790454,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "a11f2ac9c425743d90be33e599a1c64543398efa46eca3ae632c0a3dabfb4138:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790128,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "0dc17b8f4c4ff3bda75b1968ca36c61eda51e323824c6e0edc3c9a591f1c8948:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790454,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3b74eec88b0c250d262d41c53d852f90ae2c6dc0a0b145ea4163b624e063ac6c:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 891513,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "a9a7999ee3b8525d51fd0b8fbb7ce7a10c6ab276642c6676834d28e1943c6b8d:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790454,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "d4d21996d5c7ce975b400664f6ebccc38b21d49c2739d52c91508c75aa9ed49a:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 790454,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "cba604473387740117f1029e87e3575377db6af3dbbb2043018a137effde1da2:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 2560,
+      "height": 973263,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "4e6144c31361c28e51eeecb31933224f0f85e95afa3167ab271d83965a1809d0:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 891518,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "b8a07d39db4ecc6ecfedd02140cbf95b1ed3226b51d34eeca8136ef6321e3bd0:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 891515,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "ef1a8398410cc42e0e7d4c90fcdff0bb0c28590d7a87458b486e0c21923a84d3:0",
+      "script": "p2tr-invalid-key",
+      "type": "p2tr",
+      "value_sats": 546,
+      "height": 922575,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "9eebd7c7db9c73f057aa635a72c123327d91c0ad3956a9a91851419e647b1687:3",
+      "script": "witness-v16-2-bytes",
+      "type": "witness_unknown",
+      "value_sats": 547,
+      "height": 699407,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "bb2a72503ce5be722cf45dbd9c784a4b44dbb9c54cf9ec71ad90c6cce5a60bc2:1",
+      "script": "witness-v16-2-bytes",
+      "type": "witness_unknown",
+      "value_sats": 500,
+      "height": 709349,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "bb2a72503ce5be722cf45dbd9c784a4b44dbb9c54cf9ec71ad90c6cce5a60bc2:3",
+      "script": "witness-v16-2-bytes",
+      "type": "witness_unknown",
+      "value_sats": 500,
+      "height": 709349,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3bed8c72c0e925804da5f526b65dead693a0fe6559b173aca0e85581a0c898ca:0",
+      "script": "witness-v16-2-bytes",
+      "type": "witness_unknown",
+      "value_sats": 375,
+      "height": 725020,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "9eebd7c7db9c73f057aa635a72c123327d91c0ad3956a9a91851419e647b1687:1",
+      "script": "witness-v2-16-bytes",
+      "type": "witness_unknown",
+      "value_sats": 547,
+      "height": 699407,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "bb2a72503ce5be722cf45dbd9c784a4b44dbb9c54cf9ec71ad90c6cce5a60bc2:2",
+      "script": "witness-v2-16-bytes",
+      "type": "witness_unknown",
+      "value_sats": 500,
+      "height": 709349,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "9eebd7c7db9c73f057aa635a72c123327d91c0ad3956a9a91851419e647b1687:2",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 547,
+      "height": 699407,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "fdd82b2e664c3a12971badfa02edfd931306e9af9c224d87b425ee5ef3c2efae:0",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 1000,
+      "height": 709346,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "6dfb6970fff536ae05a7e7bf1c828d5315350501bd392a9304e61c138bca3db7:0",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 1171,
+      "height": 709048,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "bb2a72503ce5be722cf45dbd9c784a4b44dbb9c54cf9ec71ad90c6cce5a60bc2:0",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 500,
+      "height": 709349,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "cc464110affbcf74c25098f7c1d11e1b09f901ed3aea5fc9edf683c3645b98da:0",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 1000,
+      "height": 709346,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "ac79dff3428f498df58bb17620472440a8a04501b34d43a192dc4746792d9cfb:0",
+      "script": "witness-v1-40-bytes",
+      "type": "witness_unknown",
+      "value_sats": 1000,
+      "height": 709342,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": 980010
+    },
+    {
+      "outpoint": "3be0ac3dc1c3b7fa7fbe34f4678037ed733a14e801abe6d3da42bc643a651401:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 3578400000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "64c01fedd5cf6d306ca18d85e842f068e19488126c411741e089be8f4052df09:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 2100000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "6a86e6a5e8d5f9e9492114dafe5056c5618222f5042408ad867d3c1888855a31:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "15ad0894ab42a46eb04108fb8bd66786566a74356d2103f077710733e0516c3a:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "9edab6e7fadf1d6006315ff9394c08a7bf42e19cf61502200a1f73994f8da94b:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "3ab5f53978850413a273920bfc86f4278d9c418272accddade736990d60bdd53:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "aebe39a99114f1b46fc5a67289545e54cbfec92d08fc8ffc92dc9df4a15ea05a:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 14362000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "2d00ef4895f20904d7d4c0bada17a8e9d47d6c049cd2e5002f8914bfa7f1d27b:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 20000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "03acfae47d1e0b7674f1193237099d1553d3d8a93ecc85c18c4bec37544fe386:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 49700000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "aa62bdd690de061a6fbbd88420f7a7aa574ba86da4fe82edc27e2263f8743988:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 36775849319,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "835d4dcc52e160c23173658de0b747082f1937d1184e8e1838e9394bc62c0392:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "305fbc2ec7f7f2bc5a21d2dfb01a5fc52ab5d064a7278e2ecbab0d2a27b8c392:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 9848055000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "ddddf9f04b4c1d4e1185cacf5cf302f3d11dee5d74f71721d741fbb507062e9e:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 3700000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "6d39eeb2ae7f9d42b0569cf1009de4c9f031450873bf2ec84ce795837482e7a6:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 9800000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "7ad47a19b201ce052f98161de1b1457bacaca2e698f542e196d4c7f8f45899ab:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 3578000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "5bd88ab32b50e4a691dcfd1fff9396f512e003d7275bb5c1b816ab071beca5ba:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "f0137a6b31947cf7ab367ae23942a263272c41f36252fcd3460ee8b6e94a84c1:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 3981000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "6d5088c138e2fbf4ea7a8c2cb1b57a76c4b0a5fab5f4c188696aad807a5ba6d8:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 4582000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "0ca7f7299dc8d87c26c82badf9a303049098af050698c694fbec35c4b08fc3df:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "633acf266c913523ab5ed9fcc4632bae18d2a7efc1744fd43dd669e5f2869ce5:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 6500000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "111291fcf8ab84803d42ec59cb4eaceadd661185242a1e8f4b7e49b79ecbe5f3:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 2431000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "07d33c8c74e945c50e45d3eaf4add7553534154503a478cf6d48e1c617b3f9f3:0",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    },
+    {
+      "outpoint": "81f591582b436c5b129f347fe7e681afd6811417973c4a4f83b18e92a9d130fd:1",
+      "script": "nonstandard-mt-gox",
+      "type": "nonstandard",
+      "value_sats": 10000000000,
+      "height": 150951,
+      "level": "UNDETERMINED",
+      "level_if_history_complete": "UNDETERMINED",
+      "census": "unknown",
+      "later_spend_height": null
+    }
+  ],
+  "excluded": []
+}

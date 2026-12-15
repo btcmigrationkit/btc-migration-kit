@@ -1,0 +1,213 @@
+{
+  "service": "https://data.ark0.si",
+  "lookups": [
+    {
+      "script_pubkey": "76a9143a9759a48cd85654ae8e9e64359d3d8570e444a288ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a9145c2e4bf3011d079af9c1e7000cc032524efbca6588ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a91442e6ec4d6178238d30f5bcb44463fcd52b65da1788ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a914449da9bd4ff044f0eef45636d6832f9b0142197688ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a9140e7509c8c20c5866b3db6d4b789ee6c3a016d35f88ac",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a9143692fc3c78e2bf03089090bbd472af86f918ce6088ac",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a9143f16a4d42189bc790cca7884fe5a88a8e24cdbf088ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "76a9142b5b6b308ddeeabc24170f7ebfad4c404cecadb188ac",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "0014037800ed9315e948857778a0936ac78c9fa18187",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00141ec7e4b57c1dbf1c72fcb743cc911f108336a618",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "001409e6fc1d9ab3b741a7639cfabc64c8553940dac5",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00140a8e3b2decf15a8a7999970369c9a608f6f5ae48",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00140d2088b9ad4ac95d6d4f591ee2b29331e9c250bd",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "0014039a98ba5c77dc7d15a0cccec767b9a650f6743c",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00140525f69f043064653fca32cbf8fdc2b8a3ac4e37",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00140a5ad3383a7257ef53466c7aac0c2a5a8af47578",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "a914c5a2f4a53a29729964b2d5fe3f0e95d490758f7487",
+      "found": true,
+      "in_pubkey_hash_index": true,
+      "in_script_hash_20_index": true,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "a9143648a536bc35446b7f045362f684c57f7e60362187",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "a9140e68d280730cd7f3eb0eb3a26b7ad14ad19afbcd87",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "0020703a5564876a077e49327a216facb17aa078d58bdff13f979bcd6766d409b521",
+      "found": true,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": true,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "002055857c335034cef19aa7e2c8984eb66079ac3486f15f9ea606ecabe1a362aea8",
+      "found": false,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": false,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "0020010cf504d8c39277282a9bea7e2ecf9d466251c57b64441683321e8d9b736011",
+      "found": true,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": true,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    },
+    {
+      "script_pubkey": "00201aa75ba5a1e46d044e7b07905a93849d22b592c904b54349db1a99905b77ed48",
+      "found": true,
+      "in_pubkey_hash_index": false,
+      "in_script_hash_20_index": false,
+      "in_script_hash_32_index": true,
+      "delta_hit": false,
+      "last_indexed_height": 980287
+    }
+  ],
+  "last_indexed_height": 980287
+}
