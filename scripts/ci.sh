@@ -127,7 +127,7 @@ step_vectors() {
 }
 step_wasm() { node wasm/build.mjs --check && node --test wasm/module.test.mjs wasm/package.test.mjs && cargo build --locked --package bmk-cli && node --test scripts/audit3-parity.test.mjs; }
 step_web() {
-    node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs web/lang-offer.test.mjs \
+    node web/build.mjs --check && node --test web/page.test.mjs web/header.test.mjs web/audit-ux.test.mjs web/custody.test.mjs web/lang-offer.test.mjs web/indexnow.test.mjs \
         web/audit3-page.test.mjs web/audit3-census.test.mjs web/audit3-serveur.test.mjs web/fix3-secrets.test.mjs \
         web/fix3-suite-tip.test.mjs web/fix3-suite-keys.test.mjs web/bip362.test.mjs
 }

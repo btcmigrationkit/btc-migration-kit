@@ -62,7 +62,11 @@ export const REPO = 'https://github.com/btcmigrationkit/btc-migration-kit';
 export const SIGNING_POLICY = `${REPO}/blob/main/CODE-SIGNING-POLICY.md`;
 /** The page's own files; og.png is the picture a shared link shows, touch-icon.png the mark a phone
  * puts on its home screen (both drawn by web/og.mjs). */
-export const ASSETS = ['style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'lang-offer.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
+/** The key of IndexNow, the protocol that lets a site tell Bing and the other engines that take it which of its
+ * pages are new: the file `<key>.txt` at the root holds the key, and the engine reads it to know the site is the
+ * sender's. A key is public by design (web/indexnow.test.mjs). */
+export const INDEXNOW_KEY = 'ecf6753450a05c9df4d8525f7096a027';
+export const ASSETS = [`${INDEXNOW_KEY}.txt`, 'style.css', 'app.js', 'model.js', 'other-chains.js', 'esplora-facts.js', 'icons.js', 'download.js', 'bip362.js', 'bip362-model.js', 'lang-offer.js', 'logo.svg', 'og.png', 'touch-icon.png', 'LICENSE-Lucide.txt'];
 export const FONTS = ['inter-latin.woff2', 'inter-latin-ext.woff2', 'LICENSE-Inter.txt'];
 export const MODULE_FILES = ['bmk_wasm.js', 'bmk_wasm_bg.wasm'];
 const OG_LOCALE = {
