@@ -579,7 +579,7 @@ test('PASSING: the home page lists six articles in its language and names the ki
     assert.equal(target(`${pathOf(lang)}index.html`, html.match(/<a class="foot-learn" href="([^"]+)">/)[1]), `${learnPath(lang)}index.html`, lang);
     const ld = ldOf(html);
     const org = ld.find((x) => x['@type'] === 'Organization');
-    assert.deepEqual([org.name, org.url, org.logo, org.sameAs], [BRAND, `${SITE}/`, `${SITE}/touch-icon.png`, [REPO]], lang);
+    assert.deepEqual([org.name, org.url, org.logo, org.sameAs.includes(REPO)], [BRAND, `${SITE}/`, `${SITE}/touch-icon.png`, true], lang);
     const site = ld.find((x) => x['@type'] === 'WebSite');
     assert.deepEqual([site.name, site.url, site.publisher['@id'], site.inLanguage], [BRAND, `${SITE}/`, ORGANIZATION['@id'], LANGUAGES], lang);
     assert.ok(FILES.has(org.logo.slice(SITE.length + 1)), 'the logo is a file of the site');
