@@ -283,7 +283,8 @@ test('DERIVED: every reason the planner keeps an output for has its sentence, wi
 });
 
 test('DERIVED: the window counts transactions from 1 and waits for as many confirmations as the command line', () => {
-  const cli = Number(/min-confirmations[^\n]*default_value_t = (\d+)/.exec(readFileSync(join(KIT, 'crates/bmk-cli/src/migrate.rs'), 'utf8'))[1]);
+  // The option's attribute spans several lines since rustfmt laid it out (BMK-BCAST-07 gave it a range).
+  const cli = Number(/long = "min-confirmations",[^)]*?default_value_t = (\d+)/.exec(readFileSync(join(KIT, 'crates/bmk-cli/src/migrate.rs'), 'utf8'))[1]);
   assert.equal(CONFIRMATIONS, cli);
   assert.match(readFileSync(join(KIT, 'desktop/ui/personal.js'), 'utf8'), /minConf: String\(CONFIRMATIONS\)/, 'the After step starts from it');
   assert.match(planWarning({ first_sat_to_fee: { transaction: 0, outpoints: ['aa:0'] } })[1], /^Transaction 1:/);

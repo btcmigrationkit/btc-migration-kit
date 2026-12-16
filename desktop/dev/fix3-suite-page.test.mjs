@@ -114,10 +114,17 @@ function planValue(rate = 2, lock = 300) {
     warnings: [],
   };
 }
-/** The chain data read after a sending, and the kit's check after of the plan against them: not complete, or complete. */
+/**
+ * The chain data read after a sending, and the kit's check after of the plan against them: not complete
+ * (the transaction neither arrived nor found), or complete. Since the external audit's cross-crate step
+ * (BMK-BCAST-13) the kit's answer names each transaction's family across the versions of the plan
+ * (`transactions`), which the window reads instead of working it out again: one plan here, one family.
+ */
 const AFTER = JSON.stringify({ chain: 'after' });
+const ONLY_TRANSACTION = { version: 0, index: 0, name: 'tx-0' };
 const checksAfter = (ok) => ({
   ok,
+  alert: false,
   checks: [
     { name: 'the second report was read at a later tip', ok: true, detail: '300 then 305' },
     { name: 'a spent output is gone', ok, detail: `${'a'.repeat(64)}:0` },
@@ -125,6 +132,9 @@ const checksAfter = (ok) => ({
   ],
   levels: [],
   deposits_on_migrated_scripts: [],
+  spent_elsewhere: [],
+  transactions: [{ members: [ONLY_TRANSACTION], counted: ONLY_TRANSACTION, arrived: ok, found: ok }],
+  notes: [],
 });
 answers.wallet = () => WALLET;
 answers.scan = (params) => ({ report: (params.facts === AFTER ? report(305) : report()).text });
