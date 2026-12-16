@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use bitcoin::absolute::LockTime;
 use bitcoin::Transaction;
 use bmk_core::facts::ChainTip;
-use bmk_sources::esplora::parse_url;
+use bmk_sources::esplora::{parse_url, EsploraUrl};
 use bmk_sources::Reach;
 use serde_json::{json, Value};
 
@@ -100,82 +100,56 @@ pub fn ready(tx: &Transaction, tip: Result<ChainTip, String>, server: &str) -> R
 }
 
 /// curl's exits that say the server was not reached or stopped answering (as `no_answer` reads
-/// them in a source's error).
+/// them in a source's error): 5 and 6 no address, 7 no connection, 28 a time out, 35 the TLS
+/// handshake, 52 no answer, 55 and 56 the connection cut.
 fn no_answer_exit(code: Option<i32>) -> bool {
     matches!(code, Some(5 | 6 | 7 | 28 | 35 | 52 | 55 | 56))
 }
+
+/// Longest part of curl's own error read, in bytes: its first line is all the window shows.
+const MAX_CURL_ERROR: u64 = 4 << 10;
+/// Bytes read past [`MAX_ANSWER`]: room for the status line curl writes after the answer.
+const STATUS_ROOM: u64 = 8;
+/// curl's time limits, in seconds: to connect, and for the whole request.
+const CONNECT_TIMEOUT_SECS: &str = "10";
+const MAX_TIME_SECS: &str = "60";
 
 /// Sends `hex` to the Esplora server at `url`; returns what the server answers (its txid) with any
 /// status of success (2xx: a proxy may answer another than 200), which the caller compares with the
 /// transaction's own. A refusal says the status, the server's words kept apart; a server that says a
 /// block already holds the transaction answers the kind `known`, which is not a refusal.
 pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
-    let u = parse_url(url).map_err(|e| refused("source", e))?;
-    let mut ips: Vec<IpAddr> = Vec::new();
-    for sock in u
-        .authority()
-        .to_socket_addrs()
-        .map_err(|e| did_not_answer(&u.host, AGAIN, format!("address {}: {e}", u.authority())))?
-    {
-        if !ips.contains(&sock.ip()) {
-            ips.push(sock.ip());
-        }
-    }
-    if ips.is_empty() {
-        return Err(refused("source", format!("address {}: nothing to connect to", u.authority())));
-    }
-    if reach == Reach::LocalOnly && ips.iter().any(|ip| !ip.is_loopback()) {
-        return Err(refused(
-            "source",
-            format!("address {} is not on this machine, and no server elsewhere was agreed to", u.authority()),
-        ));
-    }
-    let target = format!("{u}/tx");
-    let mut cmd = Command::new("curl");
-    cmd.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", "10", "--max-time", "60"])
-        .args(["--proto", if u.https { "=https" } else { "=http" }])
-        .args(["--max-filesize", &MAX_ANSWER.to_string()])
-        .args(["-A", "btc-migration-kit", "-X", "POST", "-H", "Content-Type: text/plain", "--data-binary", "@-"])
-        .args(["-o", "-", "-w", "\n%{http_code}"]);
-    if u.host.parse::<IpAddr>().is_err() && !u.host.starts_with('[') {
-        let list: Vec<String> = ips
-            .iter()
-            .map(|ip| match ip {
-                IpAddr::V4(v4) => v4.to_string(),
-                IpAddr::V6(v6) => format!("[{v6}]"),
-            })
-            .collect();
-        cmd.args(["--resolve", &format!("{}:{}:{}", u.host, u.port, list.join(","))]);
-    }
-    cmd.arg(&target).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| refused("source", format!("the transaction is sent through curl, which could not be run: {e}")))?;
+    let server = parse_url(url).map_err(|reason| refused("source", reason))?;
+    let addresses = resolved_addresses(&server, reach)?;
+    let target = format!("{server}/tx");
+    let mut curl = curl_post(&server, &addresses, &target);
+    let mut child = curl.spawn().map_err(|reason| {
+        refused("source", format!("the transaction is sent through curl, which could not be run: {reason}"))
+    })?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(hex.as_bytes()).map_err(|e| refused("source", format!("curl: {e}")))?;
+        stdin.write_all(hex.as_bytes()).map_err(|reason| refused("source", format!("curl: {reason}")))?;
     }
-    let mut out = Vec::new();
-    let read = child.stdout.take().map(|o| o.take(MAX_ANSWER + 8).read_to_end(&mut out));
-    let mut err = String::new();
-    if let Some(e) = child.stderr.take() {
-        let _ = e.take(4096).read_to_string(&mut err);
-    }
-    let status = child.wait().map_err(|e| refused("source", format!("curl: {e}")))?;
-    if read.is_some_and(|r| r.is_err()) || !status.success() {
-        let detail =
-            format!("the transaction could not be sent to {u}: {}", err.lines().next().unwrap_or("curl failed").trim());
+    let mut answer = Vec::new();
+    let answer_read = child.stdout.take().map(|stdout| stdout.take(MAX_ANSWER + STATUS_ROOM).read_to_end(&mut answer));
+    let mut curl_error = Vec::new();
+    let curl_error_read = child.stderr.take().map(|stderr| stderr.take(MAX_CURL_ERROR).read_to_end(&mut curl_error));
+    let status = child.wait().map_err(|reason| refused("source", format!("curl: {reason}")))?;
+    let answer_unread = answer_read.is_some_and(|read| read.is_err());
+    if answer_unread || !status.success() {
+        // curl's own error is only ever shown: one that cannot be read is said so, never left out.
+        let curl_said = match curl_error_read {
+            Some(Err(reason)) => format!("curl's own error could not be read: {reason}"),
+            _ => String::from_utf8_lossy(&curl_error).into_owned(),
+        };
+        let first_line = curl_said.lines().next().unwrap_or("curl failed").trim().to_string();
+        let detail = format!("the transaction could not be sent to {server}: {first_line}");
         return Err(if no_answer_exit(status.code()) {
-            did_not_answer(&u.host, AGAIN, detail)
+            did_not_answer(&server.host, AGAIN, detail)
         } else {
             refused("source", detail)
         });
     }
-    let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(|| refused("source", "curl gave no status"))?;
-    let code: u16 = std::str::from_utf8(&out[cut + 1..])
-        .ok()
-        .and_then(|s| s.trim().parse().ok())
-        .ok_or_else(|| refused("source", "curl gave no status"))?;
-    let body = String::from_utf8_lossy(&out[..cut]).trim().to_string();
+    let (code, body) = status_and_body(&answer)?;
     if (200..300).contains(&code) {
         return Ok(body);
     }
@@ -191,4 +165,69 @@ pub fn esplora(url: &str, reach: Reach, hex: &str) -> Result<String, Value> {
         format!("POST {target}: HTTP {code}"),
         &body,
     ))
+}
+
+/// The addresses the server's name resolves to, each once, refused when there is none or when one
+/// is on another machine and no server elsewhere was agreed to (`reach`).
+fn resolved_addresses(server: &EsploraUrl, reach: Reach) -> Result<Vec<IpAddr>, Value> {
+    let authority = server.authority();
+    let resolved = authority
+        .to_socket_addrs()
+        .map_err(|reason| did_not_answer(&server.host, AGAIN, format!("address {authority}: {reason}")))?;
+    let mut addresses: Vec<IpAddr> = Vec::new();
+    for socket in resolved {
+        if !addresses.contains(&socket.ip()) {
+            addresses.push(socket.ip());
+        }
+    }
+    if addresses.is_empty() {
+        return Err(refused("source", format!("address {authority}: nothing to connect to")));
+    }
+    let elsewhere = addresses.iter().any(|address| !address.is_loopback());
+    if reach == Reach::LocalOnly && elsewhere {
+        return Err(refused(
+            "source",
+            format!("address {authority} is not on this machine, and no server elsewhere was agreed to"),
+        ));
+    }
+    Ok(addresses)
+}
+
+/// curl, without a shell or its configuration files (`-q`), set to POST the transaction read from
+/// its input to `target`: no redirect, the server's one protocol, a time and size limit, the
+/// addresses already checked pinned to the server's name (`--resolve`), the answer then its status.
+fn curl_post(server: &EsploraUrl, addresses: &[IpAddr], target: &str) -> Command {
+    let protocol = if server.https { "=https" } else { "=http" };
+    let mut curl = Command::new("curl");
+    curl.args(["-q", "-sS", "--globoff", "--max-redirs", "0"])
+        .args(["--connect-timeout", CONNECT_TIMEOUT_SECS, "--max-time", MAX_TIME_SECS])
+        .args(["--proto", protocol])
+        .args(["--max-filesize", &MAX_ANSWER.to_string()])
+        .args(["-A", "btc-migration-kit", "-X", "POST", "-H", "Content-Type: text/plain", "--data-binary", "@-"])
+        .args(["-o", "-", "-w", "\n%{http_code}"]);
+    let named_host = server.host.parse::<IpAddr>().is_err() && !server.host.starts_with('[');
+    if named_host {
+        let pinned: Vec<String> = addresses
+            .iter()
+            .map(|address| match address {
+                IpAddr::V4(v4) => v4.to_string(),
+                IpAddr::V6(v6) => format!("[{v6}]"),
+            })
+            .collect();
+        curl.args(["--resolve", &format!("{}:{}:{}", server.host, server.port, pinned.join(","))]);
+    }
+    curl.arg(target).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    curl
+}
+
+/// The HTTP status curl wrote on the last line of its output, and the server's answer before it.
+fn status_and_body(output: &[u8]) -> Result<(u16, String), Value> {
+    let no_status = || refused("source", "curl gave no status");
+    let last_break = output.iter().rposition(|byte| *byte == b'\n').ok_or_else(no_status)?;
+    let (answer, status_line) = output.split_at(last_break);
+    let code: u16 = std::str::from_utf8(&status_line[1..])
+        .ok()
+        .and_then(|status| status.trim().parse().ok())
+        .ok_or_else(no_status)?;
+    Ok((code, String::from_utf8_lossy(answer).trim().to_string()))
 }
