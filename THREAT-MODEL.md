@@ -275,7 +275,11 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   `bmk-custody log-verify` names the first line that breaks the chain. No writer appends a line
   whose time is before the last line's (a clock set back, or a line written by a clock set ahead):
   it writes nothing and says so, since such a line would break the log for good, and the time is
-  never changed to hide it. The log is made readable by
+  never changed to hide it. No writer appends to a log whose last line lost its line break either:
+  the line would merge with it. `bmk-custody` refuses an option its subcommand does not take (a
+  misspelt `--log` would run a check that logs nothing), and `export` writes its files only once its
+  log line can be appended. An approver's name holds 1 to 64 characters and no control character,
+  since `check` prints it to a terminal. The log is made readable by
   its owner only, and each program of the kit that appends to it (`bmk`, `bmk-custody`, `bmk-api`,
   the window) holds an exclusive lock on the file from its reading to its append, so that two of them
   logging at once chain their lines. An export's JSON carries its own digest, every CSV row the
@@ -320,7 +324,12 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   request however slowly it comes. A larger body is refused from its headers, before it is read;
   the cookie is checked from the headers too, compared in time that does not depend on where it
   differs, and the body of a client without it is never kept: up to 64 KiB is read and dropped, so
-  that the client reads its 401, and a larger one is not read at all. Each connection is read in a thread
+  that the client reads its 401, and a larger one is not read at all. With the cookie, a request that
+  names an `Origin` (only a page in a browser sends one), or on the loopback address a `Host` other
+  than `localhost`, `127.0.0.1` or `[::1]` (a page rebound to 127.0.0.1 gives its own name), is
+  refused with 403 in the same way: the cookie is not the one barrier against a page. The address or
+  the socket is bound before the cookie is written, so a second server started on those of a running
+  one stops without replacing its cookie. Each connection is read in a thread
   of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other, and a
   thread gives its place back when it ends, by a panic too; the calls are answered one at a time,
   and one that stops on a defect of the kit answers -32603 and writes nothing.
