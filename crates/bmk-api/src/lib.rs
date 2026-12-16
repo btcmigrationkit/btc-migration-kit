@@ -41,10 +41,10 @@ pub const INVALID_PARAMS: i64 = -32602;
 /// A call that stopped on a defect of the kit (a panic): it answers this, and nothing is written.
 pub const INTERNAL_ERROR: i64 = -32603;
 
-/// The result of `f`, or [`INTERNAL_ERROR`] when it panics: a defect of the kit stops the call, never
-/// the program that answers it.
-pub(crate) fn caught<T>(f: impl FnOnce() -> Result<T, RpcError>) -> Result<T, RpcError> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| {
+/// The result of `call`, or [`INTERNAL_ERROR`] when it panics: a defect of the kit stops the call,
+/// never the program that answers it.
+pub(crate) fn caught<T>(call: impl FnOnce() -> Result<T, RpcError>) -> Result<T, RpcError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).unwrap_or_else(|_| {
         Err(RpcError {
             code: INTERNAL_ERROR,
             message: "internal error: the call stopped on a defect of the kit, and nothing was written".to_string(),
@@ -136,7 +136,9 @@ fn unknown_parameter(allowed: &[&str]) -> String {
 /// What the server knows of itself, for `getinfo` and `log_verify`.
 #[derive(Clone, Debug, Default)]
 pub struct Server {
-    /// Whether it may append to an audit log (started with one).
+    /// Whether it may append to an audit log (started with one). Such a server holds every `psbt`
+    /// and `finalize` to a policy, as `bmk psbt --log` needs `--policy`: the custodian's log records
+    /// every plan whose PSBTs are written or whose transaction is finalized.
     pub writes_log: bool,
     /// The log's text, for `log_verify` (read by the server before the call).
     pub log_text: Option<String>,
@@ -235,12 +237,52 @@ impl<'a> Params<'a> {
     }
 }
 
-/// The custodian's gate of `psbt` and `finalize`, when the call gives a policy: `Ok(None)` without
-/// one, the events to log when the plan holds to it, or the refusal and the events to log.
-fn gate(params: &Params, plan: &Value, step: &str, server: &Server) -> Result<Result<LogEvents, Refused>, RpcError> {
-    let Some(policy_text) = params.opt_text("policy")? else {
+/// A refusal of the call as given (`-32002`, the usage code of `bmk`).
+fn usage_refusal(message: impl Into<String>) -> RpcError {
+    RpcError::from(bmk_ops::fail(bmk_ops::EXIT_USAGE, message))
+}
+
+/// The policy text a call is held to: the one it gives, or `servers_policy`, the one the server was
+/// started with (`--policy`), when it gives none; `None` when neither. A call that gives another
+/// policy than the server's is refused: the server's policy is the custodian's, not the caller's
+/// choice.
+fn call_policy<'a>(params: &Params<'a>, servers_policy: Option<&'a str>) -> Result<Option<&'a str>, RpcError> {
+    let given = params.opt_text("policy")?;
+    match (given, servers_policy) {
+        (Some(given_text), Some(servers_text)) if given_text != servers_text => Err(usage_refusal(
+            "this server holds every call to the policy it was started with (--policy): a call that gives \
+             another policy is refused; nothing returned",
+        )),
+        (Some(given_text), _) => Ok(Some(given_text)),
+        (None, servers_text) => Ok(servers_text),
+    }
+}
+
+/// The policy text a method that needs one is held to ([`call_policy`]).
+fn required_policy<'a>(params: &Params<'a>, servers_policy: Option<&'a str>) -> Result<&'a str, RpcError> {
+    call_policy(params, servers_policy)?.ok_or_else(|| invalid("policy is required, as text"))
+}
+
+/// The custodian's gate of `psbt` and `finalize`, when the call is held to a policy
+/// ([`call_policy`]): `Ok(None)` without one, the events to log when the plan holds to it, or the
+/// refusal and the events to log. A server that keeps a log refuses the call without a policy, as
+/// `bmk psbt --log` needs `--policy`: otherwise its PSBTs would be written with nothing logged.
+fn gate(
+    params: &Params,
+    plan: &Value,
+    step: &str,
+    server: &Server,
+    servers_policy: Option<&str>,
+) -> Result<Result<LogEvents, Refused>, RpcError> {
+    let Some(policy_text) = call_policy(params, servers_policy)? else {
         if params.opt_text("approvals")?.is_some() {
             return Err(invalid("approvals go with policy"));
+        }
+        if server.writes_log {
+            return Err(usage_refusal(format!(
+                "this server keeps the custodian's audit log: {step} is held to a policy, so give policy and \
+                 approvals (as bmk {step} --log needs --policy); nothing returned"
+            )));
         }
         return Ok(Ok(None));
     };
@@ -262,24 +304,31 @@ fn gate(params: &Params, plan: &Value, step: &str, server: &Server) -> Result<Re
 
 /// Answers one call: its result or its error, and the events to log.
 pub fn call(method: &str, params: &Value, server: &Server) -> Answer {
-    match call_inner(method, params, server) {
+    call_held_to(method, params, server, None)
+}
+
+/// Answers one call on a server started with the policy whose file's text is `servers_policy`
+/// (`bmk-api --policy FILE`): every call is held to it, a call that leaves `policy` out included,
+/// and a call that gives another policy is refused. Without one, as [`call`].
+pub fn call_held_to(method: &str, params: &Value, server: &Server, servers_policy: Option<&str>) -> Answer {
+    match call_inner(method, params, server, servers_policy) {
         Ok(answered) => answered,
         Err(error) => Answer { result: Err(error), log_event: None },
     }
 }
 
-fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn call_inner(method: &str, params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     match method {
         "getinfo" => answer_getinfo(params, server),
         "scan" => answer_scan(params),
         "plan" => answer_plan(params),
-        "psbt" => answer_psbt(params, server),
-        "finalize" => answer_finalize(params, server),
+        "psbt" => answer_psbt(params, server, servers_policy),
+        "finalize" => answer_finalize(params, server, servers_policy),
         "after" => answer_after(params),
-        "custody_policy" => answer_custody_policy(params),
-        "custody_check" => answer_custody_check(params, server),
-        "log_verify" => answer_log_verify(params, server),
-        "custody_export" => answer_custody_export(params, server),
+        "custody_policy" => answer_custody_policy(params, servers_policy),
+        "custody_check" => answer_custody_check(params, server, servers_policy),
+        "log_verify" => answer_log_verify(params, server, servers_policy),
+        "custody_export" => answer_custody_export(params, server, servers_policy),
         _ => Err(RpcError { code: METHOD_NOT_FOUND, message: no_method() }),
     }
 }
@@ -288,6 +337,16 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
 const DEFAULT_MIN_CONFIRMATIONS: u64 = 6;
 /// The gap limit of a scan when the call does not say (`bmk scan`'s default).
 const DEFAULT_GAP_LIMIT: u64 = 20;
+
+/// `value` as the command line writes it to a file: pretty JSON and a line break.
+fn pretty_text(value: &Value, what: &str) -> Result<String, RpcError> {
+    let mut text = serde_json::to_string_pretty(value).map_err(|error| RpcError {
+        code: INTERNAL_ERROR,
+        message: format!("internal error: the {what} could not be written as JSON: {error}"),
+    })?;
+    text.push('\n');
+    Ok(text)
+}
 
 /// A JSON text as a value: refused with `code` when it is not JSON or names a member twice.
 fn json_param(text: &str, what: &str, code: u8) -> Result<Value, RpcError> {
@@ -406,8 +465,7 @@ fn answer_plan(params: &Value) -> Result<Answer, RpcError> {
         earlier_plans: &earlier_plans,
     };
     let made = bmk_ops::migrate::plan_keeping(&request, params.flag("keep_undetermined")?)?;
-    let mut text = serde_json::to_string_pretty(&made.value).expect("a plan always serializes");
-    text.push('\n');
+    let text = pretty_text(&made.value, "plan")?;
     Ok(answer(json!({
         "plan": text,
         "digest": made.value["digest"],
@@ -419,10 +477,10 @@ fn answer_plan(params: &Value) -> Result<Answer, RpcError> {
     })))
 }
 
-fn answer_psbt(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn answer_psbt(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["plan", "prev_txs", "facts", "signer", "policy", "approvals"])?;
     let plan = plan_param(&params)?;
-    let gate_events = match gate(&params, &plan.value, "psbt", server)? {
+    let gate_events = match gate(&params, &plan.value, "psbt", server, servers_policy)? {
         Ok(events) => events,
         Err(Refused(error, events)) => return Ok(Answer { result: Err(error), log_event: events }),
     };
@@ -433,7 +491,7 @@ fn answer_psbt(params: &Value, server: &Server) -> Result<Answer, RpcError> {
         .iter()
         .map(|psbt| {
             let qr = psbt.qr.as_ref().map(|(kind, parts)| json!({ "kind": kind, "parts": parts }));
-            json!({ "base64": bmk_transport_base64(&psbt.bytes), "inputs": psbt.inputs, "qr": qr })
+            json!({ "base64": base64(&psbt.bytes), "inputs": psbt.inputs, "qr": qr })
         })
         .collect();
     let log_event = gate_events.map(|(policy, mut events)| {
@@ -454,7 +512,7 @@ fn answer_param(text: &str, what: &str) -> Result<bitcoin::psbt::Psbt, RpcError>
         .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, format!("{what} refused: {refusal}"))))
 }
 
-fn answer_finalize(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn answer_finalize(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["plan", "transaction", "psbt", "answers", "policy", "approvals"])?;
     let plan = plan_param(&params)?;
     let transaction =
@@ -463,7 +521,7 @@ fn answer_finalize(params: &Value, server: &Server) -> Result<Answer, RpcError> 
     if answer_texts.is_empty() {
         return Err(invalid("give at least one answer"));
     }
-    let gate_events = match gate(&params, &plan.value, "finalize", server)? {
+    let gate_events = match gate(&params, &plan.value, "finalize", server, servers_policy)? {
         Ok(events) => events,
         Err(Refused(error, events)) => return Ok(Answer { result: Err(error), log_event: events }),
     };
@@ -520,9 +578,9 @@ fn answer_after(params: &Value) -> Result<Answer, RpcError> {
     })))
 }
 
-fn answer_custody_policy(params: &Value) -> Result<Answer, RpcError> {
+fn answer_custody_policy(params: &Value, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["policy", "approvals"])?;
-    let policy = policy_param(params.text("policy")?)?;
+    let policy = policy_param(required_policy(&params, servers_policy)?)?;
     let approvals = match params.opt_text("approvals")? {
         Some(text) => bmk_custody::approval::parse_file(text)
             .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, refusal)))?,
@@ -557,12 +615,12 @@ fn answer_custody_policy(params: &Value) -> Result<Answer, RpcError> {
     })))
 }
 
-fn answer_custody_check(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn answer_custody_check(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["policy", "approvals", "plan", "at"])?;
     let plan = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
     let at = params.number("at", Some(server.now))?;
-    let (policy, evaluation) =
-        bmk_ops::custody::check(params.text("policy")?.as_bytes(), params.text("approvals")?, &plan, at)?;
+    let policy_text = required_policy(&params, servers_policy)?;
+    let (policy, evaluation) = bmk_ops::custody::check(policy_text.as_bytes(), params.text("approvals")?, &plan, at)?;
     let checks = evaluation.checks.iter().map(|check| (check.name, check.ok, check.detail.as_str()));
     let result = json!({
         "ok": evaluation.ok(),
@@ -580,9 +638,9 @@ fn answer_custody_check(params: &Value, server: &Server) -> Result<Answer, RpcEr
     Ok(Answer { result: Ok(result), log_event: Some((policy, vec![event])) })
 }
 
-fn answer_log_verify(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn answer_log_verify(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["policy"])?;
-    let policy = policy_param(params.text("policy")?)?;
+    let policy = policy_param(required_policy(&params, servers_policy)?)?;
     let text = server.log_text.as_deref().ok_or_else(|| invalid("this server keeps no log (started without --log)"))?;
     let report = bmk_custody::log::verify(text, &policy.approvers);
     // The entries as the log holds them, for a person to read; the chain is what `ok` says, and a
@@ -607,7 +665,7 @@ fn answer_log_verify(params: &Value, server: &Server) -> Result<Answer, RpcError
     })))
 }
 
-fn answer_custody_export(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+fn answer_custody_export(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
     let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "policy"])?;
     let plan = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
     let before = json_param(params.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
@@ -616,7 +674,7 @@ fn answer_custody_export(params: &Value, server: &Server) -> Result<Answer, RpcE
         None => None,
     };
     let min_confirmations = params.number("min_confirmations", Some(DEFAULT_MIN_CONFIRMATIONS))?;
-    let policy = policy_param(params.text("policy")?)?;
+    let policy = policy_param(required_policy(&params, servers_policy)?)?;
     let log_text = server
         .log_text
         .as_deref()
@@ -630,8 +688,7 @@ fn answer_custody_export(params: &Value, server: &Server) -> Result<Answer, RpcE
         at: server.now,
     })
     .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_CHECKS, refusal)))?;
-    let mut json_text = serde_json::to_string_pretty(&exported.json).expect("an export always serializes");
-    json_text.push('\n');
+    let json_text = pretty_text(&exported.json, "export")?;
     let event = json!({ "kind": "exported", "export": exported.json["digest"], "plan": exported.json["plan_digest"] });
     Ok(Answer {
         result: Ok(json!({ "json": json_text, "csv": exported.csv, "digest": exported.json["digest"] })),
@@ -665,46 +722,83 @@ pub fn log_failure(message: &str) -> RpcError {
     }
 }
 
+/// The authentication scheme of a cookie (RFC 7617); the scheme is read in any case (RFC 9110,
+/// section 11.1).
+const BASIC_SCHEME: &str = "Basic";
+
 /// Whether an HTTP `Authorization` header gives `credential` (`__cookie__:<hex>`) by basic
-/// authentication. The header is compared with what it must be in time that does not depend on
-/// where they differ, as Bitcoin Core compares its RPC password: the time of a refusal tells a
-/// client nothing of how much of the cookie it guessed.
+/// authentication: the scheme `Basic` in any case, then one or more spaces, then the credential in
+/// base64. The credential is compared with what it must be in time that does not depend on where
+/// they differ, as Bitcoin Core compares its RPC password: the time of a refusal tells a client
+/// nothing of how much of the cookie it guessed.
 pub fn authorized(header: Option<&str>, credential: &str) -> bool {
-    let expected = format!("Basic {}", bmk_transport_base64(credential.as_bytes()));
-    let given = header.unwrap_or_default().as_bytes();
+    let Some(header) = header else { return false };
+    let Some((scheme, token)) = header.split_once(' ') else { return false };
+    if !scheme.eq_ignore_ascii_case(BASIC_SCHEME) {
+        return false;
+    }
+    let given = token.trim_start_matches(' ').as_bytes();
+    let expected = base64(credential.as_bytes());
     // The length is no secret: every cookie has the same.
     if given.len() != expected.len() {
         return false;
     }
-    let difference = given.iter().zip(expected.as_bytes()).fold(0u8, |d, (a, b)| d | (a ^ b));
+    let difference = given
+        .iter()
+        .zip(expected.as_bytes())
+        .fold(0u8, |differing_bits, (given_byte, expected_byte)| differing_bits | (given_byte ^ expected_byte));
     std::hint::black_box(difference) == 0
 }
 
-fn bmk_transport_base64(bytes: &[u8]) -> String {
+fn base64(bytes: &[u8]) -> String {
     bitcoin::base64::Engine::encode(&bitcoin::base64::engine::general_purpose::STANDARD, bytes)
 }
 
+/// An error answer of JSON-RPC 2.0, for the request `id`.
+fn error_answer(id: &Value, error: &RpcError) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": error.code, "message": error.message } })
+}
+
+/// The `id` of a request, when it has one JSON-RPC 2.0 allows: a string, a number or null. `None`
+/// when the request has no `id` (a notification); an error when it is of another type.
+fn request_id(request: &Value) -> Result<Option<Value>, RpcError> {
+    match request.get("id") {
+        None => Ok(None),
+        Some(id @ (Value::String(_) | Value::Number(_) | Value::Null)) => Ok(Some(id.clone())),
+        Some(_) => Err(RpcError {
+            code: INVALID_REQUEST,
+            message: "a JSON-RPC 2.0 request's id is a string, a number or null".to_string(),
+        }),
+    }
+}
+
 /// Answers a JSON-RPC 2.0 request body: the envelope read here, the call made by `answer`
-/// ([`local::call`] in the server). A call that panics answers [`INTERNAL_ERROR`].
-pub fn handle(body: &[u8], answer: impl FnOnce(&str, &Value) -> Result<Value, RpcError>) -> Value {
-    let error = |id: Value, e: RpcError| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": e.code, "message": e.message } });
-    let Ok(req) = serde_json::from_slice::<Value>(body) else {
-        return error(Value::Null, RpcError { code: PARSE_ERROR, message: "not JSON".to_string() });
+/// ([`local::call`] in the server). A call that panics answers [`INTERNAL_ERROR`]. A notification
+/// (a valid request without `id`) is called and answered with nothing (`None`), as JSON-RPC 2.0
+/// says; a request that cannot be read is answered with an error whatever its `id`.
+pub fn handle(body: &[u8], answer: impl FnOnce(&str, &Value) -> Result<Value, RpcError>) -> Option<Value> {
+    let Ok(request) = serde_json::from_slice::<Value>(body) else {
+        return Some(error_answer(&Value::Null, &RpcError { code: PARSE_ERROR, message: "not JSON".to_string() }));
     };
-    let id = req.get("id").cloned().unwrap_or(Value::Null);
-    let method = match (req.get("jsonrpc").and_then(Value::as_str), req.get("method").and_then(Value::as_str)) {
-        (Some("2.0"), Some(m)) => m,
-        _ => {
-            let e = RpcError {
-                code: INVALID_REQUEST,
-                message: "a JSON-RPC 2.0 request has jsonrpc \"2.0\" and a method".to_string(),
-            };
-            return error(id, e);
-        }
+    let id = match request_id(&request) {
+        Ok(id) => id,
+        Err(error) => return Some(error_answer(&Value::Null, &error)),
     };
-    let params = req.get("params").cloned().unwrap_or(Value::Null);
-    match caught(|| answer(method, &params)) {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(e) => error(id, e),
+    let version = request.get("jsonrpc").and_then(Value::as_str);
+    let method = request.get("method").and_then(Value::as_str);
+    let (Some("2.0"), Some(method)) = (version, method) else {
+        let error = RpcError {
+            code: INVALID_REQUEST,
+            message: "a JSON-RPC 2.0 request has jsonrpc \"2.0\" and a method".to_string(),
+        };
+        return Some(error_answer(&id.unwrap_or(Value::Null), &error));
+    };
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let outcome = caught(|| answer(method, &params));
+    // A notification is made, and its outcome is not sent back: the caller asked for none.
+    let id = id?;
+    match outcome {
+        Ok(result) => Some(json!({ "jsonrpc": "2.0", "id": id, "result": result })),
+        Err(error) => Some(error_answer(&id, &error)),
     }
 }

@@ -210,7 +210,7 @@ fn passing_bmk_api_help_exits_0_and_names_every_option() {
         .collect();
     options.sort();
     options.dedup();
-    assert_eq!(options, ["--cookie-file", "--listen", "--log", "--socket"]);
+    assert_eq!(options, ["--cookie-file", "--listen", "--log", "--policy", "--socket"]);
     for args in [&["--help"][..], &["-h"]] {
         let o = Command::new(env!("CARGO_BIN_EXE_bmk-api")).args(args).output().expect("run");
         let help = String::from_utf8_lossy(&o.stdout).to_string();

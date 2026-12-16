@@ -609,7 +609,9 @@ fn neutral_request_bodies_of_arbitrary_json_are_answered_never_a_panic() {
             bmk_api::handle(&body, |method, params| bmk_api::call(method, params, &server).result)
         });
         match outcome {
-            Ok(v) if v["result"].is_null() => errors += 1,
+            // A body whose `id` the mutation took away is a notification: answered with nothing.
+            Ok(None) => errors += 1,
+            Ok(Some(v)) if v["result"].is_null() => errors += 1,
             Ok(_) => results += 1,
             Err(_) => panic!(
                 "round {round}: {method} panics when {changed} is changed: {:.600}",
