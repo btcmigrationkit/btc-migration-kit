@@ -9,7 +9,7 @@ use crate::PsbtVersion;
 /// A signer the kit prepares a PSBT for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signer {
-    /// Coldcard Q: a camera, BBQr, a microSD slot.
+    /// Coldcard Q: a camera, `BBQr`, a microSD slot.
     ColdcardQ,
     /// Coldcard Mk4 or Mk5: no camera; microSD or NFC.
     ColdcardMk4,
@@ -19,7 +19,7 @@ pub enum Signer {
     Passport,
     /// Blockstream Jade or Jade Plus.
     Jade,
-    /// SeedSigner.
+    /// `SeedSigner`.
     SeedSigner,
     /// Krux.
     Krux,
@@ -43,7 +43,7 @@ pub enum Signer {
 pub enum QrPreference {
     /// Animated UR of type `crypto-psbt` (deprecated, read by older firmware).
     UrCryptoPsbt,
-    /// Animated BBQr.
+    /// Animated `BBQr`.
     Bbqr,
     /// Animated UR of type `sign-request` (NGRAVE's signing protocol, NBCR-2023-003), the PSBT as its
     /// sign-data.
@@ -80,6 +80,7 @@ impl Signer {
     ];
 
     /// The name the command line takes.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::ColdcardQ => "coldcard-q",
@@ -97,18 +98,21 @@ impl Signer {
     }
 
     /// The signer of a command line name.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Signer> {
-        Self::ALL.into_iter().find(|s| s.name() == name)
+        Self::ALL.into_iter().find(|signer| signer.name() == name)
     }
 
     /// The PSBT version written for this signer: version 0 for every one. Coldcard reads version 2
     /// (release notes) and Bitcoin Core 32 both, but version 0 loses nothing for a migration plan
     /// (no per-input lock time) and is what every other signer reads.
+    #[must_use]
     pub fn psbt_version(self) -> PsbtVersion {
         PsbtVersion::V0
     }
 
     /// How the PSBT travels by camera to this signer.
+    #[must_use]
     pub fn qr(self) -> QrPreference {
         match self {
             Self::ColdcardQ | Self::Krux => QrPreference::Bbqr,
@@ -125,6 +129,9 @@ impl Signer {
     }
 
     /// Where the facts of [`Self::qr`] come from.
+    #[must_use]
+    // Each row keeps its own source in its own comment, even when two rows give the same answer.
+    #[allow(clippy::match_same_arms)]
     pub fn source(self) -> SignerSource {
         match self {
             // bbqr.org lists Coldcard Q and Krux (display and read) and SeedSigner (read only).
