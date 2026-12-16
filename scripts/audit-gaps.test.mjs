@@ -149,7 +149,8 @@ test('INVERSE: the window calls a migration complete after as many confirmations
     // The window's default is its constant CONFIRMATIONS, which the After step starts from.
     assert.match(JS, /minConf: String\(CONFIRMATIONS\)/);
     const windowDefault = Number(/export const CONFIRMATIONS = (\d+);/.exec(JS)[1]);
-    const cli = Number(/min-confirmations[^\n]*default_value_t = (\d+)/.exec(read('crates/bmk-cli/src/migrate.rs'))[1]);
+    // Since BMK-BCAST-07 the argument spans several lines (its range beside its default).
+    const cli = Number(/long = "min-confirmations",\s+value_name = "N",\s+default_value_t = (\d+)/.exec(read('crates/bmk-cli/src/migrate.rs'))[1]);
     assert.equal(cli, 6);
     assert.equal(windowDefault, cli, `the window says "The migration is complete" after ${windowDefault} confirmation(s), the command line after ${cli}`);
 });
