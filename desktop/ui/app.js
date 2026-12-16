@@ -505,6 +505,11 @@ export function planWarning(w) {
     return ['Several transactions', `Transactions ${t[0] + 1} to ${t[t.length - 1] + 1}: one transaction for these outputs would spend scripts holding more than the ${w.cut_by_signature_operations.max_sigops.toLocaleString('en-US')} signature operations a node relays in one transaction, so the plan makes ${t.length}, each signed and broadcast on its own.`];
   }
   if (w.first_sat_to_fee) return ['A first sat goes to the fee', `Transaction ${w.first_sat_to_fee.transaction + 1}: the fee is large enough that the first sat of ${w.first_sat_to_fee.outpoints.join(', ')} goes to it; an inscription or a rune on that sat would be lost.`];
+  if (w.fee_large_share) {
+    const share = w.fee_large_share;
+    return ['A large share goes to the fee', `Transaction ${share.transaction + 1}: its fee of ${share.fee_sats.toLocaleString('en-US')} sats is more than half of the ${share.moved_sats.toLocaleString('en-US')} sats it moves. Check the fee rate before signing.`];
+  }
+  if (w.shows_key_of_kept) return ['Small outputs left exposed', `Transaction ${w.shows_key_of_kept.transaction + 1} shows the key of the address that still holds ${w.shows_key_of_kept.outpoints.join(', ')}, kept for being small (at most 10,000 sats: it may carry an inscription or a rune). Once it confirms, they are exposed at rest: tick "Also move the outputs of 10,000 sats or less" to move them too, or spend them on their own.`];
   return ['Read before signing', `The plan names a warning of a kind this window does not know (${Object.keys(w).join(', ')}): read the plan file.`];
 }
 
@@ -645,6 +650,20 @@ function gate() {
   return state.files.policy ? { policy: state.files.policy.text, approvals: state.files.approvals?.text ?? '' } : {};
 }
 
+/**
+ * Whether the kit would refuse to write PSBTs or finalize here: with an audit log open, `psbt` and
+ * `finalize` go only with a policy (bmk-api's gate, -32002, as `bmk psbt --log` asks; BMK-CUST-11).
+ * Without a log (the person's own migration) nothing is asked.
+ */
+export const needsPolicy = () => Boolean(state.info?.writes_log) && !state.files.policy;
+
+/** The banner that says what to open before step `what` (writing the PSBTs, or finalizing), when a policy is needed. */
+function policyNeeded(what) {
+  if (!needsPolicy()) return null;
+  return h('div', { class: 'mt-12', 'data-banner': 'policy-needed' }, banner('warn', 'Open the policy first',
+    `An audit log is open: the kit ${what} only for a plan the custodian's policy allows, with its approvals. Open the policy and the approvals in step 1.`));
+}
+
 function signPage() {
   const body = [head('qr-code', 'Signers', 'The unsigned transactions, for the signer that holds the keys.'), errorBanner()];
   if (!state.plan) return [...body, banner('info', 'No plan open', 'Open or make a plan in step 2.')];
@@ -652,8 +671,10 @@ function signPage() {
     h('div', { class: 'k dim label-sm' }, 'Signer'),
     h('div', { class: 'signers' }, SIGNERS.map(([id, name]) => h('button', { class: state.signer === id ? 'on' : '', 'data-signer': id, onclick: () => { state.signer = id; state.psbts = null; render(); } }, name)))));
   body.push(h('div', { class: 'mt-12' }, fileCard('prev', 'Previous transactions', 'One hex transaction per line, from the server the facts came from (mempool.space/api/tx/TXID/hex, for one) or your own node (getrawtransaction)', '.txt,.hex')));
+  const blocked = policyNeeded('writes the PSBTs');
+  if (blocked) body.push(blocked);
   body.push(h('div', { class: 'actions' }, h('button', {
-    class: 'btn primary', 'data-action': 'write-psbts',
+    class: 'btn primary', 'data-action': 'write-psbts', disabled: needsPolicy(),
     onclick: () => run(async () => {
       state.psbts = await rpc('psbt', { plan: state.plan.text, prev_txs: state.files.prev?.text ?? null, signer: state.signer, ...gate() });
       await refreshLog();
@@ -700,6 +721,8 @@ function finalizePage() {
   const body = [head('send-horizontal', 'Finalize', "The signers' answers, verified and held to the plan before anything is broadcast."), errorBanner()];
   if (!state.plan) return [...body, banner('info', 'No plan open', 'Open or make a plan in step 2.')];
   if (!state.psbts) return [...body, banner('info', 'No PSBT yet', 'Write the PSBTs in step 3: the answers are checked against them.')];
+  const blocked = policyNeeded('finalizes a transaction');
+  if (blocked) body.push(blocked);
   state.plan.value.transactions.forEach((t, n) => {
     const answers = state.answers[n] ?? [];
     const done = state.finalized[n];
@@ -709,7 +732,7 @@ function finalizePage() {
       h('div', { class: 'actions' },
         h('button', { class: 'btn', 'data-open': `answer-${n}`, onclick: () => openFile(`answer-${n}`, ANSWER_FILES, async () => { (state.answers[n] ??= []).push(state.files[`answer-${n}`]); }, readAnswerFile) }, icon('plus', 16), 'Add an answer'),
         h('button', {
-          class: 'btn primary', disabled: !answers.length, 'data-action': `finalize-${n}`,
+          class: 'btn primary', disabled: !answers.length || needsPolicy(), 'data-action': `finalize-${n}`,
           onclick: () => run(async () => {
             state.finalized[n] = await rpc('finalize', { plan: state.plan.text, transaction: n, psbt: state.psbts.psbts[n].base64, answers: answers.map((a) => a.text), ...gate() });
             await refreshLog();

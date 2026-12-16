@@ -119,6 +119,10 @@ impl<'a> Held<'a> {
 
 /// Appends a call's events to the log, all of them in one write, or none: read and appended under
 /// the log's lock.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn append(path: &Path, events: &LogEvents, now: u64) -> Result<(), String> {
     if events.is_none() {
         return Ok(());
@@ -128,12 +132,22 @@ pub fn append(path: &Path, events: &LogEvents, now: u64) -> Result<(), String> {
 
 /// One call answered on this machine at the Unix time `now`, with the audit log when there is one:
 /// [`call_at`] with a clock that always says `now`.
+///
+/// # Errors
+///
+/// The JSON-RPC error of the refusal: the kit's code (-32000 minus the exit code `bmk` would give) or a
+/// standard one, and its message.
 pub fn call(method: &str, params: &Value, log: Option<&Path>, now: u64) -> Result<Value, RpcError> {
     call_at(method, params, log, || now)
 }
 
 /// One call answered on this machine, with the audit log when there is one: [`call_with`], without
 /// a policy of the server, with a clock that cannot fail.
+///
+/// # Errors
+///
+/// The JSON-RPC error of the refusal: the kit's code (-32000 minus the exit code `bmk` would give) or a
+/// standard one, and its message.
 pub fn call_at(method: &str, params: &Value, log: Option<&Path>, clock: impl Fn() -> u64) -> Result<Value, RpcError> {
     call_with(method, params, &Setup { log, policy_text: None }, || Ok(clock()))
 }

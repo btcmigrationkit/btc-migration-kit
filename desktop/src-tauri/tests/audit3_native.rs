@@ -233,10 +233,10 @@ fn derived_no_command_takes_a_path_from_the_page_and_a_migration_s_commands_open
         assert!(!kind.contains("Path"), "{name}: {kind}");
     }
     // The files of the window: written by `save` and read by `set_log`, each after the system's dialog.
-    // `save` writes whole through saving::save_to (BMK-SURF-16), which writes only the path it is given
-    // and the hidden file beside it.
+    // `save` writes whole through the kit's shared writer, bmk_inputs::files::write_whole (BMK-SURF-16),
+    // which writes only the path it is given and the hidden file beside it.
     assert_eq!(lib.matches("std::fs::").count(), 0, "lib.rs writes no file itself");
-    assert_eq!(lib.matches("saving::save_to(").count(), 1, "one write, in save()");
+    assert_eq!(lib.matches("files::write_whole(").count(), 1, "one write, in save()");
     assert_eq!(lib.matches("blocking_save_file()").count() + lib.matches("blocking_pick_file()").count(), 3);
     for file in ["src/personal.rs", "src/broadcast.rs"] {
         let text = std::fs::read_to_string(root().join(file)).expect(file);

@@ -80,8 +80,6 @@ const DEFAULT_FINGERPRINT_BITS: &str = "8";
 const DEFAULT_TIP_TIMEOUT_SECONDS: &str = "90";
 /// The options that take no value.
 const FLAGS: [&str; 3] = ["no-neighbours", "allow-remote", "need"];
-/// The names `write_new` tries for its file beside the output, one after the other.
-const MAX_BESIDE_NAMES: u32 = 16;
 /// The manifest's file, and its signature's, in the directory of the set.
 const MANIFEST_FILE: &str = "manifest.json";
 const MANIFEST_SIGNATURE_FILE: &str = "manifest.json.sig";
@@ -359,50 +357,12 @@ fn address_lists(args: &Args, network: Network) -> Result<Vec<ParsedDescriptor>,
     Ok(descriptors)
 }
 
-/// Writes `bytes` to `out` through a file of its own beside it, made new for this write
-/// (`.NAME.<time>.<n>.tmp`, created only if no file bears that name, the next `n` otherwise),
-/// renamed over `out` once written: two writes at once, of the same name or of names that share a
-/// stem (`a.filter`, `a.bin`), never share it, and a file of the user's that happens to bear such a
-/// name is never written over. The file beside is removed when the write fails. The name holds no
-/// process id: this file runs no program and asks nothing of the process API but its exit code
-/// (crates/bmk-cli/tests/no_network.rs).
-fn write_new(out: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let (beside, mut file) = create_beside(out)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
-    drop(file);
-    let written = written.and_then(|()| std::fs::rename(&beside, out));
-    if written.is_err() {
-        // The write's own error is the one to give; a file beside that cannot be removed is a
-        // hidden file of this write only, which no later write takes for its own.
-        let _left_beside = std::fs::remove_file(&beside);
-    }
-    written
-}
-
-/// A new file beside `out`, of a name no file bears yet.
-fn create_beside(out: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
-    let name = out.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since_epoch| since_epoch.as_nanos());
-    for attempt in 0..MAX_BESIDE_NAMES {
-        let mut beside_name = std::ffi::OsString::from(".");
-        beside_name.push(name);
-        beside_name.push(format!(".{stamp:x}.{attempt}.tmp"));
-        let beside = out.with_file_name(beside_name);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&beside) {
-            Ok(file) => return Ok((beside, file)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
-}
-
+/// Writes the facts at `path`, whole or not at all (`bmk_inputs::files::write_whole`, the writer
+/// every program of the kit shares, BMK-SURF-16): a write cut short leaves the file that was there.
 fn write_json(path: &str, value: &Value) -> Result<(), Failure> {
     let text = serde_json::to_string_pretty(value).map_err(|error| write_failure(error.to_string()))? + "\n";
-    std::fs::write(path, text).map_err(|error| write_failure(format!("cannot write the facts: {error}")))
+    bmk_inputs::files::write_whole(Path::new(path), text.as_bytes())
+        .map_err(|error| write_failure(format!("cannot write the facts: {error}")))
 }
 
 fn sync(rest: &mut rest::Rest, dir: &Path, network: Network) -> Result<index::Store, Failure> {
@@ -896,7 +856,8 @@ fn run_filter_build(args: &Args) -> Result<(), Failure> {
     }
     let file = build_filter(&replayed, network, from, fp_bits)?;
     let bytes = file.to_bytes();
-    write_new(&out, &bytes).map_err(|error| write_failure(format!("{}: {error}", out.display())))?;
+    bmk_inputs::files::write_whole(&out, &bytes)
+        .map_err(|error| write_failure(format!("{}: {error}", out.display())))?;
     eprintln!(
         "filter of blocks {} to {} ({}): {} entries, {}-bit fingerprints, {} bytes, in {}",
         from,
@@ -936,8 +897,8 @@ fn run_filter_manifest(args: &Args) -> Result<(), Failure> {
     let out = dir.join(MANIFEST_FILE);
     let signature_path = dir.join(MANIFEST_SIGNATURE_FILE);
     let signature_line = format!("{}\n", signature[..].to_lower_hex_string());
-    std::fs::write(&out, &bytes)
-        .and_then(|()| std::fs::write(&signature_path, signature_line))
+    bmk_inputs::files::write_whole(&out, &bytes)
+        .and_then(|()| bmk_inputs::files::write_whole(&signature_path, signature_line.as_bytes()))
         .map_err(|error| write_failure(format!("{}: {error}", out.display())))?;
     eprintln!(
         "manifest of {} file(s), blocks 0 to {}, signed by {}, in {}",

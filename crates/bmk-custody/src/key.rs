@@ -36,6 +36,10 @@ fn hex_digit(character: u8) -> Option<u8> {
 impl ApproverKey {
     /// The key of a key file's text: 64 hex characters, white space around them allowed. The
     /// 32 bytes are decoded into a buffer that is wiped; the error never repeats the text.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, in words: what was refused and why, never the secret or the path it was given.
     pub fn from_hex(text: &[u8]) -> Result<ApproverKey, String> {
         let trimmed = text.trim_ascii();
         if trimmed.len() != 64 {
@@ -53,6 +57,7 @@ impl ApproverKey {
     }
 
     /// The approver's x-only public key, as the policy lists it.
+    #[must_use]
     pub fn public_key(&self) -> XOnlyPublicKey {
         let mut keypair = Keypair::from_secret_key(&Secp256k1::signing_only(), &self.secret);
         let key = keypair.x_only_public_key().0;
@@ -61,11 +66,13 @@ impl ApproverKey {
     }
 
     /// The approval of `subject` by this approver ([`Approval::sign`]).
+    #[must_use]
     pub fn approve(&self, subject: Subject) -> Approval {
         Approval::sign(subject, &self.secret)
     }
 
     /// The event of a checkpoint of the log whose head is `prev` ([`crate::log::checkpoint_event`]).
+    #[must_use]
     pub fn checkpoint(&self, prev: &[u8; 32]) -> Value {
         crate::log::checkpoint_event(prev, &self.secret)
     }

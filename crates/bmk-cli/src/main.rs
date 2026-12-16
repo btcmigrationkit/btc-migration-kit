@@ -10,7 +10,10 @@
 //! * 4: the facts file was refused, or describes another network;
 //! * 5: the report could not be written;
 //! * 6: `vectors`: a test vector failed;
-//! * 7: `finalize` or `after`: a check before or after the broadcast failed.
+//! * 7: `finalize` or `after`: a check before or after the broadcast failed; after it, the migration
+//!   is not complete yet (a transaction waits): run `after` again later;
+//! * 8: `after`: an alert, to act on now: coins paid to a migrated address, or planned inputs spent by
+//!   a transaction no version of the plan made.
 //!
 //! No message repeats what the command could not use, whether or not it looks
 //! like a secret: a path that cannot be opened, read or written is named by
@@ -41,7 +44,7 @@ use bmk_scan::report::Report;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
-const EXIT_INTERNAL: u8 = 1;
+pub(crate) const EXIT_INTERNAL: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 const EXIT_INPUT: u8 = 3;
 const EXIT_FACTS: u8 = 4;
@@ -62,7 +65,8 @@ const REFERENCE_VECTORS: &str = include_str!("../../../vectors/reference/test_ve
     about = "Classifies Bitcoin outputs under BIP 362 (output public key exposure). Offline: reads local files only.",
     after_help = "Exit codes: 0 report written, 1 internal error, 2 usage error, 3 input refused, \
                   4 facts refused or for another network, 5 report not written, 6 a test vector failed, \
-                  7 a check before or after broadcast failed."
+                  7 a check before or after broadcast failed (after it: not complete yet, run it again later), \
+                  8 after: an alert to act on now."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -447,7 +451,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
     let json = report.to_json_pretty();
     let destination = match args.out.as_deref() {
         Some(path) if path != Path::new("-") => {
-            files::write_whole(path, json.as_bytes())
+            bmk_inputs::files::write_whole(path, json.as_bytes())
                 .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the report to {}: {error}", shown(path))))?;
             written(path)
         }
@@ -525,7 +529,7 @@ fn run_report_pdf(args: ReportPdfArgs) -> Result<(), Failure> {
     })?;
     let pdf =
         bmk_scan::pdf::report_pdf(&value).map_err(|reason| fail(EXIT_INPUT, format!("report refused: {reason}")))?;
-    files::write_whole(&args.out, &pdf)
+    bmk_inputs::files::write_whole(&args.out, &pdf)
         .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the PDF to {}: {error}", shown(&args.out))))?;
     let _ = writeln!(std::io::stderr(), "PDF: {} ({} bytes)", written(&args.out), pdf.len());
     Ok(())

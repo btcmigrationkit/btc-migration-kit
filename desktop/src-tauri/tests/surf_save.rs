@@ -7,10 +7,13 @@
 //! - NEUTRAL: a file replaced keeps its permissions;
 //! - INVERSE: a file made new gets the permissions of a plain write;
 //! - DERIVED: no file beside is left once saved, nor after a save refused.
+//!
+//! Since the external audit's cross-crate step the window saves through the writer every program of
+//! the kit shares (`bmk_inputs::files::write_whole`): these cases hold it as the window calls it.
 
 use std::path::PathBuf;
 
-use bmk_desktop::saving::save_to;
+use bmk_inputs::files::write_whole as save_to;
 
 /// A folder of its own for `case`, empty.
 fn scratch_folder(case: &str) -> PathBuf {

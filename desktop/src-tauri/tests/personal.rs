@@ -534,7 +534,7 @@ fn derived_an_extended_key_splits_into_its_paths_the_report_pdf_is_the_kit_s_and
         "src/main.rs",
         "src/personal.rs",
         "src/broadcast.rs",
-        "src/saving.rs",
+        "../../crates/bmk-inputs/src/files.rs",
         "src/bin/bmk-window-native.rs",
     ] {
         let text = std::fs::read_to_string(here.join(file)).expect("source");

@@ -63,7 +63,7 @@ pub fn off_coin_type(descriptor: &Descriptor<DescriptorPublicKey>, network: Netw
     let expected = coin_type_of(network);
     let mut found = None;
     descriptor.for_each_key(|key| {
-        let key_steps = steps(key);
+        let key_steps = key_path(key);
         let Some(ChildNumber::Hardened { index: purpose }) = key_steps.first() else {
             return true;
         };
@@ -81,8 +81,11 @@ pub fn off_coin_type(descriptor: &Descriptor<DescriptorPublicKey>, network: Netw
     found
 }
 
-/// The path of `key` from the master, as far as its origin and its derivation say.
-fn steps(key: &DescriptorPublicKey) -> Vec<ChildNumber> {
+/// The path of `key` from the master, as far as its origin and its derivation say: its origin's
+/// path, then its own. A key below the master given without its origin names no path from it (an
+/// empty one). The one rule the kit reads a key's path by (`bmk-ops` checks a destination's chain
+/// with it).
+pub fn key_path(key: &DescriptorPublicKey) -> Vec<ChildNumber> {
     let mut path: Vec<ChildNumber> = Vec::new();
     match key {
         DescriptorPublicKey::XPub(extended) => {
@@ -111,8 +114,8 @@ fn steps(key: &DescriptorPublicKey) -> Vec<ChildNumber> {
 /// Steps of an account path: `m/purpose'/coin'/account'`.
 const ACCOUNT_DEPTH: usize = 3;
 
-/// `steps` written from `m`, with `h` for hardened steps.
-fn written_path(steps: &[ChildNumber]) -> String {
+/// `steps` written from `m`, with `h` for hardened steps (`m/84h/0h/0h/0`).
+pub fn written_path(steps: &[ChildNumber]) -> String {
     let mut written_steps = vec!["m".to_string()];
     for step in steps {
         let written_step = match step {
@@ -125,8 +128,14 @@ fn written_path(steps: &[ChildNumber]) -> String {
 }
 
 /// The account path `m/purpose'/coin'/account'` of `steps`, written with `h`.
-fn account_path(steps: &[ChildNumber]) -> String {
+pub fn account_path(steps: &[ChildNumber]) -> String {
     written_path(&steps[..steps.len().min(ACCOUNT_DEPTH)])
+}
+
+/// Whether `step`, the first of a key's path, is the purpose of BIP 44, 49, 84 or 86: an account
+/// whose path goes on with a coin type, an account, then a receive or change chain.
+pub fn is_account_purpose(step: &ChildNumber) -> bool {
+    matches!(step, ChildNumber::Hardened { index } if PURPOSES.iter().any(|(purpose, _, _)| purpose == index))
 }
 
 /// For a single-key descriptor (`pkh`, `sh(wpkh)`, `wpkh`, `tr`) whose key path starts with the
@@ -139,7 +148,7 @@ pub fn off_purpose(descriptor: &Descriptor<DescriptorPublicKey>) -> Option<(Stri
     }
     let mut found = None;
     descriptor.for_each_key(|key| {
-        let key_steps = steps(key);
+        let key_steps = key_path(key);
         let Some(ChildNumber::Hardened { index }) = key_steps.first() else {
             return true;
         };

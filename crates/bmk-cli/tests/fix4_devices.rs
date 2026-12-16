@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::str::FromStr as _;
 
-use bitcoin::bip32::Xpub;
+use bitcoin::bip32::{ChildNumber, Fingerprint, Xpub};
 use bitcoin::hex::DisplayHex as _;
 use bitcoin::Network;
 use bmk_inputs::ur_account::crypto_account_descriptors;
@@ -359,6 +359,22 @@ fn passing_krux_s_keys_are_read_as_the_types_their_purposes_name() {
     assert_eq!(r["outputs"][0]["level"], "EXPOSED_AT_REST");
 }
 
+/// `key_text` (an extended public key) written again at `depth`, with `child_number` as its last
+/// step: the same public key and chain code, so the same scripts below it, under an origin of that
+/// many steps that ends with that step, which BIP 380 asks of an origin (the kit refuses an origin
+/// its key contradicts: more steps than its depth, another last step, or with no step another
+/// fingerprint than its own). A key of depth 0 is a master's: no parent, child number 0.
+fn at_depth(key_text: &str, depth: u8, child_number: ChildNumber) -> Xpub {
+    let key = Xpub::from_str(key_text).expect("an extended public key");
+    let is_master = depth == 0;
+    Xpub {
+        depth,
+        child_number: if is_master { ChildNumber::Normal { index: 0 } } else { child_number },
+        parent_fingerprint: if is_master { Fingerprint::default() } else { key.parent_fingerprint },
+        ..key
+    }
+}
+
 /// D2 BREAKING. What the purpose does not name keeps its reading: the key without its origin, under
 /// a multisig purpose (48h), an unhardened 86, or an origin of a fingerprint alone, is read as the four
 /// types; a version that names a type (zpub) keeps it whatever the purpose; a multisig version is
@@ -368,11 +384,15 @@ fn breaking_no_origin_another_purpose_or_a_named_version_keep_their_reading_and_
     let four = ["pkh", "sh_wpkh", "wpkh", "tr"];
     let with_origin = key(KRUX_KEYS[0]);
     let bare = with_origin.split(']').nth(1).expect("the key").to_string();
+    // Each origin describes its key (BIP 380): the multisig cosigner's key is Krux's key material at
+    // the depth of m/48h/0h/0h/2h, the origin of a fingerprint alone names a master key's own.
+    let cosigner = at_depth(&bare, 4, ChildNumber::Hardened { index: 2 });
+    let master = at_depth(&bare, 0, ChildNumber::Normal { index: 0 });
     for text in [
         bare.clone(),
-        format!("[a8b0e5f9/48h/0h/0h/2h]{bare}"),
+        format!("[a8b0e5f9/48h/0h/0h/2h]{cosigner}"),
         format!("[a8b0e5f9/86/0h/0h]{bare}"),
-        format!("[a8b0e5f9]{bare}"),
+        format!("[{}]{master}", master.fingerprint()),
     ] {
         assert_eq!(names(&parse_xpub(&text, Network::Bitcoin, "key").expect("read")), four, "{text}");
     }
@@ -469,8 +489,12 @@ fn neutral_no_output_changes_level_on_krux_s_pieces_or_on_the_migration_vectors(
                 match single_key(d) {
                     Some((purpose, k)) => {
                         let fingerprint = Xpub::from_str(k).expect("tpub").fingerprint();
+                        // The vector's master key material at the depth of its account's path
+                        // (m/purpose'/1'/0'), so that the origin describes the key it is given with,
+                        // and the scripts below it are the vector's.
+                        let account_key = at_depth(k, 3, ChildNumber::Hardened { index: 0 });
                         xpubs.push(if with_origin {
-                            format!("[{fingerprint}/{purpose}h/1h/0h]{k}")
+                            format!("[{fingerprint}/{purpose}h/1h/0h]{account_key}")
                         } else {
                             k.to_string()
                         });

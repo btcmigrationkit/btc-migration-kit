@@ -99,6 +99,7 @@ ignore needs a new format name.
 | `bmk-inputs` | `MultisigFormat` | enum | non_exhaustive | Coldcard may add formats; each maps to a descriptor wrapper |
 | `bmk-inputs` | `AddressEntry` | struct | exhaustive | a plain record (line, address, script) that callers build |
 | `bmk-inputs` | `Deriver` | struct | opaque | no public field |
+| `bmk-inputs` | `BesideAccess` | enum | exhaustive | who may read the file a whole write goes through: its owner only, or as a new file; two cases, fixed |
 | `bmk-scan` | `ScanInput` | enum | non_exhaustive | input kinds grow |
 | `bmk-scan` | `Declarations` | struct | non_exhaustive | declaration kinds grow; build it with Default and push |
 | `bmk-scan` | `ScanOptions` | struct | non_exhaustive | settings grow; build it with ScanOptions::new |

@@ -46,6 +46,7 @@ pub struct Evaluation {
 
 impl Evaluation {
     /// Whether the plan passes: every check holds and both quorums are met.
+    #[must_use]
     pub fn ok(&self) -> bool {
         let every_check_holds = self.checks.iter().all(|check| check.ok);
         every_check_holds && self.policy_quorum.met() && self.plan_quorum.met()
@@ -53,6 +54,10 @@ impl Evaluation {
 }
 
 /// The 32 bytes of a plan's `digest` member, after checking it is the digest of the plan's content.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn plan_digest(plan: &Value) -> Result<[u8; 32], String> {
     if plan["format"] != "migration-plan/1" {
         return Err("not a migration-plan/1 file".to_string());
@@ -75,6 +80,10 @@ impl Checks {
 
 /// Holds `plan` to `policy` at the Unix time `at`, with the approvals given for the policy and the
 /// plan.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn evaluate(policy: &Policy, approvals: &[Approval], plan: &Value, at: u64) -> Result<Evaluation, String> {
     let digest = plan_digest(plan).map_err(|problem| format!("plan refused: {problem}"))?;
     let context = &plan["context"];
@@ -337,10 +346,12 @@ fn is_segwit(descriptor: &Descriptor<DefiniteDescriptorKey>) -> bool {
     !is_legacy
 }
 
-/// The fee a rate of `rate_sat_per_kwu` sats per 1,000 weight units gives `weight_wu` weight units,
-/// rounded up to the sat as `bmk plan` rounds it; `None` past what 64 bits hold.
+/// The fee a rate of `rate_sat_per_kwu` sats per 1,000 weight units gives a transaction of
+/// `weight_wu` weight units, as `bmk plan` sets it: the rate times the virtual size rounded up
+/// (BIP 141), rounded up to the sat (BMK-PLAN-14); `None` past what 64 bits hold.
 fn fee_at(rate_sat_per_kwu: u64, weight_wu: u64) -> Option<u64> {
-    let fee = FeeRate::from_sat_per_kwu(rate_sat_per_kwu).fee_wu(Weight::from_wu(weight_wu))?;
+    let virtual_size = Weight::from_wu(weight_wu).to_vbytes_ceil();
+    let fee = FeeRate::from_sat_per_kwu(rate_sat_per_kwu).fee_vb(virtual_size)?;
     Some(fee.to_sat())
 }
 
@@ -426,6 +437,7 @@ fn rate_paid(each: &Paid) -> f64 {
 
 /// The audit log's event for an evaluation made at `step` (`check`, `psbt` or `finalize`): the same
 /// from `bmk`, `bmk-custody` and the local API.
+#[must_use]
 pub fn checked_event(evaluation: &Evaluation, step: &str) -> Value {
     let failed: Vec<&str> = evaluation.checks.iter().filter(|check| !check.ok).map(|check| check.name).collect();
     json!({

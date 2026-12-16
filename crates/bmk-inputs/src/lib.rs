@@ -20,6 +20,7 @@ pub mod coldcard;
 pub mod coldcard_multisig;
 pub mod descriptors;
 pub mod disclosure;
+pub mod files;
 pub mod secrets;
 pub mod ur_account;
 pub mod xpub;

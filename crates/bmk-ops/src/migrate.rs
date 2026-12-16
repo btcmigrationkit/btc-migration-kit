@@ -24,12 +24,11 @@ use bitcoin::hex::{DisplayHex as _, FromHex as _};
 use bitcoin::psbt::Psbt;
 use bitcoin::secp256k1::{Secp256k1, VerifyOnly};
 use bitcoin::{Amount, FeeRate, Network, OutPoint, ScriptBuf, Transaction, TxOut, Txid, Weight};
-use bmk_core::facts_json::parse_network;
+use bmk_core::facts_json::{network_name, parse_network};
 use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
 use bmk_core::keys::six_encodings;
 use bmk_core::{ChainFacts as _, EvidenceIndex, Level};
 use bmk_inputs::descriptors::{parse_descriptor, Deriver, SingleDescriptor, SingleForm};
-use bmk_plan::after::{AfterCheck, TransactionAfter};
 use bmk_plan::{Candidate, Destination, Grouping, Kept, KeptReason, Options, Plan, PlannedOutput, PlannedTransaction};
 use bmk_scan::{derivation_reach, DerivationReach, ScriptUse, MAX_DERIVATION_INDEX, MAX_GAP_LIMIT};
 use miniscript::descriptor::{DefiniteDescriptorKey, DescriptorType, DescriptorXKey, Wildcard};
@@ -107,10 +106,6 @@ const TARGET_BLOCK_SPACING_SECONDS: u64 = 600;
 /// chain has run at about one, twice leaves room for a clock or a chain ahead of it.
 const TIP_REACH_FACTOR: u64 = 2;
 
-/// The purposes of the account paths of BIP 44, 49, 84 and 86, the first step of their keys' paths.
-const ACCOUNT_PURPOSES: [u32; 4] = [44, 49, 84, 86];
-/// The hardened steps of an account's path: m/purpose'/coin'/account' (BIP 44).
-const ACCOUNT_DEPTH: usize = 3;
 /// The receive chain of an account (BIP 44: change 0, "external chain").
 const RECEIVE_CHAIN: u32 = 0;
 /// The change chain of an account (BIP 44: change 1, "internal chain").
@@ -123,11 +118,6 @@ const UR_FRAGMENT_BYTES: usize = 120;
 const UR_EXTRA_FRAMES: usize = 0;
 /// The largest QR code version of a `BBQr` part (bmk-transport's README writes the same).
 const BBQR_MAX_VERSION: u8 = 12;
-/// The SLIP-44 coin type of Bitcoin's main network.
-const SLIP44_BITCOIN: u32 = 0;
-/// The SLIP-44 coin type of every test network.
-const SLIP44_TEST_NETWORKS: u32 = 1;
-
 /// The length of a SHA-256 digest written in hexadecimal.
 const SHA256_HEX_DIGITS: usize = 64;
 
@@ -312,6 +302,11 @@ type Labels = (BTreeMap<String, String>, BTreeMap<String, String>);
 
 /// The clusters of a BIP 329 labels file (JSON lines): the labels of addresses and of outputs.
 /// Other kinds of label are not read.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn clusters(text: &str) -> Result<Labels, Failure> {
     let mut by_address = BTreeMap::new();
     let mut by_output = BTreeMap::new();
@@ -414,6 +409,11 @@ const FEE_RATE_FORM: &str = "--fee-rate must be a number of sat/vB, a whole numb
 /// (`4`, `0.5`, `1.25`), at least 0.1 ([`MIN_FEE_RATE_SAT_KVB`]). The plan pays at least that rate:
 /// the rate is kept in satoshis per 1,000 weight units, so a decimal that is not a multiple of
 /// 0.004 sat/vB is rounded up to the next one (0.15 to 0.152); a whole number is kept as it is.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn fee_rate(text: &str) -> Result<FeeRate, Failure> {
     let trimmed = text.trim();
     let (whole, fraction) = match trimmed.split_once('.') {
@@ -469,6 +469,11 @@ fn rate_in_context(rate: FeeRate) -> Value {
 }
 
 /// Checks what needs no input file: the network and the fee rate.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failure> {
     let network = crate::scan::network(network)?;
     if fee_rate.to_sat_per_kwu() < MIN_FEE_RATE_SAT_KVB.div_ceil(WEIGHT_UNITS_PER_VBYTE) {
@@ -479,6 +484,11 @@ pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failur
 
 /// Makes the plan as `bmk plan` makes it without `--keep-undetermined`: every output the report says
 /// to migrate moves, those at `UNDETERMINED` included ([`plan_keeping`] with `keep_undetermined` false).
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn plan(request: &PlanRequest) -> Result<PlanResult, Failure> {
     plan_keeping(request, false)
 }
@@ -547,6 +557,11 @@ struct CheckedRequest {
 /// addresses. The outputs whose key the facts show (`EXPOSED_AT_REST`) move either way. The app
 /// keeps them by default on a partial history, and moves them when the person asks (the local
 /// API's `keep_undetermined`); `bmk plan` moves them unless given `--keep-undetermined`.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn plan_keeping(request: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
     let undetermined = if keep_undetermined { UndeterminedOutputs::Keep } else { UndeterminedOutputs::Move };
     let checked = checked_request(request)?;
@@ -598,7 +613,7 @@ pub fn plan_keeping(request: &PlanRequest, keep_undetermined: bool) -> Result<Pl
 /// partial history, the conditions of [`partial_freshness`].
 fn checked_request(request: &PlanRequest) -> Result<CheckedRequest, Failure> {
     let network = precheck_plan(request.network, request.fee_rate)?;
-    let earlier = read_earlier(request.earlier_plans, &network.to_string())?;
+    let earlier = read_earlier(request.earlier_plans, network)?;
     check_report_digest(request.report, "report")?;
     let facts = facts_of_report(request)?;
     let complete_history = facts["history"].as_str() == Some("complete");
@@ -608,7 +623,7 @@ fn checked_request(request: &PlanRequest) -> Result<CheckedRequest, Failure> {
     let scanned = scanned_checksums(request.report);
     let wallet = wallet_singles(request, network, &scanned)?;
     let destination = scanned_destination(request, network, &scanned, &wallet)?;
-    check_destination_path(&destination)?;
+    check_destination_path(&destination, network)?;
     let labels = match request.labels {
         Some(text) => clusters(text)?,
         None => Labels::default(),
@@ -709,11 +724,23 @@ fn wallet_branch(
 }
 
 /// Refuses a destination a wallet, and a restore of the seed, would not see: `tr()`, whose output
-/// shows its key; addresses of another type than their account path's; a path off the account's
-/// receive and change chains.
-fn check_destination_path(destination: &Descriptor<DescriptorPublicKey>) -> Result<(), Failure> {
+/// shows its key; addresses of another type than their account path's; a path under the coin type
+/// of another network than `network`'s (BMK-PLAN-04); a path off the account's receive and change
+/// chains.
+fn check_destination_path(destination: &Descriptor<DescriptorPublicKey>, network: Network) -> Result<(), Failure> {
     if destination.desc_type() == DescriptorType::Tr {
         return Err(fail(EXIT_INPUT, bmk_plan::PlanError::DestinationExposedOnReceipt.to_string()));
+    }
+    if let Some((path, coin_type)) = bmk_inputs::account::off_coin_type(destination, network) {
+        return Err(fail(
+            EXIT_INPUT,
+            format!(
+                "the destination is under {path}, whose coin type is not the one of the network {network}: a \
+                 wallet, and a restore of the seed, on {network} look under the coin type {coin_type}h only \
+                 (SLIP-44: 0h on the main network, 1h on every test network), so the coins would be seen by none \
+                 of them. Give the destination of an account under coin type {coin_type}h"
+            ),
+        ));
     }
     if let Some((path, kind)) = bmk_inputs::account::off_purpose(destination) {
         let given = bmk_inputs::account::type_name(destination).unwrap_or("another type");
@@ -1137,13 +1164,7 @@ fn plan_warnings(
     grouping: Grouping,
 ) -> Vec<String> {
     let mut warnings: Vec<String> = plan.warnings.iter().map(ToString::to_string).collect();
-    let context = WarningContext {
-        kept: &plan.kept,
-        candidate_of: checked.candidates.iter().map(|candidate| (candidate.outpoint, candidate)).collect(),
-        pending,
-        proof: checked.proof,
-        grouping,
-    };
+    let context = WarningContext { pending, proof: checked.proof, grouping };
     for (position, transaction) in plan.transactions.iter().enumerate() {
         warnings.extend(context.of_transaction(position, transaction));
     }
@@ -1158,10 +1179,6 @@ fn plan_warnings(
 
 /// What the warnings of a transaction of the plan read.
 struct WarningContext<'a> {
-    /// The plan's kept outputs, in their final order.
-    kept: &'a [Kept],
-    /// Every output of the report, by outpoint.
-    candidate_of: BTreeMap<OutPoint, &'a Candidate>,
     /// The outputs a transaction waiting in the mempool spends.
     pending: &'a BTreeMap<String, Waiting>,
     /// How the destination was proven fresh.
@@ -1171,8 +1188,8 @@ struct WarningContext<'a> {
 }
 
 impl WarningContext<'_> {
-    /// The warnings of transaction `position`: the addresses it links, the waiting transactions
-    /// it conflicts with, and the small outputs it leaves on an address it shows the key of.
+    /// The warnings of transaction `position`: the addresses it links and the waiting transactions
+    /// it conflicts with.
     fn of_transaction(&self, position: usize, transaction: &PlannedTransaction) -> Vec<String> {
         let mut warnings = Vec::new();
         let addresses: BTreeSet<&ScriptBuf> =
@@ -1181,10 +1198,8 @@ impl WarningContext<'_> {
             warnings.push(links_addresses(position, addresses.len(), self.proof, self.grouping));
         }
         warnings.extend(self.spent_in_mempool(position, transaction));
-        let shown = self.small_kept_on(&addresses);
-        if !shown.is_empty() {
-            warnings.push(shows_key_of_kept(position, &shown));
-        }
+        // The small outputs it leaves on an address whose key it shows are the plan's own warning
+        // (bmk_plan::Warning::ShowsKeyOfKept), in its file and covered by its digest.
         warnings
     }
 
@@ -1206,17 +1221,6 @@ impl WarningContext<'_> {
         by_spender
             .iter()
             .map(|(spender, (outpoints, _))| spent_in_mempool(position, outpoints, spender, &verdict))
-            .collect()
-    }
-
-    /// The small outputs kept on `addresses` whose key the facts do not show yet.
-    fn small_kept_on(&self, addresses: &BTreeSet<&ScriptBuf>) -> Vec<String> {
-        self.kept
-            .iter()
-            .filter(|kept| kept.reason == KeptReason::Small)
-            .filter_map(|kept| self.candidate_of.get(&kept.outpoint))
-            .filter(|candidate| candidate.level != Level::ExposedAtRest && addresses.contains(&candidate.script_pubkey))
-            .map(|candidate| candidate.outpoint.to_string())
             .collect()
     }
 }
@@ -1408,17 +1412,6 @@ fn spent_in_mempool(transaction: usize, outpoints: &[String], spender: &str, ver
     )
 }
 
-/// The small outputs a transaction of the plan leaves on an address it spends from, whose key the
-/// facts do not show yet: that transaction shows it.
-fn shows_key_of_kept(transaction: usize, outpoints: &[String]) -> String {
-    format!(
-        "transaction {transaction} shows the key of the address that still holds {}, kept for being small (at most \
-         10,000 sats: it may carry an inscription or a rune): once it confirms, they are exposed at rest; move \
-         them too with --include-small (include_small in the API), or spend them on their own",
-        outpoints.join(", ")
-    )
-}
-
 /// The last index of the ranged `descriptor` whose script is among `used` (those with history in
 /// the facts, and those a transaction waiting in the mempool pays), searched up to
 /// [`USED_INDEX_SEARCH`]; none for a descriptor without a wildcard.
@@ -1454,7 +1447,9 @@ fn shares_keys(descriptor: &Descriptor<DescriptorPublicKey>, destination: &Descr
 /// For a single-key destination whose key path starts with the purpose of BIP 44, 49, 84 or 86: the
 /// path of its addresses, and its account's, when that path is not an account's receive or change
 /// chain (m/purpose'/coin'/account'/0 or 1, then the address index), the only two chains a wallet,
-/// and a restore of the seed, derive. A key without its origin names no path.
+/// and a restore of the seed, derive. A key without its origin names no path. The path is read by
+/// the inputs' own rule ([`bmk_inputs::account::key_path`]), the one `off_purpose` and
+/// `off_coin_type` read.
 fn off_chain(destination: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
     let single_key = matches!(
         destination.desc_type(),
@@ -1466,7 +1461,8 @@ fn off_chain(destination: &Descriptor<DescriptorPublicKey>) -> Option<(String, S
     let mut found = None;
     destination.for_each_key(|key| {
         if let DescriptorPublicKey::XPub(xpub) = key {
-            if let Some(paths) = off_chain_paths(xpub) {
+            let steps = bmk_inputs::account::key_path(key);
+            if let Some(paths) = off_chain_paths(&steps, xpub.wildcard) {
                 found = Some(paths);
             }
         }
@@ -1475,30 +1471,15 @@ fn off_chain(destination: &Descriptor<DescriptorPublicKey>) -> Option<(String, S
     found
 }
 
-/// The path of an extended key's addresses and its account's, when it starts with an account's
-/// purpose and is not on its receive or change chain.
-fn off_chain_paths(xpub: &DescriptorXKey<Xpub>) -> Option<(String, String)> {
-    let steps = key_path_steps(xpub);
-    let account_purpose =
-        matches!(steps.first(), Some(ChildNumber::Hardened { index }) if ACCOUNT_PURPOSES.contains(index));
-    if !account_purpose || on_account_chain(&steps, xpub.wildcard) {
+/// The path of an extended key's addresses (`steps`, then `wildcard`) and its account's, when it
+/// starts with an account's purpose and is not on its receive or change chain.
+fn off_chain_paths(steps: &[ChildNumber], wildcard: Wildcard) -> Option<(String, String)> {
+    let account_purpose = steps.first().is_some_and(bmk_inputs::account::is_account_purpose);
+    if !account_purpose || on_account_chain(steps, wildcard) {
         return None;
     }
-    let account_steps = &steps[..steps.len().min(ACCOUNT_DEPTH)];
-    Some((format!("{}/*", path_written(&steps)), path_written(account_steps)))
-}
-
-/// The steps from the master key to an extended key's addresses: its origin's path, then its own.
-/// A key without its origin names no path from the master, unless it is the master key itself.
-fn key_path_steps(xpub: &DescriptorXKey<Xpub>) -> Vec<ChildNumber> {
-    let mut steps: Vec<ChildNumber> = Vec::new();
-    if let Some((_, origin_path)) = &xpub.origin {
-        steps.extend(origin_path.into_iter().copied());
-    }
-    if xpub.xkey.depth == 0 || xpub.origin.is_some() {
-        steps.extend(xpub.derivation_path.into_iter().copied());
-    }
-    steps
+    let addresses_path = format!("{}/*", bmk_inputs::account::written_path(steps));
+    Some((addresses_path, bmk_inputs::account::account_path(steps)))
 }
 
 /// Whether `steps`, then an unhardened wildcard, are an account's receive or change chain:
@@ -1510,22 +1491,6 @@ fn on_account_chain(steps: &[ChildNumber], wildcard: Wildcard) -> bool {
     let account_hardened = [purpose, coin, account].iter().all(|step| step.is_hardened());
     let receive_or_change = matches!(chain, ChildNumber::Normal { index: RECEIVE_CHAIN | CHANGE_CHAIN });
     account_hardened && receive_or_change && wildcard == Wildcard::Unhardened
-}
-
-/// A derivation path as the kit writes it: `m`, then each step, hardened ones with `h`.
-fn path_written(steps: &[ChildNumber]) -> String {
-    let mut written = String::from("m");
-    for step in steps {
-        written.push('/');
-        match step {
-            ChildNumber::Hardened { index } => {
-                written.push_str(&index.to_string());
-                written.push('h');
-            }
-            ChildNumber::Normal { index } => written.push_str(&index.to_string()),
-        }
-    }
-    written
 }
 
 /// The conditions under which a partial history proves a destination fresh, checked before the plan
@@ -1555,6 +1520,11 @@ fn path_written(steps: &[ChildNumber]) -> String {
 /// own chain used (and the last one any descriptor of the wallet that derives the same keys used),
 /// within the gap limit of that chain, and within the window; the address and every other form of
 /// its key have no transaction the server listed, and the key appears in none.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn partial_freshness(
     facts: &Value,
     facts_text: &str,
@@ -2050,11 +2020,8 @@ pub struct PlanFile {
     pub destination: Descriptor<DescriptorPublicKey>,
     /// The fee cap of each transaction.
     pub max_fee: Amount,
-}
-
-/// The network a plan's context names; empty when it names none.
-fn context_network(plan: &PlanFile) -> &str {
-    plan.value["context"]["network"].as_str().unwrap_or_default()
+    /// The network its context names, one the kit knows (BMK-BCAST-10).
+    pub network: Network,
 }
 
 /// The refusal of a plan, saying `what` in it does not hold.
@@ -2065,6 +2032,11 @@ fn plan_refused(what: &str) -> Failure {
 /// Reads a plan's JSON (`migration-plan/1`): its digest checked, every transaction decoded, every
 /// input's descriptor giving its script, every amount and the sums of each transaction's inputs and
 /// outputs within the 21 million bitcoin there are, every output index a derivation index.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
     if value["format"] != "migration-plan/1" {
         return Err(plan_refused("not a migration-plan/1 file"));
@@ -2078,11 +2050,15 @@ pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
     let max_fee_sats =
         value["context"]["max_fee_sats"].as_u64().ok_or_else(|| plan_refused("no fee cap in its context"))?;
     let max_fee = Amount::from_sat(max_fee_sats);
+    let network = value["context"]["network"]
+        .as_str()
+        .and_then(parse_network)
+        .ok_or_else(|| plan_refused("its context names no network the kit knows"))?;
     let mut txs = Vec::new();
     for listed in value["transactions"].as_array().into_iter().flatten() {
         txs.push(planned_tx(listed, &destination)?);
     }
-    Ok(PlanFile { value, txs, destination, max_fee })
+    Ok(PlanFile { value, txs, destination, max_fee, network })
 }
 
 /// One transaction of a plan file, read and held to its unsigned transaction and to the destination.
@@ -2199,6 +2175,11 @@ pub struct WrittenPsbt {
 }
 
 /// The signer of a name, or the usage error `bmk` gives.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
     bmk_psbt::Signer::from_name(name).ok_or_else(|| {
         let names: Vec<&str> = bmk_psbt::Signer::ALL.iter().map(|known| known.name()).collect();
@@ -2211,6 +2192,11 @@ pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
 /// [`psbts`] then holds each input's to the plan's outpoint, amount and script, and still needs the
 /// one of every input but a Taproot one (a legacy input's proves its amount, which its signature does
 /// not commit to).
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
     let facts_value = crate::json_text(facts, "facts file", EXIT_FACTS)?;
     if facts_value["format"] != bmk_core::facts_json::FACTS_FORMAT {
@@ -2234,6 +2220,11 @@ pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
 
 /// The previous transactions [`psbts`] reads: the text of a file of them (one hex transaction per
 /// line), those a facts file lists ([`previous_transactions_of_facts`]), or both; none without either.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<Option<String>, Failure> {
     if file.is_none() && facts.is_none() {
         return Ok(None);
@@ -2251,6 +2242,11 @@ pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<
 /// The PSBT of each transaction of a plan for a signer (`bmk psbt`); `prev_txs` is the text of the
 /// previous transactions file (one hex transaction per line), or those of the facts
 /// ([`previous_transactions_of_facts`]), or both.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) -> Result<Vec<WrittenPsbt>, Failure> {
     let previous = previous_by_txid(prev_txs)?;
     check_origins(plan)?;
@@ -2389,10 +2385,9 @@ fn written_for_signer(
     inputs: usize,
 ) -> Result<WrittenPsbt, Failure> {
     // A PSBT the signer's version cannot carry whole is refused, never written with a part left out.
-    let allow_degraded = false;
-    let written = bmk_psbt::for_signer(&psbt.serialize(), signer, allow_degraded)
+    let written = bmk_psbt::for_signer(&psbt.serialize(), signer, bmk_psbt::Degradation::Refuse)
         .map_err(|error| fail(EXIT_INPUT, error.to_string()))?;
-    let (qr, qr_note) = match qr_parts(&written.bytes, signer, context_network(plan)) {
+    let (qr, qr_note) = match qr_parts(&written.bytes, signer, plan.network) {
         Some(Ok(code)) => (Some(code), None),
         Some(Err(error)) => {
             let note =
@@ -2409,7 +2404,7 @@ fn written_for_signer(
 fn qr_parts(
     bytes: &[u8],
     signer: bmk_psbt::Signer,
-    network: &str,
+    network: Network,
 ) -> Option<Result<(&'static str, Vec<String>), bmk_transport::TransportError>> {
     match signer.qr() {
         bmk_psbt::QrPreference::UrCryptoPsbt => {
@@ -2422,7 +2417,7 @@ fn qr_parts(
             Some(parts.map(|parts| ("bbqr", parts)))
         }
         bmk_psbt::QrPreference::UrSignRequest => {
-            let coin_type = if network == "bitcoin" { SLIP44_BITCOIN } else { SLIP44_TEST_NETWORKS };
+            let coin_type = bmk_inputs::account::coin_type_of(network);
             let parts = bmk_transport::sign_request_encode(bytes, coin_type, UR_FRAGMENT_BYTES, UR_EXTRA_FRAMES);
             Some(parts.map(|parts| ("ur", parts)))
         }
@@ -2439,12 +2434,15 @@ const ANSWER_PREFIX_CHARACTERS: usize = 3;
 /// `BBQr` (`P`, `T`) code one per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
 /// finalized it ([`bmk_finalize::answer_from_transaction`]), which [`finalize`] holds to the plan
 /// before it keeps any of its signatures. The error names no path.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn answer(bytes: &[u8]) -> Result<bitcoin::psbt::Psbt, String> {
     match given_answer(bytes)? {
         bmk_transport::Answer::Psbt(psbt) => {
             // An answer that version 0 cannot carry whole is refused, never read with a part left out.
-            let allow_degraded = false;
-            let version_0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, allow_degraded)
+            let version_0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, bmk_psbt::Degradation::Refuse)
                 .map_err(|error| error.to_string())?;
             Psbt::deserialize(&version_0.bytes).map_err(|error| error.to_string())
         }
@@ -2483,18 +2481,49 @@ fn each_part(text: &str, mut receive: impl FnMut(&str) -> Result<(), String>) ->
     Ok(())
 }
 
+/// The kit's own PSBT of transaction `transaction_index`, made again from the plan, as `bmk psbt`
+/// made it: the PSBT given back (`given`, the file `bmk psbt` wrote) lends only the full previous
+/// transactions it carries, each held to the plan's outpoint, amount and script. Its signatures,
+/// final fields and every other field are never read: a signed answer given in its place (a
+/// `-signed.psbt` file taken for the kit's) adds nothing a check did not see (BMK-PSBT-21).
+fn kit_psbt(plan: &PlanFile, transaction_index: usize, planned: &PlannedTx, given: &Psbt) -> Result<Psbt, Failure> {
+    if given.unsigned_tx != planned.unsigned {
+        let other = bmk_finalize::FinalizeError::OtherTransaction { answer: None };
+        return Err(fail(EXIT_CHECKS, format!("not finalized: {other}")));
+    }
+    let previous: BTreeMap<Txid, Transaction> = given
+        .inputs
+        .iter()
+        .filter_map(|input| input.non_witness_utxo.clone())
+        .map(|transaction| (transaction.compute_txid(), transaction))
+        .collect();
+    psbt_of(plan, transaction_index, planned, &previous).map_err(|refusal| {
+        fail(
+            refusal.code,
+            format!("the PSBT refused: it is not the one bmk psbt wrote for the plan: {}", refusal.message),
+        )
+    })
+}
+
 /// Verifies the signers' answers for transaction `transaction_index` of the plan and holds the
-/// finalized transaction to it (`bmk finalize`).
+/// finalized transaction to it (`bmk finalize`). The kit's own PSBT is made again from the plan
+/// ([`kit_psbt`]); `given_kit_psbt` lends it only its previous transactions.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn finalize(
     plan: &PlanFile,
     transaction_index: usize,
-    ours: &bitcoin::psbt::Psbt,
+    given_kit_psbt: &bitcoin::psbt::Psbt,
     answers: &[bitcoin::psbt::Psbt],
 ) -> Result<bmk_finalize::Finalized, Failure> {
     let planned = plan
         .txs
         .get(transaction_index)
         .ok_or_else(|| fail(EXIT_USAGE, format!("the plan has no transaction {transaction_index}")))?;
+    let ours = kit_psbt(plan, transaction_index, planned, given_kit_psbt)?;
     let inputs = planned
         .inputs
         .iter()
@@ -2509,11 +2538,16 @@ pub fn finalize(
         fee: planned.fee,
         max_fee: plan.max_fee,
     };
-    bmk_finalize::finalize(ours, answers, &expected)
+    bmk_finalize::finalize(&ours, answers, &expected)
         .map_err(|error| fail(EXIT_CHECKS, format!("not finalized: {error}")))
 }
 
 /// The check after the migration (`bmk after`), from the reports before and after it.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn after(
     plan: &PlanFile,
     before: &Value,
@@ -2523,22 +2557,17 @@ pub fn after(
     after_versions(plan, &[], before, after, min_confirmations)
 }
 
-/// The name of the line that says a planned output will not arrive because another version of its
-/// transaction arrived in its place, its inputs spent by that one.
-pub const REPLACED: &str = "a planned output was replaced";
+pub use bmk_plan::after::{MIN_CONFIRMATIONS, REPLACED};
 
 /// The check after a migration whose plan was made again once a transaction was sent (a fee bump, or
 /// the rest of a plan): `plan` is the newest version, made from `before`; `earlier`, the versions it
-/// followed ([`read_earlier`]), whose texts the plan was given ([`PlanRequest::earlier_plans`]).
-/// Without them it is the check of one plan ([`bmk_plan::after::verify_value`]).
+/// followed ([`read_earlier`]). The rule is [`bmk_plan::after::verify_versions`]; the reports are
+/// held to the plan first ([`after_with`]).
 ///
-/// The transactions of every version that spend an output in common are one transaction made again:
-/// whichever of them arrived counts for it. The migration is complete when each transaction arrived,
-/// in one of its versions, with the asked confirmations; when every output a version spends is gone;
-/// when the outputs the newest version keeps did not move; and when nothing was paid to an address
-/// a version migrated. The window holds the same rule (desktop/ui/personal.js, `holdVersions`). A
-/// version replaced by one that arrived is said so, output by output, with the transaction that
-/// spent its inputs. The levels are those of `before` and `after`.
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn after_versions(
     plan: &PlanFile,
     earlier: &[PlanFile],
@@ -2546,219 +2575,248 @@ pub fn after_versions(
     after: &Value,
     min_confirmations: u64,
 ) -> Result<bmk_plan::after::After, Failure> {
-    use bmk_plan::after::{transactions_after, verify_value, ARRIVED, GONE};
-    check_report_digest(before, "report before")?;
-    check_report_digest(after, "report after")?;
-    if plan.value["context"]["report_digest"] != before["digest"] {
+    after_with(&AfterRequest { plan, earlier, before, after, min_confirmations, finalized: &[], facts_after: None })
+}
+
+/// What the check after is given (`bmk after`, the API's `after`).
+pub struct AfterRequest<'a> {
+    /// The newest version of the plan, made from `before`.
+    pub plan: &'a PlanFile,
+    /// The versions it followed, newest first ([`read_earlier`]).
+    pub earlier: &'a [PlanFile],
+    /// The report the plan was made from.
+    pub before: &'a Value,
+    /// The report read after the migration.
+    pub after: &'a Value,
+    /// The confirmations each planned output needs ([`bmk_plan::after::MIN_CONFIRMATIONS`]).
+    pub min_confirmations: u64,
+    /// The finalized transactions `bmk finalize` wrote, if given: each fixes the txid of the planned
+    /// transaction whose inputs it spends (one with a legacy input has none before signing).
+    pub finalized: &'a [Transaction],
+    /// The text of the chain facts the report after was computed from, if given: what they say of a
+    /// transaction waiting in the mempool on each planned input is noted (BMK-BCAST-11).
+    pub facts_after: Option<&'a str>,
+}
+
+/// The confirmations a check after may ask, or the usage error that says the range.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
+pub fn check_min_confirmations(min_confirmations: u64) -> Result<(), Failure> {
+    let range = MIN_CONFIRMATIONS;
+    if range.contains(&min_confirmations) {
+        return Ok(());
+    }
+    Err(fail(
+        EXIT_USAGE,
+        format!("the confirmations asked must be from {} to {}: {min_confirmations} given", range.start(), range.end()),
+    ))
+}
+
+/// The check after the migration: the reports' digests, the plan made from `before`, every version
+/// of the plan's network, both reports of that network and the report after scanning the wallet
+/// scanned before (BMK-BCAST-01, 02), then the rule of [`bmk_plan::after::verify_versions`], and
+/// what the facts after say of the transactions that wait.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
+pub fn after_with(request: &AfterRequest) -> Result<bmk_plan::after::After, Failure> {
+    check_min_confirmations(request.min_confirmations)?;
+    check_report_digest(request.before, "report before")?;
+    check_report_digest(request.after, "report after")?;
+    if request.plan.value["context"]["report_digest"] != request.before["digest"] {
         return Err(fail(EXIT_INPUT, "report before refused: the plan was not made from it"));
     }
-    let newest = verify_value(&plan.value, before, after, min_confirmations);
-    if earlier.is_empty() {
-        return Ok(newest);
+    check_same_network(request.plan, request.earlier)?;
+    bmk_plan::after::check_reports(&request.plan.value, request.before, request.after)
+        .map_err(|refusal| fail(EXIT_INPUT, refusal.to_string()))?;
+    let facts_waiting = match request.facts_after {
+        Some(facts) => Some(waiting_of_facts_after(facts, request.after)?),
+        None => None,
+    };
+    let earlier: Vec<&Value> = request.earlier.iter().map(|version| &version.value).collect();
+    let options =
+        bmk_plan::after::CheckOptions { min_confirmations: request.min_confirmations, finalized: request.finalized };
+    let mut verdict =
+        bmk_plan::after::verify_versions(&request.plan.value, &earlier, request.before, request.after, &options);
+    if let Some((reads_mempool, spends)) = facts_waiting {
+        verdict.notes.extend(waiting_notes(&verdict, request, reads_mempool, &spends));
     }
-    check_same_network(plan, earlier)?;
-    let versions: Vec<&PlanFile> = std::iter::once(plan).chain(earlier).collect();
-    // Every transaction of every version, newest version first, each in its plan's order.
-    let transactions: Vec<TransactionAfter> =
-        versions.iter().flat_map(|version| transactions_after(&version.value, after, min_confirmations)).collect();
-    let mut checks: Vec<AfterCheck> = newest.checks.iter().filter(|check| check.name == TIP).cloned().collect();
-    for members in families_of(&transactions) {
-        checks.extend(family_checks(&members, &transactions));
+    Ok(verdict)
+}
+
+/// What the facts after (their text) say of the mempool: whether they read it, and the planned
+/// inputs a transaction waiting there spends. Refused when they are not the facts of the report
+/// after (the SHA-256 of their bytes, as the report records it).
+fn waiting_of_facts_after(facts_text: &str, after: &Value) -> Result<(bool, BTreeMap<String, Waiting>), Failure> {
+    let facts_sha256 = sha256(facts_text.as_bytes()).to_lower_hex_string();
+    if after["facts"]["sha256"].as_str() != Some(facts_sha256.as_str()) {
+        return Err(fail(EXIT_FACTS, "facts after refused: the report after was not computed from them"));
     }
-    let others = newest.checks.iter().filter(|check| check.name != TIP && check.name != GONE && check.name != ARRIVED);
-    checks.extend(others.cloned());
-    let deposits = deposits_of_versions(&versions, before, after, min_confirmations);
-    Ok(bmk_plan::after::After { checks, levels: newest.levels, deposits_on_migrated_scripts: deposits })
+    let facts = crate::json_text(facts_text, "facts after", EXIT_FACTS)?;
+    let reads = reads_mempool(&facts) || facts.get("mempool_spends").is_some();
+    Ok((reads, mempool_spends(&facts)?))
+}
+
+/// One note per transaction of the newest version that waits (its outputs not found, its inputs
+/// still there): whether the server of the facts after knows a transaction waiting that spends its
+/// inputs, or knows none, which a server that acknowledged a broadcast and dropped it gives too
+/// (BMK-BCAST-11).
+fn waiting_notes(
+    verdict: &bmk_plan::after::After,
+    request: &AfterRequest,
+    reads_mempool: bool,
+    spends: &BTreeMap<String, Waiting>,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    for family in verdict.families.iter().filter(|family| !family.found && family.counted.version == 0) {
+        let Some(listed) = request.plan.value["transactions"].get(family.counted.index) else {
+            continue;
+        };
+        let inputs: Vec<String> = listed["inputs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|input| input["outpoint"].as_str().map(str::to_string))
+            .collect();
+        let still_there = inputs.iter().any(|outpoint| {
+            request.after["outputs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|output| output["outpoint"] == outpoint.as_str())
+        });
+        if !still_there {
+            continue;
+        }
+        let waiting: BTreeSet<&str> =
+            inputs.iter().filter_map(|outpoint| spends.get(outpoint)).map(|spend| spend.txid.as_str()).collect();
+        let transaction = family.counted;
+        let note = if !waiting.is_empty() {
+            format!(
+                "{transaction}: the server of the facts after knows a transaction waiting in its mempool that spends its \
+                 inputs ({}): wait for a block, then check again",
+                waiting.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        } else if reads_mempool {
+            format!(
+                "{transaction}: the server of the facts after knows no transaction waiting that spends its inputs: if \
+                 it was broadcast, the server did not keep it; broadcast it again, or through another server"
+            )
+        } else {
+            format!(
+                "{transaction}: its inputs are still there, and the facts after say nothing of the mempool: whether it \
+                 waits for a block is not known from them"
+            )
+        };
+        notes.push(note);
+    }
+    notes
+}
+
+/// The check after as the local API answers it and `bmk after --json` writes it: whether it holds
+/// and whether it is an alert, every check with its kind, transaction and outpoint, the levels, the
+/// deposits, the inputs spent elsewhere, each transaction across the versions and the notes.
+#[must_use]
+pub fn after_json(verdict: &bmk_plan::after::After) -> Value {
+    let reference_json = |reference: &bmk_plan::after::TransactionRef| json!({ "version": reference.version, "index": reference.index, "name": reference.to_string() });
+    let checks: Vec<Value> = verdict
+        .checks
+        .iter()
+        .map(|check| {
+            json!({
+                "name": check.name,
+                "kind": check.kind.as_str(),
+                "ok": check.ok,
+                "detail": check.detail,
+                "transaction": check.transaction.as_ref().map(reference_json),
+                "outpoint": check.outpoint,
+            })
+        })
+        .collect();
+    let levels: Vec<Value> = verdict
+        .levels
+        .iter()
+        .map(|level| {
+            json!({
+                "level": level.level,
+                "before": { "outputs": level.before.0, "sats": level.before.1 },
+                "after": { "outputs": level.after.0, "sats": level.after.1 },
+            })
+        })
+        .collect();
+    let spent_elsewhere: Vec<Value> = verdict
+        .spent_elsewhere
+        .iter()
+        .map(|spent| {
+            json!({ "transaction": reference_json(&spent.transaction), "inputs": spent.inputs, "said": spent.to_string() })
+        })
+        .collect();
+    let families: Vec<Value> = verdict
+        .families
+        .iter()
+        .map(|family| {
+            let members: Vec<Value> = family.members.iter().map(reference_json).collect();
+            json!({
+                "members": members,
+                "counted": reference_json(&family.counted),
+                "arrived": family.arrived,
+                "found": family.found,
+            })
+        })
+        .collect();
+    json!({
+        "ok": verdict.ok(),
+        "alert": verdict.alert(),
+        "checks": checks,
+        "levels": levels,
+        "deposits_on_migrated_scripts": verdict.deposits_on_migrated_scripts,
+        "spent_elsewhere": spent_elsewhere,
+        "transactions": families,
+        "notes": verdict.notes,
+    })
 }
 
 /// Refuses an earlier version of a plan of another network than the newest's.
 fn check_same_network(plan: &PlanFile, earlier: &[PlanFile]) -> Result<(), Failure> {
-    let network = context_network(plan);
     for (position, earlier_plan) in earlier.iter().enumerate() {
-        let theirs = context_network(earlier_plan);
-        if theirs != network {
-            return Err(other_network(&format!("earlier plan {}", position + 1), theirs, network));
+        if earlier_plan.network != plan.network {
+            return Err(other_network(&format!("earlier plan {}", position + 1), earlier_plan.network, plan.network));
         }
     }
     Ok(())
 }
 
-/// Sets of elements, joined two by two: the transactions of a migration that spend an output in
-/// common, one transaction made again.
-struct DisjointSets {
-    /// Each element's parent: itself for the representative of its set.
-    parent: Vec<usize>,
-}
-
-impl DisjointSets {
-    /// `size` elements, each in a set of its own.
-    fn new(size: usize) -> Self {
-        Self { parent: (0..size).collect() }
-    }
-
-    /// The representative of `element`'s set; every element on the way is pointed straight at it,
-    /// so that the next search is short.
-    fn representative(&mut self, element: usize) -> usize {
-        let mut representative = element;
-        while self.parent[representative] != representative {
-            representative = self.parent[representative];
-        }
-        let mut current = element;
-        while self.parent[current] != representative {
-            let next = self.parent[current];
-            self.parent[current] = representative;
-            current = next;
-        }
-        representative
-    }
-
-    /// Joins the sets of `first` and `second`.
-    fn join(&mut self, first: usize, second: usize) {
-        let first_representative = self.representative(first);
-        let second_representative = self.representative(second);
-        self.parent[first_representative] = second_representative;
-    }
-}
-
-/// The transactions that spend an output in common, one transaction made again: each family's
-/// places in `transactions`, in order, the families in the order of their first member.
-fn families_of(transactions: &[TransactionAfter]) -> Vec<Vec<usize>> {
-    let mut sets = DisjointSets::new(transactions.len());
-    let mut first_spender: BTreeMap<&str, usize> = BTreeMap::new();
-    for (position, transaction) in transactions.iter().enumerate() {
-        for input in &transaction.inputs {
-            match first_spender.get(input.as_str()) {
-                Some(&other) => sets.join(position, other),
-                None => {
-                    first_spender.insert(input.as_str(), position);
-                }
-            }
-        }
-    }
-    let mut families: Vec<(usize, Vec<usize>)> = Vec::new();
-    for position in 0..transactions.len() {
-        let representative = sets.representative(position);
-        match families.iter_mut().find(|(family, _)| *family == representative) {
-            Some((_, members)) => members.push(position),
-            None => families.push((representative, vec![position])),
-        }
-    }
-    families.into_iter().map(|(_, members)| members).collect()
-}
-
-/// Whether every output of `transaction` arrived, confirmed enough.
-fn all_arrived(transaction: &TransactionAfter) -> bool {
-    transaction.arrived.iter().all(|check| check.ok)
-}
-
-/// The checks of one family of versions of a transaction: every output any version spends, once
-/// each, then the outputs of the version that counts, then the versions it replaced.
-fn family_checks(members: &[usize], transactions: &[TransactionAfter]) -> Vec<AfterCheck> {
-    // The version that arrived, confirmed enough; else one whose outputs are on the chain; else the newest.
-    let counted = members
-        .iter()
-        .copied()
-        .find(|&member| all_arrived(&transactions[member]))
-        .or_else(|| members.iter().copied().find(|&member| transactions[member].found))
-        .unwrap_or(members[0]);
-    let mut gone: Vec<&AfterCheck> = Vec::new();
-    for check in members.iter().flat_map(|&member| &transactions[member].gone) {
-        if !gone.iter().any(|listed| listed.detail == check.detail) {
-            gone.push(check);
-        }
-    }
-    let mut checks: Vec<AfterCheck> = gone.into_iter().cloned().collect();
-    checks.extend(transactions[counted].arrived.iter().cloned());
-    if all_arrived(&transactions[counted]) {
-        checks.extend(replaced_checks(members, counted, transactions));
-    }
-    checks
-}
-
-/// What follows ` sats` in the detail of an arrived output is cut from the line that says it was
-/// replaced.
-const SATS_SUFFIX: &str = " sats";
-
-/// One line per output of each version of the family that did not arrive, replaced by the version
-/// `counted`, which did.
-fn replaced_checks(members: &[usize], counted: usize, transactions: &[TransactionAfter]) -> Vec<AfterCheck> {
-    let replacement = &transactions[counted];
-    // A version without a txid fixed before signing (a legacy input) is named by the outpoint its
-    // first output was found at, `<txid>:<vout> (...)`: by that txid.
-    let by = replacement.txid.clone().unwrap_or_else(|| {
-        let head = replacement.arrived.first().map_or("", |check| check.detail.as_str());
-        head.split([':', ' ']).next().unwrap_or_default().to_string()
-    });
-    members
-        .iter()
-        .filter(|&&member| member != counted && !all_arrived(&transactions[member]))
-        .flat_map(|&member| &transactions[member].arrived)
-        .map(|check| AfterCheck {
-            name: REPLACED,
-            ok: true,
-            detail: format!(
-                "{}, will not arrive: its inputs were spent by {by}, which replaced it",
-                through_amount(&check.detail)
-            ),
-        })
-        .collect()
-}
-
-/// The detail of an arrived output up to its amount and ` sats`, or whole when it names none.
-fn through_amount(detail: &str) -> &str {
-    let end = detail.find(SATS_SUFFIX).map_or(detail.len(), |at| at + SATS_SUFFIX.len());
-    &detail[..end]
-}
-
-/// The outputs found on a script any version migrated, once each, in the order of the versions.
-fn deposits_of_versions(versions: &[&PlanFile], before: &Value, after: &Value, min_confirmations: u64) -> Vec<String> {
-    let mut deposits: Vec<String> = Vec::new();
-    for version in versions {
-        let checked = bmk_plan::after::verify_value(&version.value, before, after, min_confirmations);
-        for deposit in checked.deposits_on_migrated_scripts {
-            if !deposits.contains(&deposit) {
-                deposits.push(deposit);
-            }
-        }
-    }
-    deposits
-}
-
-/// The name of the check of the tip, the first of every check after.
-const TIP: &str = "the second report was read at a later tip";
-
 /// The earlier versions of a migration's plan, from their texts: each a `migration-plan/1` file that
-/// holds its digest ([`read_plan`]), of the `network` given (as a plan's context names it).
-pub fn read_earlier(texts: &[String], network: &str) -> Result<Vec<PlanFile>, Failure> {
+/// holds its digest ([`read_plan`]), of the `network` given.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
+pub fn read_earlier(texts: &[String], network: Network) -> Result<Vec<PlanFile>, Failure> {
     let mut earlier = Vec::new();
     for (position, text) in texts.iter().enumerate() {
         let what = format!("earlier plan {}", position + 1);
         let value = crate::json_text(text, &what, EXIT_INPUT)?;
         let file = read_plan(value).map_err(|refusal| fail(refusal.code, format!("{what}: {}", refusal.message)))?;
-        let theirs = context_network(&file);
-        if theirs != network {
-            return Err(other_network(&what, theirs, network));
+        if file.network != network {
+            return Err(other_network(&what, file.network, network));
         }
         earlier.push(file);
     }
     Ok(earlier)
 }
 
-/// What a refusal says of a network a plan names: the name, when it is one; else that it is none,
-/// never the text, which may be a secret pasted in the wrong place.
-fn network_named(text: &str) -> &str {
-    if parse_network(text).is_some() {
-        text
-    } else {
-        "(a text that is no network name, not repeated)"
-    }
-}
-
 /// The refusal of `what` (an earlier plan), of the network `theirs` where the plan is of `ours`.
-fn other_network(what: &str, theirs: &str, ours: &str) -> Failure {
+fn other_network(what: &str, theirs: Network, ours: Network) -> Failure {
     fail(
         EXIT_INPUT,
-        format!("{what} refused: it is of the network {}, the plan of {}", network_named(theirs), network_named(ours)),
+        format!("{what} refused: it is of the network {}, the plan of {}", network_name(theirs), network_name(ours)),
     )
 }
 

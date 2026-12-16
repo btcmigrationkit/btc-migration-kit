@@ -29,7 +29,7 @@ Options:
   -h, --help     Print help
   -V, --version  Print version
 
-Exit codes: 0 report written, 1 internal error, 2 usage error, 3 input refused, 4 facts refused or for another network, 5 report not written, 6 a test vector failed, 7 a check before or after broadcast failed.
+Exit codes: 0 report written, 1 internal error, 2 usage error, 3 input refused, 4 facts refused or for another network, 5 report not written, 6 a test vector failed, 7 a check before or after broadcast failed (after it: not complete yet, run it again later), 8 after: an alert to act on now.
 ```
 
 The order of a migration: `bmk-facts` writes the facts, `bmk scan` the report, `bmk plan` the plan,
@@ -260,10 +260,16 @@ signatures of its final scriptSig and witness are taken out and verified like th
 final fields themselves are rebuilt by the kit from its own PSBT. So is the transaction a signer
 gives back once its signatures are complete (a Coldcard's `-final.txn`, the hex of a Coldcard Q's QR
 code, Sparrow's `.txn`): it must be the plan's once its scriptSigs and witnesses are set aside, and
-only its verified signatures are kept.
+only its verified signatures are kept. The kit's own PSBT (`--psbt`) is made again from the plan:
+the file lends only the previous transactions it carries, each held to the plan's outpoint, amount
+and script, and any signature or final field in it is never read, so that a signed answer given in
+its place adds nothing a check did not see.
 
 The last line says where to broadcast the transaction: through a public server (its broadcast page,
-`https://mempool.space/tx/push` on bitcoin, or its API), or from a node of your own.
+`https://mempool.space/tx/push` on bitcoin, or its API, with the command that posts the file
+`--out` wrote, quoted for the shell), or from a node of your own; it names the transaction when the
+plan has several, and says that the server answers the txid printed above, any other answer, or
+none, meaning that it was not sent.
 
 ```
 bmk finalize --plan plan.json --psbt psbt/tx-0.psbt --answer signed.psbt --out tx.hex
@@ -279,28 +285,42 @@ Usage: bmk after [OPTIONS] --plan <PATH> --before <PATH> --after <PATH>
 Options:
       --plan <PATH>            The plan written by `bmk plan`
       --before <PATH>          The report `bmk scan` wrote before the migration (the one the plan was made from)
-      --after <PATH>           A report `bmk scan` wrote after the migration's transactions confirmed
-      --min-confirmations <N>  The confirmations each planned output needs [default: 6]
+      --after <PATH>           A report `bmk scan` wrote after the migration's transactions confirmed, of the same wallet: every descriptor, key and address list scanned before, and the destination
+      --min-confirmations <N>  The confirmations each planned output needs, from 1 to 10,000 [default: 6]
       --earlier-plan <PATH>    A plan this one was made again from (repeatable, newest first): the migration is then checked across its versions, each transaction counted in whichever version of it arrived
+      --finalized <PATH>       A transaction `bmk finalize` wrote (repeatable): it fixes the txid of the planned transaction whose inputs it spends, which a transaction with a legacy input has no other way to know
+      --facts-after <PATH>     The chain facts the report after was computed from: the check then says, for a transaction still waiting, whether their server knows it in its mempool
+      --json                   Write the check as JSON on the standard output, as the local API answers it
   -h, --help                   Print help
 ```
 
-Read the facts again once the transactions have confirmations, scan the same wallet, then:
+Read the facts again once the transactions have confirmations, scan the same wallet (every input
+scanned before, and the destination), then:
 
 ```
 bmk after --plan plan.json --before report.json --after report-after.json --min-confirmations 6
 ```
 
-One line per check (`ok` or not), then the outputs and sats per level before and after. A payment
-to a script the plan migrated raises an alert: that address shows its key, move what it receives
-too. A planned transaction whose inputs another transaction spent will not arrive: its outputs say
-so, instead of counting their confirmations.
+One line per check (`ok` or not), each naming its transaction (`tx-N`), then the outputs and sats per
+level before and after. A report after of another network than the plan's, or that does not scan an
+input the report before scanned, is refused (exit 3). A payment to a script the plan migrated raises
+an alert: that address shows its key, move what it receives too. A planned transaction whose inputs
+another transaction spent will not arrive: its outputs say so, instead of counting their
+confirmations; when no version of the plan made that transaction and nothing pays its addresses, an
+`ALERT:` line names its inputs. A report read from a partial history adds a `note:` line. Exit 0 when
+complete, 7 when not complete yet (run it again later), 8 on an alert (act now).
+
+`--finalized` gives the transactions `bmk finalize` wrote: a transaction with a legacy input is then
+found at its txid; without it, its outputs must be paid by one transaction at their planned places.
+`--facts-after` gives the facts the report after was read from: for a transaction still waiting, it
+says whether their server knows it in its mempool. `--json` writes the check on the standard output
+as the local API's `after` answers it.
 
 When the plan was made again from earlier plans (`bmk plan --earlier-plan`), give them here too,
 newest first, with the plan last made and the report it was made from: each transaction counts in
-whichever of its versions arrived, every output any version spends must be gone, and the migration is
-complete when each transaction arrived in one of its versions, confirmed enough, and nothing else
-moved. The versions replaced by one that arrived are named, output by output.
+whichever of its versions arrived; the outputs it spends must be gone, and those another version
+spends unless the newest plan keeps them; and the migration is complete when each transaction arrived
+in one of its versions, confirmed enough, and nothing else moved. The versions replaced by one that arrived are named, output by output.
 
 ```
 bmk after --plan plan-3.json --earlier-plan plan-2.json --earlier-plan plan-1.json \

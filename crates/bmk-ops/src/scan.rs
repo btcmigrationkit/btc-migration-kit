@@ -45,12 +45,22 @@ pub struct ScanRequest {
 }
 
 /// The network a request names, or the usage error `bmk` gives.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn network(name: &str) -> Result<Network, Failure> {
     parse_network(name)
         .ok_or_else(|| fail(EXIT_USAGE, "--network must be bitcoin, testnet, testnet4, signet or regtest"))
 }
 
 /// Checks what needs no input file: the network, the gap limit, at least one input.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn precheck(request: &ScanRequest) -> Result<Network, Failure> {
     let network = network(&request.network)?;
     if request.gap_limit == 0 || request.gap_limit > MAX_GAP_LIMIT {
@@ -84,6 +94,11 @@ pub struct DescriptorRead {
 /// account's code), and the descriptors of each extended public key. A device's export shows neither
 /// its keys nor its descriptors: `bmk scan` writes these, so that a person can give one of them, or
 /// one of its chains, to `bmk plan` (`--destination`). Refused as [`run`] refuses.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn descriptors_read(request: &ScanRequest) -> Result<Vec<DescriptorRead>, Failure> {
     let network = precheck(request)?;
     let mut parsed = Vec::new();
@@ -152,6 +167,11 @@ fn last_step(path: &DerivationPath) -> Option<u32> {
 }
 
 /// Runs the scan.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn run(request: &ScanRequest) -> Result<Report, Failure> {
     let network = precheck(request)?;
     let inputs = scan_inputs(request, network)?;

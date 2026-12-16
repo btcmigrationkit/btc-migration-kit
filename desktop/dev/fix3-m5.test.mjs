@@ -115,14 +115,16 @@ function atPlan(step, earlier) {
 }
 const planCall = () => calls.filter(([name]) => name === 'plan').at(-1)?.[1];
 
-/** The window's check after of `versions` (texts, newest first, each with the report it was made from) and the kit's. */
+/**
+ * The window's check after of `versions` (texts, newest first, each with the report it was made from)
+ * and the kit's. Since the external audit's cross-crate step (BMK-BCAST-13) the window asks the kit once,
+ * with the earlier plans, and reads its answer: one rule, in Rust.
+ */
 async function bothChecks(versions) {
   const after = read('after/report-after.json');
-  const results = [];
-  for (const [plan, report] of versions) results.push(await kit('after', { plan, before: read(report), after, min_confirmations: 6 }));
-  const held = holdVersions(versions.map(([plan]) => ({ value: JSON.parse(plan), addresses: {}, sent: {} })), results, JSON.parse(after).outputs);
   const [[newest, report], ...earlier] = versions;
   const theirs = await kit('after', { plan: newest, before: read(report), after, min_confirmations: 6, earlier_plans: earlier.map(([t]) => t) });
+  const held = holdVersions(versions.map(([plan]) => ({ value: JSON.parse(plan), addresses: {}, sent: {} })), theirs);
   return { window: held.result, kit: theirs };
 }
 const same = ({ window, kit: theirs }) => {

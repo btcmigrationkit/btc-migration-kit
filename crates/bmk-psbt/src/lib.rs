@@ -189,21 +189,32 @@ fn first_key_type_among<Value>(
     unknown_keys.keys().map(|key| key.type_value).find(|key_type| key_types.contains(key_type))
 }
 
-/// Writes `psbt` in `version`. For version 0, `allow_degraded` says whether information version 0
+/// What a version 0 encoding may do with information it cannot hold (a version 2 lock time per
+/// input, a field version 0 has no place for).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Degradation {
+    /// Refuse to write: nothing is dropped. What the kit itself does with every PSBT it writes or
+    /// reads.
+    Refuse,
+    /// Drop it, and report the loss in [`Written::degraded`].
+    Allow,
+}
+
+/// Writes `psbt` in `version`. For version 0, `degradation` says whether information version 0
 /// cannot hold may be dropped; the loss is reported either way.
 ///
 /// # Errors
 ///
 /// For version 0: [`PsbtError::LockTime`] when no single lock time satisfies the inputs, and
-/// [`PsbtError::WouldDegrade`] when information would be lost and `allow_degraded` is false.
-pub fn write(psbt: Psbt, version: PsbtVersion, allow_degraded: bool) -> Result<Written, PsbtError> {
+/// [`PsbtError::WouldDegrade`] when information would be lost under [`Degradation::Refuse`].
+pub fn write(psbt: Psbt, version: PsbtVersion, degradation: Degradation) -> Result<Written, PsbtError> {
     match version {
         PsbtVersion::V2 => Ok(Written { bytes: psbt.serialize(), degraded: None }),
         PsbtVersion::V0 => {
             let version_0 =
                 psbt_v2::PsbtV0::from_psbt(psbt).map_err(|reason| PsbtError::LockTime(reason.to_string()))?;
             let degraded = version_0.degraded();
-            if !degraded.is_empty() && !allow_degraded {
+            if !degraded.is_empty() && degradation == Degradation::Refuse {
                 return Err(PsbtError::WouldDegrade(describe_loss(&degraded)));
             }
             Ok(Written { bytes: version_0.serialize(), degraded: Some(degraded) })
@@ -216,8 +227,8 @@ pub fn write(psbt: Psbt, version: PsbtVersion, allow_degraded: bool) -> Result<W
 /// # Errors
 ///
 /// Those of [`read`], then those of [`write`].
-pub fn convert(bytes: &[u8], version: PsbtVersion, allow_degraded: bool) -> Result<Written, PsbtError> {
-    write(read(bytes)?.psbt, version, allow_degraded)
+pub fn convert(bytes: &[u8], version: PsbtVersion, degradation: Degradation) -> Result<Written, PsbtError> {
+    write(read(bytes)?.psbt, version, degradation)
 }
 
 /// Writes a PSBT in the version `signer` reads.
@@ -225,8 +236,8 @@ pub fn convert(bytes: &[u8], version: PsbtVersion, allow_degraded: bool) -> Resu
 /// # Errors
 ///
 /// Those of [`convert`].
-pub fn for_signer(bytes: &[u8], signer: Signer, allow_degraded: bool) -> Result<Written, PsbtError> {
-    convert(bytes, signer.psbt_version(), allow_degraded)
+pub fn for_signer(bytes: &[u8], signer: Signer, degradation: Degradation) -> Result<Written, PsbtError> {
+    convert(bytes, signer.psbt_version(), degradation)
 }
 
 /// What a version 0 encoding loses, in words.

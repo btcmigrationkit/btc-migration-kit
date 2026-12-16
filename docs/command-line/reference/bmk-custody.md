@@ -14,13 +14,13 @@ approval moves nothing, it lets `bmk psbt` and `bmk finalize` go on under the po
   bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
   bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
   bmk-custody log-verify --log FILE --policy FILE
-  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
-                     --log FILE --out-json FILE --out-csv FILE
+  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]]
+                     [--earlier-plan FILE ...] --policy FILE --log FILE --out-json FILE --out-csv FILE
 
 The key it reads is an approver's (32 bytes of hex in a file only its owner can read), never a
 wallet's: approving a plan moves nothing, it lets `bmk psbt` and `bmk finalize` go on. Exit
-codes: 0 done or held; 2 usage; 3 an input refused; 5 a file could not be written; 7 a check of
-the policy, a quorum or the log failed.
+codes: 0 done or held; 2 usage; 3 an input refused (a clock before 1970 among them); 5 a file
+or the standard output could not be written; 7 a check of the policy, a quorum or the log failed.
 ```
 
 ## `bmk-custody pubkey`
@@ -80,3 +80,10 @@ appended to the log.
 bmk-custody export --plan plan.json --before report.json --after report-after.json \
   --policy policy.json --log audit.log --out-json export.json --out-csv export.csv
 ```
+
+The check after in the export is `bmk after`'s, its reports held to the same rules: of the plan's
+network, the report after scanning every input the report before scanned, `--min-confirmations` from
+1 to 10,000. Where each output arrived, and with how many confirmations, is what that check counted.
+A plan made again once a transaction was sent (a fee bump) is exported with the plans it followed,
+`--earlier-plan` once for each, newest first, as `bmk after` takes them: each transaction counts in
+whichever version of it arrived.

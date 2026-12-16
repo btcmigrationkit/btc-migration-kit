@@ -148,6 +148,10 @@ const MINUTES_PER_HOUR: u16 = 60;
 const HOURS_PER_DAY: u16 = 24;
 
 /// Parses `Mon-Fri 08:00-18:00`, `Sat 10:00-12:00`, `Mon,Wed 09:00-10:30`.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn parse_window(text: &str) -> Result<Window, String> {
     let malformed = || format!("window {text:?}: expected days and hours, such as Mon-Fri 08:00-18:00");
     let (days_text, hours) = text.trim().split_once(' ').ok_or_else(malformed)?;
@@ -205,6 +209,7 @@ fn minutes_after_midnight(time_text: &str) -> Option<u16> {
 
 /// A window as text, the form [`parse_window`] reads: runs of days as ranges (`Mon-Fri`), others
 /// listed (`Mon,Wed`), then the hours.
+#[must_use]
 pub fn window_text(window: &Window) -> String {
     let mut parts = Vec::new();
     let mut day = 0;
@@ -236,6 +241,7 @@ const WEEKDAY_OF_UNIX_DAY_ZERO: u64 = 3;
 const DAYS_PER_WEEK: u64 = 7;
 
 /// Whether the Unix time `unix_time` falls in `window`.
+#[must_use]
 pub fn in_window(window: &Window, unix_time: u64) -> bool {
     let days_since_epoch = unix_time / SECONDS_PER_DAY;
     let weekday = (days_since_epoch + WEEKDAY_OF_UNIX_DAY_ZERO) % DAYS_PER_WEEK;
@@ -248,6 +254,10 @@ pub fn in_window(window: &Window, unix_time: u64) -> bool {
 }
 
 /// A descriptor as miniscript writes it back (with its checksum).
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn normalize_descriptor(text: &str, network: Network) -> Result<String, String> {
     let descriptor =
         Descriptor::<DescriptorPublicKey>::from_str(text).map_err(|error| format!("not a descriptor: {error}"))?;
@@ -283,6 +293,10 @@ fn members_once(text: &str) -> Result<(), String> {
 }
 
 /// Parses a policy file; its digest is the SHA-256 of `bytes`.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
     if bytes.len() > MAX_POLICY_BYTES {
         return Err(format!("policy refused: larger than {MAX_POLICY_BYTES} bytes"));

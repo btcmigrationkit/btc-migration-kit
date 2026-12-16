@@ -5,8 +5,8 @@
 //!   bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
 //!   bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
 //!   bmk-custody log-verify --log FILE --policy FILE
-//!   bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
-//!                      --log FILE --out-json FILE --out-csv FILE
+//!   bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]]
+//!                      [--earlier-plan FILE ...] --policy FILE --log FILE --out-json FILE --out-csv FILE
 //!
 //! The key it reads is an approver's (32 bytes of hex in a file only its owner can read), never a
 //! wallet's: approving a plan moves nothing, it lets `bmk psbt` and `bmk finalize` go on. Exit
@@ -42,8 +42,8 @@ Usage:
   bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
   bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
   bmk-custody log-verify --log FILE --policy FILE
-  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
-                     --log FILE --out-json FILE --out-csv FILE
+  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]]
+                     [--earlier-plan FILE ...] --policy FILE --log FILE --out-json FILE --out-csv FILE
 
 Subcommands:
   pubkey          print the x-only public key of an approver's secret key, for the policy
@@ -64,7 +64,10 @@ Options:
   --log FILE              the audit log, JSON lines appended only
   --before FILE           the report of the scan before the migration
   --after FILE            the report of the scan after it, to say where each output arrived
-  --min-confirmations N   the confirmations a planned output needs (default 6); only with --after
+  --min-confirmations N   the confirmations a planned output needs, 1 to 10,000 (default 6); only
+                          with --after
+  --earlier-plan FILE     a plan this one was made again from (repeatable, newest first), as bmk
+                          after takes it: each transaction counts in whichever version arrived
   --out-json FILE         where export writes its JSON (custody-export/1)
   --out-csv FILE          where export writes its CSV
 
@@ -109,7 +112,17 @@ fn options_of(subcommand: &str) -> Option<&'static [&'static str]> {
         "check" => Some(&["policy", "approvals", "plan", "at", "log"]),
         "log-checkpoint" => Some(&["log", "policy", "secret-key-file"]),
         "log-verify" => Some(&["log", "policy"]),
-        "export" => Some(&["plan", "before", "after", "min-confirmations", "policy", "log", "out-json", "out-csv"]),
+        "export" => Some(&[
+            "plan",
+            "before",
+            "after",
+            "min-confirmations",
+            "earlier-plan",
+            "policy",
+            "log",
+            "out-json",
+            "out-csv",
+        ]),
         _ => None,
     }
 }
@@ -124,18 +137,26 @@ fn listed_options(allowed: &[&str]) -> String {
     }
 }
 
-/// The options of a command line, each with its value.
-struct Options(BTreeMap<String, String>);
+/// The options a command line may give more than once, each time with a value of its own.
+const REPEATABLE_OPTIONS: [&str; 1] = ["earlier-plan"];
+
+/// The options of a command line, each with its values, in the order given.
+struct Options(BTreeMap<String, Vec<String>>);
 
 impl Options {
     /// The value of `name`, which the subcommand requires.
     fn required(&self, name: &str) -> Result<&str, Failure> {
-        self.0.get(name).map(String::as_str).ok_or_else(|| usage(format!("--{name} is required")))
+        self.optional(name).ok_or_else(|| usage(format!("--{name} is required")))
     }
 
     /// The value of `name`, when it is given.
     fn optional(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.0.get(name).and_then(|values| values.first()).map(String::as_str)
+    }
+
+    /// Every value of a repeatable option `name`, in the order given; none when it is not given.
+    fn every(&self, name: &str) -> &[String] {
+        self.0.get(name).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -160,9 +181,11 @@ fn parse_options(subcommand: &str, allowed: &[&str], items: &[String]) -> Result
             )));
         }
         let value = items.get(position + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
-        if options.insert(name.to_string(), value.clone()).is_some() {
+        let values: &mut Vec<String> = options.entry(name.to_string()).or_default();
+        if !values.is_empty() && !REPEATABLE_OPTIONS.contains(&name) {
             return Err(usage(format!("an option is given twice ({at})")));
         }
+        values.push(value.clone());
         position += 2;
     }
     Ok(Options(options))
@@ -352,79 +375,10 @@ fn say(line: &str) {
     drop(written);
 }
 
-/// Writes `bytes` at `path` whole or not at all: into a file beside it first, renamed over it once
-/// written, so that a write cut short (a full disk, a size limit, the process stopped) leaves the
-/// file that was there. A file there that cannot be written is not replaced, and the new one keeps
-/// its permissions; a link is followed, and a device or a pipe is written to as before.
+/// Writes `bytes` at `path` whole or not at all, by the writer every program of the kit shares
+/// (`bmk_inputs::files::write_whole`, BMK-SURF-16).
 fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let path = std::path::Path::new(path);
-    // A link is followed, as a plain write follows it: the file it names is the one replaced.
-    let target = match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => match std::fs::canonicalize(path) {
-            Ok(linked) => linked,
-            // A link to no file yet: written through, as before.
-            Err(_) => return std::fs::write(path, bytes),
-        },
-        _ => path.to_path_buf(),
-    };
-    let kept_permissions = match std::fs::metadata(&target) {
-        // A device or a pipe (`/dev/stdout`) is written to as before; a directory is refused by it.
-        Ok(metadata) if !metadata.is_file() => return std::fs::write(&target, bytes),
-        // A file there that cannot be written is not replaced; the new one keeps its permissions.
-        Ok(metadata) => {
-            std::fs::OpenOptions::new().write(true).open(&target)?;
-            Some(metadata.permissions())
-        }
-        Err(_) => None,
-    };
-    let (beside, file) = new_file_beside(&target)?;
-    let written = write_and_close(file, bytes)
-        .and_then(|()| match kept_permissions {
-            Some(permissions) => std::fs::set_permissions(&beside, permissions),
-            None => Ok(()),
-        })
-        .and_then(|()| std::fs::rename(&beside, &target));
-    if written.is_err() {
-        // The write's own error is the one reported; a file beside that cannot be removed either is
-        // left under its hidden name, which no reader of the kit takes for the target.
-        let removed = std::fs::remove_file(&beside);
-        drop(removed);
-    }
-    written
-}
-
-/// Tries at a new name beside a file, before giving up on finding one free.
-const NEW_NAME_ATTEMPTS: u32 = 8;
-
-/// A file made new beside `target` (`.NAME.<time>.tmp`), never a file or a link already there, and
-/// its path.
-fn new_file_beside(target: &Path) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
-    let name = target.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    // The time only tells names apart: a clock before 1970 gives 0, and the attempts that follow
-    // give other names.
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since_epoch| since_epoch.as_nanos());
-    let mut last_error = std::io::Error::from(std::io::ErrorKind::AlreadyExists);
-    for attempt in 0..NEW_NAME_ATTEMPTS {
-        let mut hidden_name = std::ffi::OsString::from(".");
-        hidden_name.push(name);
-        hidden_name.push(format!(".{:x}.tmp", stamp.wrapping_add(u128::from(attempt))));
-        let beside = target.with_file_name(hidden_name);
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&beside) {
-            Ok(file) => return Ok((beside, file)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => last_error = error,
-            Err(error) => return Err(error),
-        }
-    }
-    Err(last_error)
-}
-
-/// Writes `bytes` to `file`, then closes it: a file is closed before it is renamed.
-fn write_and_close(mut file: std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
-    let written = file.write_all(bytes);
-    drop(file);
-    written
+    bmk_inputs::files::write_whole(Path::new(path), bytes)
 }
 
 fn run(argv: &[String]) -> Result<(), Failure> {
@@ -555,8 +509,15 @@ fn run_log_verify(options: &Options) -> Result<(), Failure> {
 /// The report after and the confirmations each planned output needs, when `--after` is given; the
 /// confirmations alone are refused, since only the report after is held to them.
 fn after_and_confirmations(options: &Options) -> Result<Option<(Value, u64)>, Failure> {
+    let range = bmk_plan::after::MIN_CONFIRMATIONS;
     let min_confirmations = match options.optional("min-confirmations") {
-        Some(count) => Some(count.parse::<u64>().map_err(|_| usage("--min-confirmations must be a number"))?),
+        Some(count) => {
+            let parsed = count.parse::<u64>().ok().filter(|asked| range.contains(asked));
+            let within_range = parsed.ok_or_else(|| {
+                usage(format!("--min-confirmations must be a number from {} to {}", range.start(), range.end()))
+            })?;
+            Some(within_range)
+        }
         None => None,
     };
     let Some(after_path) = options.optional("after") else {
@@ -582,15 +543,17 @@ fn run_export(options: &Options) -> Result<(), Failure> {
     // The export is tied to the log's head, and its event chained to it: one lock for both.
     let mut held = HeldLog::open(log_path)?;
     let time = unix_now()?;
-    let exported = export::export(&export::ExportInput {
+    let earlier: Vec<Value> =
+        options.every("earlier-plan").iter().map(|path| plan_value(path)).collect::<Result<_, _>>()?;
+    let export_input = export::ExportInput {
         plan: &plan,
         before: &before,
         after: after.as_ref().map(|(report, min_confirmations)| (report, *min_confirmations)),
         policy: &policy,
         log_text: &held.text,
         at: time,
-    })
-    .map_err(|problem| Failure(EXIT_CHECKS, problem))?;
+    };
+    let exported = export::export_versions(&export_input, &earlier).map_err(|problem| Failure(EXIT_CHECKS, problem))?;
     let digest = exported.json["digest"].as_str().unwrap_or_default().to_string();
     // The log line is made before any file is written: a line the log refuses (a clock set
     // back, a cut log) leaves no export that the log does not record.

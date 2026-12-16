@@ -1226,101 +1226,42 @@ const ARRIVED = 'a planned output arrived, script and amount, confirmed enough';
 const REPLACED = 'a planned output was replaced';
 
 /**
- * The kit's check after of every version of the plan (this plan, then those Raise the fee replaced,
- * each against the report it was made from), held transaction by transaction. A transaction and those
- * made again for it spend the same coins: whichever of them arrived counts for it, so that a raise
- * whose replacement lost to its first transaction, or that made again only the transactions still
- * waiting, ends complete once every coin arrived. Complete when each transaction arrived, in one of its
- * versions, confirmed enough; every coin a version spends is gone; the outputs this plan keeps did
- * not move; and nothing was paid to a migrated address. With one plan, it is the kit's own check.
+ * The kit's check after of every version of the plan (this plan, then those Raise the fee replaced),
+ * as the kit answers it: one call of `after` with the earlier plans, whose rule (bmk-plan
+ * verify_versions, the command line's and the custodian export's too) is read here, never written
+ * again (BMK-BCAST-13). A transaction and those made again for it spend the same coins: whichever of
+ * them arrived counts for it (the answer's `transactions`, one family each, and the version counted).
  *
- * `versions`: newest first, each { value, addresses, sent }; `results`: the kit's `after` answer of
- * each; `outputs`: the outputs of the report after. Returns { result, plan, rows, replaced, waiting }:
- * the check, the version every transaction counted is of (null when they are of several), the outputs
- * to find at the new addresses, how many first transactions arrived before their replacement, and for
- * each transaction not arrived in any version, its txids sent and the rate each was sent at.
+ * `versions`: newest first, each { value, addresses, sent }; `result`: the kit's `after` answer. Returns
+ * { result, plan, rows, replaced, waiting }: the check, the version every transaction counted is of
+ * (null when they are of several), the outputs to find at the new addresses, how many first
+ * transactions arrived before their replacement, and for each transaction not arrived in any version,
+ * its txids sent and the rate each was sent at.
  */
-export function holdVersions(versions, results, outputs) {
-  const found = (t) => t.outputs.every((o) => outputs.some((a) => a.script_pubkey === o.script_pubkey && a.value_sats === o.value_sats));
-  const ofVersion = (v, k) => {
-    const gone = results[k].checks.filter((c) => c.name === GONE);
-    const arrived = results[k].checks.filter((c) => c.name === ARRIVED);
-    const txs = v.value.transactions;
-    // The kit checks each input then each output of each transaction, in the plan's order.
-    if (gone.length !== txs.reduce((m, t) => m + t.inputs.length, 0) || arrived.length !== txs.reduce((m, t) => m + t.outputs.length, 0)) return null;
-    let i = 0;
-    let o = 0;
-    return txs.map((t, n) => ({ k, n, t, version: v, gone: gone.slice(i, (i += t.inputs.length)), arrived: arrived.slice(o, (o += t.outputs.length)) }));
-  };
-  const each = versions.map(ofVersion);
-  const levels = results.at(-1).levels;
-  if (each.some((x) => !x)) {
-    // Not as the kit was read to check: this plan's own check, as it is.
-    const t = versions[0].value.transactions;
-    return {
-      result: { ...results[0], levels },
-      plan: versions[0],
-      rows: t.flatMap((x) => x.outputs.map((o) => ({ o, addresses: versions[0].addresses }))),
-      replaced: 0,
-      waiting: t.flatMap((x, n) => (found(x) ? [] : [{
-        txids: [versions[0].sent?.[n]?.txid].filter(Boolean),
-        rates: versions[0].sent?.[n] ? [versions[0].value.context?.fee_rate_sat_vb].filter((r) => r != null) : [],
-      }])),
-    };
-  }
-  const all = each.flat();
-  // The transactions that spend a coin in common, across the versions: one family each.
-  const root = all.map((_, i) => i);
-  const top = (i) => (root[i] === i ? i : (root[i] = top(root[i])));
-  const spender = new Map();
-  all.forEach((x, i) => {
-    for (const input of x.t.inputs) {
-      if (spender.has(input.outpoint)) root[top(i)] = top(spender.get(input.outpoint));
-      else spender.set(input.outpoint, i);
-    }
-  });
-  const families = new Map();
-  all.forEach((x, i) => {
-    const r = top(i);
-    if (!families.has(r)) families.set(r, []);
-    families.get(r).push(x);
-  });
-  const chosen = [...families.values()].map((members) => ({
-    members,
-    // The version that arrived, confirmed enough; else one whose outputs are on chain; else the newest.
-    pick: members.find((x) => x.arrived.every((c) => c.ok)) ?? members.find((x) => found(x.t)) ?? members[0],
-  }));
-  // Every coin any version of a transaction spends (once each: the versions share them), then what arrived,
-  // then, when a version arrived, what each other version of it would have paid: it will not arrive, its
-  // inputs spent by the one that did (the kit's check after of the versions, bmk-ops after_versions, says so too).
-  const replacedBy = ({ members, pick }) => {
-    if (!pick.arrived.every((c) => c.ok)) return [];
-    const by = pick.t.txid ?? (pick.arrived[0]?.detail ?? '').split(/[: ]/)[0];
-    return members.filter((x) => x !== pick && !x.arrived.every((c) => c.ok)).flatMap((x) => x.arrived.map((c) => {
-      const at = c.detail.indexOf(' sats');
-      const head = at < 0 ? c.detail : c.detail.slice(0, at + 5);
-      return { name: REPLACED, ok: true, detail: `${head}, will not arrive: its inputs were spent by ${by}, which replaced it` };
-    }));
-  };
-  const ofFamily = (f) => [...f.members.flatMap((x) => x.gone).filter((c, i, l) => l.findIndex((y) => y.detail === c.detail) === i), ...f.pick.arrived, ...replacedBy(f)];
-  const rest = results[0].checks.filter((c) => c.name !== GONE && c.name !== ARRIVED);
-  const checks = [...rest.filter((c) => c.name === TIP), ...chosen.flatMap(ofFamily), ...rest.filter((c) => c.name !== TIP)];
-  const deposits = [...new Set(results.flatMap((r) => r.deposits_on_migrated_scripts))];
-  const ok = checks.every((c) => c.ok) && deposits.length === 0;
-  const sentOf = (x) => x.version.sent?.[x.n]?.txid;
-  const one = chosen.every(({ pick }) => pick.k === chosen[0].pick.k) ? versions[chosen[0].pick.k] : null;
+export function holdVersions(versions, result) {
+  const families = result.transactions ?? [];
+  const transactionOf = (ref) => versions[ref.version]?.value.transactions[ref.index];
+  const same = (first, second) => first.version === second.version && first.index === second.index;
+  const counted = families.map((family) => family.counted.version);
+  const one = families.length && counted.every((version) => version === counted[0]) ? versions[counted[0]] : versions[0];
   return {
-    result: { ok, checks, levels, deposits_on_migrated_scripts: deposits },
+    result,
     plan: one,
-    rows: chosen.flatMap(({ pick }) => pick.t.outputs.map((o) => ({ o, addresses: pick.version.addresses }))),
-    replaced: chosen.filter(({ members, pick }) => pick !== members[0] && pick.arrived.every((c) => c.ok)).length,
+    rows: families.flatMap((family) => (transactionOf(family.counted)?.outputs ?? []).map((o) => ({ o, addresses: versions[family.counted.version].addresses }))),
+    replaced: families.filter((family) => family.arrived && !same(family.counted, family.members[0])).length,
     // Each transaction not arrived in any version: its sendings, and the rate of each, which a replacement pays more than.
-    waiting: chosen.filter(({ pick }) => !found(pick.t)).map(({ members }) => {
-      const sent = members.filter(sentOf);
-      return { txids: sent.map(sentOf), rates: sent.map((x) => x.version.value.context?.fee_rate_sat_vb).filter((r) => r != null) };
+    waiting: families.filter((family) => !family.found).map((family) => {
+      const sent = family.members.filter((member) => versions[member.version]?.sent?.[member.index]?.txid);
+      return {
+        txids: sent.map((member) => versions[member.version].sent[member.index].txid),
+        rates: sent.map((member) => versions[member.version].value.context?.fee_rate_sat_vb).filter((rate) => rate != null),
+      };
     }),
   };
 }
+
+/** The confirmations a check after may ask: the kit's range (bmk-plan MIN_CONFIRMATIONS, BMK-BCAST-07). */
+export const MIN_CONFIRMATIONS = { least: 1, most: 10000 };
 
 /**
  * Reads the chain again and checks the migration, as the After step's button does; `given`: the chain
@@ -1330,7 +1271,9 @@ export async function checkAfter(given = null) {
   const versions = [p.plan && { ...p.plan, sent: p.sent, report: p.report }, ...p.earlier].filter(Boolean);
   if (!versions.length) throw new Error('Make the plan first, on step 4.');
   const min = Number(p.minConf);
-  if (!Number.isInteger(min) || min < 1) throw new Error('Give the confirmations needed as a whole number, at least 1.');
+  if (!Number.isInteger(min) || min < MIN_CONFIRMATIONS.least || min > MIN_CONFIRMATIONS.most) {
+    throw new Error(`Give the confirmations needed as a whole number, from ${MIN_CONFIRMATIONS.least} to ${MIN_CONFIRMATIONS.most.toLocaleString('en-US')}.`);
+  }
   let facts;
   if (given != null) {
     facts = given;
@@ -1347,12 +1290,22 @@ export async function checkAfter(given = null) {
     })).facts;
   }
   const report = (await rpc('scan', { network: p.network, descriptors: singles().map((d) => d.descriptor), facts, gap_limit: gapLimit() })).report;
-  const results = [];
-  // Each version against the report it was made from: the kit refuses any other.
-  for (const v of versions) results.push(await rpc('after', { plan: v.text, before: (v.report ?? p.report).text, after: report, min_confirmations: min }));
+  const [newest, ...earlier] = versions;
+  // One check of every version, against the report the newest was made from; the transactions sent
+  // fix their txids, and the facts say whether a transaction that waits is in the server's mempool.
+  const finalized = Object.values(p.finalized ?? {}).filter((done) => done?.hex).map((done) => done.hex);
+  const result = await rpc('after', {
+    plan: newest.text,
+    before: (newest.report ?? p.report).text,
+    after: report,
+    min_confirmations: min,
+    earlier_plans: earlier.map((v) => v.text),
+    finalized,
+    facts_after: facts,
+  });
   const value = JSON.parse(report);
   // The number of confirmations is the one this check was made with, whatever the field says later.
-  p.after = { report: { text: report, value }, facts, min, ...holdVersions(versions, results, value.outputs ?? []) };
+  p.after = { report: { text: report, value }, facts, min, ...holdVersions(versions, result) };
 }
 
 /**
@@ -1414,6 +1367,10 @@ function afterPage() {
   if (p.after.replaced) body.push(banner('info', 'The first transaction confirmed', 'The transaction whose fee you raised confirmed before its replacement: the migration counts it, and the replacement can no longer be sent.'));
   if (!a.ok && waiting) body.push(h('div', { class: 'actions mt-0' }, restOnly ? restButton('after') : raiseButton('after')));
   for (const d of a.deposits_on_migrated_scripts) body.push(banner('bad', 'Paid to a migrated address', `${d} was paid to an address the plan left: its key is visible, move it too.`));
+  // Planned coins that left by a transaction no version of the plan made (BMK-BCAST-05): act now.
+  for (const spent of a.spent_elsewhere ?? []) body.push(h('div', { 'data-banner': 'spent-elsewhere' }, banner('bad', 'Coins left by another transaction', `Transaction ${spent.transaction.index + 1}: ${spent.inputs.join(', ')} were spent by a transaction this plan did not make, and nothing pays its new addresses. Check who else can sign for these coins.`)));
+  // What the check holds only as far as the server knows, and what it says of a transaction that waits.
+  for (const note of a.notes ?? []) body.push(h('div', { 'data-banner': 'after-note' }, banner('info', 'Note', `${note.charAt(0).toUpperCase()}${note.slice(1)}`)));
   const arrived = found.map(({ o, addresses, at }) => {
     const confirmations = at && at.height ? tip - at.height + 1 : 0;
     return h('tr', {},

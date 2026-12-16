@@ -74,6 +74,12 @@ use serde_json::{json, Value};
 /// inscription by default for years (`TARGET_POSTAGE`).
 pub const SMALL_OUTPUT_SATS: u64 = 10_000;
 
+/// A fee above `1 / LARGE_FEE_SHARE_DENOMINATOR` of what a transaction moves is named before signing
+/// ([`Warning::FeeLargeShare`]): half, the "absurd fee" guard of the kit's checklist (8.4) beside the
+/// absolute cap, so that a high rate or `include_small` never lets the fee take all but the dust
+/// unsaid.
+pub const LARGE_FEE_SHARE_DENOMINATOR: u64 = 2;
+
 /// Bitcoin Core's `MAX_STANDARD_TX_WEIGHT` (policy/policy.h): a heavier transaction is neither
 /// relayed nor mined by default. The upper bound of each planned transaction's signed weight stays
 /// at or under it.
@@ -257,6 +263,25 @@ pub enum Warning {
         /// The inputs whose first sat goes to the fee.
         outpoints: Vec<OutPoint>,
     },
+    /// The fee of a transaction is more than `1 / LARGE_FEE_SHARE_DENOMINATOR` of what it moves
+    /// ([`LARGE_FEE_SHARE_DENOMINATOR`]), under the cap all the same.
+    FeeLargeShare {
+        /// The transaction's position in the plan.
+        transaction: usize,
+        /// Its fee.
+        fee: Amount,
+        /// What it moves: the sum of the outputs it spends.
+        moved: Amount,
+    },
+    /// A transaction spends from an address whose small outputs the plan keeps (at most
+    /// [`SMALL_OUTPUT_SATS`], kept for an inscription or a rune they may carry) and whose key the
+    /// facts do not show yet: once it confirms, the key is on the chain and they are exposed at rest.
+    ShowsKeyOfKept {
+        /// The transaction's position in the plan.
+        transaction: usize,
+        /// The small outputs kept on the addresses it spends from.
+        outpoints: Vec<OutPoint>,
+    },
 }
 
 impl fmt::Display for Warning {
@@ -288,6 +313,20 @@ impl fmt::Display for Warning {
                 f,
                 "transaction {transaction}: the fee is large enough that the first sat of {} goes to it; an \
                  inscription or a rune on that sat would be lost",
+                outpoints.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+            ),
+            Self::FeeLargeShare { transaction, fee, moved } => write!(
+                f,
+                "transaction {transaction}: its fee of {} sats is more than half of the {} sats it moves; check the \
+                 fee rate before signing",
+                grouped(fee.to_sat()),
+                grouped(moved.to_sat())
+            ),
+            Self::ShowsKeyOfKept { transaction, outpoints } => write!(
+                f,
+                "transaction {transaction} shows the key of the address that still holds {}, kept for being small (at \
+                 most 10,000 sats: it may carry an inscription or a rune): once it confirms, they are exposed at rest; \
+                 move them too with --include-small (include_small in the API), or spend them on their own",
                 outpoints.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
             ),
         }
@@ -637,10 +676,46 @@ pub fn plan(candidates: &[Candidate], dest: &Destination, options: &Options) -> 
             if !first_sats_to_fee.is_empty() {
                 warnings.push(Warning::FirstSatToFee { transaction: position, outpoints: first_sats_to_fee });
             }
+            warnings.extend(fee_large_share(position, &planned));
             transactions.push(planned);
         }
     }
+    for (position, transaction) in transactions.iter().enumerate() {
+        warnings.extend(shows_key_of_kept(position, transaction, &kept, candidates));
+    }
     Ok(Plan { transactions, kept, warnings })
+}
+
+/// [`Warning::FeeLargeShare`] for transaction `position`, when its fee is more than
+/// `1 / LARGE_FEE_SHARE_DENOMINATOR` of what it moves.
+fn fee_large_share(position: usize, planned: &PlannedTransaction) -> Option<Warning> {
+    // The inputs are within the supply (check_candidates): their sum and the fee times two fit.
+    let moved: Amount = planned.inputs.iter().map(|input| input.candidate.value).sum();
+    let fee_scaled = planned.fee.to_sat().checked_mul(LARGE_FEE_SHARE_DENOMINATOR)?;
+    let is_large_share = fee_scaled > moved.to_sat();
+    is_large_share.then_some(Warning::FeeLargeShare { transaction: position, fee: planned.fee, moved })
+}
+
+/// [`Warning::ShowsKeyOfKept`] for transaction `position`: the small outputs kept on an address it
+/// spends from, whose key the facts do not show yet (one already exposed at rest loses nothing).
+fn shows_key_of_kept(
+    position: usize,
+    transaction: &PlannedTransaction,
+    kept: &[Kept],
+    candidates: &[Candidate],
+) -> Option<Warning> {
+    let spent_scripts: BTreeSet<&ScriptBuf> =
+        transaction.inputs.iter().map(|input| &input.candidate.script_pubkey).collect();
+    let candidate_of: BTreeMap<OutPoint, &Candidate> =
+        candidates.iter().map(|candidate| (candidate.outpoint, candidate)).collect();
+    let outpoints: Vec<OutPoint> = kept
+        .iter()
+        .filter(|kept_output| kept_output.reason == KeptReason::Small)
+        .filter_map(|kept_output| candidate_of.get(&kept_output.outpoint))
+        .filter(|candidate| candidate.level != Level::ExposedAtRest && spent_scripts.contains(&candidate.script_pubkey))
+        .map(|candidate| candidate.outpoint)
+        .collect();
+    (!outpoints.is_empty()).then_some(Warning::ShowsKeyOfKept { transaction: position, outpoints })
 }
 
 /// Why a candidate stays, if it does: its level, no descriptor to sign it, or its small value.
@@ -963,9 +1038,13 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    /// The fee of a transaction of `weight` at the plan's rate, under its cap.
+    /// The fee of a transaction of `weight` at the plan's rate, under its cap: the rate times its
+    /// virtual size rounded up (BIP 141), so that the fee over the `vsize_max` the plan states is never
+    /// under the rate stated per virtual byte (BMK-PLAN-14).
     fn fee(&self, position: usize, weight: Weight) -> Result<Amount, PlanError> {
-        let fee = self.options.fee_rate.fee_wu(weight).ok_or(PlanError::FeeNotComputable { transaction: position })?;
+        let virtual_size = weight.to_vbytes_ceil();
+        let fee =
+            self.options.fee_rate.fee_vb(virtual_size).ok_or(PlanError::FeeNotComputable { transaction: position })?;
         if fee > self.options.max_fee {
             return Err(PlanError::FeeOverCap { transaction: position, fee, cap: self.options.max_fee });
         }
@@ -1123,6 +1202,15 @@ fn warning_value(warning: &Warning) -> Value {
         Warning::FirstSatToFee { transaction, outpoints } => {
             let outpoints: Vec<String> = outpoints.iter().map(ToString::to_string).collect();
             json!({ "first_sat_to_fee": { "transaction": transaction, "outpoints": outpoints } })
+        }
+        Warning::FeeLargeShare { transaction, fee, moved } => json!({ "fee_large_share": {
+            "transaction": transaction,
+            "fee_sats": fee.to_sat(),
+            "moved_sats": moved.to_sat(),
+        } }),
+        Warning::ShowsKeyOfKept { transaction, outpoints } => {
+            let outpoints: Vec<String> = outpoints.iter().map(ToString::to_string).collect();
+            json!({ "shows_key_of_kept": { "transaction": transaction, "outpoints": outpoints } })
         }
     }
 }

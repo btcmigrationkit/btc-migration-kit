@@ -25,7 +25,7 @@
 mod bip_vectors;
 
 use bitcoin::hex::FromHex as _;
-use bmk_psbt::{convert, read, PsbtError, PsbtMap, PsbtVersion};
+use bmk_psbt::{convert, read, Degradation, PsbtError, PsbtMap, PsbtVersion};
 
 /// The bytes of a hex vector.
 fn bytes_of(hex: &str) -> Vec<u8> {
@@ -79,7 +79,8 @@ fn passing_every_valid_bip_174_and_bip_371_vector_reads_as_version_0_and_writes_
         let bytes = bytes_of(hex);
         let read_back = read(&bytes).unwrap_or_else(|error| panic!("{hex}: {error}"));
         assert_eq!(read_back.version, PsbtVersion::V0, "{hex}");
-        let written = convert(&bytes, PsbtVersion::V0, false).unwrap_or_else(|error| panic!("{hex}: {error}"));
+        let written =
+            convert(&bytes, PsbtVersion::V0, Degradation::Refuse).unwrap_or_else(|error| panic!("{hex}: {error}"));
         let reread = bitcoin::psbt::Psbt::deserialize(&written.bytes).expect("rust-bitcoin reads it back");
         assert_eq!(reread, bitcoin::psbt::Psbt::deserialize(&bytes).expect("a valid vector"), "{hex}");
     }
@@ -121,7 +122,7 @@ fn unknown_input_types_vector_with_key_type(key_type: u8) -> (Vec<u8>, bitcoin::
 
 #[test]
 fn passing_a_version_2_psbt_where_the_bip_370_fields_belong_still_reads() {
-    let version_2 = convert(&version_0_psbt(), PsbtVersion::V2, false).expect("converts").bytes;
+    let version_2 = convert(&version_0_psbt(), PsbtVersion::V2, Degradation::Refuse).expect("converts").bytes;
     let read_back = read(&version_2).expect("a version 2 PSBT reads");
     assert_eq!(read_back.version, PsbtVersion::V2);
 }
@@ -142,7 +143,7 @@ fn neutral_a_version_0_psbt_with_an_unknown_key_of_another_type_still_reads() {
     let (bytes, replaced_key) = unknown_input_types_vector_with_key_type(UNDEFINED_KEY_TYPE);
     let read_back = read(&bytes).expect("an unknown key of a type no BIP defines reads");
     assert_eq!(read_back.version, PsbtVersion::V0);
-    let written = convert(&bytes, PsbtVersion::V0, false).expect("writes back").bytes;
+    let written = convert(&bytes, PsbtVersion::V0, Degradation::Refuse).expect("writes back").bytes;
     let reread = bitcoin::psbt::Psbt::deserialize(&written).expect("rust-bitcoin reads it back");
     let input = reread.inputs.first().expect("one input");
     assert!(input.unknown.contains_key(&replaced_key), "the unknown key is kept: {:?}", input.unknown);
@@ -198,7 +199,7 @@ fn breaking_a_version_0_psbt_announcing_version_2_is_refused() {
 
 #[test]
 fn breaking_a_version_2_psbt_carrying_a_global_unsigned_transaction_is_refused() {
-    let version_2 = convert(&version_0_psbt(), PsbtVersion::V2, false).expect("converts").bytes;
+    let version_2 = convert(&version_0_psbt(), PsbtVersion::V2, Degradation::Refuse).expect("converts").bytes;
     let unsigned_tx = bitcoin::consensus::encode::serialize(
         &bitcoin::psbt::Psbt::deserialize(&version_0_psbt()).expect("a valid vector").unsigned_tx,
     );
@@ -219,7 +220,7 @@ fn breaking_a_global_key_given_twice_is_refused_in_both_versions() {
     let twice = with_global_pair(&once, unknown_key_type, &[2]);
     let refused = read(&twice);
     assert!(matches!(refused, Err(PsbtError::Unreadable { .. })), "version 0: {refused:?}");
-    let version_2 = convert(&once, PsbtVersion::V2, false).expect("converts").bytes;
+    let version_2 = convert(&once, PsbtVersion::V2, Degradation::Refuse).expect("converts").bytes;
     let twice_in_version_2 = with_global_pair(&version_2, unknown_key_type, &[2]);
     let refused = read(&twice_in_version_2);
     assert!(matches!(refused, Err(PsbtError::Unreadable { .. })), "version 2: {refused:?}");
@@ -232,8 +233,8 @@ fn neutral_unknown_input_and_output_fields_are_kept_through_both_versions() {
     psbt.inputs[0].unknown.insert(unknown_key.clone(), vec![0xaa]);
     psbt.outputs[0].unknown.insert(unknown_key.clone(), vec![0xbb]);
     let bytes = psbt.serialize();
-    let version_2 = convert(&bytes, PsbtVersion::V2, false).expect("converts").bytes;
-    let back = convert(&version_2, PsbtVersion::V0, false).expect("converts back").bytes;
+    let version_2 = convert(&bytes, PsbtVersion::V2, Degradation::Refuse).expect("converts").bytes;
+    let back = convert(&version_2, PsbtVersion::V0, Degradation::Refuse).expect("converts back").bytes;
     assert_eq!(back, bytes);
 }
 
@@ -264,6 +265,6 @@ fn derived_the_version_reported_is_the_one_the_bytes_carry() {
     assert_eq!(read(&version_0).expect("reads").version, PsbtVersion::V0);
     let explicit_0 = with_global_pair(&version_0, GLOBAL_VERSION_TYPE, &0u32.to_le_bytes());
     assert_eq!(read(&explicit_0).expect("an explicit version 0 reads").version, PsbtVersion::V0);
-    let version_2 = convert(&version_0, PsbtVersion::V2, false).expect("converts").bytes;
+    let version_2 = convert(&version_0, PsbtVersion::V2, Degradation::Refuse).expect("converts").bytes;
     assert_eq!(read(&version_2).expect("reads").version, PsbtVersion::V2);
 }

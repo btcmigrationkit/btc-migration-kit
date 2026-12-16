@@ -42,6 +42,8 @@ tauri-plugin-dialog = "2"
 serde_json = "1"
 bmk-api = { path = "../../crates/bmk-api" }
 bmk-core = { path = "../../crates/bmk-core" }
+# The clock every program of the kit reads (unix_time_now: a clock before 1970 is refused).
+bmk-custody = { path = "../../crates/bmk-custody" }
 bmk-inputs = { path = "../../crates/bmk-inputs" }
 bmk-scan = { path = "../../crates/bmk-scan" }
 bmk-sources = { path = "../../crates/bmk-sources" }
@@ -50,7 +52,6 @@ miniscript = { version = "13.2.0", default-features = false, features = ["std"] 
 
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
-bmk-custody = { path = "../../crates/bmk-custody" }
 
 # An integer that overflows stops the window, in what is shipped as in its tests: it never wraps in
 # silence, as in the kit's own workspace (its Cargo.toml), whose profile does not reach this one. Every

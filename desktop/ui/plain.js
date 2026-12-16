@@ -225,7 +225,7 @@ export function planNote(w, mine = []) {
     return ['A transaction waiting already spends this', `Transaction ${Number(m[1]) + 1} of the plan spends ${m[2]}, which a transaction waiting in the mempool (${shortId(m[3])}) already spends, as the server said when the chain was read. If it is a payment you made, this plan would replace it at a higher fee and the payment would not happen: wait until it confirms, then read the chain again.${own ? ` If it is this migration's own transaction, still waiting, ${own[1]}.` : ''}`];
   }
   if (/^transaction \d+ spends \d+ addresses: /.test(said)) return null;
-  if (/^transaction \d+ links the clusters |^transactions \d+ to \d+: one transaction for these outputs would (weigh|spend scripts holding)|^transaction \d+: the fee is large enough that the first sat/.test(said)) return null;
+  if (/^transaction \d+ links the clusters |^transactions \d+ to \d+: one transaction for these outputs would (weigh|spend scripts holding)|^transaction \d+: the fee is large enough that the first sat|^transaction \d+: its fee of [\d,]+ sats is more than half|^transaction \d+ shows the key of the address that still holds /.test(said)) return null;
   return ['Read before signing', cap(namedLevels(said.replace(/--([a-z]+(?:-[a-z]+)*)/g, (_, o) => o.replace(/-/g, '_'))))];
 }
 

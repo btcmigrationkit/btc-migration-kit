@@ -7,6 +7,11 @@ use serde_json::Value;
 use crate::{fail, Failure, EXIT_INPUT};
 
 /// The policy read from its file's bytes, and the evaluation of the plan at the Unix time `at`.
+///
+/// # Errors
+///
+/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn check(policy: &[u8], approvals: &str, plan: &Value, at: u64) -> Result<(Policy, Evaluation), Failure> {
     let refused = |problem: String| fail(EXIT_INPUT, problem);
     let policy = bmk_custody::policy::parse(policy).map_err(refused)?;
@@ -24,6 +29,7 @@ pub use bmk_custody::engine::check_lines;
 
 /// The lines of a refusal, which the local API's error gives: the failed checks, then the two
 /// quorums, in the words of [`check_lines`].
+#[must_use]
 pub fn report_lines(evaluation: &Evaluation) -> Vec<String> {
     let mut lines: Vec<String> = evaluation
         .checks

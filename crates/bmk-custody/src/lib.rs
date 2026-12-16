@@ -32,6 +32,7 @@ pub mod policy;
 use bitcoin::hashes::{sha256, Hash};
 
 /// SHA-256 of `data`.
+#[must_use]
 pub fn sha256(data: &[u8]) -> [u8; 32] {
     sha256::Hash::hash(data).to_byte_array()
 }
@@ -42,6 +43,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 /// such a text (a policy, an approval, a plan, a report, a label). Names are compared once their
 /// escapes are read (`"ab"` is `"ab"`). `text` must already have been read as JSON: this
 /// only finds the names.
+#[must_use]
 pub fn member_written_twice(text: &str) -> Option<(String, usize)> {
     let bytes = text.as_bytes();
     // Each open object's names so far, or `None` for an array; and whether the next string is a name.
@@ -128,6 +130,7 @@ pub fn unix_time_now() -> Result<u64, String> {
 }
 
 /// The BIP 340 tagged hash `SHA256(SHA256(tag) || SHA256(tag) || data)`.
+#[must_use]
 pub fn tagged_hash(tag: &[u8], data: &[u8]) -> [u8; 32] {
     let tag_hash = sha256(tag);
     let mut preimage = Vec::with_capacity(2 * tag_hash.len() + data.len());

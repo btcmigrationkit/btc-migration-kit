@@ -3,7 +3,7 @@
   "info": {
     "title": "btc-migration-kit local API",
     "version": "1",
-    "description": "JSON-RPC 2.0 over HTTP/1.1 POST to / on a loopback address or a Unix socket (bmk-api), with HTTP basic authentication by the cookie file the server writes (__cookie__:<64 hex>). The methods are the command line's, on the texts it would read from its files. A refusal of the kit has the code -32000 minus bmk's exit code (input refused -32003, facts refused -32004, the audit log not written -32005, a check before or after the broadcast -32007); the standard codes otherwise (-32700, -32600, -32601, -32602, and -32603 for a call that stopped on a defect of the kit). Read-only unless the server was started with --log."
+    "description": "JSON-RPC 2.0 over HTTP/1.1 POST to / on a loopback address or a Unix socket (bmk-api), with HTTP basic authentication by the cookie file the server writes (__cookie__:<64 hex>). The methods are the command line's, on the texts it would read from its files. A refusal of the kit has the code -32000 minus bmk's exit code (input refused -32003, facts refused -32004, the audit log not written -32005, a check before or after the broadcast -32007); the standard codes otherwise (-32700, -32600, -32601, -32602, and -32603 for a call that stopped on a defect of the kit). Read-only unless the server was started with --log; with --log, psbt and finalize go only with a policy (-32002 without one, as bmk psbt --log asks), and --policy FILE holds every call to that policy. A notification (a request without id) is done and answered 204 No Content, without a body; an id that is an object, a list or a boolean is an invalid request (-32600). The cookie file is left when the server stops: it opens nothing, and the next start writes a new one."
   },
   "methods": [
     {
@@ -395,7 +395,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "The PSBT bmk psbt wrote for it, base64."
+          "description": "The PSBT bmk psbt wrote for it, base64: made again from the plan, it lends only the previous transactions it carries; its signatures and final fields are never read."
         },
         {
           "name": "answers",
@@ -478,16 +478,18 @@
           "required": true,
           "schema": {
             "type": "string"
-          }
+          },
+          "description": "The report after, of the same wallet: of the plan's network, scanning every input the report before scanned (else refused, -32003)."
         },
         {
           "name": "min_confirmations",
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 1,
+            "maximum": 10000
           },
-          "description": "Default 6."
+          "description": "Default 6; from 1 to 10,000 (another number is an invalid parameter, -32602)."
         },
         {
           "name": "earlier_plans",
@@ -498,7 +500,26 @@
               "type": "string"
             }
           },
-          "description": "The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; every output any version spends must be gone; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced)."
+          "description": "The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; the outputs it spends must be gone, and those another version spends unless the newest plan keeps them; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced)."
+        },
+        {
+          "name": "finalized",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The transactions bmk finalize wrote, in hex: each fixes the txid of the planned transaction whose inputs it spends (a transaction with a legacy input has none before signing)."
+        },
+        {
+          "name": "facts_after",
+          "required": false,
+          "schema": {
+            "type": "string"
+          },
+          "description": "The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool."
         }
       ],
       "result": {
@@ -509,8 +530,49 @@
             "ok": {
               "type": "boolean"
             },
+            "alert": {
+              "type": "boolean",
+              "description": "A deposit on a migrated script, or planned inputs spent by a transaction no version of the plan made: act now (bmk after exits 8)."
+            },
             "checks": {
-              "type": "array"
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "later_tip",
+                      "gone",
+                      "arrived",
+                      "replaced",
+                      "kept",
+                      "kept_shown_by_the_plan"
+                    ]
+                  },
+                  "ok": {
+                    "type": "boolean"
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "transaction": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "outpoint": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
             },
             "levels": {
               "type": "array"
@@ -520,6 +582,54 @@
               "items": {
                 "type": "string"
               }
+            },
+            "spent_elsewhere": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "transaction": {
+                    "type": "object"
+                  },
+                  "inputs": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "said": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "transactions": {
+              "type": "array",
+              "description": "Each planned transaction across the versions: its members ({version, index, name}, version 0 the newest plan), the one that counts, whether it arrived and whether its outputs are found.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "members": {
+                    "type": "array"
+                  },
+                  "counted": {
+                    "type": "object"
+                  },
+                  "arrived": {
+                    "type": "boolean"
+                  },
+                  "found": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "notes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What the check holds only as far as its report knows (a partial history), and what the facts after say of a transaction that waits."
             }
           }
         }
@@ -729,16 +839,28 @@
           "schema": {
             "type": "string"
           },
-          "description": "The report after the migration."
+          "description": "The report after the migration, held to the plan and the report before as by after."
         },
         {
           "name": "min_confirmations",
           "required": false,
           "schema": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 1,
+            "maximum": 10000
           },
-          "description": "Default 6."
+          "description": "Default 6; from 1 to 10,000."
+        },
+        {
+          "name": "earlier_plans",
+          "required": false,
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "The texts of the plans this one was made again from, newest first, as after takes them: each transaction counts in whichever of its versions arrived."
         },
         {
           "name": "policy",

@@ -204,7 +204,7 @@ fn derived_the_window_s_configuration_is_held_to_its_page_its_commands_and_its_r
             .expect("JSON");
     assert_eq!(cap["permissions"], json!([]));
     // The window's own code opens no socket and runs no program.
-    for f in ["src/lib.rs", "src/main.rs", "src/saving.rs"] {
+    for f in ["src/lib.rs", "src/main.rs", "../../crates/bmk-inputs/src/files.rs"] {
         let text = std::fs::read_to_string(here.join(f)).expect("source");
         for banned in ["TcpStream", "TcpListener", "UdpSocket", "Command::new", "reqwest", "unsafe "] {
             assert!(!text.contains(banned), "{f} uses {banned}");

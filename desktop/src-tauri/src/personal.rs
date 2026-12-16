@@ -953,12 +953,15 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     Ok(json!({ "txid": txid, "server": source.address }))
 }
 
-/// The most of a server's answer, or of a command's name, a refusal repeats, in characters.
-const SHORT_MAX_CHARS: usize = 200;
+/// The most of a server's answer, or of a command's name, a refusal repeats, in bytes: cut on a
+/// character boundary.
+const SHORT_MAX_BYTES: usize = 200;
 
-/// `text` as a refusal repeats it: without control characters, at most [`SHORT_MAX_CHARS`].
+/// `text` as a refusal repeats it, by the kit's one rule for a server's words
+/// ([`bmk_sources::server_text`]: each control character made a space, the ends trimmed, at most
+/// [`SHORT_MAX_BYTES`]); "nothing" for a text that holds none.
 fn short(text: &str) -> String {
-    let printable: String = text.chars().filter(|character| !character.is_control()).take(SHORT_MAX_CHARS).collect();
+    let printable = bmk_sources::server_text(text, SHORT_MAX_BYTES);
     if printable.is_empty() {
         "nothing".to_string()
     } else {

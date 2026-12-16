@@ -231,9 +231,13 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   four times that message (4 MiB at least), each combining at most 1,024 fragments not yet known,
   and the message is assembled once;
   a PSBT too large for its signer's QR
-  codes is still written as a file, with a warning. `bmk after`
-  checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
-  kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,
+  codes is still written as a file, with a warning. `bmk finalize` makes the kit's own PSBT again
+  from the plan, reading only the previous transactions of the file given. `bmk after`
+  holds its two reports to the plan (both of its network, the report after scanning every input the
+  report before scanned, so that no migrated script goes unread), checks that the planned outputs
+  arrived and are confirmed, that the spent ones are gone and the kept ones did not move, alerts on
+  any later payment to a migrated script, and alerts when the planned inputs left by a transaction
+  no version of the plan made while nothing pays the new addresses (exit 8, act now; 7 means wait). With BIP 329 labels,
   a transaction that links several is reported, and `--per-cluster` makes one transaction per label.
 * **What it does not.** It does not sign: the signer does. `bmk` does not broadcast: the user's
   node does, or, in the window, the server the person chose for the facts. It cannot know that the destination descriptor is the user's: the signer's display of its
@@ -251,7 +255,13 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   Passport, Jade, SeedSigner and the NGRAVE ZERO follow the vendors' documentation (NGRAVE's: its
   published signing protocol), and Locker Vault's its code (not published); none has been tried on
   the devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
-  signing; `bmk after` then finds the outputs by script and amount.
+  signing; `bmk after` then finds the outputs at the txid of the finalized transaction given
+  (`--finalized`), else by script and amount, all paid by one transaction at their planned places.
+  A server can acknowledge a broadcast (it answers the txid, which anyone can compute, or "already
+  in block chain") and relay nothing: the check after then reads a transaction that waits, and says,
+  given the facts after (`--facts-after`), whether that server knows it in its mempool; broadcast it
+  again, or through another server. A report after read from a partial history sees a deposit, and
+  an output gone, only as far as its server does: the check says so in a note.
 
 ## Custodian mode (`bmk-custody`)
 

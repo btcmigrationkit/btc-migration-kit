@@ -16,6 +16,8 @@ use bitcoin::hashes::{sha256, Hash};
 use bitcoin::hex::DisplayHex;
 use serde_json::{json, Value};
 
+use bmk_plan::after::{Arrival, CheckOptions, TransactionRef};
+
 use crate::log;
 use crate::policy::Policy;
 
@@ -70,6 +72,7 @@ fn totals(report: &Value) -> Value {
 /// Injection"), or with white space before one, starts with an apostrophe; and one that holds a
 /// separator a spreadsheet may split at (a comma, or the semicolon of many locales, or a tab), a
 /// quote or a line break is quoted, so that no cell starts inside it.
+#[must_use]
 pub fn csv_field(text: &str) -> String {
     let opens_formula = |field: &str| field.starts_with(['=', '+', '-', '@', '\t', '\r']);
     let after_white_space = text.trim_start_matches([' ', '\t', '\r', '\n']);
@@ -99,16 +102,63 @@ struct Provenance {
     log_head: String,
 }
 
-/// The report after the migration, as the export reads it.
-struct After<'a> {
-    outputs: Vec<&'a Value>,
-    tip_height: u64,
+/// Where each output the newest plan moves arrived, as the check after counts it: by the planned
+/// transaction of the newest plan (its place) and the script the output came from, the arrival of
+/// the output of the version that counts for that transaction (BMK-BCAST-12: the outpoint and the
+/// confirmations the check after counted, never a second rule).
+type Arrivals = BTreeMap<(usize, String), Arrival>;
+
+/// The arrivals of the check after of `versions` (the newest plan first) against `after`.
+fn arrivals_of(
+    versions: &[&Value],
+    after: &Value,
+    options: &CheckOptions,
+    verdict: &bmk_plan::after::After,
+) -> Arrivals {
+    let transactions: Vec<bmk_plan::after::TransactionAfter> = versions
+        .iter()
+        .enumerate()
+        .flat_map(|(version, plan)| bmk_plan::after::transactions_after(plan, version, after, options))
+        .collect();
+    let of_reference = |reference: TransactionRef| transactions.iter().find(|found| found.reference == reference);
+    let mut arrivals = Arrivals::new();
+    for family in &verdict.families {
+        let Some(counted) = of_reference(family.counted) else { continue };
+        let counted_outputs = &versions[family.counted.version]["transactions"][family.counted.index]["outputs"];
+        for member in family.members.iter().filter(|member| member.version == 0) {
+            for (position, arrival) in counted.arrivals.iter().enumerate() {
+                let from_script = counted_outputs[position]["from_script"].as_str().unwrap_or_default();
+                if let Some(arrival) = arrival {
+                    arrivals.insert((member.index, from_script.to_string()), arrival.clone());
+                }
+            }
+        }
+    }
+    arrivals
 }
 
-/// Makes the export. Refused when the plan or a report was changed after it was made, when the plan
-/// was not made from the report before, or when the log does not verify against the policy.
+/// Makes the export of a plan made once. Refused when the plan or a report was changed after it was
+/// made, when the plan was not made from the report before, or when the log does not verify against
+/// the policy.
+///
+/// # Errors
+///
+/// The refusal, in words: those of [`export_versions`].
 pub fn export(input: &ExportInput) -> Result<Export, String> {
+    export_versions(input, &[])
+}
+
+/// Makes the export of a plan made again once a transaction was sent (a fee bump): `earlier`, the
+/// versions the plan followed, newest first, as `bmk after --earlier-plan` takes them; each
+/// transaction is counted in whichever version of it arrived. Refused as [`export`] is, and for an
+/// earlier plan changed after it was made or of another network than the plan's.
+///
+/// # Errors
+///
+/// The refusal, in words.
+pub fn export_versions(input: &ExportInput, earlier: &[Value]) -> Result<Export, String> {
     let plan_digest = check_inputs(input)?;
+    check_earlier(input.plan, earlier)?;
     let log = log::verify(input.log_text, &input.policy.approvers);
     if !log.ok() {
         return Err(format!("the log does not hold, no export: {}", log.problems[0]));
@@ -121,20 +171,18 @@ pub fn export(input: &ExportInput) -> Result<Export, String> {
         .flatten()
         .filter_map(|output| Some((output["outpoint"].as_str()?, output)))
         .collect();
-    let after = After {
-        outputs: input
-            .after
-            .map(|(report, _)| report["outputs"].as_array().into_iter().flatten().collect())
-            .unwrap_or_default(),
-        tip_height: input.after.and_then(|(report, _)| report["facts"]["tip"]["height"].as_u64()).unwrap_or(0),
-    };
-    let mut rows = vec![CSV_HEADER.to_string()];
-    let transactions = moved_transactions(input.plan, &before_outputs, &after, &provenance, &mut rows);
-    let kept = kept_outputs(input.plan, &before_outputs, &provenance, &mut rows);
-    let after_check = input.after.map(|(report, min_confirmations)| {
-        let verdict = bmk_plan::after::verify_value(input.plan, input.before, report, min_confirmations);
-        after_check_json(&verdict)
+    let versions: Vec<&Value> = std::iter::once(input.plan).chain(earlier).collect();
+    let checked = input.after.map(|(report, min_confirmations)| {
+        let options = CheckOptions::confirmations(min_confirmations);
+        let verdict = bmk_plan::after::verify_versions(input.plan, &versions[1..], input.before, report, &options);
+        let arrivals = arrivals_of(&versions, report, &options, &verdict);
+        (verdict, arrivals)
     });
+    let arrivals = checked.as_ref().map(|(_, arrivals)| arrivals.clone()).unwrap_or_default();
+    let mut rows = vec![CSV_HEADER.to_string()];
+    let transactions = moved_transactions(input.plan, &before_outputs, &arrivals, &provenance, &mut rows);
+    let kept = kept_outputs(input.plan, &before_outputs, &provenance, &mut rows);
+    let after_check = checked.as_ref().map(|(verdict, _)| after_check_json(verdict));
     let mut document = json!({
         "format": FORMAT,
         "time": input.at,
@@ -170,12 +218,34 @@ fn check_inputs(input: &ExportInput) -> Result<[u8; 32], String> {
     if input.plan["context"]["network"].as_str() != Some(input.policy.network.to_string().as_str()) {
         return Err("plan refused: it is not for the policy's network".to_string());
     }
-    if let Some((after, _)) = input.after {
+    if let Some((after, min_confirmations)) = input.after {
         if !report_holds(after) {
             return Err("report after refused: its digest is not the SHA-256 of its content".to_string());
         }
+        // The same reports and the same confirmations as `bmk after` takes (BMK-BCAST-01, 02, 07).
+        bmk_plan::after::check_reports(input.plan, input.before, after).map_err(|refusal| refusal.to_string())?;
+        let range = bmk_plan::after::MIN_CONFIRMATIONS;
+        if !range.contains(&min_confirmations) {
+            return Err(format!(
+                "the confirmations asked must be from {} to {}: {min_confirmations} given",
+                range.start(),
+                range.end()
+            ));
+        }
     }
     Ok(plan_digest)
+}
+
+/// Refuses an earlier version of the plan changed after it was made, or of another network.
+fn check_earlier(plan: &Value, earlier: &[Value]) -> Result<(), String> {
+    for (position, earlier_plan) in earlier.iter().enumerate() {
+        let what = format!("earlier plan {}", position + 1);
+        crate::engine::plan_digest(earlier_plan).map_err(|problem| format!("{what} refused: {problem}"))?;
+        if earlier_plan["context"]["network"] != plan["context"]["network"] {
+            return Err(format!("{what} refused: it is not of the plan's network"));
+        }
+    }
+    Ok(())
 }
 
 /// The check after the migration, as the export holds it.
@@ -185,10 +255,12 @@ fn after_check_json(verdict: &bmk_plan::after::After) -> Value {
         .iter()
         .map(|check| json!({ "name": check.name, "ok": check.ok, "detail": check.detail }))
         .collect();
+    let spent_elsewhere: Vec<String> = verdict.spent_elsewhere.iter().map(ToString::to_string).collect();
     json!({
         "ok": verdict.ok(),
         "checks": checks,
         "deposits_on_migrated_scripts": verdict.deposits_on_migrated_scripts,
+        "spent_elsewhere": spent_elsewhere,
     })
 }
 
@@ -197,7 +269,7 @@ fn after_check_json(verdict: &bmk_plan::after::After) -> Value {
 fn moved_transactions(
     plan: &Value,
     before_outputs: &BTreeMap<&str, &Value>,
-    after: &After,
+    arrivals: &Arrivals,
     provenance: &Provenance,
     rows: &mut Vec<String>,
 ) -> Vec<Value> {
@@ -206,7 +278,7 @@ fn moved_transactions(
         let txid = transaction["txid"].as_str().unwrap_or_default();
         let mut moved = Vec::new();
         for input in transaction["inputs"].as_array().into_iter().flatten() {
-            let output_moved = moved_output(transaction, input, before_outputs, after);
+            let output_moved = moved_output(index, transaction, input, before_outputs, arrivals);
             rows.push(csv_row(&[
                 "moved".to_string(),
                 index.to_string(),
@@ -217,7 +289,7 @@ fn moved_transactions(
                 output_moved.address.to_string(),
                 output_moved.destination_index.map(|number| number.to_string()).unwrap_or_default(),
                 output_moved.destination_script.to_string(),
-                output_moved.arrived_outpoint.unwrap_or_default().to_string(),
+                output_moved.arrived_outpoint.clone().unwrap_or_default(),
                 output_moved.confirmations.map(|count| count.to_string()).unwrap_or_default(),
                 provenance.plan_digest.clone(),
                 provenance.log_head.clone(),
@@ -251,30 +323,25 @@ struct MovedOutput<'a> {
     address: &'a str,
     destination_index: Option<u64>,
     destination_script: &'a str,
-    arrived_outpoint: Option<&'a str>,
+    arrived_outpoint: Option<String>,
     confirmations: Option<u64>,
 }
 
+/// The output that input `input` of transaction `index` moves: where it went, and where the check
+/// after found it arrived ([`Arrivals`]).
 fn moved_output<'a>(
+    index: usize,
     transaction: &'a Value,
     input: &'a Value,
     before_outputs: &BTreeMap<&str, &'a Value>,
-    after: &After<'a>,
+    arrivals: &Arrivals,
 ) -> MovedOutput<'a> {
     let outpoint = input["outpoint"].as_str().unwrap_or_default();
     let script = input["script_pubkey"].as_str().unwrap_or_default();
     let destination_output =
         transaction["outputs"].as_array().into_iter().flatten().find(|output| output["from_script"] == script);
     let destination_script = destination_output.and_then(|output| output["script_pubkey"].as_str()).unwrap_or_default();
-    let destination_value = destination_output.and_then(|output| output["value_sats"].as_u64());
-    // Where the destination output arrived: its script, fresh when planned, and its amount.
-    let arrived = after.outputs.iter().find(|output| {
-        output["script_pubkey"] == destination_script && output["value_sats"].as_u64() == destination_value
-    });
-    let confirmations = arrived
-        .and_then(|output| output["height"].as_u64())
-        .filter(|height| *height > 0 && *height <= after.tip_height)
-        .map(|height| after.tip_height - height + 1);
+    let arrival = arrivals.get(&(index, script.to_string()));
     MovedOutput {
         outpoint,
         value_sats: input["value_sats"].as_u64().unwrap_or(0),
@@ -282,8 +349,9 @@ fn moved_output<'a>(
         address: before_outputs.get(outpoint).and_then(|output| output["address"].as_str()).unwrap_or_default(),
         destination_index: destination_output.and_then(|output| output["index"].as_u64()),
         destination_script,
-        arrived_outpoint: arrived.and_then(|output| output["outpoint"].as_str()),
-        confirmations,
+        arrived_outpoint: arrival.map(|found| found.outpoint.clone()),
+        // An output found but not yet in a block has no confirmation to write, as before.
+        confirmations: arrival.map(|found| found.confirmations).filter(|count| *count > 0),
     }
 }
 
@@ -329,6 +397,7 @@ fn kept_outputs(
 }
 
 /// Whether an export's JSON still has the digest of its content.
+#[must_use]
 pub fn digest_holds(document: &Value) -> bool {
     let mut content = document.clone();
     let Some(digest) = content.as_object_mut().and_then(|members| members.remove("digest")) else { return false };

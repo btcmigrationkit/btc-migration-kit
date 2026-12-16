@@ -63,6 +63,7 @@ pub struct Slots {
 
 impl Slots {
     /// No place taken, `max` in all.
+    #[must_use]
     pub fn new(max: usize) -> std::sync::Arc<Slots> {
         std::sync::Arc::new(Slots { open: std::sync::atomic::AtomicUsize::new(0), max })
     }
@@ -303,6 +304,7 @@ fn gate(
 }
 
 /// Answers one call: its result or its error, and the events to log.
+#[must_use]
 pub fn call(method: &str, params: &Value, server: &Server) -> Answer {
     call_held_to(method, params, server, None)
 }
@@ -310,6 +312,7 @@ pub fn call(method: &str, params: &Value, server: &Server) -> Answer {
 /// Answers one call on a server started with the policy whose file's text is `servers_policy`
 /// (`bmk-api --policy FILE`): every call is held to it, a call that leaves `policy` out included,
 /// and a call that gives another policy is refused. Without one, as [`call`].
+#[must_use]
 pub fn call_held_to(method: &str, params: &Value, server: &Server, servers_policy: Option<&str>) -> Answer {
     match call_inner(method, params, server, servers_policy) {
         Ok(answered) => answered,
@@ -550,32 +553,49 @@ fn answer_finalize(params: &Value, server: &Server, servers_policy: Option<&str>
 }
 
 fn answer_after(params: &Value) -> Result<Answer, RpcError> {
-    let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "earlier_plans"])?;
+    let params = Params::new(
+        params,
+        &["plan", "before", "after", "min_confirmations", "earlier_plans", "finalized", "facts_after"],
+    )?;
     let plan = plan_param(&params)?;
-    let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
-    let earlier = bmk_ops::migrate::read_earlier(&params.texts("earlier_plans")?, &network)?;
+    let earlier = bmk_ops::migrate::read_earlier(&params.texts("earlier_plans")?, plan.network)?;
     let before = json_param(params.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
     let after = json_param(params.text("after")?, "report after", bmk_ops::EXIT_INPUT)?;
+    let min_confirmations = min_confirmations_param(&params)?;
+    let finalized = finalized_param(&params)?;
+    let facts_after = params.opt_text("facts_after")?;
+    let verdict = bmk_ops::migrate::after_with(&bmk_ops::migrate::AfterRequest {
+        plan: &plan,
+        earlier: &earlier,
+        before: &before,
+        after: &after,
+        min_confirmations,
+        finalized: &finalized,
+        facts_after,
+    })?;
+    Ok(answer(bmk_ops::migrate::after_json(&verdict)))
+}
+
+/// The confirmations a planned output needs: the call's, or `bmk after`'s default, within
+/// [`bmk_ops::migrate::MIN_CONFIRMATIONS`] (BMK-BCAST-07); another number is an invalid parameter.
+fn min_confirmations_param(params: &Params) -> Result<u64, RpcError> {
     let min_confirmations = params.number("min_confirmations", Some(DEFAULT_MIN_CONFIRMATIONS))?;
-    let verdict = bmk_ops::migrate::after_versions(&plan, &earlier, &before, &after, min_confirmations)?;
-    let checks = verdict.checks.iter().map(|check| (check.name, check.ok, check.detail.as_str()));
-    let levels: Vec<Value> = verdict
-        .levels
-        .iter()
-        .map(|level| {
-            json!({
-                "level": level.level,
-                "before": { "outputs": level.before.0, "sats": level.before.1 },
-                "after": { "outputs": level.after.0, "sats": level.after.1 },
-            })
-        })
-        .collect();
-    Ok(answer(json!({
-        "ok": verdict.ok(),
-        "checks": checks_json(checks),
-        "levels": levels,
-        "deposits_on_migrated_scripts": verdict.deposits_on_migrated_scripts,
-    })))
+    let range = bmk_ops::migrate::MIN_CONFIRMATIONS;
+    if !range.contains(&min_confirmations) {
+        return Err(invalid(format!("min_confirmations must be from {} to {}", range.start(), range.end())));
+    }
+    Ok(min_confirmations)
+}
+
+/// The finalized transactions the call gives (`finalized`, each the hex `bmk finalize` wrote).
+fn finalized_param(params: &Params) -> Result<Vec<bitcoin::Transaction>, RpcError> {
+    let mut finalized = Vec::new();
+    for (position, text) in params.texts("finalized")?.iter().enumerate() {
+        let transaction = bitcoin::consensus::encode::deserialize_hex(text.trim())
+            .map_err(|_| invalid(format!("finalized {position} is not a transaction in hex")))?;
+        finalized.push(transaction);
+    }
+    Ok(finalized)
 }
 
 fn answer_custody_policy(params: &Value, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
@@ -666,28 +686,35 @@ fn answer_log_verify(params: &Value, server: &Server, servers_policy: Option<&st
 }
 
 fn answer_custody_export(params: &Value, server: &Server, servers_policy: Option<&str>) -> Result<Answer, RpcError> {
-    let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "policy"])?;
+    let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "policy", "earlier_plans"])?;
     let plan = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
+    let earlier = params
+        .texts("earlier_plans")?
+        .iter()
+        .enumerate()
+        .map(|(position, text)| json_param(text, &format!("earlier plan {}", position + 1), bmk_ops::EXIT_INPUT))
+        .collect::<Result<Vec<_>, _>>()?;
     let before = json_param(params.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
     let after = match params.opt_text("after")? {
         Some(text) => Some(json_param(text, "report after", bmk_ops::EXIT_INPUT)?),
         None => None,
     };
-    let min_confirmations = params.number("min_confirmations", Some(DEFAULT_MIN_CONFIRMATIONS))?;
+    let min_confirmations = min_confirmations_param(&params)?;
     let policy = policy_param(required_policy(&params, servers_policy)?)?;
     let log_text = server
         .log_text
         .as_deref()
         .ok_or_else(|| invalid("an export is tied to the audit log: start the server with --log"))?;
-    let exported = bmk_custody::export::export(&bmk_custody::export::ExportInput {
+    let export_input = bmk_custody::export::ExportInput {
         plan: &plan,
         before: &before,
         after: after.as_ref().map(|report| (report, min_confirmations)),
         policy: &policy,
         log_text,
         at: server.now,
-    })
-    .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_CHECKS, refusal)))?;
+    };
+    let exported = bmk_custody::export::export_versions(&export_input, &earlier)
+        .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_CHECKS, refusal)))?;
     let json_text = pretty_text(&exported.json, "export")?;
     let event = json!({ "kind": "exported", "export": exported.json["digest"], "plan": exported.json["plan_digest"] });
     Ok(Answer {
@@ -699,6 +726,10 @@ fn answer_custody_export(params: &Value, server: &Server, servers_policy: Option
 /// The lines to append to the audit log whose text is `log_text`, for the events of a call, at the
 /// Unix time `now`: each chained to the one before it. The server and the desktop application
 /// append them as they are, and return nothing to the caller when they cannot, as `bmk` does.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn log_lines(log_text: &str, now: u64, events: &LogEvents) -> Result<Vec<String>, String> {
     let Some((policy, events)) = events else { return Ok(Vec::new()) };
     // A log whose last line lost its line break is refused by `next_line` (`CUT_LOG`), as by every
@@ -715,6 +746,7 @@ pub fn log_lines(log_text: &str, now: u64, events: &LogEvents) -> Result<Vec<Str
 }
 
 /// The error a call answers when its events could not be appended to the audit log.
+#[must_use]
 pub fn log_failure(message: &str) -> RpcError {
     RpcError {
         code: -32000 - i64::from(bmk_ops::EXIT_OUTPUT),
@@ -731,6 +763,7 @@ const BASIC_SCHEME: &str = "Basic";
 /// base64. The credential is compared with what it must be in time that does not depend on where
 /// they differ, as Bitcoin Core compares its RPC password: the time of a refusal tells a client
 /// nothing of how much of the cookie it guessed.
+#[must_use]
 pub fn authorized(header: Option<&str>, credential: &str) -> bool {
     let Some(header) = header else { return false };
     let Some((scheme, token)) = header.split_once(' ') else { return false };

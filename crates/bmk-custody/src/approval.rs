@@ -48,6 +48,7 @@ impl Subject {
 }
 
 /// The 32 bytes an approval signs.
+#[must_use]
 pub fn message(subject: &Subject) -> [u8; 32] {
     let (_, kind, digest) = subject.kind();
     let mut data = Vec::with_capacity(1 + digest.len());
@@ -69,6 +70,7 @@ pub struct Approval {
 
 impl Approval {
     /// Signs `subject` with `secret`.
+    #[must_use]
     pub fn sign(subject: Subject, secret: &SecretKey) -> Approval {
         let secp = Secp256k1::signing_only();
         let mut keypair = Keypair::from_secret_key(&secp, secret);
@@ -80,6 +82,7 @@ impl Approval {
     }
 
     /// Whether the signature holds.
+    #[must_use]
     pub fn holds(&self) -> bool {
         let Ok(signature) = schnorr::Signature::from_slice(&self.signature) else { return false };
         Secp256k1::verification_only()
@@ -88,6 +91,7 @@ impl Approval {
     }
 
     /// The line of an approvals file.
+    #[must_use]
     pub fn to_line(&self) -> String {
         let (kind, _, digest) = self.subject.kind();
         json!({
@@ -100,6 +104,10 @@ impl Approval {
     }
 
     /// Reads a line of an approvals file.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, in words: what was refused and why, never the secret or the path it was given.
     pub fn from_line(line: &str) -> Result<Approval, String> {
         let value: Value = serde_json::from_str(line).map_err(|_| "an approval is not JSON".to_string())?;
         // A member written twice is read with its last value, where a person sees the first.
@@ -133,6 +141,10 @@ impl Approval {
 }
 
 /// Reads an approvals file: one approval per non-empty line.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn parse_file(text: &str) -> Result<Vec<Approval>, String> {
     let mut approvals = Vec::new();
     for (index, line) in text.lines().enumerate() {
@@ -162,6 +174,7 @@ pub struct Quorum {
 
 impl Quorum {
     /// Whether enough approvers signed.
+    #[must_use]
     pub fn met(&self) -> bool {
         self.approved_by.len() >= self.needed
     }
@@ -169,6 +182,7 @@ impl Quorum {
 
 /// Counts the approvers of `subject` among `approvals`. Approvals of another subject are not
 /// looked at; an approver counts once however many times they signed.
+#[must_use]
 pub fn quorum(subject: &Subject, approvals: &[Approval], approvers: &[Approver], needed: usize) -> Quorum {
     let mut signed = BTreeSet::new();
     let mut invalid = 0;

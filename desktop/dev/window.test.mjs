@@ -208,12 +208,15 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
   // Corrected in 0.1.3: bmk-plan writes a fourth kind since the funds lot of the third audit,
   // cut_by_signature_operations (crates/bmk-plan/src/lib.rs, to_value_with), which the window draws
   // (app.js planWarning; its sentence held by fix3-funds.test.mjs).
-  assert.deepEqual(kinds, ['cut_by_signature_operations', 'cut_by_weight', 'first_sat_to_fee', 'links_clusters']);
+  // The external audit of 2026-12-16 (BMK-PLAN-10, BMK-PLAN-11) added fee_large_share and shows_key_of_kept.
+  assert.deepEqual(kinds, ['cut_by_signature_operations', 'cut_by_weight', 'fee_large_share', 'first_sat_to_fee', 'links_clusters', 'shows_key_of_kept']);
   const samples = {
     links_clusters: { transaction: 0, clusters: ['salary', 'savings'] },
     cut_by_weight: { transactions: [0, 1, 2], max_weight: 400000 },
     cut_by_signature_operations: { transactions: [0, 1], max_sigops: 2500 },
     first_sat_to_fee: { transaction: 1, outpoints: ['aa:0'] },
+    fee_large_share: { transaction: 0, fee_sats: 20000, moved_sats: 21000 },
+    shows_key_of_kept: { transaction: 0, outpoints: ['bb:1'] },
   };
   assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 1 to 3: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);
   assert.deepEqual(planWarning({ first_sat_to_fee: samples.first_sat_to_fee }), ['A first sat goes to the fee', 'Transaction 2: the fee is large enough that the first sat of aa:0 goes to it; an inscription or a rune on that sat would be lost.']);
@@ -223,6 +226,17 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
     assert.ok(title && /\.$/.test(text) && !/undefined|\[object/.test(text), k);
   }
   assert.match(planWarning({ something_new: {} })[1], /something_new/, 'a kind the window does not know is named, not dropped');
+});
+
+test('DERIVED: the two plan warnings of the external audit (BMK-PLAN-10, 11) read as sentences, and the kit\'s text of them is not said twice', async () => {
+  const { planNote } = await import('../ui/plain.js');
+  assert.deepEqual(planWarning({ fee_large_share: { transaction: 0, fee_sats: 20000, moved_sats: 21000 } }),
+    ['A large share goes to the fee', 'Transaction 1: its fee of 20,000 sats is more than half of the 21,000 sats it moves. Check the fee rate before signing.']);
+  assert.match(planWarning({ shows_key_of_kept: { transaction: 1, outpoints: ['bb:1'] } })[1], /^Transaction 2 shows the key of the address that still holds bb:1,/);
+  // The plan's warnings also reach the window as the kit's text (bmk-ops lists them): planWarning says them, planNote does not.
+  assert.equal(planNote('transaction 0: its fee of 20,000 sats is more than half of the 21,000 sats it moves; check the fee rate before signing'), null);
+  assert.equal(planNote('transaction 0 shows the key of the address that still holds bb:1, kept for being small'), null);
+  assert.ok(planNote('transaction 0 spends aa:0 and something the window does not know'), 'another text keeps the kit\'s words');
 });
 
 // ---- Migrate a wallet: the window's own commands -------------------------------------------------

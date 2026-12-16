@@ -15,7 +15,8 @@
 //!             network name
 
 use bitcoin::hashes::Hash as _;
-use bmk_ops::migrate::{plan, read_earlier, PlanRequest};
+use bitcoin::Network;
+use bmk_ops::migrate::{plan, read_earlier, read_plan, PlanRequest};
 use serde_json::{json, Value};
 
 /// BIP 32's first test vector's master key: a text no refusal may repeat.
@@ -62,16 +63,25 @@ fn plan_of_network(network: &str) -> String {
 
 #[test]
 fn breaking_an_earlier_plan_whose_network_holds_a_secret_is_refused_without_repeating_it() {
-    let refused = read_earlier(&[plan_of_network(SECRET)], "regtest").err().expect("refused");
-    assert!(refused.message.starts_with("earlier plan 1 refused"), "{}", refused.message);
+    // Since the cross-crate step (BMK-BCAST-10) a plan's network is read with the plan: one that
+    // names no network the kit knows is refused there, still without repeating it.
+    let refused = read_earlier(&[plan_of_network(SECRET)], Network::Regtest).err().expect("refused");
+    assert!(
+        refused.message.starts_with("earlier plan 1: plan refused: its context names no network"),
+        "{}",
+        refused.message
+    );
     assert!(!refused.message.contains(SECRET), "{}", refused.message);
     assert!(!refused.message.contains("xprv"), "{}", refused.message);
 }
 
 #[test]
 fn inverse_the_plan_s_own_network_is_held_to_the_same_rule() {
-    // The local API's `after` reads the network it compares with from the plan's context.
-    let refused = read_earlier(&[plan_of_network("regtest")], SECRET).err().expect("refused");
+    // The local API's `after` reads the network it compares with from the plan's context, typed by
+    // read_plan (BMK-BCAST-10): a plan whose own network holds a secret is refused, not repeated.
+    let value: Value = serde_json::from_str(&plan_of_network(SECRET)).expect("JSON");
+    let refused = read_plan(value).err().expect("refused");
+    assert_eq!(refused.message, "plan refused: its context names no network the kit knows");
     assert!(!refused.message.contains("xprv"), "{}", refused.message);
 }
 
@@ -109,13 +119,13 @@ fn breaking_a_report_naming_facts_of_a_secret_digest_is_refused_without_repeatin
 
 #[test]
 fn passing_an_earlier_plan_of_another_network_is_refused_with_both_networks_named() {
-    let refused = read_earlier(&[plan_of_network("testnet")], "regtest").err().expect("refused");
+    let refused = read_earlier(&[plan_of_network("testnet")], Network::Regtest).err().expect("refused");
     assert_eq!(refused.message, "earlier plan 1 refused: it is of the network testnet, the plan of regtest");
 }
 
 #[test]
 fn neutral_an_earlier_plan_of_the_plan_s_network_is_read_as_before() {
-    let earlier = read_earlier(&[vector_plan().to_string()], "regtest").expect("read");
+    let earlier = read_earlier(&[vector_plan().to_string()], Network::Regtest).expect("read");
     assert_eq!(earlier.len(), 1);
     assert_eq!(earlier[0].value, vector_plan());
 }
@@ -125,7 +135,7 @@ fn derived_a_refusal_repeats_a_plan_s_network_only_when_it_is_a_network_name() {
     let names = ["bitcoin", "testnet", "testnet4", "signet"];
     let others = ["", "main", "Bitcoin", "regtest ", "e\u{301}", "abandon abandon abandon", SECRET];
     for network in names.iter().chain(others.iter()) {
-        let refused = read_earlier(&[plan_of_network(network)], "regtest").err().expect("refused");
+        let refused = read_earlier(&[plan_of_network(network)], Network::Regtest).err().expect("refused");
         let is_name = names.contains(network);
         let repeated = !network.trim().is_empty() && refused.message.contains(&format!("network {network},"));
         assert_eq!(repeated, is_name, "{network:?}: {}", refused.message);

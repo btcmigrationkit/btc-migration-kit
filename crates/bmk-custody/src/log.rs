@@ -29,6 +29,7 @@ const CHECKPOINT_TAG: &[u8] = b"bmk/custody-log-checkpoint/1";
 pub const GENESIS: [u8; 32] = [0; 32];
 
 /// The line of an entry: its JSON with sorted members and no spaces (no newline).
+#[must_use]
 pub fn line(seq: u64, time: u64, prev: &[u8; 32], policy: &[u8; 32], event: &Value) -> String {
     json!({
         "seq": seq,
@@ -41,6 +42,7 @@ pub fn line(seq: u64, time: u64, prev: &[u8; 32], policy: &[u8; 32], event: &Val
 }
 
 /// The head of a log: the SHA-256 of its last line, or [`GENESIS`] when it is empty.
+#[must_use]
 pub fn head_of(text: &str) -> [u8; 32] {
     let last_line = text.lines().rfind(|line| !line.is_empty());
     match last_line {
@@ -124,11 +126,13 @@ fn seq_after(last_line: &str, time: u64) -> Result<u64, String> {
 }
 
 /// The message a checkpoint signs: the tagged hash of the log's head before it.
+#[must_use]
 pub fn checkpoint_message(prev: &[u8; 32]) -> [u8; 32] {
     tagged_hash(CHECKPOINT_TAG, prev)
 }
 
 /// The event of a checkpoint of the log whose head is `prev`, signed with `secret`.
+#[must_use]
 pub fn checkpoint_event(prev: &[u8; 32], secret: &SecretKey) -> Value {
     let secp = Secp256k1::signing_only();
     let mut keypair = Keypair::from_secret_key(&secp, secret);
@@ -160,6 +164,7 @@ pub struct LogReport {
 
 impl LogReport {
     /// Whether the log holds: no problem found.
+    #[must_use]
     pub fn ok(&self) -> bool {
         self.problems.is_empty()
     }
@@ -177,6 +182,7 @@ struct Chain {
 }
 
 /// Verifies a log against the approvers who may sign its checkpoints, in time linear in its size.
+#[must_use]
 pub fn verify(text: &str, approvers: &[Approver]) -> LogReport {
     let mut report =
         LogReport { entries: 0, head: GENESIS, checkpoints: Vec::new(), policies: Vec::new(), problems: Vec::new() };

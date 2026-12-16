@@ -30,7 +30,6 @@ use tauri_plugin_dialog::DialogExt;
 
 pub mod broadcast;
 pub mod personal;
-pub mod saving;
 
 pub use personal::Personal;
 
@@ -60,15 +59,13 @@ impl Custody {
     }
 }
 
-/// The Unix time in seconds, as the kit's programs read it (a clock before 1970 reads 0: see the
-/// audit's cross-crate finding BMK-SURF-11, one clock for every program).
-fn unix_seconds() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
-}
-
-/// A call of the kit's API, answered here: its result, or its error as `{ code, message }`.
+/// A call of the kit's API, answered here: its result, or its error as `{ code, message }`. The time
+/// is the clock every program of the kit reads (`bmk_custody::unix_time_now`, BMK-SURF-11): a clock
+/// before 1970 refuses the call (-32003), never reads as time 0.
 pub fn answer(custody: &Custody, method: &str, params: &Value) -> Result<Value, Value> {
-    bmk_api::local::call_at(method, params, custody.log().as_deref(), unix_seconds)
+    let log = custody.log();
+    let setup = bmk_api::local::Setup { log: log.as_deref(), ..bmk_api::local::Setup::default() };
+    bmk_api::local::call_with(method, params, &setup, bmk_custody::unix_time_now)
         .map_err(|refusal| json!({ "code": refusal.code, "message": refusal.message }))
 }
 
@@ -97,12 +94,13 @@ fn choose_log<R: Runtime>(
     Ok(Some(path.display().to_string()))
 }
 
-/// Saves `bytes` under the name the person chooses (`name` proposed), whole or not at all
-/// ([`saving::save_to`]); returns the path, or nothing when the dialog is closed.
+/// Saves `bytes` under the name the person chooses (`name` proposed), whole or not at all, by the
+/// writer every program of the kit shares ([`bmk_inputs::files::write_whole`], BMK-SURF-16);
+/// returns the path, or nothing when the dialog is closed.
 fn save<R: Runtime>(app: &AppHandle<R>, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().set_file_name(name).blocking_save_file() else { return Ok(None) };
     let path = picked.into_path().map_err(|reason| format!("not a file on this computer: {reason}"))?;
-    saving::save_to(&path, bytes).map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
+    bmk_inputs::files::write_whole(&path, bytes).map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 
