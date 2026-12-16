@@ -92,8 +92,8 @@
  "command-line/reference/bmk-facts.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-facts.md",
   "status": 200,
-  "paragraphs": 50,
-  "held": 48
+  "paragraphs": 53,
+  "held": 51
  },
  "command-line/reference/bmk-custody.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-custody.md",
@@ -164,8 +164,8 @@
  "developers/site.md": {
   "url": "https://docs.btcmigrationkit.com/developers/in-detail/site.md",
   "status": 200,
-  "paragraphs": 11,
-  "held": 11
+  "paragraphs": 13,
+  "held": 13
  },
  "developers/verification.md": {
   "url": "https://docs.btcmigrationkit.com/developers/in-detail/verification.md",
@@ -190,6 +190,12 @@
   "status": 200,
   "paragraphs": 76,
   "held": 71
+ },
+ "developers/release-notes-0.1.5.md": {
+  "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.5.md",
+  "status": 200,
+  "paragraphs": 15,
+  "held": 15
  },
  "developers/release-notes-0.1.4.md": {
   "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.4.md",

@@ -1,5 +1,5 @@
 {
- "recorded": "GitHub API, 2026-12-14",
+ "recorded": "GitHub API, 2026-12-16",
  "repository": {
   "visibility": "public",
   "default_branch": "main",
@@ -36,6 +36,10 @@
   }
  ],
  "tags": [
+  {
+   "name": "v0.1.5",
+   "sha": "efdbc248ce07d274b357e4b13cf8ca9f22f6e4fd"
+  },
   {
    "name": "v0.1.4",
    "sha": "61ac6b936f5a3e5c278a850f3c42b4bea847e7c5"
@@ -148,6 +152,22 @@
   "two_factor_requirement_enabled": true
  },
  "releases": [
+  {
+   "assets": [
+    "bmk-0.1.5-aarch64-apple-darwin.tar.gz",
+    "bmk-0.1.5-x86_64-apple-darwin.tar.gz",
+    "bmk-0.1.5-x86_64-pc-windows-msvc.zip",
+    "bmk-0.1.5-x86_64-unknown-linux-gnu.tar.gz",
+    "btc-migration-kit_0.1.5_linux_amd64.AppImage",
+    "btc-migration-kit_0.1.5_linux_amd64.deb",
+    "btc-migration-kit_0.1.5_macos_universal.dmg",
+    "btc-migration-kit_0.1.5_windows_x64-setup.exe",
+    "SHA256SUMS"
+   ],
+   "draft": false,
+   "published_at": "2026-12-16T00:16:34Z",
+   "tag": "v0.1.5"
+  },
   {
    "assets": [
     "bmk-0.1.4-aarch64-apple-darwin.tar.gz",
