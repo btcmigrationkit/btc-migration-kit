@@ -254,7 +254,11 @@ mod tests {
     /// The cookie grants every RPC call of the node: it is held where it is wiped when dropped.
     #[test]
     fn derived_src08_the_cookie_is_held_in_memory_that_is_wiped_when_dropped() {
-        let path = std::env::temp_dir().join(format!("bmk-src10-cookie-{}", std::process::id()));
+        // A name of its own by the clock: the one file of this crate that runs a program is esplora.rs
+        // (crates/bmk-cli/tests/no_network.rs), so no process API here, not even its id.
+        let nanoseconds_since_1970 =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970").as_nanos();
+        let path = std::env::temp_dir().join(format!("bmk-src10-cookie-{nanoseconds_since_1970}"));
         std::fs::write(&path, "__cookie__:secret\n").expect("cookie");
         let rpc = Rpc::new("http://127.0.0.1:1", &path, Reach::LocalOnly).expect("rpc");
         let held: &zeroize::Zeroizing<String> = &rpc.basic_credentials;

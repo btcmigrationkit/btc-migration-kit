@@ -17,7 +17,8 @@
 //! * [`key`]: an approver's secret key, read from the text of its file and wiped from memory when
 //!   dropped, with every copy the kit makes of it.
 //!
-//! The library performs no I/O. JSON rather than TOML: the kit already reads JSON
+//! The library opens no file: [`log`] reads a log through a reader its caller opened, up to the
+//! one limit, and nothing else performs I/O. JSON rather than TOML: the kit already reads JSON
 //! with one parser, and a policy file is not worth a second one in a tool meant to be audited.
 
 #![forbid(unsafe_code)]

@@ -88,8 +88,8 @@ claims nothing beyond what the chain shows (see "What it does not do" below).
   approvals and log checkpoints, never a transaction.)
 * **No network in the scanner.** `bmk scan` opens no connection: no node, no server, no telemetry.
   Tests prove it: no networking crate in `Cargo.lock`; no socket API and no way to run another
-  program (`std::process` beyond the exit code) in its sources; no I/O at all in the three library
-  crates. The facts it reads are written by `bmk-facts` (crate `bmk-sources`, the kit's only crate
+  program (`std::process` beyond the exit code) in its sources; no I/O in the library crates but
+  the writer of a whole file the programs share (`bmk-inputs`, files only). The facts it reads are written by `bmk-facts` (crate `bmk-sources`, the kit's only crate
   that opens a connection, with the standard library's sockets; the local API's server only
   listens on this machine), which connects only to the server named on its command
   line, and only on this machine unless `--allow-remote` is given; the facts and the report then

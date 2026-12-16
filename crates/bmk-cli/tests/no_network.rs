@@ -138,6 +138,25 @@ const NO_NETWORK: [&str; 11] = [
 const LIBRARY_WITH_COMMAND: [&str; 1] = ["bmk-custody"];
 /// The one file of `bmk-sources` allowed to run a program, and the one program it runs.
 const CURL_FILE: &str = "esplora.rs";
+/// A library file allowed some I/O APIs, and none other: its crate, its name, the APIs.
+struct LibraryIoException {
+    krate: &'static str,
+    file_name: &'static str,
+    apis: &'static [&'static str],
+}
+
+/// The library files allowed some I/O since the external audit of 2026-12-16:
+/// - `bmk-inputs`' `files.rs`, the writer of a whole file that `bmk`, `bmk-custody`, `bmk-facts`
+///   and the window share, in the lowest crate each of them depends on (BMK-SURF-16): the file
+///   system only;
+/// - `bmk-custody`'s `log.rs`, which reads a log through a reader its caller opened, up to the one
+///   limit every program holds it to (BMK-CUST-14): the `Read` trait only, no file opened.
+const LIBRARY_IO_EXCEPTIONS: [LibraryIoException; 2] = [
+    LibraryIoException { krate: "bmk-inputs", file_name: "files.rs", apis: &["std::fs", "std::io"] },
+    LibraryIoException { krate: "bmk-custody", file_name: "log.rs", apis: &["std::io"] },
+];
+/// The I/O APIs of the API crate's log module (`bmk-api`'s `src/local.rs`): files only.
+const API_LOG_MODULE_IO: [&str; 3] = ["std::fs", "std::io", "File::"];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -182,6 +201,18 @@ fn banned_uses(text: &str) -> Vec<&'static str> {
 /// The I/O APIs a library source uses (none is allowed there).
 fn library_io_uses(text: &str) -> Vec<&'static str> {
     IO_APIS.iter().copied().filter(|api| text.contains(api)).collect()
+}
+
+/// The exception of the library file `file_name` of `krate`, if it has one.
+fn library_io_exception(krate: &str, file_name: &str) -> Option<&'static LibraryIoException> {
+    LIBRARY_IO_EXCEPTIONS.iter().find(|exception| exception.krate == krate && exception.file_name == file_name)
+}
+
+/// The I/O APIs the library file `file_name` of `krate` uses where it must not: any, but those its
+/// exception allows.
+fn library_io_found(krate: &str, file_name: &str, text: &str) -> Vec<&'static str> {
+    let allowed: &[&str] = library_io_exception(krate, file_name).map_or(&[], |exception| exception.apis);
+    library_io_uses(text).into_iter().filter(|api| !allowed.contains(api)).collect()
 }
 
 fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -326,19 +357,25 @@ fn derived_package_count_agrees_and_sources_use_no_banned_api() {
     let headers = lock.lines().filter(|l| l.trim() == "[[package]]").count();
     assert_eq!(lock_packages(&lock).len(), headers);
     let mut count = 0;
+    let mut exceptions_found = 0;
     for krate in NO_NETWORK {
         for (file, text) in sources_of(krate) {
             count += 1;
             let found = banned_uses(&text);
             assert!(found.is_empty(), "{} uses {found:?}", file.display());
             let in_command = file.components().any(|c| c.as_os_str() == "bin");
+            let file_name = file.file_name().expect("a file name").to_string_lossy().into_owned();
+            if library_io_exception(krate, &file_name).is_some() {
+                exceptions_found += 1;
+            }
             if LIBRARIES.contains(&krate) || (LIBRARY_WITH_COMMAND.contains(&krate) && !in_command) {
-                let found = library_io_uses(&text);
+                let found = library_io_found(krate, &file_name, &text);
                 assert!(found.is_empty(), "{} uses {found:?}", file.display());
             }
         }
     }
     assert!(count >= 15, "sources not found");
+    assert_eq!(exceptions_found, LIBRARY_IO_EXCEPTIONS.len(), "an exception names no file: drop it if the file moved");
     // The examples of the crates, which the CI runs, open no socket and run no program either.
     let mut examples = 0;
     for krate in NO_NETWORK {
@@ -368,6 +405,23 @@ fn derived_package_count_agrees_and_sources_use_no_banned_api() {
 }
 
 #[test]
+fn breaking_a_library_file_allowed_some_io_may_use_that_only_and_no_other_file_may() {
+    let writes_a_file = "std::fs::write(path, bytes)?; std::io::Result::Ok(())";
+    let reads_a_reader = "pub fn read_text_up_to(reader: impl std::io::Read, max_bytes: u64)";
+    assert!(library_io_found("bmk-inputs", "files.rs", writes_a_file).is_empty());
+    assert!(library_io_found("bmk-custody", "log.rs", reads_a_reader).is_empty());
+    // The log reader opens no file: the file system is refused there.
+    assert_eq!(library_io_found("bmk-custody", "log.rs", writes_a_file), vec!["std::fs"]);
+    assert_eq!(library_io_found("bmk-custody", "log.rs", "File::open(path)"), vec!["File::"]);
+    for beyond_files in ["std::env::var(\"HOME\")", "std::process::id()", "std::net::TcpStream::connect(a)"] {
+        assert!(!library_io_found("bmk-inputs", "files.rs", beyond_files).is_empty(), "{beyond_files}");
+    }
+    // The same writing anywhere else in the crate, or in another library, is refused.
+    assert_eq!(library_io_found("bmk-inputs", "lib.rs", writes_a_file), vec!["std::fs", "std::io"]);
+    assert_eq!(library_io_found("bmk-plan", "files.rs", writes_a_file), vec!["std::fs", "std::io"]);
+}
+
+#[test]
 fn derived_the_api_crate_listens_in_its_server_only_never_connects_and_its_library_does_no_io() {
     // bmk-api (M4c) serves the local API: its server (src/bin) listens on a loopback address or a
     // Unix socket; it connects nowhere and runs no program. Its library performs no I/O but in
@@ -386,7 +440,7 @@ fn derived_the_api_crate_listens_in_its_server_only_never_connects_and_its_libra
             log_module = true;
             assert!(banned_uses(&text).is_empty(), "{} uses {:?}", file.display(), banned_uses(&text));
             let io: Vec<&str> =
-                library_io_uses(&text).into_iter().filter(|api| !matches!(*api, "std::fs" | "std::io")).collect();
+                library_io_uses(&text).into_iter().filter(|api| !API_LOG_MODULE_IO.contains(api)).collect();
             assert!(io.is_empty(), "{} uses {io:?}", file.display());
         } else {
             assert!(banned_uses(&text).is_empty(), "{} uses {:?}", file.display(), banned_uses(&text));

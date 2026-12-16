@@ -10,8 +10,8 @@ extended public key given to a third party, a published BIP 137 signed message).
 
 Nothing here accepts a secret: an input that carries private key material, or what looks like a
 recovery phrase where public data is expected, is refused before it is parsed. Error messages are
-fixed texts that name the input and at most a position in it, never the input itself. No I/O, no
-network. Part of [btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit).
+fixed texts that name the input and at most a position in it, never the input itself. No network,
+and no I/O but one module, `files`: the writer of a whole file that the kit's programs share. Part of [btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit).
 
 The examples of [`bmk-ops`](https://crates.io/crates/bmk-ops), `classify_wallet` and
 `prepare_migration`, use this crate through the kit's operations; the [integration
