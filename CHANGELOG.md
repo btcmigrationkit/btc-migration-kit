@@ -4,6 +4,16 @@
 
 ### Fixed
 
+* **External audit of 2026-12-16, outer surfaces and supply chain (BMK-SURF).** The window saves a
+  plan, a PSBT, a transaction, an export or a PDF whole or not at all, as `bmk` writes them: a full
+  disk or a window stopped mid-write leaves the file that was there. The address-check pages stop
+  using the WebAssembly module after a trap (a panic aborts it) and say it failed, until the page is
+  reloaded, instead of calling an instance in no known state or calling the trap "not an address".
+  The module is rebuilt (`wasm/pkg`, `wasm/pkg-page`): its source names its steps and values, and
+  its refusals are unchanged. The workflows' scripts expand no expression (the matrix and the
+  version reach them as variables), and the desktop CI installs its browser test modules by
+  `npm ci` from a committed lock file.
+
 * **External audit of 2026-12-16, custodian mode and local API (BMK-CUST).** No writer of the audit
   log (`bmk`, `bmk-custody`, `bmk-api`, the window) appends to a log whose last line lost its line
   break, which merged two entries and broke the chain for good. `bmk-custody` refuses an option its

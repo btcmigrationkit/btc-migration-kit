@@ -58,7 +58,7 @@ server can leave a transaction out: the address is new as far as that server kno
   runtime and a web view that the kit's workspace refuses. The kit's crates come in by path,
   unchanged, at the versions of the kit's lock. Its commands: `rpc` (a call of the API, with the
   audit log chosen), `choose_log` (open an audit log or start one), `save_text` and `save_bytes`
-  (save what the kit wrote, where the person says), and for a person's migration (`src/personal.rs`)
+  (save what the kit wrote, where the person says, whole or not at all: `src/saving.rs`), and for a person's migration (`src/personal.rs`)
   `wallet`, `facts`, `fees` (the fee estimates of the server the facts came from, and of no other),
   `addresses`, `report_pdf` and `broadcast` (`src/broadcast.rs`, the one file that runs a program:
   `curl`).
