@@ -8,7 +8,8 @@
 //!   BREAKING  inputs whose amounts add up past 64 bits, each signed under its own: refused by the fee
 //!             check, which names the overflow, never a panic
 //!   NEUTRAL   inputs of exactly the bitcoin there are finalize, their fee checked as any
-//!   INVERSE   outputs that pay more than the inputs bring: the fee check fails, in the words of before
+//!   INVERSE   outputs that pay more than the inputs bring: the fee check fails and says by how much
+//!             (audit of 2026-12-16, BMK-PSBT-05: it said "0 sats")
 //!   DERIVED   the signatures under amounts past 64 bits are valid: only the fee check fails
 
 use std::str::FromStr as _;
@@ -119,9 +120,9 @@ fn neutral_inputs_of_exactly_the_bitcoin_there_are_finalize_their_fee_checked_as
 }
 
 #[test]
-fn inverse_outputs_that_pay_more_than_the_inputs_bring_fail_the_fee_check_in_the_words_of_before() {
+fn inverse_outputs_that_pay_more_than_the_inputs_bring_fail_the_fee_check_saying_by_how_much() {
     let c = fee_check(&refused(&[1_000, 1_000], 3_000, 1_000));
-    assert!(!c.ok && c.detail == "0 sats", "{c:?}");
+    assert!(!c.ok && c.detail == "outputs exceed the inputs by 1000 sats", "{c:?}");
 }
 
 #[test]
