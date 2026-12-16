@@ -211,3 +211,42 @@ fn derived_the_lines_printed_are_those_of_the_evaluation_and_the_texts_that_say_
     assert!(flat("THREAT-MODEL.md").contains("every check is printed"));
     assert!(flat("docs/developers/migration.md").contains("every check is printed"));
 }
+
+/// BMK-CUST-16 (external audit of 2026-12-16): `bmk psbt` prints the quorum lines of
+/// `bmk-custody check`, an approval by a key the policy does not list named in them; the plan's
+/// quorum still met by the approver it lists.
+#[test]
+fn derived_an_approval_by_a_key_the_policy_does_not_list_is_named_in_the_quorum_lines_of_bmk_psbt() {
+    let d = dir("cust16");
+    let (policy, approvals, plan, gate) = custodian(&d, 10);
+    let stranger = SecretKey::from_slice(&[12; 32]).expect("key");
+    let digest = bmk_custody::engine::plan_digest(&plan).expect("digest");
+    let with_stranger = format!("{approvals}{}\n", Approval::sign(Subject::Plan(digest), &stranger).to_line());
+    std::fs::write(d.join("approvals.jsonl"), &with_stranger).expect("approvals");
+    let o = psbt(&d, &gate);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let lines = gate_lines(&o);
+    let (_, evaluation) = bmk_ops::custody::check(&policy, &with_stranger, &plan, now()).expect("evaluation");
+    assert_eq!(lines[lines.len() - 2..], bmk_custody::engine::quorum_lines(&evaluation)[..]);
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some("ok   plan approved by 1 of 1 needed, 1 by keys the policy does not list: A")
+    );
+}
+
+/// BMK-CUST-14 (external audit of 2026-12-16): `bmk` reads the audit log up to the one limit of every
+/// program of the kit (`bmk_custody::log::MAX_LOG_BYTES`, 64 MiB), no longer 256 MiB: a log one byte
+/// above it is refused, named, and nothing is appended. The log is a sparse file, cheap to make.
+#[test]
+fn breaking_a_log_one_byte_above_the_kit_s_limit_is_refused_by_bmk_too() {
+    let d = dir("cust14");
+    let (_, _, _, gate) = custodian(&d, 10);
+    let log = std::fs::File::create(d.join("audit.log")).expect("log");
+    log.set_len(bmk_custody::log::MAX_LOG_BYTES + 1).expect("a sparse log");
+    drop(log);
+    let o = psbt(&d, &gate);
+    assert_eq!(o.status.code(), Some(3), "{}", stderr(&o));
+    assert!(stderr(&o).contains("the log is larger than 64 MiB"), "{}", stderr(&o));
+    let length = std::fs::metadata(d.join("audit.log")).expect("log").len();
+    assert_eq!(length, bmk_custody::log::MAX_LOG_BYTES + 1, "nothing appended");
+}

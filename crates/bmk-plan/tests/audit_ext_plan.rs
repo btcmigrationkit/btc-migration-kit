@@ -617,3 +617,190 @@ fn derived_no_plan_under_the_weight_cap_reaches_the_sigop_cost_cap() {
         }
     }
 }
+
+// ---- Cross-crate step of the external audit: BMK-PLAN-10, 11 and 14 ------------------------------
+
+/// BMK-PLAN-10: only the absolute cap bounded the fee; a fee above half of what a transaction moves
+/// is now named before signing (`Warning::FeeLargeShare`, `fee_large_share` in the plan's file).
+mod fee_large_share {
+    use super::*;
+    use bmk_plan::{Warning, LARGE_FEE_SHARE_DENOMINATOR};
+
+    /// One output of `value_sats`, alone, at `rate` sat/vB.
+    fn one_output_plan(value_sats: u64, rate: u64) -> bmk_plan::Plan {
+        let candidates = [candidate_on(0, 1, value_sats, Level::ExposedAtRest)];
+        plan(&candidates, &destination_at(0), &options_at(rate)).expect("a plan")
+    }
+
+    fn large_share_of(planned: &bmk_plan::Plan) -> Option<&Warning> {
+        planned.warnings.iter().find(|warning| matches!(warning, Warning::FeeLargeShare { .. }))
+    }
+
+    #[test]
+    fn breaking_a_fee_above_half_of_what_a_transaction_moves_is_named() {
+        let planned = one_output_plan(21_000, 180);
+        let fee = planned.transactions[0].fee;
+        assert!(fee.to_sat() * LARGE_FEE_SHARE_DENOMINATOR > 21_000, "the rate makes a large fee: {fee}");
+        assert_eq!(
+            large_share_of(&planned),
+            Some(&Warning::FeeLargeShare { transaction: 0, fee, moved: Amount::from_sat(21_000) })
+        );
+        let said = large_share_of(&planned).expect("named").to_string();
+        assert!(said.contains("is more than half of the 21,000 sats it moves"), "{said}");
+    }
+
+    #[test]
+    fn passing_an_ordinary_fee_share_is_not_named() {
+        let planned = one_output_plan(1_000_000, 2);
+        assert_eq!(large_share_of(&planned), None);
+    }
+
+    #[test]
+    fn neutral_the_warning_changes_neither_the_fee_nor_the_output() {
+        let planned = one_output_plan(21_000, 180);
+        let transaction = &planned.transactions[0];
+        assert_eq!(transaction.outputs[0].value + transaction.fee, Amount::from_sat(21_000));
+    }
+
+    #[test]
+    fn inverse_the_same_output_at_a_low_rate_is_not_named() {
+        let planned = one_output_plan(21_000, 2);
+        assert_eq!(large_share_of(&planned), None);
+    }
+
+    #[test]
+    fn derived_the_warning_is_in_the_plan_s_file_and_covered_by_its_digest() {
+        let value = one_output_plan(21_000, 180).to_value();
+        let named = &value["warnings"][0]["fee_large_share"];
+        assert_eq!(named["transaction"], 0);
+        assert_eq!(named["moved_sats"], 21_000);
+        assert!(bmk_plan::digest_holds(&value));
+        let mut changed = value.clone();
+        changed["warnings"] = json!([]);
+        assert!(!bmk_plan::digest_holds(&changed), "dropping the warning breaks the digest");
+    }
+}
+
+/// BMK-PLAN-11: a small output kept on a script the plan spends from was named by bmk-ops only; the
+/// plan itself now names it (`Warning::ShowsKeyOfKept`, `shows_key_of_kept` in its file).
+mod shows_key_of_kept {
+    use super::*;
+    use bmk_plan::Warning;
+
+    fn shown(planned: &bmk_plan::Plan) -> Vec<&Warning> {
+        planned.warnings.iter().filter(|warning| matches!(warning, Warning::ShowsKeyOfKept { .. })).collect()
+    }
+
+    #[test]
+    fn derived_a_small_output_kept_on_a_spent_script_is_named_in_the_plan_warnings() {
+        let candidates =
+            [candidate_on(0, 1, 50_000, Level::Undetermined), candidate_on(0, 2, 5_000, Level::Undetermined)];
+        let planned = plan(&candidates, &destination_at(0), &options_at(2)).expect("a plan");
+        assert_eq!(shown(&planned), vec![&Warning::ShowsKeyOfKept { transaction: 0, outpoints: vec![outpoint(2)] }]);
+        assert_eq!(
+            planned.to_value()["warnings"][0]["shows_key_of_kept"]["outpoints"],
+            json!([outpoint(2).to_string()])
+        );
+    }
+
+    #[test]
+    fn neutral_a_small_output_on_a_script_that_stays_is_not_named() {
+        let candidates =
+            [candidate_on(0, 1, 50_000, Level::Undetermined), candidate_on(1, 2, 5_000, Level::Undetermined)];
+        let planned = plan(&candidates, &destination_at(2), &options_at(2)).expect("a plan");
+        assert!(shown(&planned).is_empty());
+    }
+
+    #[test]
+    fn inverse_a_small_output_already_exposed_at_rest_loses_nothing_and_is_not_named() {
+        let candidates =
+            [candidate_on(0, 1, 50_000, Level::ExposedAtRest), candidate_on(0, 2, 5_000, Level::ExposedAtRest)];
+        let planned = plan(&candidates, &destination_at(0), &options_at(2)).expect("a plan");
+        assert!(shown(&planned).is_empty());
+    }
+
+    #[test]
+    fn passing_with_include_small_the_output_moves_and_nothing_is_named() {
+        let candidates =
+            [candidate_on(0, 1, 50_000, Level::Undetermined), candidate_on(0, 2, 5_000, Level::Undetermined)];
+        let options = Options { include_small: true, ..options_at(2) };
+        let planned = plan(&candidates, &destination_at(0), &options).expect("a plan");
+        assert!(shown(&planned).is_empty());
+        assert!(planned.kept.is_empty());
+    }
+
+    #[test]
+    fn breaking_the_kit_s_words_are_those_bmk_ops_said_before() {
+        let warning = Warning::ShowsKeyOfKept { transaction: 0, outpoints: vec![outpoint(2)] };
+        let said = warning.to_string();
+        assert!(
+            said.starts_with(&format!("transaction 0 shows the key of the address that still holds {}", outpoint(2)))
+        );
+        assert!(said.contains("--include-small (include_small in the API)"), "{said}");
+    }
+}
+
+/// BMK-PLAN-14: the fee was the rate per weight unit, under the rate per virtual byte the plan states
+/// when the weight is not a multiple of four; it is now the rate times the virtual size rounded up.
+mod fee_per_virtual_byte {
+    use super::*;
+
+    /// The plan of `count` outputs of the wallet, each on its own script, at `rate` sat/vB.
+    fn planned_with(count: u8, rate: u64) -> bmk_plan::PlannedTransaction {
+        let candidates: Vec<Candidate> =
+            (1..=count).map(|number| candidate_on(u32::from(number), number, 100_000, Level::ExposedAtRest)).collect();
+        let planned = plan(&candidates, &destination_at(100), &options_at(rate)).expect("a plan");
+        planned.transactions[0].clone()
+    }
+
+    #[test]
+    fn derived_the_fee_covers_the_rate_on_the_rounded_up_virtual_size() {
+        for count in 1..=6 {
+            for rate in [1, 2, 3, 7] {
+                let transaction = planned_with(count, rate);
+                let virtual_size = transaction.weight.to_vbytes_ceil();
+                assert_eq!(transaction.fee.to_sat(), rate * virtual_size, "{count} output(s) at {rate} sat/vB");
+            }
+        }
+    }
+
+    #[test]
+    fn breaking_a_weight_that_is_no_multiple_of_four_no_longer_pays_under_the_stated_rate() {
+        let off_four = (1..=6)
+            .map(|count| planned_with(count, 3))
+            .find(|transaction| !transaction.weight.to_wu().is_multiple_of(4))
+            .expect("a weight that is no multiple of four");
+        let virtual_size = off_four.weight.to_vbytes_ceil();
+        let per_weight_unit = FeeRate::from_sat_per_vb(3).expect("rate").fee_wu(off_four.weight).expect("fee");
+        assert!(per_weight_unit.to_sat() < 3 * virtual_size, "the rule before paid under 3 sat/vB on vsize_max");
+        assert_eq!(off_four.fee.to_sat(), 3 * virtual_size);
+    }
+
+    #[test]
+    fn neutral_a_weight_that_is_a_multiple_of_four_pays_what_it_paid() {
+        let rate = FeeRate::from_sat_per_vb(2).expect("rate");
+        for count in 1..=6 {
+            let transaction = planned_with(count, 2);
+            if transaction.weight.to_wu().is_multiple_of(4) {
+                assert_eq!(Some(transaction.fee), rate.fee_wu(transaction.weight));
+            }
+        }
+    }
+
+    #[test]
+    fn inverse_a_higher_rate_never_pays_less() {
+        for count in 1..=4 {
+            assert!(planned_with(count, 3).fee >= planned_with(count, 2).fee);
+        }
+    }
+
+    #[test]
+    fn passing_the_plan_s_file_states_a_rate_its_fee_holds_on_its_virtual_size() {
+        let candidates = [candidate_on(1, 1, 100_000, Level::ExposedAtRest)];
+        let value = plan(&candidates, &destination_at(100), &options_at(3)).expect("a plan").to_value();
+        let transaction = &value["transactions"][0];
+        let fee = transaction["fee_sats"].as_u64().expect("fee");
+        let virtual_size = transaction["vsize_max"].as_u64().expect("vsize_max");
+        assert!(fee >= 3 * virtual_size, "{fee} for {virtual_size} vbytes at 3 sat/vB");
+    }
+}
