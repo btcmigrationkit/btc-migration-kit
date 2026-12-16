@@ -57,42 +57,64 @@ pub enum TransportError {
     UrAnswerType(String),
     /// A BBQr part of a signer's answer of another file type than a PSBT or a transaction.
     BbqrAnswerFileType(char),
+    /// A UR frame longer than any message the kit accepts can make, refused before it is decoded.
+    UrFrameTooLong {
+        /// The frame's length, in characters.
+        length: usize,
+        /// The limit, in characters.
+        limit: usize,
+    },
+    /// A BBQr part of another code than the complete one already read.
+    BbqrMixedParts,
 }
 
 impl fmt::Display for TransportError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotAPsbt => write!(f, "not a PSBT: the bytes do not start with the PSBT magic"),
+            Self::NotAPsbt => write!(formatter, "not a PSBT: the bytes do not start with the PSBT magic"),
             Self::TooLarge { len, limit } => {
-                write!(f, "PSBT of {len} bytes refused: the limit is {limit} bytes")
+                write!(formatter, "PSBT of {len} bytes refused: the limit is {limit} bytes")
             }
-            Self::UnknownText => write!(f, "neither a binary PSBT, nor base64, nor hex"),
-            Self::InvalidBase64 => write!(f, "base64 that does not decode"),
-            Self::InvalidHex => write!(f, "hex that does not decode"),
-            Self::UrType(t) => write!(f, "UR type {t:?} is not a PSBT (psbt or crypto-psbt expected)"),
+            Self::UnknownText => write!(formatter, "neither a binary PSBT, nor base64, nor hex"),
+            Self::InvalidBase64 => write!(formatter, "base64 that does not decode"),
+            Self::InvalidHex => write!(formatter, "hex that does not decode"),
+            Self::UrType(type_name) => {
+                write!(formatter, "UR type {type_name:?} is not a PSBT (psbt or crypto-psbt expected)")
+            }
             Self::UrTooManyParts { announced, limit } => {
-                write!(f, "UR frame announcing {announced} fragments refused: the limit is {limit}")
+                write!(formatter, "UR frame announcing {announced} fragments refused: the limit is {limit}")
             }
-            Self::UrMixedFrames => write!(f, "UR frame of another message than the frames already read"),
-            Self::Ur(e) => write!(f, "UR: {e}"),
-            Self::Cbor(e) => write!(f, "UR payload: {e}"),
-            Self::Bbqr(e) => write!(f, "BBQr: {e}"),
-            Self::BbqrFileType(c) => write!(f, "BBQr file type {c:?} is not a PSBT (P expected)"),
-            Self::Parameter(p) => write!(f, "parameter out of range: {p}"),
+            Self::UrMixedFrames => write!(formatter, "UR frame of another message than the frames already read"),
+            Self::Ur(reason) => write!(formatter, "UR: {reason}"),
+            Self::Cbor(reason) => write!(formatter, "UR payload: {reason}"),
+            Self::Bbqr(reason) => write!(formatter, "BBQr: {reason}"),
+            Self::BbqrFileType(file_type) => {
+                write!(formatter, "BBQr file type {file_type:?} is not a PSBT (P expected)")
+            }
+            Self::Parameter(parameter) => write!(formatter, "parameter out of range: {parameter}"),
             Self::NotAnAnswer => write!(
-                f,
+                formatter,
                 "neither a PSBT (binary, base64 or hex) nor a transaction the signer finalized (binary or hex)"
             ),
-            Self::NotATransaction => write!(f, "not a transaction: the bytes do not decode as one whole transaction"),
+            Self::NotATransaction => {
+                write!(formatter, "not a transaction: the bytes do not decode as one whole transaction")
+            }
             Self::TransactionTooLarge { len, limit } => {
-                write!(f, "transaction of {len} bytes refused: the limit is {limit} bytes")
+                write!(formatter, "transaction of {len} bytes refused: the limit is {limit} bytes")
             }
-            Self::UrAnswerType(t) => {
-                write!(f, "UR type {t:?} is neither a PSBT nor a transaction (psbt, crypto-psbt, bytes or sign-response expected)")
+            Self::UrAnswerType(type_name) => write!(
+                formatter,
+                "UR type {type_name:?} is neither a PSBT nor a transaction (psbt, crypto-psbt, bytes or \
+                 sign-response expected)"
+            ),
+            Self::BbqrAnswerFileType(file_type) => {
+                write!(formatter, "BBQr file type {file_type:?} is neither a PSBT nor a transaction (P or T expected)")
             }
-            Self::BbqrAnswerFileType(c) => {
-                write!(f, "BBQr file type {c:?} is neither a PSBT nor a transaction (P or T expected)")
-            }
+            Self::UrFrameTooLong { length, limit } => write!(
+                formatter,
+                "UR frame of {length} characters refused before it is decoded: the limit is {limit} characters"
+            ),
+            Self::BbqrMixedParts => write!(formatter, "BBQr part of another code than the complete one already read"),
         }
     }
 }
