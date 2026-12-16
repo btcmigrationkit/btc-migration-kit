@@ -170,7 +170,10 @@ mod tests {
     }
 
     fn folder(name: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!("bmk-surf08-{name}-{}", std::process::id()));
+        // A folder of its own, named by the time: the crate names no process API at all
+        // (tests/no_network.rs).
+        let stamp_nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos();
+        let folder = std::env::temp_dir().join(format!("bmk-surf08-{name}-{stamp_nanos:x}"));
         let _ = std::fs::remove_dir_all(&folder);
         std::fs::create_dir_all(&folder).expect("a folder");
         folder
