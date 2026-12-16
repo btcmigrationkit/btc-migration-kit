@@ -10,7 +10,8 @@
 //   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph;
 //   BMK-SURF-12  the security policy counts every program and surface the release ships;
 //   BMK-SURF-13  every source line of the command line, the module and the window fits rustfmt's width;
-//   BMK-SURF-17  every npm module a workflow installs comes from a committed lock file.
+//   BMK-SURF-17  every npm module a workflow installs comes from a committed lock file;
+//   BMK-SURF-18  no binding of the surfaces' sources is named by one letter.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -480,4 +481,85 @@ test('DERIVED: each folder held is one of the surfaces\' sources and holds Rust 
         assert.ok(trackedRustFiles(folder).length > 0, folder);
     }
     assert.ok(trackedRustFiles('crates/bmk-wasm/src').includes('crates/bmk-wasm/src/lib.rs'));
+});
+
+// ---- BMK-SURF-18: no binding of the surfaces' sources is named by one letter.
+
+/** The loop counters rule 3 lets keep one letter. */
+const LOOP_COUNTERS = new Set(['i', 'j', 'k']);
+
+/** Where a Rust binding is named: a let, a closure's or a function's parameter, a loop, a pattern. */
+const BINDING_SITES = [
+    /\blet\s+(?:mut\s+)?([a-z])\b/g,
+    /\|\s*(?:&|mut\s+)?([a-z])\s*[:,|]/g,
+    /,\s*(?:&|mut\s+)?([a-z])\s*\|/g,
+    /\bfor\s+(?:&|mut\s+)?([a-z])\s+in\b/g,
+    /[(,]\s*(?:&|mut\s+)?([a-z])\s*[:,)]/g,
+];
+
+/**
+ * What in Rust is never a name, in the order a reader meets it: a line comment, a string or byte string
+ * literal (its escapes and line continuations included, over several lines), a char or byte literal ('x', '\n', '\u{feff}', b'='). One
+ * expression, so that the first to start wins: a `//` inside a string is the string's, a `"` inside a
+ * comment is the comment's.
+ */
+const NOT_A_NAME = /\/\/[^\n]*|b?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\u\{[0-9a-fA-F]+\}|\\.|[^'\\])'/g;
+/** A lifetime ('a): never a binding. */
+const LIFETIME = /'[a-z_]\w*/g;
+
+/** Rust source with its comments, strings, char literals and lifetimes blanked out, its lines kept. */
+function codeOf(text) {
+    const blanked = text.replace(NOT_A_NAME, (literal) => literal.replace(/[^\n]/g, ' '));
+    return blanked.replace(LIFETIME, '');
+}
+
+/** The bindings of `text` (a file named `name`) named by one letter other than a loop counter, as `name:line: letter`. */
+function oneLetterBindings(name, text) {
+    const found = [];
+    codeOf(text).split('\n').forEach((code, index) => {
+        for (const site of BINDING_SITES) {
+            for (const match of code.matchAll(site)) {
+                const letter = match[1];
+                if (!LOOP_COUNTERS.has(letter)) {
+                    found.push(`${name}:${index + 1}: ${letter}`);
+                }
+            }
+        }
+    });
+    return found;
+}
+
+/** The surfaces' Rust sources, as [path, text]. */
+function surfaceSources() {
+    return SURFACE_SOURCE_FOLDERS.flatMap((folder) => trackedRustFiles(folder)).map((file) => [file, read(file)]);
+}
+
+test('PASSING: the surfaces\' sources name each binding for what it is', () => {
+    const sources = surfaceSources();
+    assert.ok(sources.length >= 10, `${sources.length} files`);
+    for (const [file, text] of sources) {
+        assert.deepEqual(oneLetterBindings(file, text), [], file);
+    }
+});
+
+test('BREAKING: a one-letter binding added to a source is found, by its line and letter', () => {
+    const probe = 'fn probe(items: &[u8]) -> usize {\n    let t = items.len();\n    items.iter().filter(|x| **x > 0).count() + t\n}\n';
+    assert.deepEqual(oneLetterBindings('probe.rs', probe), ['probe.rs:2: t', 'probe.rs:3: x']);
+    const parameter = 'fn probe(e: &str, count: usize) -> bool {\n    e.len() == count\n}\n';
+    assert.deepEqual(oneLetterBindings('probe.rs', parameter), ['probe.rs:1: e']);
+});
+
+test('NEUTRAL: the counters of trivial loops keep their one letter', () => {
+    const loop = 'fn probe(items: &[u8]) {\n    for i in 0..items.len() {\n        for (j, k) in items.iter().enumerate() {}\n    }\n}\n';
+    assert.deepEqual(oneLetterBindings('probe.rs', loop), []);
+});
+
+test('INVERSE: a short name that says something, a letter in a string, a char literal or a lifetime is not refused', () => {
+    const meaningful = 'fn probe<\'a>(ok: &\'a str) -> bool {\n    let at = ok.find(\'#\');\n    let said = "a b (c, d)";\n    at.is_some() && said.contains(\'\\n\') // let x = 1\n}\n';
+    assert.deepEqual(oneLetterBindings('probe.rs', meaningful), []);
+});
+
+test('DERIVED: no binding of the surfaces\' sources is named by one letter', () => {
+    const found = surfaceSources().flatMap(([file, text]) => oneLetterBindings(file, text));
+    assert.deepEqual(found, []);
 });
