@@ -16,7 +16,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { MINISIGN_COMMAND, SIGNATURES, SUMS } from '../web/download.mjs';
-import { ROOT } from './repo-checks.mjs';
+import { MIN_ADVISORY_REASON_CHARS, ROOT, WINDOW_ACCEPTED_ADVISORIES, advisoriesTable, ignoredAdvisories, lockedVersions } from './repo-checks.mjs';
 import { parseYaml } from './release-signing.mjs';
 import { trustedComment } from './sign-sums.mjs';
 
@@ -191,25 +191,6 @@ const KIT_DENY = read('deny.toml');
 const WINDOW_DENY = read('desktop/src-tauri/deny.toml');
 const WINDOW_LOCK = read('desktop/src-tauri/Cargo.lock');
 
-/** The `[advisories]` table of a deny.toml, as its lines up to the next table. */
-function advisoriesTable(denyToml) {
-    const start = denyToml.indexOf('[advisories]');
-    assert.ok(start >= 0, 'an [advisories] table');
-    const next = denyToml.indexOf('\n[', start + 1);
-    return next < 0 ? denyToml.slice(start) : denyToml.slice(start, next);
-}
-
-/** The advisories a deny.toml accepts: `{ id, reason }` for each entry of `ignore`. */
-function ignoredAdvisories(denyToml) {
-    const table = advisoriesTable(denyToml);
-    return [...table.matchAll(/\{\s*id\s*=\s*"([^"]+)"(?:\s*,\s*reason\s*=\s*"([^"]*)")?\s*\}/g)].map((entry) => ({ id: entry[1], reason: entry[2] ?? '' }));
-}
-
-/** The versions of a crate a Cargo.lock holds. */
-function lockedVersions(lock, crate) {
-    return [...lock.matchAll(new RegExp(`\\[\\[package\\]\\]\\nname = "${crate}"\\nversion = "([^"]+)"`, 'g'))].map((entry) => entry[1]);
-}
-
 test('PASSING: both graphs fail on any unmaintained or unsound crate, not only on a direct dependency', () => {
     for (const [name, denyToml] of [['deny.toml', KIT_DENY], ['desktop/src-tauri/deny.toml', WINDOW_DENY]]) {
         const table = advisoriesTable(denyToml);
@@ -220,7 +201,7 @@ test('PASSING: both graphs fail on any unmaintained or unsound crate, not only o
 
 test('BREAKING: an advisory accepted without a reason is found', () => {
     const withoutReason = WINDOW_DENY.replace(/(\{ id = "RUSTSEC-2024-0370"), reason = "[^"]*"/, '$1');
-    const unexplained = ignoredAdvisories(withoutReason).filter((advisory) => advisory.reason.length < 40);
+    const unexplained = ignoredAdvisories(withoutReason).filter((advisory) => advisory.reason.length < MIN_ADVISORY_REASON_CHARS);
     assert.deepEqual(unexplained.map((advisory) => advisory.id), ['RUSTSEC-2024-0370']);
 });
 
@@ -231,8 +212,10 @@ test('NEUTRAL: a yanked crate still fails both graphs, and the kit\'s own graph 
 
 test('INVERSE: each advisory the window accepts is of a crate its lock holds, and says why', () => {
     const accepted = ignoredAdvisories(WINDOW_DENY);
-    assert.deepEqual(accepted.map((advisory) => advisory.id), ['RUSTSEC-2024-0370', 'RUSTSEC-2024-0429']);
-    for (const advisory of accepted) assert.ok(advisory.reason.length >= 40, `${advisory.id}: a reason`);
+    assert.deepEqual(accepted.map((advisory) => advisory.id), Object.keys(WINDOW_ACCEPTED_ADVISORIES));
+    for (const advisory of accepted) {
+        assert.ok(advisory.reason.length >= MIN_ADVISORY_REASON_CHARS, `${advisory.id}: a reason`);
+    }
     assert.deepEqual(lockedVersions(WINDOW_LOCK, 'proc-macro-error'), ['1.0.4']);
 });
 

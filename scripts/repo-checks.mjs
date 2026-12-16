@@ -227,7 +227,6 @@ export function uncheckedDownloads(text) {
     return out;
 }
 
-/** The steps scripts/ci.sh declares. */
 /** A test's name that starts with its class. */
 export const FAMILY = /^(passing|breaking|neutral|inverse|derived)_/;
 
@@ -238,6 +237,7 @@ export function unnamedTests(text) {
     return out;
 }
 
+/** The steps scripts/ci.sh declares. */
 export function ciSteps(root = ROOT) {
     const m = /^STEPS=\(([^)]*)\)$/m.exec(readFileSync(join(root, 'scripts', 'ci.sh'), 'utf8'));
     return m ? m[1].trim().split(/\s+/) : [];
@@ -515,6 +515,78 @@ export function readmeFindings(text, workflow, exists = (p) => existsSync(join(R
         if (!/^https?:/.test(picture) && !exists(picture)) out.push(`readme: the picture ${picture} is not in the repository`);
     }
     return out;
+}
+
+/** The `[advisories]` table of a cargo-deny configuration (deny.toml), as its lines up to the next table. */
+export function advisoriesTable(denyToml) {
+    const start = denyToml.indexOf('[advisories]');
+    if (start < 0) {
+        throw new Error('the cargo-deny configuration has no [advisories] table');
+    }
+    const nextTable = denyToml.indexOf('\n[', start + 1);
+    if (nextTable < 0) {
+        return denyToml.slice(start);
+    }
+    return denyToml.slice(start, nextTable);
+}
+
+/** An entry of `ignore` in a deny.toml: `{ id = "RUSTSEC-...", reason = "..." }`, its reason optional. */
+const IGNORED_ADVISORY = /\{\s*id\s*=\s*"([^"]+)"(?:\s*,\s*reason\s*=\s*"([^"]*)")?\s*\}/g;
+
+/** The advisories a deny.toml sets aside: `{ id, reason }` for each entry of its `ignore` list, the reason '' when none is given. */
+export function ignoredAdvisories(denyToml) {
+    const table = advisoriesTable(denyToml);
+    const entries = [...table.matchAll(IGNORED_ADVISORY)];
+    return entries.map((entry) => ({ id: entry[1], reason: entry[2] ?? '' }));
+}
+
+/** Whether a deny.toml has an `ignore` list at all, whatever form its entries take. */
+export function setsAdvisoriesAside(denyToml) {
+    return /^\s*ignore\s*=/m.test(advisoriesTable(denyToml));
+}
+
+/** The versions of a crate a Cargo.lock holds. */
+export function lockedVersions(cargoLock, crateName) {
+    const packageEntry = new RegExp(`\\[\\[package\\]\\]\\nname = "${crateName}"\\nversion = "([^"]+)"`, 'g');
+    return [...cargoLock.matchAll(packageEntry)].map((entry) => entry[1]);
+}
+
+/**
+ * The advisories the window's deny.toml accepts (BMK-SURF-09), each with the crate it is of: both come
+ * with Tauri's GTK 3 stack on Linux, which the window cannot replace. The kit's own graph accepts none.
+ */
+export const WINDOW_ACCEPTED_ADVISORIES = { 'RUSTSEC-2024-0370': 'proc-macro-error', 'RUSTSEC-2024-0429': 'glib' };
+
+/** The shortest reason an accepted advisory may give: a sentence on why it does not reach the program, not a word. */
+export const MIN_ADVISORY_REASON_CHARS = 40;
+
+/**
+ * What is wrong with the advisories the two cargo-deny configurations set aside, one sentence each: the
+ * kit's graph sets none aside; the window's sets aside exactly WINDOW_ACCEPTED_ADVISORIES, each with its
+ * reason, each of a crate the window's lock holds.
+ */
+export function advisoryFindings(kitDenyToml, windowDenyToml, windowCargoLock) {
+    const found = [];
+    if (setsAdvisoriesAside(kitDenyToml)) {
+        found.push('deny.toml: the kit\'s graph sets an advisory aside');
+    }
+    const accepted = ignoredAdvisories(windowDenyToml);
+    const acceptedIds = accepted.map((advisory) => advisory.id).sort();
+    const expectedIds = Object.keys(WINDOW_ACCEPTED_ADVISORIES).sort();
+    if (acceptedIds.join(' ') !== expectedIds.join(' ')) {
+        const acceptedList = acceptedIds.length === 0 ? 'nothing' : acceptedIds.join(', ');
+        found.push(`desktop/src-tauri/deny.toml: accepts ${acceptedList}, not ${expectedIds.join(', ')}`);
+    }
+    for (const advisory of accepted) {
+        if (advisory.reason.length < MIN_ADVISORY_REASON_CHARS) {
+            found.push(`desktop/src-tauri/deny.toml: ${advisory.id} is accepted without a reason`);
+        }
+        const crateName = WINDOW_ACCEPTED_ADVISORIES[advisory.id];
+        if (crateName !== undefined && lockedVersions(windowCargoLock, crateName).length === 0) {
+            found.push(`desktop/src-tauri/deny.toml: ${advisory.id} is of ${crateName}, which the window's lock no longer holds`);
+        }
+    }
+    return found;
 }
 
 /** Every finding of the checks, one sentence each. */
