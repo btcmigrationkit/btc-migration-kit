@@ -764,14 +764,15 @@ impl Fountain {
 // ---- Decoder ---------------------------------------------------------------------------------------
 
 /// Reads the frames of a UR QR code, in any order, duplicates and losses included, and gives back
-/// the PSBT. Each frame is held to [`UR_MAX_FRAME_CHARS`] before it is decoded, then checked before
-/// anything of it is kept: its type, the number of fragments it announces, the size of the message,
-/// and fragments that split that message as an encoder does. A frame refused changes nothing: it
-/// neither fixes the type of the frames that follow nor counts as received. A frame of another
-/// message than the one read is refused, alone or animated. The mixed frames kept are bounded: they
-/// weigh at most four times the message they announce (4 MiB at least), each combining at most 1,024
-/// fragments not yet known (a frame past a bound is set aside as a lost one, which the next frames
-/// make up for). The message is assembled once, in time linear in its size.
+/// the PSBT. Each frame is held to the longest frame a PSBT of the kit can take before it is
+/// decoded, then checked before anything of it is kept: its type, the number of fragments it
+/// announces, the size of the message, and fragments that split that message as an encoder does. A
+/// frame refused changes nothing: it neither fixes the type of the frames that follow nor counts as
+/// received. A frame of another message than the one read is refused, alone or animated. The mixed
+/// frames kept are bounded: they weigh at most four times the message they announce (4 MiB at
+/// least), each combining at most 1,024 fragments not yet known (a frame past a bound is set aside
+/// as a lost one, which the next frames make up for). The message is assembled once, in time linear
+/// in its size.
 #[derive(Default)]
 pub struct UrDecoder {
     reading: Reading,

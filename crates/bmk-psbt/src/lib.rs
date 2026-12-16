@@ -226,7 +226,7 @@ pub fn write(psbt: Psbt, version: PsbtVersion, degradation: Degradation) -> Resu
 ///
 /// # Errors
 ///
-/// Those of [`read`], then those of [`write`].
+/// Those of [`read`], then those of [`write()`].
 pub fn convert(bytes: &[u8], version: PsbtVersion, degradation: Degradation) -> Result<Written, PsbtError> {
     write(read(bytes)?.psbt, version, degradation)
 }
