@@ -289,12 +289,11 @@ mod kit_psbt_from_the_plan {
         }
         std::fs::write(files.made.join("bare.psbt.txt"), psbt.to_string()).expect("bare");
         let run = files.finalize(0, "bare.psbt.txt", &["answer-0-0.txt"], "out.hex");
-        assert_eq!(code(&run), 3, "{}", stderr(&run));
-        assert!(
-            stderr(&run).contains("the PSBT refused: it is not the one bmk psbt wrote for the plan"),
-            "{}",
-            stderr(&run)
-        );
+        // A kit's PSBT that is not the file bmk psbt wrote fails a check before broadcast: exit code 7, like the
+        // kit's PSBT of another transaction above (docs/command-line/reference/bmk.md).
+        assert_eq!(code(&run), 7, "{}", stderr(&run));
+        assert!(stderr(&run).contains("is not the one bmk psbt wrote"), "{}", stderr(&run));
+        assert!(stderr(&run).contains("carries none"), "{}", stderr(&run));
     }
 }
 
