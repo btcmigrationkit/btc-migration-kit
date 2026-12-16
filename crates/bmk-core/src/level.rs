@@ -30,6 +30,7 @@ impl Level {
     pub const ALL: [Level; 4] = [Level::ExposedAtRest, Level::ExposedOnSpend, Level::NotExposed, Level::Undetermined];
 
     /// The level's name as written in BIP 362.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Level::ExposedAtRest => "EXPOSED_AT_REST",
@@ -40,19 +41,20 @@ impl Level {
     }
 
     /// The minimum action key of BIP 362 Appendix A for this level.
+    #[must_use]
     pub fn action(self) -> Action {
         match self {
-            Level::ExposedAtRest => Action::Migrate,
+            // Appendix A: UNDETERMINED is advised as EXPOSED_AT_REST.
+            Level::ExposedAtRest | Level::Undetermined => Action::Migrate,
             Level::ExposedOnSpend => Action::SweepWhenSpending,
             Level::NotExposed => Action::NoAction,
-            Level::Undetermined => Action::Migrate,
         }
     }
 }
 
 impl fmt::Display for Level {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
     }
 }
 
@@ -61,8 +63,8 @@ impl fmt::Display for Level {
 pub struct UnknownLevel;
 
 impl fmt::Display for UnknownLevel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("unknown exposure level")
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("unknown exposure level")
     }
 }
 
@@ -71,8 +73,8 @@ impl std::error::Error for UnknownLevel {}
 impl FromStr for Level {
     type Err = UnknownLevel;
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Level::ALL.into_iter().find(|level| level.as_str() == s).ok_or(UnknownLevel)
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Level::ALL.into_iter().find(|level| level.as_str() == name).ok_or(UnknownLevel)
     }
 }
 
@@ -93,6 +95,7 @@ pub enum Action {
 
 impl Action {
     /// The action key as written in BIP 362 Appendix A.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             Action::Migrate => "MIGRATE",
@@ -103,7 +106,7 @@ impl Action {
 }
 
 impl fmt::Display for Action {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
     }
 }
