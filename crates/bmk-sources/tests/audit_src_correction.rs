@@ -41,16 +41,61 @@ fn crate_path(relative: &str) -> PathBuf {
 const REMOVED_ON_PURPOSE: [&str; 6] =
     ["10", "32 bytes", "8 bytes", "a JSON value serializes", "every table is opened", "{}.tmp"];
 
+/// A literal of the snapshot that a later finding changed on purpose, after the renaming: the text
+/// it was, the text it is now, and the sources (relative to this crate) that hold it now.
+struct ChangedLater {
+    before: &'static str,
+    now: &'static str,
+    now_under: &'static str,
+}
+
+/// The literals changed on purpose after the renaming, each by its finding: BMK-PQX-01 (a history
+/// too long, read at its tip from the server's counts, refused only at a past block; the light
+/// mode's summary then says what was counted) and BMK-SURF-16 (one writer of whole files, shared
+/// with the other programs in `bmk-inputs`, whose file beside is `.NAME.<stamp>.tmp`).
+const CHANGED_LATER: [ChangedLater; 3] = [
+    ChangedLater {
+        before: "history: a script with more than {} transactions; read it in full mode",
+        now: "history: a script with more than {} transactions, read at block {}: the server counts its spends only \
+              at its tip, so they cannot stand for that block; read it at the tip (without --height), or in full \
+              mode from a node of your own",
+        now_under: "src",
+    },
+    ChangedLater {
+        before: "light mode: Esplora server {}{}, indexed by script, so the history is partial. {}{} wallet scripts \
+                 asked{}; {} requests, {} bytes received{}; {} {} ignored{}. The server saw every script asked{}.{}",
+        now: "light mode: Esplora server {}{}, indexed by script, so the history is partial. {}{} wallet scripts \
+              asked{}; {} requests, {} bytes received{}; {} {} ignored{}. The server saw every script asked{}.{}{}",
+        now_under: "src",
+    },
+    ChangedLater { before: ".{:x}.{}.tmp", now: ".{:x}.tmp", now_under: "../bmk-inputs/src" },
+];
+
 #[test]
 fn neutral_src11_every_error_text_of_the_crate_is_unchanged() {
     let snapshot_path = crate_path(LITERALS_BEFORE_RENAMING);
     let snapshot = std::fs::read_to_string(&snapshot_path).expect("the snapshot of the literals");
     let literals_now = string_literals::literals_under(&crate_path("src")).expect("the sources");
+    let is_changed_later = |literal: &str| CHANGED_LATER.iter().any(|changed| changed.before == literal);
     let missing: Vec<&str> = snapshot
         .lines()
-        .filter(|literal| !literals_now.contains(*literal) && !REMOVED_ON_PURPOSE.contains(literal))
+        .filter(|literal| {
+            !literals_now.contains(*literal) && !REMOVED_ON_PURPOSE.contains(literal) && !is_changed_later(literal)
+        })
         .collect();
     assert!(missing.is_empty(), "texts changed or removed since the snapshot: {missing:#?}");
+}
+
+#[test]
+fn inverse_src11_each_text_a_later_finding_changed_was_in_the_snapshot_and_is_now_its_new_text() {
+    let snapshot = std::fs::read_to_string(crate_path(LITERALS_BEFORE_RENAMING)).expect("the snapshot");
+    let literals_of_this_crate = string_literals::literals_under(&crate_path("src")).expect("the sources");
+    for changed in CHANGED_LATER {
+        assert!(snapshot.lines().any(|literal| literal == changed.before), "{:?} was a literal before", changed.before);
+        assert!(!literals_of_this_crate.contains(changed.before), "{:?} is still in the sources", changed.before);
+        let literals_now = string_literals::literals_under(&crate_path(changed.now_under)).expect("the sources");
+        assert!(literals_now.contains(changed.now), "{:?} is not in {}", changed.now, changed.now_under);
+    }
 }
 
 #[test]

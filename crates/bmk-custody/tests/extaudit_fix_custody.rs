@@ -334,7 +334,9 @@ fn inverse_after_without_min_confirmations_takes_the_default_of_six() {
 fn derived_the_help_says_min_confirmations_goes_with_after() {
     let output = run(&["--help"]);
     let help = String::from_utf8_lossy(&output.stdout);
-    assert!(help.contains("(default 6); only with --after"), "{help}");
+    // The help wraps its lines: the sentence is read with its words joined by single spaces.
+    let help_in_one_line = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(help_in_one_line.contains("(default 6); only with --after"), "{help}");
 }
 
 // BMK-CUST-18: a window's time is two digits, a colon and two digits.
