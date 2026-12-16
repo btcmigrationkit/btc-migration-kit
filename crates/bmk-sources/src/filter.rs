@@ -57,30 +57,56 @@ pub const HEIGHT_BITS: u8 = 24;
 const SEED_TRIES: u32 = 1000;
 /// Salts tried before the build gives up on distinct keys.
 const SALT_TRIES: u64 = 64;
+/// The first seed tried: the ASCII of `bmk_fuse`, so that every build starts from the same one.
+const FIRST_SEED: u64 = 0x626d_6b5f_6675_7365;
+/// Combined by XOR with a seed before it is mixed into the next one: 2^64 divided by the golden ratio (the
+/// increment of `SplitMix64`), which spreads successive seeds over the whole range.
+const SEED_STEP: u64 = 0x9e37_79b9_7f4a_7c15;
+/// The two multipliers of the 64-bit finalizer of `MurmurHash3` (`fmix64`).
+const FMIX64_FIRST_MULTIPLIER: u64 = 0xff51_afd7_ed55_8ccd;
+const FMIX64_SECOND_MULTIPLIER: u64 = 0xc4ce_b9fe_1a85_ec53;
+/// The shift between the multiplications of `fmix64`.
+const FMIX64_SHIFT: u32 = 33;
+/// Bytes of a key's preimage: the salt (8), the kind (1) and the longest commitment (32).
+const KEY_PREIMAGE_BYTES: usize = 8 + 1 + 32;
+/// Bytes of the digest that make a commitment's key: its first 8, little-endian.
+const KEY_BYTES: usize = 8;
+/// Bytes of a file's header before its block hashes, the network's name aside: magic (8), name
+/// length (1), widths (2), salt and seed (16), geometry (12), entries (8), first and last (8),
+/// anchor (32), rounded up.
+const HEADER_BYTES: usize = 96;
+/// Fingerprint widths a file may use, in bits.
+const FINGERPRINT_WIDTHS: [u8; 2] = [8, 16];
 
-fn mask(bits: u8) -> u64 {
-    if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
+/// The `bit_count` low bits set.
+fn low_bits_mask(bit_count: u8) -> u64 {
+    if bit_count >= 64 {
+        return u64::MAX;
     }
+    (1u64 << bit_count) - 1
 }
 
-/// MurmurHash3's 64-bit finalizer.
-fn mix(mut h: u64) -> u64 {
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
-    h ^= h >> 33;
-    h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-    h ^= h >> 33;
-    h
+/// The 64-bit finalizer of `MurmurHash3` (`fmix64`).
+fn mix(mut hash: u64) -> u64 {
+    hash ^= hash >> FMIX64_SHIFT;
+    hash = hash.wrapping_mul(FMIX64_FIRST_MULTIPLIER);
+    hash ^= hash >> FMIX64_SHIFT;
+    hash = hash.wrapping_mul(FMIX64_SECOND_MULTIPLIER);
+    hash ^= hash >> FMIX64_SHIFT;
+    hash
 }
 
-fn fingerprint(h: u64, bits: u8) -> u64 {
-    (h ^ (h >> 32)) & mask(bits)
+/// The fingerprint of a mixed key, `fingerprint_bits` wide.
+fn fingerprint(hash: u64, fingerprint_bits: u8) -> u64 {
+    (hash ^ (hash >> 32)) & low_bits_mask(fingerprint_bits)
+}
+
+fn is_fingerprint_width(fingerprint_bits: u8) -> bool {
+    FINGERPRINT_WIDTHS.contains(&fingerprint_bits)
 }
 
 /// The kind byte of a commitment, part of its key.
+#[must_use]
 pub fn kind_byte(lookup: &Lookup) -> u8 {
     match lookup {
         Lookup::KeyHash(_) => 1,
@@ -94,35 +120,50 @@ pub fn kind_byte(lookup: &Lookup) -> u8 {
 
 fn commitment_bytes(lookup: &Lookup) -> &[u8] {
     match lookup {
-        Lookup::KeyHash(h) | Lookup::WrappedKeyHash(h) | Lookup::ScriptHash(h) | Lookup::WrappedScriptHash(h) => h,
-        Lookup::ScriptSha256(h) | Lookup::TapNode(h) => h,
+        Lookup::KeyHash(hash)
+        | Lookup::WrappedKeyHash(hash)
+        | Lookup::ScriptHash(hash)
+        | Lookup::WrappedScriptHash(hash) => hash,
+        Lookup::ScriptSha256(hash) | Lookup::TapNode(hash) => hash,
     }
 }
 
 /// The 64-bit key of a commitment under `salt`.
+#[must_use]
 pub fn lookup_key(salt: u64, lookup: &Lookup) -> u64 {
-    let mut data = Vec::with_capacity(41);
-    data.extend_from_slice(&salt.to_le_bytes());
-    data.push(kind_byte(lookup));
-    data.extend_from_slice(commitment_bytes(lookup));
-    u64::from_le_bytes(sha256(&data)[..8].try_into().expect("8 bytes"))
+    let mut preimage = Vec::with_capacity(KEY_PREIMAGE_BYTES);
+    preimage.extend_from_slice(&salt.to_le_bytes());
+    preimage.push(kind_byte(lookup));
+    preimage.extend_from_slice(commitment_bytes(lookup));
+    let digest = sha256(&preimage);
+    let mut key_bytes = [0u8; KEY_BYTES];
+    key_bytes.copy_from_slice(&digest[..KEY_BYTES]);
+    u64::from_le_bytes(key_bytes)
 }
 
 /// The geometry of a binary fuse table of arity 3 for `size` keys, as the reference
-/// implementation computes it (`binary_fuse8_allocate`).
+/// implementation computes it (`binary_fuse8_allocate`): its segment length, segment count length
+/// and array length. The floating-point steps and their truncations are the reference's own, kept
+/// so that a file of any size gets the geometry the reference gives it.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the reference implementation's own conversions, on values it bounds (exponent at most 18, capacity under 2^32)"
+)]
 fn geometry(size: u32) -> (u32, u32, u32) {
+    let size_float = f64::from(size);
     let segment_length = if size == 0 {
         4
     } else {
-        let exp = ((size as f64).ln() / 3.33f64.ln() + 2.25).floor();
-        (1u32 << (exp.max(0.0) as u32).min(18)).min(262_144)
+        let exponent = (size_float.ln() / 3.33f64.ln() + 2.25).floor();
+        (1u32 << (exponent.max(0.0) as u32).min(18)).min(262_144)
     };
-    let size_factor = if size <= 1 { 0.0 } else { (0.875 + 0.25 * 1_000_000f64.ln() / (size as f64).ln()).max(1.125) };
-    let capacity = if size <= 1 { 0 } else { (size as f64 * size_factor).round() as u32 };
-    let init_segment_count = capacity.div_ceil(segment_length).saturating_sub(2);
-    let array_length = (init_segment_count + 2) * segment_length;
-    let segment_count = array_length.div_ceil(segment_length);
-    let segment_count = if segment_count <= 2 { 1 } else { segment_count - 2 };
+    let size_factor = if size <= 1 { 0.0 } else { (0.875 + 0.25 * 1_000_000f64.ln() / size_float.ln()).max(1.125) };
+    let capacity = if size <= 1 { 0 } else { (size_float * size_factor).round() as u32 };
+    let initial_segment_count = capacity.div_ceil(segment_length).saturating_sub(2);
+    let initial_array_length = (initial_segment_count + 2) * segment_length;
+    let rounded_segment_count = initial_array_length.div_ceil(segment_length);
+    let segment_count = if rounded_segment_count <= 2 { 1 } else { rounded_segment_count - 2 };
     let array_length = (segment_count + 2) * segment_length;
     (segment_length, segment_count * segment_length, array_length)
 }
@@ -137,100 +178,143 @@ pub struct FuseTable {
     pub cells: Vec<u64>,
 }
 
+/// The peeling of a set of keys into the table: each key with the cell it was peeled from, in the
+/// order of the peeling.
+struct Peeling {
+    peeled: Vec<(usize, usize)>,
+}
+
 impl FuseTable {
-    fn positions(&self, h: u64) -> [usize; 3] {
-        let h0 = ((u128::from(h) * u128::from(self.segment_count_length)) >> 64) as u32;
-        let mask = self.segment_length - 1;
-        let h1 = (h0 + self.segment_length) ^ ((h >> 18) as u32 & mask);
-        let h2 = (h0 + 2 * self.segment_length) ^ (h as u32 & mask);
-        [h0 as usize, h1 as usize, h2 as usize]
+    /// The three cells of a mixed key, one in each of three consecutive segments.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the multiply-shift lands below segment_count_length, a u32; the other two keep the low bits on purpose"
+    )]
+    fn positions(&self, hash: u64) -> [usize; 3] {
+        let first = ((u128::from(hash) * u128::from(self.segment_count_length)) >> 64) as u32;
+        let segment_mask = self.segment_length - 1;
+        let second = (first + self.segment_length) ^ ((hash >> 18) as u32 & segment_mask);
+        let third = (first + 2 * self.segment_length) ^ (hash as u32 & segment_mask);
+        [first as usize, second as usize, third as usize]
     }
 
     /// Builds the table. `keys` must be distinct; `values[i]` (at most `HEIGHT_BITS` bits) goes
     /// with `keys[i]`.
+    ///
+    /// # Errors
+    ///
+    /// When the keys and values differ in number, the width is not 8 or 16 bits, a value is too
+    /// wide, two keys are equal, or no seed among [`SEED_TRIES`] builds the table.
     pub fn build(keys: &[u64], values: &[u32], fp_bits: u8) -> Result<FuseTable, String> {
-        if keys.len() != values.len() {
-            return Err("as many values as keys are needed".into());
-        }
-        if !matches!(fp_bits, 8 | 16) {
-            return Err("the fingerprint is 8 or 16 bits".into());
-        }
-        if values.iter().any(|v| u64::from(*v) > mask(HEIGHT_BITS)) {
-            return Err(format!("a value needs more than {HEIGHT_BITS} bits"));
-        }
-        let mut sorted = keys.to_vec();
-        sorted.sort_unstable();
-        if sorted.windows(2).any(|w| w[0] == w[1]) {
-            return Err("two entries share a key".into());
-        }
-        let n = u32::try_from(keys.len()).map_err(|_| "too many entries for one table".to_string())?;
-        let (segment_length, segment_count_length, array_length) = geometry(n);
-        let total = array_length as usize;
-        let mut seed: u64 = 0x626d_6b5f_6675_7365;
+        check_build_inputs(keys, values, fp_bits)?;
+        let key_count = u32::try_from(keys.len()).map_err(|_| "too many entries for one table".to_string())?;
+        let (segment_length, segment_count_length, array_length) = geometry(key_count);
+        let cell_count = array_length as usize;
+        let mut seed = FIRST_SEED;
         for _ in 0..SEED_TRIES {
             let mut table = FuseTable { seed, segment_length, segment_count_length, fp_bits, cells: Vec::new() };
-            let hashes: Vec<u64> = keys.iter().map(|k| mix(k.wrapping_add(seed))).collect();
-            let mut count = vec![0u32; total];
-            let mut xor_index = vec![0u64; total];
-            for (i, &h) in hashes.iter().enumerate() {
-                for p in table.positions(h) {
-                    count[p] += 1;
-                    xor_index[p] ^= i as u64;
-                }
-            }
-            let mut queue: Vec<usize> = (0..total).filter(|&p| count[p] == 1).collect();
-            let mut stack: Vec<(usize, usize)> = Vec::with_capacity(keys.len());
-            while let Some(p) = queue.pop() {
-                if count[p] != 1 {
-                    continue;
-                }
-                let i = xor_index[p] as usize;
-                stack.push((i, p));
-                for q in table.positions(hashes[i]) {
-                    count[q] -= 1;
-                    xor_index[q] ^= i as u64;
-                    if count[q] == 1 {
-                        queue.push(q);
-                    }
-                }
-            }
-            if stack.len() == keys.len() {
-                let mut cells = vec![0u64; total];
-                for &(i, p) in stack.iter().rev() {
-                    let h = hashes[i];
-                    let [a, b, c] = table.positions(h);
-                    let target = fingerprint(h, fp_bits) | (u64::from(values[i]) << fp_bits);
-                    cells[p] = 0;
-                    cells[p] = target ^ cells[a] ^ cells[b] ^ cells[c];
-                }
-                table.cells = cells;
+            let hashes: Vec<u64> = keys.iter().map(|key| mix(key.wrapping_add(seed))).collect();
+            if let Some(peeling) = table.peel(&hashes, cell_count) {
+                table.cells = table.assign_cells(&peeling, &hashes, values, cell_count);
                 return Ok(table);
             }
-            seed = mix(seed ^ 0x9e37_79b9_7f4a_7c15);
+            seed = mix(seed ^ SEED_STEP);
         }
         Err(format!("the table could not be built with {SEED_TRIES} seeds"))
     }
 
+    /// Peels the mixed keys off the cells, a cell holding a single key at a time; `None` when some
+    /// key cannot be peeled under this seed.
+    fn peel(&self, hashes: &[u64], cell_count: usize) -> Option<Peeling> {
+        let mut keys_per_cell = vec![0u32; cell_count];
+        let mut xor_of_key_indexes = vec![0usize; cell_count];
+        for (key_index, hash) in hashes.iter().enumerate() {
+            for cell in self.positions(*hash) {
+                keys_per_cell[cell] += 1;
+                xor_of_key_indexes[cell] ^= key_index;
+            }
+        }
+        let mut single_key_cells: Vec<usize> = (0..cell_count).filter(|cell| keys_per_cell[*cell] == 1).collect();
+        let mut peeled: Vec<(usize, usize)> = Vec::with_capacity(hashes.len());
+        while let Some(cell) = single_key_cells.pop() {
+            if keys_per_cell[cell] != 1 {
+                continue;
+            }
+            let key_index = xor_of_key_indexes[cell];
+            peeled.push((key_index, cell));
+            for other_cell in self.positions(hashes[key_index]) {
+                keys_per_cell[other_cell] -= 1;
+                xor_of_key_indexes[other_cell] ^= key_index;
+                if keys_per_cell[other_cell] == 1 {
+                    single_key_cells.push(other_cell);
+                }
+            }
+        }
+        if peeled.len() != hashes.len() {
+            return None;
+        }
+        Some(Peeling { peeled })
+    }
+
+    /// The cells, filled in the reverse order of the peeling so that the XOR of a key's three
+    /// cells gives its fingerprint and its value.
+    fn assign_cells(&self, peeling: &Peeling, hashes: &[u64], values: &[u32], cell_count: usize) -> Vec<u64> {
+        let mut cells = vec![0u64; cell_count];
+        for &(key_index, peeled_cell) in peeling.peeled.iter().rev() {
+            let hash = hashes[key_index];
+            let [first, second, third] = self.positions(hash);
+            let stored = fingerprint(hash, self.fp_bits) | (u64::from(values[key_index]) << self.fp_bits);
+            cells[peeled_cell] = 0;
+            cells[peeled_cell] = stored ^ cells[first] ^ cells[second] ^ cells[third];
+        }
+        cells
+    }
+
     /// The value stored with `key` if the table holds it (or, with probability 2^-`fp_bits`,
     /// if it does not).
+    #[must_use]
     pub fn get(&self, key: u64) -> Option<u32> {
         if self.cells.is_empty() {
             return None;
         }
-        let h = mix(key.wrapping_add(self.seed));
-        let [a, b, c] = self.positions(h);
-        let v = self.cells[a] ^ self.cells[b] ^ self.cells[c];
-        if v & mask(self.fp_bits) == fingerprint(h, self.fp_bits) {
-            Some(((v >> self.fp_bits) & mask(HEIGHT_BITS)) as u32)
-        } else {
-            None
+        let hash = mix(key.wrapping_add(self.seed));
+        let [first, second, third] = self.positions(hash);
+        let stored = self.cells[first] ^ self.cells[second] ^ self.cells[third];
+        if stored & low_bits_mask(self.fp_bits) != fingerprint(hash, self.fp_bits) {
+            return None;
         }
+        let height = (stored >> self.fp_bits) & low_bits_mask(HEIGHT_BITS);
+        u32::try_from(height).ok()
     }
 
     /// Bytes of one serialized cell.
+    #[must_use]
     pub fn cell_bytes(&self) -> usize {
         (usize::from(self.fp_bits) + usize::from(HEIGHT_BITS)) / 8
     }
+}
+
+/// Refuses keys and values that the table cannot hold.
+fn check_build_inputs(keys: &[u64], values: &[u32], fp_bits: u8) -> Result<(), String> {
+    if keys.len() != values.len() {
+        return Err("as many values as keys are needed".into());
+    }
+    if !is_fingerprint_width(fp_bits) {
+        return Err("the fingerprint is 8 or 16 bits".into());
+    }
+    if values.iter().any(|value| u64::from(*value) > low_bits_mask(HEIGHT_BITS)) {
+        return Err(format!("a value needs more than {HEIGHT_BITS} bits"));
+    }
+    if has_duplicate(keys) {
+        return Err("two entries share a key".into());
+    }
+    Ok(())
+}
+
+fn has_duplicate(keys: &[u64]) -> bool {
+    let mut sorted = keys.to_vec();
+    sorted.sort_unstable();
+    sorted.windows(2).any(|pair| pair[0] == pair[1])
 }
 
 /// A compact filter file. A base file covers blocks 0 to `last`; an update covers `first` to `last`
@@ -256,6 +340,10 @@ pub struct FilterFile {
 impl FilterFile {
     /// Builds the base filter of `entries` (each commitment with the height of a block that
     /// publishes it) for a chain whose block hashes, from height 0, are `hashes`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::build_keyed`].
     pub fn build(
         network: Network,
         entries: &BTreeMap<Lookup, u32>,
@@ -267,6 +355,10 @@ impl FilterFile {
 
     /// Builds the update of blocks `first` to `first + hashes.len() - 1`, anchored on `anchor`,
     /// the hash of block `first - 1`.
+    ///
+    /// # Errors
+    ///
+    /// When `first` is 0, and as [`Self::build_keyed`].
     pub fn build_update(
         network: Network,
         entries: &BTreeMap<Lookup, u32>,
@@ -283,6 +375,11 @@ impl FilterFile {
 
     /// [`Self::build`] and [`Self::build_update`] with another key function, so that a test can
     /// make two commitments share a key under one salt. The file is read with [`lookup_key`] only.
+    ///
+    /// # Errors
+    ///
+    /// When there is no block, the anchor does not match the kind of file, an entry is past the
+    /// last block, no salt among [`SALT_TRIES`] gives distinct keys, or the table cannot be built.
     #[doc(hidden)]
     pub fn build_keyed(
         network: Network,
@@ -293,73 +390,91 @@ impl FilterFile {
         fp_bits: u8,
         key: impl Fn(u64, &Lookup) -> u64,
     ) -> Result<FilterFile, String> {
-        let count = u32::try_from(hashes.len()).map_err(|_| "too many blocks".to_string())?;
-        let last =
-            count.checked_sub(1).and_then(|n| first.checked_add(n)).ok_or("the filter needs at least one block")?;
-        if (first == 0) != anchor.is_none() {
+        let block_count = u32::try_from(hashes.len()).map_err(|_| "too many blocks".to_string())?;
+        let last = block_count
+            .checked_sub(1)
+            .and_then(|span| first.checked_add(span))
+            .ok_or("the filter needs at least one block")?;
+        let is_base_file = first == 0;
+        if is_base_file != anchor.is_none() {
             return Err("a base file has no anchor, an update has one".into());
         }
-        if let Some((lookup, h)) = entries.iter().find(|(_, h)| **h > last) {
-            return Err(format!("{lookup:?} is said published at height {h}, past the filter's last block {last}"));
+        if let Some((lookup, height)) = entries.iter().find(|(_, height)| **height > last) {
+            return Err(format!(
+                "{lookup:?} is said published at height {height}, past the filter's last block {last}"
+            ));
         }
         let values: Vec<u32> = entries.values().copied().collect();
         for salt in 0..SALT_TRIES {
-            let keys: Vec<u64> = entries.keys().map(|l| key(salt, l)).collect();
-            let mut sorted = keys.clone();
-            sorted.sort_unstable();
-            if sorted.windows(2).any(|w| w[0] == w[1]) {
+            let keys: Vec<u64> = entries.keys().map(|lookup| key(salt, lookup)).collect();
+            if has_duplicate(&keys) {
                 continue;
             }
             let table = FuseTable::build(&keys, &values, fp_bits)?;
-            return Ok(FilterFile { network, salt, entries: keys.len() as u64, first, last, anchor, hashes, table });
+            let entry_count = keys.len() as u64;
+            return Ok(FilterFile { network, salt, entries: entry_count, first, last, anchor, hashes, table });
         }
         Err(format!("no salt among {SALT_TRIES} gives distinct keys"))
     }
 
     /// The height stored with `lookup`, if the filter reports it present.
+    #[must_use]
     pub fn lookup(&self, lookup: &Lookup) -> Option<u32> {
         self.table.get(lookup_key(self.salt, lookup))
     }
 
     /// The hash of the block at `height`, if the file covers it.
+    #[must_use]
     pub fn hash_at(&self, height: u32) -> Option<BlockHash> {
-        let i = height.checked_sub(self.first)?;
-        self.hashes.get(i as usize).copied()
+        let offset = height.checked_sub(self.first)?;
+        let index = usize::try_from(offset).ok()?;
+        self.hashes.get(index).copied()
     }
 
+    /// The file's bytes, in the layout of the module's documentation.
+    #[must_use]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a network's name is a few ASCII letters and the cell count comes from geometry(), a u32"
+    )]
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out =
-            Vec::with_capacity(96 + 32 * self.hashes.len() + self.table.cells.len() * self.table.cell_bytes());
-        out.extend_from_slice(MAGIC);
+        let cell_width = self.table.cell_bytes();
+        let capacity = HEADER_BYTES + BLOCK_HASH_BYTES * self.hashes.len() + self.table.cells.len() * cell_width;
+        let mut file_bytes = Vec::with_capacity(capacity);
+        file_bytes.extend_from_slice(MAGIC);
         let name = network_name(self.network).as_bytes();
-        out.push(name.len() as u8);
-        out.extend_from_slice(name);
-        out.push(self.table.fp_bits);
-        out.push(HEIGHT_BITS);
-        out.extend_from_slice(&self.salt.to_le_bytes());
-        out.extend_from_slice(&self.table.seed.to_le_bytes());
-        out.extend_from_slice(&self.table.segment_length.to_le_bytes());
-        out.extend_from_slice(&self.table.segment_count_length.to_le_bytes());
-        out.extend_from_slice(&(self.table.cells.len() as u32).to_le_bytes());
-        out.extend_from_slice(&self.entries.to_le_bytes());
-        out.extend_from_slice(&self.first.to_le_bytes());
-        out.extend_from_slice(&self.last.to_le_bytes());
+        file_bytes.push(name.len() as u8);
+        file_bytes.extend_from_slice(name);
+        file_bytes.push(self.table.fp_bits);
+        file_bytes.push(HEIGHT_BITS);
+        file_bytes.extend_from_slice(&self.salt.to_le_bytes());
+        file_bytes.extend_from_slice(&self.table.seed.to_le_bytes());
+        file_bytes.extend_from_slice(&self.table.segment_length.to_le_bytes());
+        file_bytes.extend_from_slice(&self.table.segment_count_length.to_le_bytes());
+        file_bytes.extend_from_slice(&(self.table.cells.len() as u32).to_le_bytes());
+        file_bytes.extend_from_slice(&self.entries.to_le_bytes());
+        file_bytes.extend_from_slice(&self.first.to_le_bytes());
+        file_bytes.extend_from_slice(&self.last.to_le_bytes());
         if let Some(anchor) = &self.anchor {
-            out.extend_from_slice(anchor.as_byte_array());
+            file_bytes.extend_from_slice(anchor.as_byte_array());
         }
-        for h in &self.hashes {
-            out.extend_from_slice(h.as_byte_array());
+        for block_hash in &self.hashes {
+            file_bytes.extend_from_slice(block_hash.as_byte_array());
         }
-        let w = self.table.cell_bytes();
-        for c in &self.table.cells {
-            out.extend_from_slice(&c.to_le_bytes()[..w]);
+        for cell in &self.table.cells {
+            file_bytes.extend_from_slice(&cell.to_le_bytes()[..cell_width]);
         }
-        out
+        file_bytes
     }
 
     /// Reads a filter file. Every field is checked before it is used: a downloaded file is
     /// refused, never trusted to index past its own bytes, nor to size a reservation larger than
     /// the bytes it holds.
+    ///
+    /// # Errors
+    ///
+    /// When the file is not of this format, is cut short, has trailing bytes, or declares a
+    /// network, widths, a geometry or a range of blocks that do not hold together.
     pub fn from_bytes(file_bytes: &[u8]) -> Result<FilterFile, String> {
         let mut reader = ByteReader::new(file_bytes);
         if reader.take(MAGIC.len())? != MAGIC {
@@ -368,7 +483,7 @@ impl FilterFile {
         let network = read_network(&mut reader)?;
         let fp_bits = reader.read_u8()?;
         let height_bits = reader.read_u8()?;
-        if !matches!(fp_bits, 8 | 16) || height_bits != HEIGHT_BITS {
+        if !is_fingerprint_width(fp_bits) || height_bits != HEIGHT_BITS {
             return Err("filter file: unsupported fingerprint or height width".into());
         }
         let salt = reader.read_u64_le()?;
@@ -433,6 +548,10 @@ fn read_cells(reader: &mut ByteReader<'_>, array_length: u32, fp_bits: u8) -> Re
 /// How many block hashes a filter file covering blocks `first` to `last` holds, once checked that
 /// the `bytes_left` of the file hold them all ([`BLOCK_HASH_BYTES`] each): a header that declares
 /// more blocks than the file holds is refused before anything is reserved for them (BMK-SRC-12).
+///
+/// # Errors
+///
+/// When `last` is below `first`, or the bytes left cannot hold every block's hash.
 pub fn block_hash_capacity(first: u32, last: u32, bytes_left: usize) -> Result<usize, String> {
     let span = last.checked_sub(first).ok_or(LAST_BELOW_FIRST)?;
     let block_count = usize::try_from(span).ok().and_then(|span| span.checked_add(1)).ok_or(TRUNCATED)?;
@@ -499,13 +618,20 @@ pub struct FilterSet {
 }
 
 impl FilterSet {
+    /// The set of `files`, a base file first.
+    ///
+    /// # Errors
+    ///
+    /// When there is no file, the first is not a base file, or the files are not of one network
+    /// or do not follow each other, each anchored on the last block of the one before.
     pub fn new(files: Vec<FilterFile>) -> Result<FilterSet, String> {
         let base = files.first().ok_or("a filter set needs a base file")?;
         if base.first != 0 {
             return Err("the first file of a set must be a base file, from block 0".into());
         }
         for pair in files.windows(2) {
-            let (before, after) = (&pair[0], &pair[1]);
+            let before = &pair[0];
+            let after = &pair[1];
             if after.network != base.network {
                 return Err("the files of a set are not all of one network".into());
             }
@@ -525,26 +651,31 @@ impl FilterSet {
         Ok(FilterSet { files })
     }
 
+    #[must_use]
     pub fn files(&self) -> &[FilterFile] {
         &self.files
     }
 
+    #[must_use]
     pub fn network(&self) -> Network {
         self.files[0].network
     }
 
     /// The last block the set covers.
+    #[must_use]
     pub fn last(&self) -> u32 {
         self.files[self.files.len() - 1].last
     }
 
     /// The hash of the block at `height`, if the set covers it.
+    #[must_use]
     pub fn hash_at(&self, height: u32) -> Option<BlockHash> {
-        self.files.iter().find_map(|f| f.hash_at(height))
+        self.files.iter().find_map(|file| file.hash_at(height))
     }
 
     /// The height each file stores with `lookup`, for the files that report it present.
+    #[must_use]
     pub fn lookup(&self, lookup: &Lookup) -> Vec<u32> {
-        self.files.iter().filter_map(|f| f.lookup(lookup)).collect()
+        self.files.iter().filter_map(|file| file.lookup(lookup)).collect()
     }
 }

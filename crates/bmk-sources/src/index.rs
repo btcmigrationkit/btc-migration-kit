@@ -19,13 +19,32 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
-use bitcoin::{Amount, Block, BlockHash, Network, OutPoint, Script, ScriptBuf, Transaction, Txid};
+use bitcoin::{Amount, Block, BlockHash, Network, OutPoint, Script, ScriptBuf, Transaction, TxOut, Txid};
 use bmk_core::facts::{ChainTip, History, Lookup, TxRef};
 use bmk_core::EvidenceIndex;
 
 use crate::patience::Progress;
 use crate::rest::{parse_spent_txouts, Rest};
 use crate::tables::{build_tables, BuiltTables, Funded};
+
+/// The list of the stored chain's block hashes, one `<height> <hash>` line each.
+const CHAIN_LIST: &str = "chain.txt";
+/// The cache directory of the blocks.
+const BLOCKS_DIRECTORY: &str = "blocks";
+/// The cache directory of the outputs each block spends (`/rest/spenttxouts`).
+const UNDO_DIRECTORY: &str = "undo";
+
+/// Opcodes and pushes of the output templates the filter's entries are funded by (BIP 141 for the
+/// witness programs; the P2MR program is witness version 2, `OP_2`, of 32 bytes).
+const OP_0: u8 = 0x00;
+const OP_2: u8 = 0x52;
+const OP_DUP: u8 = 0x76;
+const OP_EQUAL: u8 = 0x87;
+const OP_EQUALVERIFY: u8 = 0x88;
+const OP_HASH160: u8 = 0xa9;
+const OP_CHECKSIG: u8 = 0xac;
+const PUSH_20_BYTES: u8 = 0x14;
+const PUSH_32_BYTES: u8 = 0x20;
 
 pub struct Store {
     dir: PathBuf,
@@ -67,20 +86,82 @@ pub struct Replayed {
     pub inputs_checked: u64,
 }
 
+/// The first height at which each commitment is funded as the matching output type, by kind of
+/// commitment.
+#[derive(Default)]
+struct FundedHeights {
+    /// Key hashes paid as P2PKH or P2WPKH.
+    key_hashes: BTreeMap<[u8; 20], u32>,
+    /// Script hashes paid as P2SH.
+    script_hashes: BTreeMap<[u8; 20], u32>,
+    /// Script SHA-256 paid as P2WSH.
+    witness_script_hashes: BTreeMap<[u8; 32], u32>,
+    /// Roots paid as P2MR.
+    p2mr_roots: BTreeMap<[u8; 32], u32>,
+}
+
+impl FundedHeights {
+    /// Notes the output script `script_pubkey`, funded at `height`, under its template.
+    fn record(&mut self, script_pubkey: &[u8], height: u32) {
+        match script_pubkey {
+            [OP_DUP, OP_HASH160, PUSH_20_BYTES, payload @ .., OP_EQUALVERIFY, OP_CHECKSIG]
+            | [OP_0, PUSH_20_BYTES, payload @ ..] => record_earliest(&mut self.key_hashes, payload, height),
+            [OP_HASH160, PUSH_20_BYTES, payload @ .., OP_EQUAL] => {
+                record_earliest(&mut self.script_hashes, payload, height);
+            }
+            [OP_0, PUSH_32_BYTES, payload @ ..] => record_earliest(&mut self.witness_script_hashes, payload, height),
+            [OP_2, PUSH_32_BYTES, payload @ ..] => record_earliest(&mut self.p2mr_roots, payload, height),
+            _ => {}
+        }
+    }
+
+    /// The first height at which `lookup` is funded as its matching type. A tap node is funded as
+    /// the root of a P2WSH-shaped program or of a P2MR one, whichever came first.
+    fn funded_at(&self, lookup: &Lookup) -> Option<u32> {
+        match lookup {
+            Lookup::KeyHash(hash) => self.key_hashes.get(hash).copied(),
+            Lookup::WrappedKeyHash(hash) | Lookup::ScriptHash(hash) | Lookup::WrappedScriptHash(hash) => {
+                self.script_hashes.get(hash).copied()
+            }
+            Lookup::ScriptSha256(hash) => self.witness_script_hashes.get(hash).copied(),
+            Lookup::TapNode(hash) => {
+                let as_witness_script = self.witness_script_hashes.get(hash).copied();
+                let as_p2mr_root = self.p2mr_roots.get(hash).copied();
+                match (as_witness_script, as_p2mr_root) {
+                    (Some(witness_height), Some(p2mr_height)) => Some(witness_height.min(p2mr_height)),
+                    (witness_height, p2mr_height) => witness_height.or(p2mr_height),
+                }
+            }
+        }
+    }
+}
+
+/// Keeps the lower of the stored height and `height` for `payload`, when it has the map's length
+/// (a push of the template's length always has it).
+fn record_earliest<const LENGTH: usize>(map: &mut BTreeMap<[u8; LENGTH], u32>, payload: &[u8], height: u32) {
+    let Ok(commitment) = <[u8; LENGTH]>::try_from(payload) else {
+        return;
+    };
+    let earliest = map.entry(commitment).or_insert(height);
+    *earliest = (*earliest).min(height);
+}
+
 impl Replayed {
     /// Used for the gap limit: some confirmed transaction funds or spends it.
+    #[must_use]
     pub fn used(&self, script: &Script) -> bool {
-        self.tx_counts.get(script).is_some_and(|n| *n > 0)
+        self.tx_counts.get(script).is_some_and(|transaction_count| *transaction_count > 0)
     }
 
     /// The tables of a chain-wide index in the format of `btc-exposure-index`, for the replayed
     /// chain: the commitments of its published keys and revealed scripts, each kept where some
     /// output of the chain funds it as the matching type (see [`crate::tables::build_tables`]).
+    #[must_use]
     pub fn tables(&self) -> BuiltTables {
         let mut funded = Funded::default();
-        for (_, tx, _) in self.txs.values() {
-            for out in &tx.output {
-                funded.add(out.script_pubkey.as_bytes());
+        for (_, transaction, _) in self.txs.values() {
+            for output in &transaction.output {
+                funded.add(output.script_pubkey.as_bytes());
             }
         }
         build_tables(self.evidence.lookups(), &funded)
@@ -92,73 +173,44 @@ impl Replayed {
     /// with two heights: the first block that published it, which the filter stores so that a hit
     /// is confirmed by reading that block, and the block from which it is held, published and
     /// funded as the matching type, which decides the file of a set it belongs to.
+    #[must_use]
     pub fn filter_entries_held(&self) -> BTreeMap<Lookup, (u32, u32)> {
-        fn earliest<K: Ord>(map: &mut BTreeMap<K, u32>, k: K, h: u32) {
-            let e = map.entry(k).or_insert(h);
-            *e = (*e).min(h);
-        }
-        let mut key: BTreeMap<[u8; 20], u32> = BTreeMap::new();
-        let mut sh: BTreeMap<[u8; 20], u32> = BTreeMap::new();
-        let mut wsh: BTreeMap<[u8; 32], u32> = BTreeMap::new();
-        let mut mr: BTreeMap<[u8; 32], u32> = BTreeMap::new();
-        for (height, tx, _) in self.txs.values() {
-            for out in &tx.output {
-                match out.script_pubkey.as_bytes() {
-                    [0x76, 0xa9, 0x14, p @ .., 0x88, 0xac] | [0x00, 0x14, p @ ..] => {
-                        if let Ok(p) = <[u8; 20]>::try_from(p) {
-                            earliest(&mut key, p, *height);
-                        }
-                    }
-                    [0xa9, 0x14, p @ .., 0x87] => {
-                        if let Ok(p) = <[u8; 20]>::try_from(p) {
-                            earliest(&mut sh, p, *height);
-                        }
-                    }
-                    [0x00, 0x20, p @ ..] => {
-                        if let Ok(p) = <[u8; 32]>::try_from(p) {
-                            earliest(&mut wsh, p, *height);
-                        }
-                    }
-                    [0x52, 0x20, p @ ..] => {
-                        if let Ok(p) = <[u8; 32]>::try_from(p) {
-                            earliest(&mut mr, p, *height);
-                        }
-                    }
-                    _ => {}
-                }
+        let mut funded_heights = FundedHeights::default();
+        for (height, transaction, _) in self.txs.values() {
+            for output in &transaction.output {
+                funded_heights.record(output.script_pubkey.as_bytes(), *height);
             }
         }
-        let funded_at = |l: &Lookup| -> Option<u32> {
-            match l {
-                Lookup::KeyHash(h) => key.get(h).copied(),
-                Lookup::WrappedKeyHash(h) | Lookup::ScriptHash(h) | Lookup::WrappedScriptHash(h) => sh.get(h).copied(),
-                Lookup::ScriptSha256(h) => wsh.get(h).copied(),
-                Lookup::TapNode(h) => match (wsh.get(h), mr.get(h)) {
-                    (Some(a), Some(b)) => Some(*a.min(b)),
-                    (a, b) => a.or(b).copied(),
-                },
-            }
-        };
-        self.evidence
-            .sightings()
-            .filter_map(|(l, s)| {
-                let published = s.at?.height;
-                let funded = funded_at(l)?;
-                Some((*l, (published, published.max(funded))))
-            })
-            .collect()
+        let mut entries = BTreeMap::new();
+        for (lookup, sighting) in self.evidence.sightings() {
+            let Some(published_at) = sighting.at else {
+                continue;
+            };
+            let Some(funded_height) = funded_heights.funded_at(lookup) else {
+                continue;
+            };
+            let published_height = published_at.height;
+            let held_height = published_height.max(funded_height);
+            entries.insert(*lookup, (published_height, held_height));
+        }
+        entries
     }
 
     /// The entries of the base filter of the replayed chain: each commitment held at its tip, with
     /// the first block that published it.
+    #[must_use]
     pub fn filter_entries(&self) -> BTreeMap<Lookup, u32> {
-        self.filter_entries_held().into_iter().map(|(l, (published, _))| (l, published)).collect()
+        let mut entries = BTreeMap::new();
+        for (lookup, (published_height, _held_height)) in self.filter_entries_held() {
+            entries.insert(lookup, published_height);
+        }
+        entries
     }
 }
 
 /// Refuses spent outputs (`/rest/spenttxouts`) that do not cover every transaction of `block`, one
 /// entry each.
-fn check_undo_covers(hash: &BlockHash, block: &Block, spent: &[Vec<bitcoin::TxOut>]) -> Result<(), String> {
+fn check_undo_covers(hash: &BlockHash, block: &Block, spent: &[Vec<TxOut>]) -> Result<(), String> {
     if spent.len() != block.txdata.len() {
         return Err(format!(
             "undo {hash}: the spent outputs cover {} transactions, the block has {}",
@@ -167,6 +219,16 @@ fn check_undo_covers(hash: &BlockHash, block: &Block, spent: &[Vec<bitcoin::TxOu
         ));
     }
     Ok(())
+}
+
+/// The height of the block at `index` of a chain, which a block height of the protocol (a `u32`)
+/// always bounds.
+fn height_at_index(index: usize) -> Result<u32, String> {
+    u32::try_from(index).map_err(|_| format!("height {index} is past what a block height holds"))
+}
+
+fn decode_block(hash: &BlockHash, bytes: &[u8]) -> Result<Block, String> {
+    bitcoin::consensus::deserialize(bytes).map_err(|_| format!("block {hash}: not a block"))
 }
 
 /// Suffix of the temporary file a file of the index is written to before it takes its name.
@@ -178,6 +240,10 @@ pub const TEMPORARY_SUFFIX: &str = ".tmp";
 /// (a crash, a full disk, Ctrl-C) leaves at most the temporary file, which the next write replaces
 /// and which nothing reads: a sync that skips the files already cached never meets a truncated one
 /// under its final name.
+///
+/// # Errors
+///
+/// When `path` names no file, or the temporary file cannot be written, flushed or renamed.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let file_name = path.file_name().ok_or_else(|| format!("{}: not a file path", path.display()))?;
     let mut temporary_name = file_name.to_os_string();
@@ -195,67 +261,108 @@ fn cache_path(dir: &Path, kind: &str, hash: &BlockHash) -> PathBuf {
     dir.join(kind).join(format!("{hash}.bin"))
 }
 
-impl Store {
-    pub fn open(dir: &Path) -> Result<Self, String> {
-        for sub in ["blocks", "undo"] {
-            fs::create_dir_all(dir.join(sub)).map_err(|e| format!("{}: {e}", dir.display()))?;
+/// The hashes of `chain.txt`'s lines, checked to run from height 0 without a gap.
+fn parse_chain_list(text: &str) -> Result<Vec<BlockHash>, String> {
+    let mut chain = Vec::new();
+    for (line_index, line) in text.lines().enumerate() {
+        let line_number = line_index + 1;
+        let (height, hash) = line.split_once(' ').ok_or_else(|| format!("chain.txt line {line_number}: bad line"))?;
+        if height.parse::<usize>().ok() != Some(chain.len()) {
+            return Err(format!("chain.txt line {line_number}: heights must run from 0 without gaps"));
         }
+        let block_hash = BlockHash::from_str(hash).map_err(|_| format!("chain.txt line {line_number}: bad hash"))?;
+        chain.push(block_hash);
+    }
+    Ok(chain)
+}
+
+/// Refuses a block read from the node at `height` that is not the one the chain expects there.
+fn check_appended_block(
+    block: &Block,
+    hash: &BlockHash,
+    height: u32,
+    parent: Option<&BlockHash>,
+) -> Result<(), String> {
+    if block.block_hash() != *hash {
+        return Err(format!("block {height}: the bytes do not hash to {hash}"));
+    }
+    if let Some(parent) = parent {
+        if block.header.prev_blockhash != *parent {
+            return Err(format!("block {height}: its parent is not the stored block; the chain moved, run again"));
+        }
+    }
+    if !block.check_merkle_root() {
+        return Err(format!("block {height}: bad Merkle root"));
+    }
+    if !block.check_witness_commitment() {
+        return Err(format!("block {height}: bad witness commitment"));
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Opens the index at `dir`, creating its cache directories, with the chain `chain.txt` lists.
+    ///
+    /// # Errors
+    ///
+    /// When a directory cannot be created, or `chain.txt` cannot be read or does not parse.
+    pub fn open(dir: &Path) -> Result<Self, String> {
+        for subdirectory in [BLOCKS_DIRECTORY, UNDO_DIRECTORY] {
+            fs::create_dir_all(dir.join(subdirectory)).map_err(|error| format!("{}: {error}", dir.display()))?;
+        }
+        let list = dir.join(CHAIN_LIST);
         let mut chain = Vec::new();
-        let list = dir.join("chain.txt");
         if list.exists() {
-            let text = fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?;
-            for (i, line) in text.lines().enumerate() {
-                let (h, hash) = line.split_once(' ').ok_or_else(|| format!("chain.txt line {}: bad line", i + 1))?;
-                if h.parse::<usize>().ok() != Some(chain.len()) {
-                    return Err(format!("chain.txt line {}: heights must run from 0 without gaps", i + 1));
-                }
-                chain.push(BlockHash::from_str(hash).map_err(|_| format!("chain.txt line {}: bad hash", i + 1))?);
-            }
+            let text = fs::read_to_string(&list).map_err(|error| format!("{}: {error}", list.display()))?;
+            chain = parse_chain_list(&text)?;
         }
         Ok(Store { dir: dir.to_path_buf(), chain, progress: Progress::default() })
     }
 
     fn save(&self) -> Result<(), String> {
         let mut text = String::new();
-        for (h, hash) in self.chain.iter().enumerate() {
-            text.push_str(&format!("{h} {hash}\n"));
+        for (height, hash) in self.chain.iter().enumerate() {
+            let line = format!("{height} {hash}\n");
+            text.push_str(&line);
         }
-        write_atomically(&self.dir.join("chain.txt"), text.as_bytes())
+        write_atomically(&self.dir.join(CHAIN_LIST), text.as_bytes())
     }
 
+    /// Reads the block `hash` and the outputs it spends from the node into the cache, unless the
+    /// cache already holds them.
     fn fetch(&self, rest: &mut Rest, hash: &BlockHash) -> Result<(), String> {
-        let b = cache_path(&self.dir, "blocks", hash);
-        if !b.exists() {
+        let block_path = cache_path(&self.dir, BLOCKS_DIRECTORY, hash);
+        if !block_path.exists() {
             let bytes = rest.block(hash)?;
             // Checked before it enters the cache: a bad answer kept there would be read back on
             // every later run and fail it the same way.
-            let block: Block =
-                bitcoin::consensus::deserialize(&bytes).map_err(|_| format!("block {hash}: not a block"))?;
+            let block = decode_block(hash, &bytes)?;
             if block.block_hash() != *hash {
                 return Err(format!("block {hash}: the node's bytes hash to another block"));
             }
-            write_atomically(&b, &bytes)?;
+            write_atomically(&block_path, &bytes)?;
         }
-        let u = cache_path(&self.dir, "undo", hash);
-        if !u.exists() {
+        let undo_path = cache_path(&self.dir, UNDO_DIRECTORY, hash);
+        if !undo_path.exists() {
             let bytes = rest.spent_txouts(hash)?;
             // Parsed and counted before it enters the cache, for the same reason; its outputs are
             // checked against the replayed ones at every replay.
-            let block: Block =
-                bitcoin::consensus::deserialize(&fs::read(&b).map_err(|e| format!("block {hash}: {e}"))?)
-                    .map_err(|_| format!("block {hash}: not a block"))?;
+            let cached_block = fs::read(&block_path).map_err(|error| format!("block {hash}: {error}"))?;
+            let block = decode_block(hash, &cached_block)?;
             let spent = parse_spent_txouts(&bytes)?;
             check_undo_covers(hash, &block, &spent)?;
-            write_atomically(&u, &bytes)?;
+            write_atomically(&undo_path, &bytes)?;
         }
         Ok(())
     }
 
-    fn load(&self, hash: &BlockHash) -> Result<(Block, Vec<Vec<bitcoin::TxOut>>), String> {
-        let b = fs::read(cache_path(&self.dir, "blocks", hash)).map_err(|e| format!("block {hash}: {e}"))?;
-        let block: Block = bitcoin::consensus::deserialize(&b).map_err(|_| format!("block {hash}: not a block"))?;
-        let u = fs::read(cache_path(&self.dir, "undo", hash)).map_err(|e| format!("undo {hash}: {e}"))?;
-        let spent = parse_spent_txouts(&u)?;
+    fn load(&self, hash: &BlockHash) -> Result<(Block, Vec<Vec<TxOut>>), String> {
+        let block_bytes = fs::read(cache_path(&self.dir, BLOCKS_DIRECTORY, hash))
+            .map_err(|error| format!("block {hash}: {error}"))?;
+        let block = decode_block(hash, &block_bytes)?;
+        let undo_bytes =
+            fs::read(cache_path(&self.dir, UNDO_DIRECTORY, hash)).map_err(|error| format!("undo {hash}: {error}"))?;
+        let spent = parse_spent_txouts(&undo_bytes)?;
         // Read again from the cache, which a crash, a full disk or a hand may have changed since it was
         // checked: the replay indexes the spent outputs by transaction.
         check_undo_covers(hash, &block, &spent)?;
@@ -263,46 +370,18 @@ impl Store {
     }
 
     /// Brings the stored chain to the node's best chain.
+    ///
+    /// # Errors
+    ///
+    /// When the node cannot be read, gives a block that does not fit the chain, or moves its tip
+    /// during the sync; or when the cache cannot be written.
     pub fn sync(&mut self, rest: &mut Rest) -> Result<SyncReport, String> {
         let progress = rest.progress.clone();
         let _beat = progress.begin("index", "REST request");
         let (chain_name, node_height, node_best) = rest.chain_info()?;
-        // The highest stored block that is still on the node's best chain.
-        let mut keep = 0usize;
-        let mut h = self.chain.len().min(node_height as usize + 1);
-        while h > 0 {
-            if rest.hash_at((h - 1) as u32)? == self.chain[h - 1] {
-                keep = h;
-                break;
-            }
-            h -= 1;
-        }
-        let dropped: Vec<(u32, BlockHash)> =
-            self.chain[keep..].iter().enumerate().map(|(i, hash)| ((keep + i) as u32, *hash)).collect();
-        self.chain.truncate(keep);
-        let mut added = 0;
-        progress.step("blocks", "read", (node_height as usize + 1).saturating_sub(keep));
-        for height in keep as u32..=node_height {
-            let hash = rest.hash_at(height)?;
-            self.fetch(rest, &hash)?;
-            // Loading checks that the spent outputs cover every transaction of the block.
-            let (block, _spent) = self.load(&hash)?;
-            if block.block_hash() != hash {
-                return Err(format!("block {height}: the bytes do not hash to {hash}"));
-            }
-            if height > 0 && block.header.prev_blockhash != self.chain[height as usize - 1] {
-                return Err(format!("block {height}: its parent is not the stored block; the chain moved, run again"));
-            }
-            if !block.check_merkle_root() {
-                return Err(format!("block {height}: bad Merkle root"));
-            }
-            if !block.check_witness_commitment() {
-                return Err(format!("block {height}: bad witness commitment"));
-            }
-            self.chain.push(hash);
-            added += 1;
-            progress.advance(1);
-        }
+        let kept_length = self.common_length(rest, node_height)?;
+        let dropped = self.drop_above(kept_length)?;
+        let added = self.append_from_node(rest, &progress, node_height)?;
         let tip_hash = *self.chain.last().ok_or("empty chain")?;
         if tip_hash != node_best {
             return Err("the node's tip moved during the sync; run again".to_string());
@@ -311,25 +390,101 @@ impl Store {
         Ok(SyncReport { dropped, added, tip: ChainTip { height: node_height, hash: tip_hash }, chain_name })
     }
 
+    /// How many stored blocks, from height 0, are still on the node's best chain: walks down from
+    /// the stored tip (or the node's, if lower) until a stored hash is the node's.
+    fn common_length(&self, rest: &mut Rest, node_height: u32) -> Result<usize, String> {
+        let node_length = node_height as usize + 1;
+        let mut length = self.chain.len().min(node_length);
+        while length > 0 {
+            let height = height_at_index(length - 1)?;
+            if rest.hash_at(height)? == self.chain[length - 1] {
+                return Ok(length);
+            }
+            length -= 1;
+        }
+        Ok(0)
+    }
+
+    /// Drops the stored blocks from `kept_length` up, reorganised away: their heights and hashes,
+    /// highest last.
+    fn drop_above(&mut self, kept_length: usize) -> Result<Vec<(u32, BlockHash)>, String> {
+        let mut dropped = Vec::new();
+        for (offset, hash) in self.chain[kept_length..].iter().enumerate() {
+            dropped.push((height_at_index(kept_length + offset)?, *hash));
+        }
+        self.chain.truncate(kept_length);
+        Ok(dropped)
+    }
+
+    /// Reads the node's blocks above the stored chain up to `node_height`, each checked before it
+    /// is appended. Returns how many were appended.
+    fn append_from_node(&mut self, rest: &mut Rest, progress: &Progress, node_height: u32) -> Result<u32, String> {
+        let first_height = height_at_index(self.chain.len())?;
+        let node_length = node_height as usize + 1;
+        progress.step("blocks", "read", node_length.saturating_sub(self.chain.len()));
+        let mut added = 0;
+        for height in first_height..=node_height {
+            let hash = rest.hash_at(height)?;
+            self.fetch(rest, &hash)?;
+            // Loading checks that the spent outputs cover every transaction of the block.
+            let (block, _spent) = self.load(&hash)?;
+            check_appended_block(&block, &hash, height, self.chain.last())?;
+            self.chain.push(hash);
+            added += 1;
+            progress.advance(1);
+        }
+        Ok(added)
+    }
+
     /// Replays the stored chain from its first block.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::replay_to`].
     pub fn replay(&self, network: Network) -> Result<Replayed, String> {
         self.replay_to(network, None)
     }
 
     /// Replays the stored chain from its first block up to `height` included, or to its tip.
+    ///
+    /// # Errors
+    ///
+    /// When the index is empty, `height` is past its tip, or a cached block or its spent outputs
+    /// cannot be read or disagree with the outputs replayed so far.
     pub fn replay_to(&self, network: Network, height: Option<u32>) -> Result<Replayed, String> {
         let stored_tip = self.chain.len().checked_sub(1).ok_or("the index is empty")?;
         let last = match height {
-            Some(h) if h as usize > stored_tip => {
-                return Err(format!("height {h} is past the index's tip, {stored_tip}; run index-sync"));
+            Some(asked) if asked as usize > stored_tip => {
+                return Err(format!("height {asked} is past the index's tip, {stored_tip}; run index-sync"));
             }
-            Some(h) => h as usize,
+            Some(asked) => asked as usize,
             None => stored_tip,
         };
-        let tip = ChainTip { height: last as u32, hash: self.chain[last] };
-        let mut r = Replayed {
+        let tip = ChainTip { height: height_at_index(last)?, hash: self.chain[last] };
+        let mut replay = Replay::new(network, tip, self.chain[..=last].to_vec());
+        let _beat = self.progress.begin("index", "");
+        self.progress.step("stored blocks", "replayed", last + 1);
+        for (index, hash) in self.chain.iter().enumerate().take(last + 1) {
+            self.progress.advance(1);
+            let (block, spent) = self.load(hash)?;
+            replay.replay_block(height_at_index(index)?, &block, &spent)?;
+        }
+        Ok(replay.finish())
+    }
+}
+
+/// A replay under way: what it has gathered, and the outputs still unspent.
+struct Replay {
+    replayed: Replayed,
+    /// Each unspent output's script, amount and height.
+    unspent: BTreeMap<OutPoint, (ScriptBuf, Amount, u32)>,
+}
+
+impl Replay {
+    fn new(network: Network, tip: ChainTip, hashes: Vec<BlockHash>) -> Self {
+        let replayed = Replayed {
             tip,
-            hashes: self.chain[..=last].to_vec(),
+            hashes,
             evidence: EvidenceIndex::new(network, tip, History::Complete, false),
             spends: BTreeMap::new(),
             tx_counts: BTreeMap::new(),
@@ -338,64 +493,95 @@ impl Store {
             transactions: 0,
             inputs_checked: 0,
         };
-        let mut unspent: BTreeMap<OutPoint, (ScriptBuf, Amount, u32)> = BTreeMap::new();
-        let _beat = self.progress.begin("index", "");
-        self.progress.step("stored blocks", "replayed", last + 1);
-        for (height, hash) in self.chain.iter().enumerate().take(last + 1) {
-            self.progress.advance(1);
-            let height = height as u32;
-            let (block, spent) = self.load(hash)?;
-            for (i, tx) in block.txdata.iter().enumerate() {
-                let txid = tx.compute_txid();
-                let at = TxRef { txid, height };
-                let mut prevouts: Vec<Option<ScriptBuf>> = Vec::with_capacity(tx.input.len());
-                if tx.is_coinbase() {
-                    prevouts.push(None);
-                } else {
-                    if spent[i].len() != tx.input.len() {
-                        return Err(format!("block {height}, tx {txid}: spent outputs do not match its inputs"));
-                    }
-                    for (input, out) in tx.input.iter().zip(&spent[i]) {
-                        // The node's undo data must agree with the outputs replayed so far.
-                        let mine = unspent.remove(&input.previous_output).ok_or_else(|| {
-                            format!("tx {txid} spends {} unknown to the index", input.previous_output)
-                        })?;
-                        if mine.0 != out.script_pubkey || mine.1 != out.value {
-                            return Err(format!(
-                                "tx {txid}: spent output {} differs from the node's",
-                                input.previous_output
-                            ));
-                        }
-                        r.inputs_checked += 1;
-                        prevouts.push(Some(out.script_pubkey.clone()));
-                    }
-                }
-                let refs: Vec<Option<&Script>> = prevouts.iter().map(|p| p.as_deref()).collect();
-                r.evidence.add_transaction(tx, &refs, Some(at)).map_err(|e| format!("tx {txid}: {e}"))?;
-                let mut touched: BTreeSet<&ScriptBuf> = BTreeSet::new();
-                for p in prevouts.iter().flatten() {
-                    let s = r.spends.entry(p.clone()).or_default();
-                    s.count += 1;
-                    if s.first.is_none_or(|f| (height, txid) < (f.height, f.txid)) {
-                        s.first = Some(at);
-                    }
-                    touched.insert(p);
-                }
-                for (vout, out) in tx.output.iter().enumerate() {
-                    unspent
-                        .insert(OutPoint { txid, vout: vout as u32 }, (out.script_pubkey.clone(), out.value, height));
-                    touched.insert(&out.script_pubkey);
-                }
-                for s in touched {
-                    *r.tx_counts.entry(s.clone()).or_default() += 1;
-                }
-                r.transactions += 1;
-                r.txs.insert(txid, (height, tx.clone(), prevouts));
+        Replay { replayed, unspent: BTreeMap::new() }
+    }
+
+    /// Replays the transactions of `block`, at `height`, with the outputs each spends.
+    fn replay_block(&mut self, height: u32, block: &Block, spent: &[Vec<TxOut>]) -> Result<(), String> {
+        for (transaction, spent_outputs) in block.txdata.iter().zip(spent) {
+            self.replay_transaction(height, transaction, spent_outputs)?;
+        }
+        Ok(())
+    }
+
+    fn replay_transaction(
+        &mut self,
+        height: u32,
+        transaction: &Transaction,
+        spent_outputs: &[TxOut],
+    ) -> Result<(), String> {
+        let txid = transaction.compute_txid();
+        let at = TxRef { txid, height };
+        let prevouts = self.spend_inputs(at, transaction, spent_outputs)?;
+        let prevout_refs: Vec<Option<&Script>> = prevouts.iter().map(Option::as_deref).collect();
+        self.replayed
+            .evidence
+            .add_transaction(transaction, &prevout_refs, Some(at))
+            .map_err(|error| format!("tx {txid}: {error}"))?;
+        let mut touched: BTreeSet<ScriptBuf> = BTreeSet::new();
+        for prevout in prevouts.iter().flatten() {
+            self.count_spend(prevout, at);
+            touched.insert(prevout.clone());
+        }
+        for (output_index, output) in (0u32..).zip(&transaction.output) {
+            let outpoint = OutPoint { txid, vout: output_index };
+            self.unspent.insert(outpoint, (output.script_pubkey.clone(), output.value, height));
+            touched.insert(output.script_pubkey.clone());
+        }
+        for script in touched {
+            *self.replayed.tx_counts.entry(script).or_default() += 1;
+        }
+        self.replayed.transactions += 1;
+        self.replayed.txs.insert(txid, (height, transaction.clone(), prevouts));
+        Ok(())
+    }
+
+    /// The scripts the inputs of `transaction`, at `at`, spend (`None` for a coinbase), each spent
+    /// output taken off the unspent ones after checking that the node's undo data agrees with it.
+    fn spend_inputs(
+        &mut self,
+        at: TxRef,
+        transaction: &Transaction,
+        spent_outputs: &[TxOut],
+    ) -> Result<Vec<Option<ScriptBuf>>, String> {
+        let TxRef { txid, height } = at;
+        if transaction.is_coinbase() {
+            return Ok(vec![None]);
+        }
+        if spent_outputs.len() != transaction.input.len() {
+            return Err(format!("block {height}, tx {txid}: spent outputs do not match its inputs"));
+        }
+        let mut prevouts: Vec<Option<ScriptBuf>> = Vec::with_capacity(transaction.input.len());
+        for (input, spent_output) in transaction.input.iter().zip(spent_outputs) {
+            // The node's undo data must agree with the outputs replayed so far.
+            let (replayed_script, replayed_value, _) = self
+                .unspent
+                .remove(&input.previous_output)
+                .ok_or_else(|| format!("tx {txid} spends {} unknown to the index", input.previous_output))?;
+            if replayed_script != spent_output.script_pubkey || replayed_value != spent_output.value {
+                return Err(format!("tx {txid}: spent output {} differs from the node's", input.previous_output));
             }
+            self.replayed.inputs_checked += 1;
+            prevouts.push(Some(spent_output.script_pubkey.clone()));
         }
-        for (outpoint, (script, value, height)) in unspent {
-            r.utxos.entry(script).or_default().push((outpoint, value, height));
+        Ok(prevouts)
+    }
+
+    /// Counts a spend of `script` at `at`, keeping the first spend in chain order.
+    fn count_spend(&mut self, script: &ScriptBuf, at: TxRef) {
+        let spends = self.replayed.spends.entry(script.clone()).or_default();
+        spends.count += 1;
+        let is_first = spends.first.is_none_or(|first| (at.height, at.txid) < (first.height, first.txid));
+        if is_first {
+            spends.first = Some(at);
         }
-        Ok(r)
+    }
+
+    /// The replayed chain, the outputs left unspent listed by script.
+    fn finish(mut self) -> Replayed {
+        for (outpoint, (script, value, height)) in self.unspent {
+            self.replayed.utxos.entry(script).or_default().push((outpoint, value, height));
+        }
+        self.replayed
     }
 }
