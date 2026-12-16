@@ -22,13 +22,18 @@
 //! transactions that need the fewest are completed first, and a transaction whose parents would pass
 //! the bound is left out of the facts, so that what it would show is not evidence there (an output
 //! only it shows exposed comes out `UNDETERMINED`, the history being partial); the facts' `source`
-//! text says how many were left out.
+//! text says how many were left out. A script given as it is (`raw()`, `addr()`), whose keys the kit
+//! does not know, has the other forms of its key hash or script hash asked instead (P2PKH, P2WPKH
+//! and P2SH-P2WPKH of one key hash; P2SH-P2WSH of a P2WSH). The genesis block's coinbase is in no
+//! index by script: when a wallet script commits to its key, the facts carry that key as published
+//! at height 0 (`published_keys`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::absolute::LockTime;
 use bitcoin::block::Header;
 use bitcoin::consensus::encode::serialize_hex;
+use bitcoin::hex::DisplayHex as _;
 use bitcoin::{Amount, BlockHash, Network, OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_core::facts::ChainTip;
 use bmk_core::facts_json::network_name;
@@ -36,7 +41,7 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
-use crate::derive::{derive_wallet, key_neighbours, script_neighbours, WalletScript};
+use crate::derive::{derive_wallet, hash_neighbours, key_neighbours, script_neighbours, WalletScript};
 use crate::merkle::{is_64_byte_transaction, proves_inclusion};
 use crate::patience::Progress;
 use crate::{counted, work, Provenance};
@@ -51,6 +56,25 @@ pub struct History {
     /// Of those, the entries waiting in the mempool, when the server lists them in the history (an
     /// Electrum server): their txids. An Esplora server's history is confirmed only.
     pub waiting: Vec<Txid>,
+    /// For a history too long to read whole, what the server counts of it instead
+    /// ([`CountedHistory`]); `confirmed` then lists only the transactions that pay the unspent
+    /// outputs it names. `None` for a history read whole.
+    pub counted: Option<CountedHistory>,
+}
+
+/// What a server counts of a script whose history is too long to read whole (an Esplora server's
+/// `chain_stats`, BMK-PQX-01): its confirmed transactions, its spent outputs, and the unspent
+/// outputs it lists. A positive spend count establishes `EXPOSED_AT_REST` for P2PKH, P2WPKH, P2SH
+/// and P2WSH without the spend itself (`scripts[].spend_count` of the facts); the history itself
+/// stays unread, which the facts say.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CountedHistory {
+    /// Confirmed transactions that fund or spend the script, as the server counts them.
+    pub tx_count: u64,
+    /// Confirmed spends of outputs with the script, as the server counts them.
+    pub spend_count: u64,
+    /// The unspent outputs the server lists for the script.
+    pub unspent: BTreeSet<OutPoint>,
 }
 
 /// A server that lists the history of a script.
@@ -171,6 +195,11 @@ fn check_block<I: ScriptIndex>(
     if network != Network::Bitcoin {
         return Ok(());
     }
+    // A past block (`--height`) older than BIP 34 cannot be held to its height (BMK-PQX-02); a tip
+    // below the checkpoint is refused for that below.
+    if checkpoint_rule == CheckpointRule::Ignored {
+        work::check_height_stated(block.height)?;
+    }
     work::check_header(block.height, &header)?;
     let is_below_checkpoint = block.height < work::CHECKPOINT_HEIGHT;
     if checkpoint_rule == CheckpointRule::AtOrAbove && is_below_checkpoint {
@@ -243,9 +272,30 @@ pub struct Scanned {
     pub left_out: usize,
     /// The parent transactions they would still have needed.
     pub parents_not_fetched: usize,
+    /// The `scripts` member: one entry per wallet script whose history was too long to read whole,
+    /// with the counts the server gave ([`CountedHistory`]).
+    pub counted_scripts: Vec<Value>,
+    /// The `published_keys` member: the key of the genesis block's coinbase output, when a wallet
+    /// script commits to it (BMK-PQX-04); empty otherwise.
+    pub genesis_keys: Vec<Value>,
 }
 
 impl Scanned {
+    /// What the facts' `source` text says of the scripts whose history was only counted
+    /// (BMK-PQX-01); `None` when every history was read whole.
+    #[must_use]
+    pub fn counted_words(&self) -> Option<String> {
+        if self.counted_scripts.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{} with more transactions than the reading takes: their spends counted by the server at its tip \
+             (scripts[].spend_count, chain_stats), their unspent outputs as it lists them; their history itself \
+             is not read, and what it alone would show is not in these facts",
+            counted(self.counted_scripts.len() as u64, "wallet script", "wallet scripts")
+        ))
+    }
+
     /// What the facts' `source` text and the error output say when transactions were left out for the
     /// bound on parent transactions; `None` when none was.
     #[must_use]
@@ -340,7 +390,13 @@ impl Scanned {
             "utxos": self.utxos,
             "transactions": self.transactions,
         });
-        // Only when the server lists one: facts without them are written as before.
+        // Only when there is one: facts without them are written as before.
+        if !self.counted_scripts.is_empty() {
+            facts["scripts"] = json!(self.counted_scripts);
+        }
+        if !self.genesis_keys.is_empty() {
+            facts["published_keys"] = json!(self.genesis_keys);
+        }
         self.write_mempool(&mut facts);
         facts
     }
@@ -402,14 +458,18 @@ impl ChainRead {
     }
 
     /// The outputs paying `script` in its confirmed history that no listed transaction spends
-    /// (`spent`, from [`ChainRead::spent_outputs`]), with their amounts in satoshis.
+    /// (`spent`, from [`ChainRead::spent_outputs`]), with their amounts in satoshis. For a history
+    /// only counted, the outputs the server lists as unspent among them.
     fn unspent_outputs(&self, spent: &BTreeSet<OutPoint>, script: &ScriptBuf) -> Vec<(OutPoint, u64)> {
+        let history = &self.histories[script];
+        let listed_unspent = history.counted.as_ref().map(|counted| &counted.unspent);
         let mut unspent = Vec::new();
-        for (txid, _) in &self.histories[script].confirmed {
+        for (txid, _) in &history.confirmed {
             // A transaction's outputs are numbered from 0 by a u32 (the outpoint's `vout`).
             for (vout, output) in (0u32..).zip(&self.transactions[txid].output) {
                 let outpoint = OutPoint { txid: *txid, vout };
-                if &output.script_pubkey == script && !spent.contains(&outpoint) {
+                let listed = listed_unspent.is_none_or(|listed| listed.contains(&outpoint));
+                if &output.script_pubkey == script && !spent.contains(&outpoint) && listed {
                     unspent.push((outpoint, output.value.to_sat()));
                 }
             }
@@ -501,6 +561,8 @@ pub fn scan_bounded<I: ScriptIndex>(
     }
     let merkle_checked = check_inclusion(server, &read.heights, network, tip_height)?;
     let unconfirmed = read.histories.values().map(|history| history.unconfirmed as u64).sum();
+    let counted_scripts = counted_scripts_member(&read, &wallet_scripts);
+    let genesis_keys = genesis_keys_member(network, &wallet_scripts);
     Ok(Scanned {
         transactions,
         utxos,
@@ -515,7 +577,55 @@ pub fn scan_bounded<I: ScriptIndex>(
         parents_fetched: parent_choice.parents.len(),
         left_out: parent_choice.left_out.len(),
         parents_not_fetched: parent_choice.parents_not_fetched,
+        counted_scripts,
+        genesis_keys,
     })
+}
+
+/// The `scripts` member of the facts: each wallet script whose history the server only counted
+/// (BMK-PQX-01), with its counts.
+fn counted_scripts_member(read: &ChainRead, wallet_scripts: &BTreeSet<ScriptBuf>) -> Vec<Value> {
+    let mut counted_scripts = Vec::new();
+    for script in wallet_scripts {
+        if let Some(counted) = &read.histories[script].counted {
+            counted_scripts.push(json!({
+                "script_pubkey": script.to_hex_string(),
+                "tx_count": counted.tx_count,
+                "spend_count": counted.spend_count,
+            }));
+        }
+    }
+    counted_scripts
+}
+
+/// The `published_keys` member of the facts: the key of the genesis block's coinbase output, at
+/// height 0, when a wallet script commits to it (BMK-PQX-04). That coinbase is in the chain but in
+/// no index by script (Bitcoin Core never indexed it: its output cannot be spent), so no server lists
+/// it. It is read from the network's own genesis block.
+fn genesis_keys_member(network: Network, wallet_scripts: &BTreeSet<ScriptBuf>) -> Vec<Value> {
+    let genesis = bitcoin::constants::genesis_block(network);
+    let Some(coinbase) = genesis.txdata.first() else {
+        return Vec::new();
+    };
+    let mut keys = Vec::new();
+    for output in &coinbase.output {
+        let bmk_core::ScriptType::P2pk { key } = bmk_core::recognize(output.script_pubkey.as_bytes()) else {
+            continue;
+        };
+        let Some(x_coordinate) = bmk_core::keys::sec_key_x(&key) else {
+            continue;
+        };
+        let committed =
+            wallet_scripts.iter().any(|script| bmk_core::classify::script_commits_to_key(script, &x_coordinate));
+        if committed {
+            keys.push(json!({
+                "key": key.to_lower_hex_string(),
+                "txid": coinbase.compute_txid().to_string(),
+                "height": 0,
+            }));
+        }
+    }
+    keys
 }
 
 /// Derives the wallet's scripts by the scan's rule, reading each batch's histories and transactions
@@ -571,6 +681,12 @@ fn read_neighbours<I: ScriptIndex>(
         }
         if let Some(inner_script) = &wallet_script.inner {
             neighbour_scripts.extend(script_neighbours(inner_script));
+        }
+        // A script given as it is (`raw()`, `addr()`): its keys are not known, but the other forms
+        // of its key hash or script hash are (BMK-PQX-03).
+        let knows_nothing_inside = wallet_script.keys.is_empty() && wallet_script.inner.is_none();
+        if knows_nothing_inside {
+            neighbour_scripts.extend(hash_neighbours(&wallet_script.script));
         }
     }
     neighbour_scripts.retain(|script| !wallet_scripts.contains(script));

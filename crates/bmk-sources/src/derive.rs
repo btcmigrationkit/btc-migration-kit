@@ -158,6 +158,31 @@ pub fn key_neighbours(x: &XCoord) -> Vec<ScriptBuf> {
     neighbours
 }
 
+/// The other outputs that commit to the same key hash or script hash as `script`, for a script
+/// whose keys and inner script the kit does not know (a `raw()` or `addr()` descriptor, an address
+/// list; BMK-PQX-03): a P2PKH or P2WPKH output gives the key hash its two others share (P2PKH,
+/// P2WPKH, P2SH-P2WPKH of the same compressed key), a P2WSH output its P2SH-P2WSH wrapper. A key
+/// published through any of them shows the key of `script` too. None for another type (a P2SH
+/// output's hash hides whether it wraps a key or a script; P2PK and P2TR show their key already).
+#[must_use]
+pub fn hash_neighbours(script: &ScriptBuf) -> Vec<ScriptBuf> {
+    let neighbours = match bmk_core::recognize(script.as_bytes()) {
+        bmk_core::ScriptType::P2pkh { key_hash } | bmk_core::ScriptType::P2wpkh { key_hash } => {
+            vec![p2pkh(&key_hash), p2wpkh(&key_hash), p2sh(&p2sh_p2wpkh_hash(&key_hash))]
+        }
+        bmk_core::ScriptType::P2wsh { script_sha256 } => vec![p2sh(&p2sh_p2wsh_program_hash(&script_sha256))],
+        _ => Vec::new(),
+    };
+    neighbours.into_iter().filter(|neighbour| neighbour != script).collect()
+}
+
+/// The P2SH hash of the P2SH-P2WSH wrapper of a witness script of SHA-256 `script_sha256`: the
+/// HASH160 of its witness program, `OP_0 <script_sha256>`.
+fn p2sh_p2wsh_program_hash(script_sha256: &[u8; 32]) -> [u8; 20] {
+    let witness_program = p2wsh(script_sha256);
+    hash160(witness_program.as_bytes())
+}
+
 /// The three outputs that commit to `script`: P2SH, P2WSH and P2SH-P2WSH.
 #[must_use]
 pub fn script_neighbours(script: &ScriptBuf) -> Vec<ScriptBuf> {

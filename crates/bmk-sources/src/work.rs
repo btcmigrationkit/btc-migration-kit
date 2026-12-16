@@ -112,6 +112,27 @@ pub fn first_transaction(raw: &[u8], txid: &Txid, height: u32) -> Result<Transac
     Ok(transaction)
 }
 
+/// Refuses, on the main network, a block below the first whose coinbase states its height (BIP 34,
+/// block 227,931, Bitcoin Core's `BIP34Height`): the kit holds a server to the height it names by
+/// that statement, and before it nothing in the block does (BMK-PQX-02). The refusal says what to
+/// do instead: read at that block or later, or from a node of one's own, which no server can lie to.
+///
+/// # Errors
+///
+/// When `height` is below the main network's BIP 34 height.
+pub fn check_height_stated(height: u32) -> Result<(), String> {
+    let first_stated = bitcoin::params::Params::MAINNET.bip34_height;
+    if height >= first_stated {
+        return Ok(());
+    }
+    Err(format!(
+        "block {height} is older than block {first_stated}, the first whose first transaction states its height \
+         (BIP 34): a server could name any block of the chain as block {height}, and nothing in it would say \
+         otherwise. Read at block {first_stated} or later, or from your own node (bmk-facts full, or wallet with a \
+         birthday), whose blocks no server chooses"
+    ))
+}
+
 /// Refuses a block whose first transaction does not start its `scriptSig` with `height`, as BIP 34
 /// asks and Bitcoin Core checks (`CScript() << nHeight`, then a prefix comparison).
 ///

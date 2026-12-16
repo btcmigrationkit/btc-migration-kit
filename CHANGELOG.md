@@ -58,6 +58,16 @@
 
 ### Fixed
 
+* **The limits of the reading found by the cross-check with pq-exposure** (external audit of
+  2026-12-16, BMK-PQX-01 to 04). `bmk-facts esplora` no longer refuses a script of more than 100,000
+  transactions read at the tip: the server's counts of it go into the facts (`scripts[].spend_count`,
+  which shows the key of a P2PKH, P2WPKH, P2SH or P2WSH script that was ever spent), its unspent
+  outputs are listed and proven, and the facts say its history was not read; at a past block
+  (`--height`) it is refused, saying why. `--height` below block 227,931 on the main network (BIP 34)
+  is refused with the reason and what to do. A script given as `raw()` or `addr()` has the other
+  forms of its key hash or script hash asked as neighbours, so a key published through a sibling
+  script is found (pq-exposure's tv07). When a wallet script commits to the genesis coinbase's key,
+  which no index by script lists, the facts carry it as published at height 0 (tv10).
 * **The check after is tied to the wallet and the network of the plan** (BMK-BCAST-01, Medium; 02):
   `bmk after`, the API's `after` and the custodian's export refuse a report after that does not scan
   every input the report before scanned, or of another network than the plan's. A report of the new

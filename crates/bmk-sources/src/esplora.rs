@@ -41,6 +41,13 @@
 //! reading says meanwhile goes to the error output ([`crate::patience`]). None of it changes the facts
 //! written.
 //!
+//! A script whose history passes [`Esplora::history_limit`] (100,000 transactions by default) is not
+//! read whole: at the tip, the server's counts of it (`/scripthash/<hash>`, `chain_stats`) go into the
+//! facts (`scripts[].spend_count`: a spend shows the key of a P2PKH, P2WPKH, P2SH or P2WSH script),
+//! and its unspent outputs (`/scripthash/<hash>/utxo`) are proven like any listed transaction; the
+//! facts' `source` says that its history itself was not read. At a past block those counts are not
+//! that block's: the reading is refused, saying to read at the tip or in full mode.
+//!
 //! A public instance sees every script the wallet asks about, and its operator can link them: the
 //! address is refused unless the caller allows a remote server, and the facts then say so. A
 //! server can also leave a transaction out: a Merkle proof shows that a transaction is in a block,
@@ -66,14 +73,20 @@ use crate::http::{field_values, split_answer, status_of, HTTP_OK, HTTP_SERVICE_U
 use crate::merkle::branch_of_answer;
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
 use crate::script_scan::{
-    branch_proves, check_past_block, check_tip, holds_block, scan_bounded, History, Scanned, ScriptIndex,
+    branch_proves, check_past_block, check_tip, holds_block, scan_bounded, CountedHistory, History, Scanned,
+    ScriptIndex,
 };
 use crate::{counted, first_reached, resolve_all, server_text, work, Attempt, Reach, MAX_SERVER_WORDS};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
-/// Most history entries read for one script: beyond, the reading fails (use full mode).
+/// Most history entries read for one script ([`Esplora::history_limit`] by default): beyond, a
+/// reading at the tip counts the script's history instead of reading it (BMK-PQX-01), and a reading
+/// at a past block fails (use full mode).
 pub const MAX_HISTORY: usize = 100_000;
+/// History entries read for one script after which the server's counts are asked: a script far past
+/// [`Esplora::history_limit`] is then counted without its whole history read first.
+const COUNTS_ASKED_AT: usize = 1_000;
 /// Times a request refused for load (HTTP 429 or 503) is tried again, waiting twice as long each time.
 pub const MAX_RETRIES: u32 = 4;
 /// Answers in a row without a refusal for load after which the requests are no longer spaced: a
@@ -344,6 +357,11 @@ pub struct Esplora {
     /// (`None` by default: every one). Past it, a transaction that would need more is left out of the
     /// facts, which say so ([`crate::script_scan::scan_bounded`]).
     pub max_prevout_fetches: Option<usize>,
+    /// Most history entries read for one script ([`MAX_HISTORY`] by default). Past it, a reading at
+    /// the tip asks the server's counts of the script and its unspent outputs instead
+    /// ([`crate::script_scan::CountedHistory`]); a reading at a past block fails, the counts being
+    /// the tip's.
+    pub history_limit: usize,
     /// What a long reading says meanwhile (on the error output by default).
     pub progress: Progress,
     /// Requests of a reading tried again after a time out or a failure in passing. The facts do not
@@ -400,6 +418,7 @@ impl Esplora {
             request_interval: None,
             at_height: None,
             max_prevout_fetches: None,
+            history_limit: MAX_HISTORY,
             progress: Progress::default(),
             failures_retried: 0,
             started: None,
@@ -910,12 +929,82 @@ impl Esplora {
                 record_history_entry(entry, txid, tip_height, &mut history)?;
                 last_seen = Some(txid);
             }
-            if seen.len() > MAX_HISTORY {
-                return Err(format!(
-                    "history: a script with more than {MAX_HISTORY} transactions; read it in full mode"
-                ));
+            let past_the_limit = seen.len() > self.history_limit;
+            let counts_due = seen.len() >= COUNTS_ASKED_AT && seen.len() - entries.len() < COUNTS_ASKED_AT;
+            if past_the_limit || (counts_due && self.counted_past_the_limit(&script_hash)?) {
+                return self.counted_history(&script_hash, tip_height);
             }
         }
+    }
+
+    /// Whether the server counts more confirmed transactions for the script hashed `script_hash`
+    /// than [`Esplora::history_limit`]: its history is then counted, not read whole.
+    fn counted_past_the_limit(&mut self, script_hash: &str) -> Result<bool, String> {
+        let (tx_count, _) = self.chain_stats(script_hash)?;
+        Ok(usize::try_from(tx_count).map_or(true, |count| count > self.history_limit))
+    }
+
+    /// The server's counts of the script hashed `script_hash` (`/scripthash/<hash>`, its
+    /// `chain_stats`): its confirmed transactions and its spent outputs.
+    fn chain_stats(&mut self, script_hash: &str) -> Result<(u64, u64), String> {
+        let answer = self.get_json(&format!("/scripthash/{script_hash}"))?;
+        let stats = answer.get("chain_stats").ok_or("scripthash: no chain_stats")?;
+        let count_of = |member: &str| {
+            stats.get(member).and_then(Value::as_u64).ok_or_else(|| format!("scripthash: chain_stats without {member}"))
+        };
+        Ok((count_of("tx_count")?, count_of("spent_txo_count")?))
+    }
+
+    /// The history of a script too long to read whole (BMK-PQX-01): the server's counts of it at its
+    /// tip, and the unspent outputs it lists (`/scripthash/<hash>/utxo`), each confirmed at or below
+    /// `tip_height`; their transactions are then fetched and proven like any listed one. At a past
+    /// block the counts are not that block's: refused, saying what to do.
+    fn counted_history(&mut self, script_hash: &str, tip_height: u32) -> Result<History, String> {
+        let limit = self.history_limit;
+        if let Some(height) = self.at_height {
+            return Err(format!(
+                "history: a script with more than {limit} transactions, read at block {height}: the server counts its \
+                 spends only at its tip, so they cannot stand for that block; read it at the tip (without --height), \
+                 or in full mode from a node of your own"
+            ));
+        }
+        let (tx_count, spend_count) = self.chain_stats(script_hash)?;
+        let listed = self.get_json(&format!("/scripthash/{script_hash}/utxo"))?;
+        let entries = listed.as_array().ok_or("utxo: not a list")?;
+        if entries.len() > limit {
+            return Err(format!(
+                "utxo: a script with more than {limit} unspent outputs and more than {limit} transactions; read it in \
+                 full mode"
+            ));
+        }
+        let mut history = History::default();
+        let mut unspent = BTreeSet::new();
+        let mut confirmed_txids = BTreeSet::new();
+        for entry in entries {
+            let txid_text = entry.get("txid").and_then(Value::as_str).ok_or("utxo: an entry without txid")?;
+            let txid = Txid::from_str(txid_text).map_err(|_| "utxo: a bad txid")?;
+            let vout = entry.get("vout").and_then(Value::as_u64).ok_or("utxo: an entry without vout")?;
+            let vout = u32::try_from(vout).map_err(|_| "utxo: a bad vout")?;
+            let before = history.confirmed.len();
+            record_history_entry(entry, txid, tip_height, &mut history)?;
+            let is_confirmed = history.confirmed.len() > before;
+            if !is_confirmed {
+                continue;
+            }
+            unspent.insert(bitcoin::OutPoint { txid, vout });
+            // One entry per transaction, as a history lists it: the outputs are told apart by `unspent`.
+            if !confirmed_txids.insert(txid) {
+                history.confirmed.pop();
+            }
+        }
+        history.counted = Some(CountedHistory { tx_count, spend_count, unspent });
+        let unspent_listed = history.confirmed.len();
+        self.progress.note(&format!(
+            "a script with more than {limit} transactions: counted by the server ({tx_count} transactions, \
+             {spend_count} spent outputs), its unspent outputs as it lists them ({unspent_listed} transactions to \
+             prove); its history itself is not read"
+        ));
+        Ok(history)
     }
 }
 
@@ -1293,6 +1382,7 @@ fn source_words(client: &Esplora, found: &Scanned, server: &str, neighbours: boo
     };
     let remote_words = if client.remote { ", and it is not on this machine: its operator can link them" } else { "" };
     let left_out_words = left_out.map(|words| format!(" {words}.")).unwrap_or_default();
+    let counted_words = found.counted_words().map(|words| format!(" {words}.")).unwrap_or_default();
     let wallet_scripts = found.wallet_scripts;
     let requests = client.requests;
     let bytes_in = client.bytes_in;
@@ -1300,7 +1390,7 @@ fn source_words(client: &Esplora, found: &Scanned, server: &str, neighbours: boo
     format!(
         "light mode: Esplora server {server}{transport_words}, indexed by script, so the history is partial. \
          {past_block_words}{wallet_scripts} wallet scripts asked{neighbour_words}; {requests} requests, {bytes_in} bytes received{retry_words}; {unconfirmed} {ignored_words} ignored{mempool_words}. \
-         The server saw every script asked{remote_words}.{left_out_words}"
+         The server saw every script asked{remote_words}.{left_out_words}{counted_words}"
     )
 }
 
