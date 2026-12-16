@@ -1219,11 +1219,24 @@ function finalizePage() {
 
 // ---- 7. After -----------------------------------------------------------------------------------
 
-/** The kit's names of the checks after (bmk-plan's after.rs), as the versions of a plan are held together. */
-const TIP = 'the second report was read at a later tip';
-const GONE = 'a spent output is gone';
+/** The kit's name of the check after that a planned output arrived (bmk-plan's after.rs). */
 const ARRIVED = 'a planned output arrived, script and amount, confirmed enough';
-const REPLACED = 'a planned output was replaced';
+
+/**
+ * The version of the plan every transaction family is counted in, or null when they are counted in
+ * several (the After step then draws the rows of each family's own version, never one plan's whole).
+ * A check without families is this plan's own: the newest version.
+ */
+function versionCountedForEvery(versions, families) {
+  if (families.length === 0) {
+    return versions[0];
+  }
+  const countedVersions = new Set(families.map((family) => family.counted.version));
+  if (countedVersions.size > 1) {
+    return null;
+  }
+  return versions[families[0].counted.version];
+}
 
 /**
  * The kit's check after of every version of the plan (this plan, then those Raise the fee replaced),
@@ -1242,11 +1255,9 @@ export function holdVersions(versions, result) {
   const families = result.transactions ?? [];
   const transactionOf = (ref) => versions[ref.version]?.value.transactions[ref.index];
   const same = (first, second) => first.version === second.version && first.index === second.index;
-  const counted = families.map((family) => family.counted.version);
-  const one = families.length && counted.every((version) => version === counted[0]) ? versions[counted[0]] : versions[0];
   return {
     result,
-    plan: one,
+    plan: versionCountedForEvery(versions, families),
     rows: families.flatMap((family) => (transactionOf(family.counted)?.outputs ?? []).map((o) => ({ o, addresses: versions[family.counted.version].addresses }))),
     replaced: families.filter((family) => family.arrived && !same(family.counted, family.members[0])).length,
     // Each transaction not arrived in any version: its sendings, and the rate of each, which a replacement pays more than.
