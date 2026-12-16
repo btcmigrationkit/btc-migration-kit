@@ -30,6 +30,7 @@ use tauri_plugin_dialog::DialogExt;
 
 pub mod broadcast;
 pub mod personal;
+pub mod saving;
 
 pub use personal::Personal;
 
@@ -96,12 +97,12 @@ fn choose_log<R: Runtime>(
     Ok(Some(path.display().to_string()))
 }
 
-/// Saves `bytes` under the name the person chooses (`name` proposed); returns the path, or nothing
-/// when the dialog is closed.
+/// Saves `bytes` under the name the person chooses (`name` proposed), whole or not at all
+/// ([`saving::save_to`]); returns the path, or nothing when the dialog is closed.
 fn save<R: Runtime>(app: &AppHandle<R>, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().set_file_name(name).blocking_save_file() else { return Ok(None) };
     let path = picked.into_path().map_err(|reason| format!("not a file on this computer: {reason}"))?;
-    std::fs::write(&path, bytes).map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
+    saving::save_to(&path, bytes).map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 
