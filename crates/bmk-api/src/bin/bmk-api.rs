@@ -164,23 +164,53 @@ fn cookie(path: &str) -> Result<String, Failure> {
     {
         let text =
             std::fs::read_to_string(path).map_err(|e| Failure(3, format!("cannot read the cookie file: {e}")))?;
-        let credential = text.lines().next().unwrap_or_default().trim().to_string();
-        if credential.len() < 32 || !credential.contains(':') {
-            return Err(Failure(3, "the cookie file must hold user:secret, a secret of 32 characters at least".into()));
-        }
-        Ok(credential)
+        credential_of_cookie_text(&text)
+    }
+}
+
+/// The fewest characters of the secret of a cookie file the user makes (`user:secret`), where the
+/// server cannot make one: as many as the hexadecimal digits of 16 random bytes.
+#[cfg(any(not(unix), test))]
+const MIN_SECRET_CHARS: usize = 32;
+
+/// The credential of a cookie file the user made: its first line, `user:secret`, whose secret (the
+/// part after the first colon) has [`MIN_SECRET_CHARS`] characters at least. The text is never
+/// repeated.
+#[cfg(any(not(unix), test))]
+fn credential_of_cookie_text(text: &str) -> Result<String, Failure> {
+    let credential = text.lines().next().unwrap_or_default().trim();
+    let secret_chars = credential.split_once(':').map(|(_, secret)| secret.chars().count());
+    match secret_chars {
+        Some(count) if count >= MIN_SECRET_CHARS => Ok(credential.to_string()),
+        _ => Err(Failure(
+            3,
+            format!("the cookie file must hold user:secret, a secret of {MIN_SECRET_CHARS} characters at least"),
+        )),
     }
 }
 
 /// An HTTP status and its reason.
 type Status = (u16, &'static str);
 
+/// How a request reached the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Transport {
+    /// A loopback address, which a page in a browser of this machine can reach.
+    Loopback,
+    /// A Unix socket, which no browser reaches.
+    #[cfg(unix)]
+    UnixSocket,
+}
+
 /// A connection whose reads and writes the server bounds in time.
 trait Connection: Read + Write {
+    /// How its requests reach the server.
+    const TRANSPORT: Transport;
     fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()>;
 }
 
 impl Connection for TcpStream {
+    const TRANSPORT: Transport = Transport::Loopback;
     fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()> {
         self.set_read_timeout(read)?;
         self.set_write_timeout(write)
@@ -189,6 +219,7 @@ impl Connection for TcpStream {
 
 #[cfg(unix)]
 impl Connection for std::os::unix::net::UnixStream {
+    const TRANSPORT: Transport = Transport::UnixSocket;
     fn bound(&self, read: Option<Duration>, write: Option<Duration>) -> std::io::Result<()> {
         self.set_read_timeout(read)?;
         self.set_write_timeout(write)
@@ -213,35 +244,99 @@ impl<S: Connection> Read for Deadline<'_, S> {
     }
 }
 
-/// One HTTP request's body, once its headers are read and give the cookie; or the status to
-/// answer. A body is read only for a client that gives the cookie.
-fn read_request(reader: &mut impl BufRead, credential: &str) -> Result<Vec<u8>, Status> {
+const BAD_REQUEST: Status = (400, "Bad Request");
+const UNAUTHORIZED: Status = (401, "Unauthorized");
+const FORBIDDEN: Status = (403, "Forbidden");
+const NOT_FOUND: Status = (404, "Not Found");
+const METHOD_NOT_ALLOWED: Status = (405, "Method Not Allowed");
+const LENGTH_REQUIRED: Status = (411, "Length Required");
+const PAYLOAD_TOO_LARGE: Status = (413, "Payload Too Large");
+const HEADERS_TOO_LARGE: Status = (431, "Request Header Fields Too Large");
+
+/// The names a request over TCP may give in its `Host`: this machine's loopback names. A page that a
+/// DNS rebinding sends to 127.0.0.1 gives its own name there.
+const LOOPBACK_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "[::1]"];
+
+/// A `Host` value's name and port: `[::1]:8339` is `[::1]` and `8339`, `localhost` has no port.
+/// `None` when a bracketed name is not closed, or is followed by anything but a port.
+fn host_and_port(host: &str) -> Option<(&str, Option<&str>)> {
+    if !host.starts_with('[') {
+        return Some(match host.split_once(':') {
+            Some((name, port)) => (name, Some(port)),
+            None => (host, None),
+        });
+    }
+    let closing = host.find(']')?;
+    let (name, after) = host.split_at(closing + 1);
+    if after.is_empty() {
+        return Some((name, None));
+    }
+    after.strip_prefix(':').map(|port| (name, Some(port)))
+}
+
+/// Whether the `Host` of a request over TCP names this machine: one of [`LOOPBACK_HOSTS`] (the
+/// name `localhost` in any case), with or without a port of digits.
+fn is_loopback_host(host: &str) -> bool {
+    let Some((name, port)) = host_and_port(host) else { return false };
+    let port_is_digits = port.is_none_or(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()));
+    let names_this_machine = LOOPBACK_HOSTS.iter().any(|loopback| name.eq_ignore_ascii_case(loopback));
+    port_is_digits && names_this_machine
+}
+
+/// Why a request that gives the cookie is refused for what a browser adds to it, or `None`: an
+/// `Origin` (only a page sends one, and no page is a client of this API) or, over TCP, a `Host`
+/// that is no loopback name. A request without `Host` is taken (HTTP/1.0); a browser always sends one.
+fn browser_refusal(headers: &BTreeMap<String, String>, transport: Transport) -> Option<Status> {
+    if headers.contains_key("origin") {
+        return Some(FORBIDDEN);
+    }
+    let host_is_foreign = headers.get("host").is_some_and(|host| !is_loopback_host(host));
+    if transport == Transport::Loopback && host_is_foreign {
+        return Some(FORBIDDEN);
+    }
+    None
+}
+
+/// Refuses a request with `status` once its body is read and dropped, when it is at most
+/// [`MAX_REFUSED_BODY`] bytes, so that the client reads the refusal rather than a reset connection;
+/// a larger body is not read at all.
+fn refused_after_its_body(reader: &mut impl BufRead, length: usize, status: Status) -> Status {
+    if length <= MAX_REFUSED_BODY {
+        // The body is dropped unread whatever happens: a client that stops sending gets the refusal.
+        let _ = std::io::copy(&mut (&mut *reader).take(length as u64), &mut std::io::sink());
+    }
+    status
+}
+
+/// One HTTP request's body, once its headers are read, give the cookie and are not a browser's
+/// ([`browser_refusal`]); or the status to answer. A body is read only for a client that gives the
+/// cookie.
+fn read_request(reader: &mut impl BufRead, credential: &str, transport: Transport) -> Result<Vec<u8>, Status> {
     let mut head = Vec::new();
     loop {
         let mut line = Vec::new();
-        let n =
-            (&mut *reader).take(MAX_HEADER as u64).read_until(b'\n', &mut line).map_err(|_| (400, "Bad Request"))?;
+        let n = (&mut *reader).take(MAX_HEADER as u64).read_until(b'\n', &mut line).map_err(|_| BAD_REQUEST)?;
         if n == 0 {
-            return Err((400, "Bad Request"));
+            return Err(BAD_REQUEST);
         }
         head.extend_from_slice(&line);
         if head.len() > MAX_HEADER {
-            return Err((431, "Request Header Fields Too Large"));
+            return Err(HEADERS_TOO_LARGE);
         }
         if line == b"\r\n" || line == b"\n" {
             break;
         }
     }
-    let text = String::from_utf8(head).map_err(|_| (400, "Bad Request"))?;
+    let text = String::from_utf8(head).map_err(|_| BAD_REQUEST)?;
     let mut lines = text.lines();
     let request_line = lines.next().unwrap_or_default();
     let mut parts = request_line.split_whitespace();
     let (method, path) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
     if method != "POST" {
-        return Err((405, "Method Not Allowed"));
+        return Err(METHOD_NOT_ALLOWED);
     }
     if path != "/" {
-        return Err((404, "Not Found"));
+        return Err(NOT_FOUND);
     }
     let mut headers = BTreeMap::new();
     for l in lines {
@@ -249,18 +344,18 @@ fn read_request(reader: &mut impl BufRead, credential: &str) -> Result<Vec<u8>, 
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
     }
-    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).ok_or((411, "Length Required"))?;
+    let length: usize = headers.get("content-length").and_then(|v| v.parse().ok()).ok_or(LENGTH_REQUIRED)?;
     if length > MAX_BODY {
-        return Err((413, "Payload Too Large"));
+        return Err(PAYLOAD_TOO_LARGE);
     }
     if !authorized(headers.get("authorization").map(String::as_str), credential) {
-        if length <= MAX_REFUSED_BODY {
-            let _ = std::io::copy(&mut (&mut *reader).take(length as u64), &mut std::io::sink());
-        }
-        return Err((401, "Unauthorized"));
+        return Err(refused_after_its_body(reader, length, UNAUTHORIZED));
+    }
+    if let Some(status) = browser_refusal(&headers, transport) {
+        return Err(refused_after_its_body(reader, length, status));
     }
     let mut body = vec![0; length];
-    reader.read_exact(&mut body).map_err(|_| (400, "Bad Request"))?;
+    reader.read_exact(&mut body).map_err(|_| BAD_REQUEST)?;
     Ok(body)
 }
 
@@ -292,7 +387,7 @@ struct Shared {
 fn serve<S: Connection>(stream: &mut S, shared: &Shared) {
     let request = {
         let mut reader = BufReader::new(Deadline { stream: &mut *stream, until: Instant::now() + READ_TIMEOUT });
-        read_request(&mut reader, &shared.credential)
+        read_request(&mut reader, &shared.credential, S::TRANSPORT)
     };
     let body = match request {
         Ok(body) => body,
@@ -343,14 +438,16 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                     "--listen takes a loopback address only (127.0.0.1 or ::1): the API serves this machine".into(),
                 ));
             }
+            // Bound before the cookie is written: a second server on the address of a running one
+            // stops here, and leaves the running one's cookie to its clients.
+            let listener = TcpListener::bind(sock).map_err(|e| Failure(5, format!("cannot listen on {sock}: {e}")))?;
+            let bound = listener.local_addr().map_err(|e| Failure(5, e.to_string()))?;
             let shared = Arc::new(Shared {
                 credential: cookie(cookie_path)?,
                 log: log.map(str::to_string),
                 calls: Mutex::new(()),
                 slots: bmk_api::Slots::new(MAX_CONNECTIONS),
             });
-            let listener = TcpListener::bind(sock).map_err(|e| Failure(5, format!("cannot listen on {sock}: {e}")))?;
-            let bound = listener.local_addr().map_err(|e| Failure(5, e.to_string()))?;
             println!("listening on {bound}");
             let _ = std::io::stdout().flush();
             for stream in listener.incoming() {
@@ -368,16 +465,23 @@ fn run(argv: &[String]) -> Result<(), Failure> {
                 use std::os::unix::fs::PermissionsExt;
                 use std::os::unix::net::UnixListener;
                 socket_path_fits(path)?;
-                let shared = Arc::new(Shared {
-                    credential: cookie(cookie_path)?,
-                    log: log.map(str::to_string),
-                    calls: Mutex::new(()),
-                    slots: bmk_api::Slots::new(MAX_CONNECTIONS),
-                });
+                // Bound before the cookie is written, as on an address: a second server on the
+                // socket of a running one stops here.
                 let listener =
                     UnixListener::bind(path).map_err(|e| Failure(5, format!("cannot bind the socket: {e}")))?;
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
                     .map_err(|e| Failure(5, format!("cannot restrict the socket to its owner: {e}")))?;
+                let credential = cookie(cookie_path).inspect_err(|_| {
+                    // No socket is left behind that would stop the next start; its removal can
+                    // only fail if it is gone already.
+                    let _ = std::fs::remove_file(path);
+                })?;
+                let shared = Arc::new(Shared {
+                    credential,
+                    log: log.map(str::to_string),
+                    calls: Mutex::new(()),
+                    slots: bmk_api::Slots::new(MAX_CONNECTIONS),
+                });
                 println!("listening on {path}");
                 let _ = std::io::stdout().flush();
                 for stream in listener.incoming() {
@@ -403,6 +507,51 @@ fn main() -> ExitCode {
         Err(Failure(code, m)) => {
             eprintln!("error: {m}");
             ExitCode::from(code)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{credential_of_cookie_text, is_loopback_host, MIN_SECRET_CHARS};
+
+    #[test]
+    fn breaking_a_cookie_whose_secret_is_short_is_refused_however_long_its_user() {
+        // BMK-CUST-08: the length of the whole line was counted, the user's name with the secret.
+        let long_user = format!("{}:b", "a".repeat(40));
+        assert!(credential_of_cookie_text(&long_user).is_err());
+        assert!(credential_of_cookie_text("no colon at all, however long this line is").is_err());
+        assert!(credential_of_cookie_text("").is_err());
+    }
+
+    #[test]
+    fn passing_a_secret_of_the_fewest_characters_is_taken_with_any_user() {
+        let secret = "s".repeat(MIN_SECRET_CHARS);
+        assert_eq!(credential_of_cookie_text(&format!("u:{secret}\n")).ok(), Some(format!("u:{secret}")));
+        assert_eq!(credential_of_cookie_text(&format!(":{secret}")).ok(), Some(format!(":{secret}")));
+    }
+
+    #[test]
+    fn neutral_the_refusal_repeats_nothing_of_the_file() {
+        let Err(refused) = credential_of_cookie_text("alice:hunter2") else { panic!("taken") };
+        assert!(!refused.1.contains("hunter2") && !refused.1.contains("alice"), "{}", refused.1);
+    }
+
+    #[test]
+    fn inverse_a_secret_is_counted_in_characters_not_bytes() {
+        let accented = format!("u:{}", "é".repeat(MIN_SECRET_CHARS - 1));
+        assert!(accented.len() > MIN_SECRET_CHARS + 2);
+        assert!(credential_of_cookie_text(&accented).is_err());
+    }
+
+    #[test]
+    fn derived_only_this_machine_s_names_are_loopback_hosts() {
+        for host in ["localhost", "LOCALHOST:1", "127.0.0.1:8339", "[::1]", "[::1]:8339"] {
+            assert!(is_loopback_host(host), "{host}");
+        }
+        let foreign = ["", "x", "localhost:", "localhost:80a", "127.0.0.1.evil", "[::1]x", "[::1", "evil:127.0.0.1"];
+        for host in foreign {
+            assert!(!is_loopback_host(host), "{host:?}");
         }
     }
 }

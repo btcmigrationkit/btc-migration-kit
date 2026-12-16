@@ -100,6 +100,19 @@ pub struct Policy {
 
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/// The most characters an approver's name takes.
+pub const MAX_NAME_CHARS: usize = 64;
+
+/// Whether `name` can name an approver in the log, the reports and a terminal: 1 to
+/// [`MAX_NAME_CHARS`] characters, not only white space, and no control character (`bmk-custody
+/// check` prints the names to a terminal, which would act on an escape sequence or a line break).
+fn is_approver_name(name: &str) -> bool {
+    let has_text = !name.trim().is_empty();
+    let fits = name.chars().count() <= MAX_NAME_CHARS;
+    let has_control_character = name.chars().any(char::is_control);
+    has_text && fits && !has_control_character
+}
+
 fn err(at: &str, what: impl Into<String>) -> String {
     format!("policy refused: {at}: {}", what.into())
 }
@@ -297,10 +310,12 @@ pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
     {
         let at = format!("policy.approvals.approvers[{i}]");
         let o = object(x, &at, &["name", "key"])?;
-        let name = o["name"]
-            .as_str()
-            .filter(|n| !n.trim().is_empty() && n.len() <= 64)
-            .ok_or_else(|| err(&format!("{at}.name"), "not a name of 1 to 64 characters"))?;
+        let name = o["name"].as_str().filter(|n| is_approver_name(n)).ok_or_else(|| {
+            err(
+                &format!("{at}.name"),
+                format!("not a name of 1 to {MAX_NAME_CHARS} characters without a control character"),
+            )
+        })?;
         let raw = <[u8; 32]>::from_hex(o["key"].as_str().unwrap_or_default())
             .map_err(|_| err(&format!("{at}.key"), "not 32 bytes of hex"))?;
         let key =
@@ -314,7 +329,8 @@ pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
         approvers.push(Approver { name: name.to_string(), key });
     }
     let quorum = |k: &str| -> Result<usize, String> {
-        let q = positive(a, "policy.approvals", k)? as usize;
+        // A count past what this machine's `usize` holds is above any list of approvers: never cut.
+        let q = usize::try_from(positive(a, "policy.approvals", k)?).unwrap_or(usize::MAX);
         if q > approvers.len() {
             return Err(err(&format!("policy.approvals.{k}"), format!("{q}, above the {} approvers", approvers.len())));
         }

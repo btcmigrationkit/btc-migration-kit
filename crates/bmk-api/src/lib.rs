@@ -101,8 +101,8 @@ pub struct RpcError {
 }
 
 impl From<Failure> for RpcError {
-    fn from(f: Failure) -> Self {
-        RpcError { code: -32000 - i64::from(f.code), message: f.message }
+    fn from(refusal: Failure) -> Self {
+        RpcError { code: -32000 - i64::from(refusal.code), message: refusal.message }
     }
 }
 
@@ -171,79 +171,88 @@ impl<'a> Params<'a> {
     fn new(params: &'a Value, allowed: &'static [&'static str]) -> Result<Self, RpcError> {
         static EMPTY: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
         let map = match params {
-            Value::Object(m) => m,
+            Value::Object(members) => members,
             Value::Null => EMPTY.get_or_init(Map::new),
             _ => return Err(invalid("params must be an object of named parameters")),
         };
-        if map.keys().any(|k| !allowed.contains(&k.as_str())) {
+        let has_unknown = map.keys().any(|name| !allowed.contains(&name.as_str()));
+        if has_unknown {
             return Err(invalid(unknown_parameter(allowed)));
         }
         Ok(Params { map, allowed })
     }
-    fn text(&self, k: &str) -> Result<&'a str, RpcError> {
-        debug_assert!(self.allowed.contains(&k));
-        self.map.get(k).and_then(Value::as_str).ok_or_else(|| invalid(format!("{k} is required, as text")))
+
+    /// The text `name`, which the call must give.
+    fn text(&self, name: &str) -> Result<&'a str, RpcError> {
+        debug_assert!(self.allowed.contains(&name));
+        self.map.get(name).and_then(Value::as_str).ok_or_else(|| invalid(format!("{name} is required, as text")))
     }
-    fn opt_text(&self, k: &str) -> Result<Option<&'a str>, RpcError> {
-        match self.map.get(k) {
+
+    /// The text `name`, or `None` when the call does not give it (or gives `null`).
+    fn opt_text(&self, name: &str) -> Result<Option<&'a str>, RpcError> {
+        match self.map.get(name) {
             None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s)),
-            _ => Err(invalid(format!("{k} must be text"))),
+            Some(Value::String(text)) => Ok(Some(text)),
+            _ => Err(invalid(format!("{name} must be text"))),
         }
     }
-    fn texts(&self, k: &str) -> Result<Vec<String>, RpcError> {
-        match self.map.get(k) {
+
+    /// The list of texts `name`; empty when the call does not give it.
+    fn texts(&self, name: &str) -> Result<Vec<String>, RpcError> {
+        let not_texts = || invalid(format!("{name} must be a list of texts"));
+        match self.map.get(name) {
             None | Some(Value::Null) => Ok(Vec::new()),
-            Some(Value::Array(a)) => a
-                .iter()
-                .map(|v| v.as_str().map(str::to_string).ok_or_else(|| invalid(format!("{k} must be a list of texts"))))
-                .collect(),
-            _ => Err(invalid(format!("{k} must be a list of texts"))),
+            Some(Value::Array(items)) => {
+                items.iter().map(|item| item.as_str().map(str::to_string).ok_or_else(not_texts)).collect()
+            }
+            _ => Err(not_texts()),
         }
     }
-    fn number(&self, k: &str, default: Option<u64>) -> Result<u64, RpcError> {
-        match self.map.get(k) {
-            None | Some(Value::Null) => default.ok_or_else(|| invalid(format!("{k} is required, as a number"))),
-            Some(v) => v.as_u64().ok_or_else(|| invalid(format!("{k} must be a non-negative integer"))),
+
+    /// The whole number `name`, or `default` when the call does not give it (required without one).
+    fn number(&self, name: &str, default: Option<u64>) -> Result<u64, RpcError> {
+        match self.map.get(name) {
+            None | Some(Value::Null) => default.ok_or_else(|| invalid(format!("{name} is required, as a number"))),
+            Some(value) => value.as_u64().ok_or_else(|| invalid(format!("{name} must be a non-negative integer"))),
         }
     }
+
     /// A fee rate in sat/vB, a JSON number, whole or decimal: read as the command line reads its text.
-    fn fee_rate(&self, k: &str) -> Result<bitcoin::FeeRate, RpcError> {
-        match self.map.get(k) {
-            Some(Value::Number(n)) => Ok(bmk_ops::migrate::fee_rate(&n.to_string())?),
-            None | Some(Value::Null) => Err(invalid(format!("{k} is required, as a number"))),
-            Some(_) => Err(invalid(format!("{k} must be a number of sat/vB"))),
+    fn fee_rate(&self, name: &str) -> Result<bitcoin::FeeRate, RpcError> {
+        match self.map.get(name) {
+            Some(Value::Number(number)) => Ok(bmk_ops::migrate::fee_rate(&number.to_string())?),
+            None | Some(Value::Null) => Err(invalid(format!("{name} is required, as a number"))),
+            Some(_) => Err(invalid(format!("{name} must be a number of sat/vB"))),
         }
     }
-    fn flag(&self, k: &str) -> Result<bool, RpcError> {
-        match self.map.get(k) {
+
+    /// The flag `name`: false when the call does not give it.
+    fn flag(&self, name: &str) -> Result<bool, RpcError> {
+        match self.map.get(name) {
             None | Some(Value::Null) => Ok(false),
-            Some(v) => v.as_bool().ok_or_else(|| invalid(format!("{k} must be true or false"))),
+            Some(value) => value.as_bool().ok_or_else(|| invalid(format!("{name} must be true or false"))),
         }
     }
 }
 
-fn json_param(text: &str, what: &str, code: u8) -> Result<Value, RpcError> {
-    bmk_ops::json_text(text, what, code).map_err(RpcError::from)
-}
-
-/// The custodian's gate of `psbt` and `finalize`, when the call gives a policy.
-fn gate(p: &Params, plan: &Value, step: &str, server: &Server) -> Result<Result<LogEvents, Refused>, RpcError> {
-    let Some(policy) = p.opt_text("policy")? else {
-        if p.opt_text("approvals")?.is_some() {
+/// The custodian's gate of `psbt` and `finalize`, when the call gives a policy: `Ok(None)` without
+/// one, the events to log when the plan holds to it, or the refusal and the events to log.
+fn gate(params: &Params, plan: &Value, step: &str, server: &Server) -> Result<Result<LogEvents, Refused>, RpcError> {
+    let Some(policy_text) = params.opt_text("policy")? else {
+        if params.opt_text("approvals")?.is_some() {
             return Err(invalid("approvals go with policy"));
         }
         return Ok(Ok(None));
     };
-    let approvals = p.text("approvals")?;
-    let (policy, e) = bmk_ops::custody::check(policy.as_bytes(), approvals, plan, server.now)?;
-    let event = bmk_ops::custody::checked_event(&e, step);
-    if !e.ok() {
+    let approvals = params.text("approvals")?;
+    let (policy, evaluation) = bmk_ops::custody::check(policy_text.as_bytes(), approvals, plan, server.now)?;
+    let event = bmk_ops::custody::checked_event(&evaluation, step);
+    if !evaluation.ok() {
         let error = RpcError {
             code: -32000 - i64::from(bmk_ops::EXIT_CHECKS),
             message: format!(
                 "the plan is not allowed by the custodian's policy: nothing returned ({step}): {}",
-                bmk_ops::custody::report_lines(&e).join("; ")
+                bmk_ops::custody::report_lines(&evaluation).join("; ")
             ),
         };
         return Ok(Err(Refused(error, Some((policy, vec![event])))));
@@ -254,311 +263,380 @@ fn gate(p: &Params, plan: &Value, step: &str, server: &Server) -> Result<Result<
 /// Answers one call: its result or its error, and the events to log.
 pub fn call(method: &str, params: &Value, server: &Server) -> Answer {
     match call_inner(method, params, server) {
-        Ok(a) => a,
-        Err(e) => Answer { result: Err(e), log_event: None },
+        Ok(answered) => answered,
+        Err(error) => Answer { result: Err(error), log_event: None },
     }
 }
 
 fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, RpcError> {
     match method {
-        "getinfo" => {
-            Params::new(params, &[])?;
-            Ok(answer(json!({
-                "name": "btc-migration-kit",
-                "version": env!("CARGO_PKG_VERSION"),
-                "bip362": bmk_core::BIP362_VERSION,
-                "bip360": bmk_core::BIP360_VERSION,
-                "methods": METHODS,
-                "writes_log": server.writes_log,
-            })))
-        }
-        "scan" => {
-            let p = Params::new(
-                params,
-                &[
-                    "network",
-                    "descriptors",
-                    "descriptor_files",
-                    "xpubs",
-                    "address_lists",
-                    "gap_limit",
-                    "disclosed_xpubs",
-                    "signed_messages",
-                    "facts",
-                ],
-            )?;
-            let req = bmk_ops::scan::ScanRequest {
-                network: p.text("network")?.to_string(),
-                descriptors: p.texts("descriptors")?,
-                descriptor_files: p.texts("descriptor_files")?,
-                xpubs: p.texts("xpubs")?,
-                address_lists: p.texts("address_lists")?,
-                gap_limit: u32::try_from(p.number("gap_limit", Some(20))?)
-                    .map_err(|_| invalid("gap_limit is too large"))?,
-                disclosed_xpubs: p.texts("disclosed_xpubs")?,
-                signed_messages: p.texts("signed_messages")?,
-                facts: p.text("facts")?.as_bytes().to_vec(),
-            };
-            let report = bmk_ops::scan::run(&req)?;
-            Ok(answer(json!({ "report": report.to_json_pretty() })))
-        }
-        "plan" => {
-            let p = Params::new(
-                params,
-                &[
-                    "network",
-                    "report",
-                    "facts",
-                    "descriptors",
-                    "destination",
-                    "fee_rate",
-                    "max_fee",
-                    "per_cluster",
-                    "include_small",
-                    "labels",
-                    "accept_partial_history",
-                    "keep_undetermined",
-                    "earlier_plans",
-                ],
-            )?;
-            let network = p.text("network")?;
-            let fee_rate = p.fee_rate("fee_rate")?;
-            bmk_ops::migrate::precheck_plan(network, fee_rate)?;
-            let report = json_param(p.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
-            let descriptors = p.texts("descriptors")?;
-            let earlier_plans = p.texts("earlier_plans")?;
-            let r = bmk_ops::migrate::plan_keeping(
-                &PlanRequest {
-                    network,
-                    report: &report,
-                    facts: p.text("facts")?,
-                    descriptors: &descriptors,
-                    destination: p.text("destination")?,
-                    fee_rate,
-                    max_fee: p.number("max_fee", None)?,
-                    per_cluster: p.flag("per_cluster")?,
-                    include_small: p.flag("include_small")?,
-                    labels: p.opt_text("labels")?,
-                    accept_partial_history: p.flag("accept_partial_history")?,
-                    earlier_plans: &earlier_plans,
-                },
-                p.flag("keep_undetermined")?,
-            )?;
-            let mut text = serde_json::to_string_pretty(&r.value).expect("a plan always serializes");
-            text.push('\n');
-            Ok(answer(json!({
-                "plan": text,
-                "digest": r.value["digest"],
-                "transactions": r.transactions,
-                "moving": r.moving,
-                "kept": r.kept,
-                "warnings": r.warnings,
-                "freshness": r.freshness,
-            })))
-        }
-        "psbt" => {
-            let p = Params::new(params, &["plan", "prev_txs", "facts", "signer", "policy", "approvals"])?;
-            let plan = bmk_ops::migrate::read_plan(json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?)?;
-            let log_event = match gate(&p, &plan.value, "psbt", server)? {
-                Ok(events) => events,
-                Err(Refused(e, events)) => return Ok(Answer { result: Err(e), log_event: events }),
-            };
-            let signer = bmk_ops::migrate::signer(p.text("signer")?)?;
-            let prevs = bmk_ops::migrate::previous_transactions(p.opt_text("prev_txs")?, p.opt_text("facts")?)?;
-            let written = bmk_ops::migrate::psbts(&plan, prevs.as_deref(), signer)?;
-            let psbts: Vec<Value> = written
-                .iter()
-                .map(|w| {
-                    json!({
-                        "base64": bmk_transport_base64(&w.bytes),
-                        "inputs": w.inputs,
-                        "qr": w.qr.as_ref().map(|(kind, parts)| json!({ "kind": kind, "parts": parts })),
-                    })
-                })
-                .collect();
-            let log_event = log_event.map(|(policy, mut events)| {
-                events.push(json!({ "kind": "psbts-written", "plan": plan.value["digest"], "signer": signer.name(), "transactions": plan.txs.len() }));
-                (policy, events)
-            });
-            Ok(Answer { result: Ok(json!({ "signer": signer.name(), "psbts": psbts })), log_event })
-        }
-        "finalize" => {
-            let p = Params::new(params, &["plan", "transaction", "psbt", "answers", "policy", "approvals"])?;
-            let plan = bmk_ops::migrate::read_plan(json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?)?;
-            let n =
-                usize::try_from(p.number("transaction", Some(0))?).map_err(|_| invalid("transaction is too large"))?;
-            let answers_text = p.texts("answers")?;
-            if answers_text.is_empty() {
-                return Err(invalid("give at least one answer"));
-            }
-            let log_event = match gate(&p, &plan.value, "finalize", server)? {
-                Ok(events) => events,
-                Err(Refused(e, events)) => return Ok(Answer { result: Err(e), log_event: events }),
-            };
-            let ours = bmk_ops::migrate::answer(p.text("psbt")?.as_bytes()).map_err(|e| {
-                RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, format!("the plan's PSBT refused: {e}")))
-            })?;
-            let answers = answers_text
-                .iter()
-                .enumerate()
-                .map(|(i, a)| {
-                    bmk_ops::migrate::answer(a.as_bytes()).map_err(|e| {
-                        RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, format!("answer {i} refused: {e}")))
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let done = bmk_ops::migrate::finalize(&plan, n, &ours, &answers)?;
-            let txid = done.tx.compute_txid().to_string();
-            let result = json!({
-                "txid": txid,
-                "hex": bitcoin::consensus::encode::serialize_hex(&done.tx),
-                "checks": done.checks.len(),
-                "signatures": done.signed.len(),
-                "ignored": done.ignored,
-            });
-            let log_event = log_event.map(|(policy, mut events)| {
-                events
-                    .push(json!({ "kind": "finalized", "plan": plan.value["digest"], "transaction": n, "txid": txid }));
-                (policy, events)
-            });
-            Ok(Answer { result: Ok(result), log_event })
-        }
-        "after" => {
-            let p = Params::new(params, &["plan", "before", "after", "min_confirmations", "earlier_plans"])?;
-            let plan = bmk_ops::migrate::read_plan(json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?)?;
-            let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
-            let earlier = bmk_ops::migrate::read_earlier(&p.texts("earlier_plans")?, &network)?;
-            let before = json_param(p.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
-            let after = json_param(p.text("after")?, "report after", bmk_ops::EXIT_INPUT)?;
-            let v = bmk_ops::migrate::after_versions(
-                &plan,
-                &earlier,
-                &before,
-                &after,
-                p.number("min_confirmations", Some(6))?,
-            )?;
-            Ok(answer(json!({
-                "ok": v.ok(),
-                "checks": v.checks.iter().map(|c| json!({ "name": c.name, "ok": c.ok, "detail": c.detail })).collect::<Vec<_>>(),
-                "levels": v.levels.iter().map(|l| json!({
-                    "level": l.level, "before": { "outputs": l.before.0, "sats": l.before.1 },
-                    "after": { "outputs": l.after.0, "sats": l.after.1 },
-                })).collect::<Vec<_>>(),
-                "deposits_on_migrated_scripts": v.deposits_on_migrated_scripts,
-            })))
-        }
-        "custody_policy" => {
-            let p = Params::new(params, &["policy", "approvals"])?;
-            let policy = bmk_custody::policy::parse(p.text("policy")?.as_bytes())
-                .map_err(|e| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, e)))?;
-            let approvals = match p.opt_text("approvals")? {
-                Some(t) => bmk_custody::approval::parse_file(t)
-                    .map_err(|e| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, e)))?,
-                None => Vec::new(),
-            };
-            let q = bmk_custody::approval::quorum(
-                &bmk_custody::approval::Subject::Policy(policy.digest),
-                &approvals,
-                &policy.approvers,
-                policy.policy_quorum,
-            );
-            let l = &policy.limits;
-            Ok(answer(json!({
-                "digest": policy.digest.to_lower_hex_string(),
-                "network": policy.network.to_string(),
-                "limits": {
-                    "max_sats_per_tx": l.max_sats_per_tx,
-                    "max_sats_per_batch": l.max_sats_per_batch,
-                    "max_feerate_sat_vb": l.max_feerate_sat_vb,
-                    "max_fee_sats_per_tx": l.max_fee_sats_per_tx,
-                    "windows_utc": l.windows.iter().map(bmk_custody::policy::window_text).collect::<Vec<_>>(),
-                },
-                "allowed_destinations": policy.allowed_destinations,
-                "approvers": policy.approvers.iter().map(|a| json!({ "name": a.name, "key": a.key.serialize().to_lower_hex_string() })).collect::<Vec<_>>(),
-                "policy_quorum": { "met": q.met(), "approved_by": q.approved_by, "needed": q.needed, "invalid": q.invalid, "unknown_keys": q.unknown_keys },
-                "plan_quorum_needed": policy.plan_quorum,
-            })))
-        }
-        "custody_check" => {
-            let p = Params::new(params, &["policy", "approvals", "plan", "at"])?;
-            let plan = json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
-            let at = p.number("at", Some(server.now))?;
-            let (policy, e) = bmk_ops::custody::check(p.text("policy")?.as_bytes(), p.text("approvals")?, &plan, at)?;
-            let quorum = |q: &bmk_custody::approval::Quorum| json!({ "met": q.met(), "approved_by": q.approved_by, "needed": q.needed, "invalid": q.invalid, "unknown_keys": q.unknown_keys });
-            let result = json!({
-                "ok": e.ok(),
-                "plan_digest": e.plan_digest,
-                "policy_digest": policy.digest.to_lower_hex_string(),
-                "checks": e.checks.iter().map(|c| json!({ "name": c.name, "ok": c.ok, "detail": c.detail })).collect::<Vec<_>>(),
-                "policy_quorum": quorum(&e.policy_quorum),
-                "plan_quorum": quorum(&e.plan_quorum),
-            });
-            let mut event = bmk_ops::custody::checked_event(&e, "check");
-            // A check at a time the caller chose says so: the log line's own time is the server's.
-            if at != server.now {
-                event["at"] = json!(at);
-            }
-            Ok(Answer { result: Ok(result), log_event: Some((policy, vec![event])) })
-        }
-        "log_verify" => {
-            let p = Params::new(params, &["policy"])?;
-            let policy = bmk_custody::policy::parse(p.text("policy")?.as_bytes())
-                .map_err(|e| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, e)))?;
-            let text = server
-                .log_text
-                .as_deref()
-                .ok_or_else(|| invalid("this server keeps no log (started without --log)"))?;
-            let r = bmk_custody::log::verify(text, &policy.approvers);
-            // The entries as the log holds them, for a person to read; the chain is what `ok` says.
-            let events: Vec<Value> = text
-                .lines()
-                .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-                .map(|v| json!({ "seq": v["seq"], "time": v["time"], "event": v["event"] }))
-                .collect();
-            Ok(answer(json!({
-                "ok": r.ok(),
-                "entries": r.entries,
-                "events": events,
-                "head": r.head.to_lower_hex_string(),
-                "checkpoints": r.checkpoints.iter().map(|(s, n)| json!({ "entry": s, "approver": n })).collect::<Vec<_>>(),
-                "policies": r.policies.iter().map(|(s, d)| json!({ "from_entry": s, "digest": d })).collect::<Vec<_>>(),
-                "problems": r.problems,
-            })))
-        }
-        "custody_export" => {
-            let p = Params::new(params, &["plan", "before", "after", "min_confirmations", "policy"])?;
-            let plan = json_param(p.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
-            let before = json_param(p.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
-            let after = match p.opt_text("after")? {
-                Some(t) => Some(json_param(t, "report after", bmk_ops::EXIT_INPUT)?),
-                None => None,
-            };
-            let min = p.number("min_confirmations", Some(6))?;
-            let policy = bmk_custody::policy::parse(p.text("policy")?.as_bytes())
-                .map_err(|e| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, e)))?;
-            let text = server
-                .log_text
-                .as_deref()
-                .ok_or_else(|| invalid("an export is tied to the audit log: start the server with --log"))?;
-            let e = bmk_custody::export::export(&bmk_custody::export::ExportInput {
-                plan: &plan,
-                before: &before,
-                after: after.as_ref().map(|v| (v, min)),
-                policy: &policy,
-                log_text: text,
-                at: server.now,
-            })
-            .map_err(|e| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_CHECKS, e)))?;
-            let mut json_text = serde_json::to_string_pretty(&e.json).expect("an export always serializes");
-            json_text.push('\n');
-            let event = json!({ "kind": "exported", "export": e.json["digest"], "plan": e.json["plan_digest"] });
-            Ok(Answer {
-                result: Ok(json!({ "json": json_text, "csv": e.csv, "digest": e.json["digest"] })),
-                log_event: Some((policy, vec![event])),
-            })
-        }
+        "getinfo" => answer_getinfo(params, server),
+        "scan" => answer_scan(params),
+        "plan" => answer_plan(params),
+        "psbt" => answer_psbt(params, server),
+        "finalize" => answer_finalize(params, server),
+        "after" => answer_after(params),
+        "custody_policy" => answer_custody_policy(params),
+        "custody_check" => answer_custody_check(params, server),
+        "log_verify" => answer_log_verify(params, server),
+        "custody_export" => answer_custody_export(params, server),
         _ => Err(RpcError { code: METHOD_NOT_FOUND, message: no_method() }),
     }
+}
+
+/// The confirmations a planned output needs when the call does not say (`bmk after`'s default).
+const DEFAULT_MIN_CONFIRMATIONS: u64 = 6;
+/// The gap limit of a scan when the call does not say (`bmk scan`'s default).
+const DEFAULT_GAP_LIMIT: u64 = 20;
+
+/// A JSON text as a value: refused with `code` when it is not JSON or names a member twice.
+fn json_param(text: &str, what: &str, code: u8) -> Result<Value, RpcError> {
+    bmk_ops::json_text(text, what, code).map_err(RpcError::from)
+}
+
+/// A policy file's text, read and checked; refused as an input.
+fn policy_param(text: &str) -> Result<bmk_custody::policy::Policy, RpcError> {
+    bmk_custody::policy::parse(text.as_bytes())
+        .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, refusal)))
+}
+
+/// A plan's text, read as `bmk psbt`, `bmk finalize` and `bmk after` read it.
+fn plan_param(params: &Params) -> Result<bmk_ops::migrate::PlanFile, RpcError> {
+    let value = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
+    Ok(bmk_ops::migrate::read_plan(value)?)
+}
+
+/// What a quorum gives, as `custody_policy` and `custody_check` answer it.
+fn quorum_json(quorum: &bmk_custody::approval::Quorum) -> Value {
+    json!({
+        "met": quorum.met(),
+        "approved_by": quorum.approved_by,
+        "needed": quorum.needed,
+        "invalid": quorum.invalid,
+        "unknown_keys": quorum.unknown_keys,
+    })
+}
+
+/// Checks, held or not, as `after` and `custody_check` answer them.
+fn checks_json<'a>(checks: impl Iterator<Item = (&'a str, bool, &'a str)>) -> Vec<Value> {
+    checks.map(|(name, ok, detail)| json!({ "name": name, "ok": ok, "detail": detail })).collect()
+}
+
+fn answer_getinfo(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    Params::new(params, &[])?;
+    Ok(answer(json!({
+        "name": "btc-migration-kit",
+        "version": env!("CARGO_PKG_VERSION"),
+        "bip362": bmk_core::BIP362_VERSION,
+        "bip360": bmk_core::BIP360_VERSION,
+        "methods": METHODS,
+        "writes_log": server.writes_log,
+    })))
+}
+
+fn answer_scan(params: &Value) -> Result<Answer, RpcError> {
+    let params = Params::new(
+        params,
+        &[
+            "network",
+            "descriptors",
+            "descriptor_files",
+            "xpubs",
+            "address_lists",
+            "gap_limit",
+            "disclosed_xpubs",
+            "signed_messages",
+            "facts",
+        ],
+    )?;
+    let gap_limit = u32::try_from(params.number("gap_limit", Some(DEFAULT_GAP_LIMIT))?)
+        .map_err(|_| invalid("gap_limit is too large"))?;
+    let request = bmk_ops::scan::ScanRequest {
+        network: params.text("network")?.to_string(),
+        descriptors: params.texts("descriptors")?,
+        descriptor_files: params.texts("descriptor_files")?,
+        xpubs: params.texts("xpubs")?,
+        address_lists: params.texts("address_lists")?,
+        gap_limit,
+        disclosed_xpubs: params.texts("disclosed_xpubs")?,
+        signed_messages: params.texts("signed_messages")?,
+        facts: params.text("facts")?.as_bytes().to_vec(),
+    };
+    let report = bmk_ops::scan::run(&request)?;
+    Ok(answer(json!({ "report": report.to_json_pretty() })))
+}
+
+fn answer_plan(params: &Value) -> Result<Answer, RpcError> {
+    let params = Params::new(
+        params,
+        &[
+            "network",
+            "report",
+            "facts",
+            "descriptors",
+            "destination",
+            "fee_rate",
+            "max_fee",
+            "per_cluster",
+            "include_small",
+            "labels",
+            "accept_partial_history",
+            "keep_undetermined",
+            "earlier_plans",
+        ],
+    )?;
+    let network = params.text("network")?;
+    let fee_rate = params.fee_rate("fee_rate")?;
+    bmk_ops::migrate::precheck_plan(network, fee_rate)?;
+    let report = json_param(params.text("report")?, "report", bmk_ops::EXIT_INPUT)?;
+    let descriptors = params.texts("descriptors")?;
+    let earlier_plans = params.texts("earlier_plans")?;
+    let request = PlanRequest {
+        network,
+        report: &report,
+        facts: params.text("facts")?,
+        descriptors: &descriptors,
+        destination: params.text("destination")?,
+        fee_rate,
+        max_fee: params.number("max_fee", None)?,
+        per_cluster: params.flag("per_cluster")?,
+        include_small: params.flag("include_small")?,
+        labels: params.opt_text("labels")?,
+        accept_partial_history: params.flag("accept_partial_history")?,
+        earlier_plans: &earlier_plans,
+    };
+    let made = bmk_ops::migrate::plan_keeping(&request, params.flag("keep_undetermined")?)?;
+    let mut text = serde_json::to_string_pretty(&made.value).expect("a plan always serializes");
+    text.push('\n');
+    Ok(answer(json!({
+        "plan": text,
+        "digest": made.value["digest"],
+        "transactions": made.transactions,
+        "moving": made.moving,
+        "kept": made.kept,
+        "warnings": made.warnings,
+        "freshness": made.freshness,
+    })))
+}
+
+fn answer_psbt(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["plan", "prev_txs", "facts", "signer", "policy", "approvals"])?;
+    let plan = plan_param(&params)?;
+    let gate_events = match gate(&params, &plan.value, "psbt", server)? {
+        Ok(events) => events,
+        Err(Refused(error, events)) => return Ok(Answer { result: Err(error), log_event: events }),
+    };
+    let signer = bmk_ops::migrate::signer(params.text("signer")?)?;
+    let previous = bmk_ops::migrate::previous_transactions(params.opt_text("prev_txs")?, params.opt_text("facts")?)?;
+    let written = bmk_ops::migrate::psbts(&plan, previous.as_deref(), signer)?;
+    let psbts: Vec<Value> = written
+        .iter()
+        .map(|psbt| {
+            let qr = psbt.qr.as_ref().map(|(kind, parts)| json!({ "kind": kind, "parts": parts }));
+            json!({ "base64": bmk_transport_base64(&psbt.bytes), "inputs": psbt.inputs, "qr": qr })
+        })
+        .collect();
+    let log_event = gate_events.map(|(policy, mut events)| {
+        events.push(json!({
+            "kind": "psbts-written",
+            "plan": plan.value["digest"],
+            "signer": signer.name(),
+            "transactions": plan.txs.len(),
+        }));
+        (policy, events)
+    });
+    Ok(Answer { result: Ok(json!({ "signer": signer.name(), "psbts": psbts })), log_event })
+}
+
+/// A signer's answer read in any of its forms, or the refusal that names it (`what`).
+fn answer_param(text: &str, what: &str) -> Result<bitcoin::psbt::Psbt, RpcError> {
+    bmk_ops::migrate::answer(text.as_bytes())
+        .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, format!("{what} refused: {refusal}"))))
+}
+
+fn answer_finalize(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["plan", "transaction", "psbt", "answers", "policy", "approvals"])?;
+    let plan = plan_param(&params)?;
+    let transaction =
+        usize::try_from(params.number("transaction", Some(0))?).map_err(|_| invalid("transaction is too large"))?;
+    let answer_texts = params.texts("answers")?;
+    if answer_texts.is_empty() {
+        return Err(invalid("give at least one answer"));
+    }
+    let gate_events = match gate(&params, &plan.value, "finalize", server)? {
+        Ok(events) => events,
+        Err(Refused(error, events)) => return Ok(Answer { result: Err(error), log_event: events }),
+    };
+    let ours = answer_param(params.text("psbt")?, "the plan's PSBT")?;
+    let answers = answer_texts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| answer_param(text, &format!("answer {index}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let finalized = bmk_ops::migrate::finalize(&plan, transaction, &ours, &answers)?;
+    let txid = finalized.tx.compute_txid().to_string();
+    let result = json!({
+        "txid": txid,
+        "hex": bitcoin::consensus::encode::serialize_hex(&finalized.tx),
+        "checks": finalized.checks.len(),
+        "signatures": finalized.signed.len(),
+        "ignored": finalized.ignored,
+    });
+    let log_event = gate_events.map(|(policy, mut events)| {
+        events.push(
+            json!({ "kind": "finalized", "plan": plan.value["digest"], "transaction": transaction, "txid": txid }),
+        );
+        (policy, events)
+    });
+    Ok(Answer { result: Ok(result), log_event })
+}
+
+fn answer_after(params: &Value) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "earlier_plans"])?;
+    let plan = plan_param(&params)?;
+    let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
+    let earlier = bmk_ops::migrate::read_earlier(&params.texts("earlier_plans")?, &network)?;
+    let before = json_param(params.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
+    let after = json_param(params.text("after")?, "report after", bmk_ops::EXIT_INPUT)?;
+    let min_confirmations = params.number("min_confirmations", Some(DEFAULT_MIN_CONFIRMATIONS))?;
+    let verdict = bmk_ops::migrate::after_versions(&plan, &earlier, &before, &after, min_confirmations)?;
+    let checks = verdict.checks.iter().map(|check| (check.name, check.ok, check.detail.as_str()));
+    let levels: Vec<Value> = verdict
+        .levels
+        .iter()
+        .map(|level| {
+            json!({
+                "level": level.level,
+                "before": { "outputs": level.before.0, "sats": level.before.1 },
+                "after": { "outputs": level.after.0, "sats": level.after.1 },
+            })
+        })
+        .collect();
+    Ok(answer(json!({
+        "ok": verdict.ok(),
+        "checks": checks_json(checks),
+        "levels": levels,
+        "deposits_on_migrated_scripts": verdict.deposits_on_migrated_scripts,
+    })))
+}
+
+fn answer_custody_policy(params: &Value) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["policy", "approvals"])?;
+    let policy = policy_param(params.text("policy")?)?;
+    let approvals = match params.opt_text("approvals")? {
+        Some(text) => bmk_custody::approval::parse_file(text)
+            .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_INPUT, refusal)))?,
+        None => Vec::new(),
+    };
+    let quorum = bmk_custody::approval::quorum(
+        &bmk_custody::approval::Subject::Policy(policy.digest),
+        &approvals,
+        &policy.approvers,
+        policy.policy_quorum,
+    );
+    let limits = &policy.limits;
+    let approvers: Vec<Value> = policy
+        .approvers
+        .iter()
+        .map(|approver| json!({ "name": approver.name, "key": approver.key.serialize().to_lower_hex_string() }))
+        .collect();
+    Ok(answer(json!({
+        "digest": policy.digest.to_lower_hex_string(),
+        "network": policy.network.to_string(),
+        "limits": {
+            "max_sats_per_tx": limits.max_sats_per_tx,
+            "max_sats_per_batch": limits.max_sats_per_batch,
+            "max_feerate_sat_vb": limits.max_feerate_sat_vb,
+            "max_fee_sats_per_tx": limits.max_fee_sats_per_tx,
+            "windows_utc": limits.windows.iter().map(bmk_custody::policy::window_text).collect::<Vec<_>>(),
+        },
+        "allowed_destinations": policy.allowed_destinations,
+        "approvers": approvers,
+        "policy_quorum": quorum_json(&quorum),
+        "plan_quorum_needed": policy.plan_quorum,
+    })))
+}
+
+fn answer_custody_check(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["policy", "approvals", "plan", "at"])?;
+    let plan = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
+    let at = params.number("at", Some(server.now))?;
+    let (policy, evaluation) =
+        bmk_ops::custody::check(params.text("policy")?.as_bytes(), params.text("approvals")?, &plan, at)?;
+    let checks = evaluation.checks.iter().map(|check| (check.name, check.ok, check.detail.as_str()));
+    let result = json!({
+        "ok": evaluation.ok(),
+        "plan_digest": evaluation.plan_digest,
+        "policy_digest": policy.digest.to_lower_hex_string(),
+        "checks": checks_json(checks),
+        "policy_quorum": quorum_json(&evaluation.policy_quorum),
+        "plan_quorum": quorum_json(&evaluation.plan_quorum),
+    });
+    let mut event = bmk_ops::custody::checked_event(&evaluation, "check");
+    // A check at a time the caller chose says so: the log line's own time is the server's.
+    if at != server.now {
+        event["at"] = json!(at);
+    }
+    Ok(Answer { result: Ok(result), log_event: Some((policy, vec![event])) })
+}
+
+fn answer_log_verify(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["policy"])?;
+    let policy = policy_param(params.text("policy")?)?;
+    let text = server.log_text.as_deref().ok_or_else(|| invalid("this server keeps no log (started without --log)"))?;
+    let report = bmk_custody::log::verify(text, &policy.approvers);
+    // The entries as the log holds them, for a person to read; the chain is what `ok` says, and a
+    // line that is no JSON is among its problems.
+    let events: Vec<Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|entry| json!({ "seq": entry["seq"], "time": entry["time"], "event": entry["event"] }))
+        .collect();
+    let checkpoints: Vec<Value> =
+        report.checkpoints.iter().map(|(seq, approver)| json!({ "entry": seq, "approver": approver })).collect();
+    let policies: Vec<Value> =
+        report.policies.iter().map(|(seq, digest)| json!({ "from_entry": seq, "digest": digest })).collect();
+    Ok(answer(json!({
+        "ok": report.ok(),
+        "entries": report.entries,
+        "events": events,
+        "head": report.head.to_lower_hex_string(),
+        "checkpoints": checkpoints,
+        "policies": policies,
+        "problems": report.problems,
+    })))
+}
+
+fn answer_custody_export(params: &Value, server: &Server) -> Result<Answer, RpcError> {
+    let params = Params::new(params, &["plan", "before", "after", "min_confirmations", "policy"])?;
+    let plan = json_param(params.text("plan")?, "plan", bmk_ops::EXIT_INPUT)?;
+    let before = json_param(params.text("before")?, "report before", bmk_ops::EXIT_INPUT)?;
+    let after = match params.opt_text("after")? {
+        Some(text) => Some(json_param(text, "report after", bmk_ops::EXIT_INPUT)?),
+        None => None,
+    };
+    let min_confirmations = params.number("min_confirmations", Some(DEFAULT_MIN_CONFIRMATIONS))?;
+    let policy = policy_param(params.text("policy")?)?;
+    let log_text = server
+        .log_text
+        .as_deref()
+        .ok_or_else(|| invalid("an export is tied to the audit log: start the server with --log"))?;
+    let exported = bmk_custody::export::export(&bmk_custody::export::ExportInput {
+        plan: &plan,
+        before: &before,
+        after: after.as_ref().map(|report| (report, min_confirmations)),
+        policy: &policy,
+        log_text,
+        at: server.now,
+    })
+    .map_err(|refusal| RpcError::from(bmk_ops::fail(bmk_ops::EXIT_CHECKS, refusal)))?;
+    let mut json_text = serde_json::to_string_pretty(&exported.json).expect("an export always serializes");
+    json_text.push('\n');
+    let event = json!({ "kind": "exported", "export": exported.json["digest"], "plan": exported.json["plan_digest"] });
+    Ok(Answer {
+        result: Ok(json!({ "json": json_text, "csv": exported.csv, "digest": exported.json["digest"] })),
+        log_event: Some((policy, vec![event])),
+    })
 }
 
 /// The lines to append to the audit log whose text is `log_text`, for the events of a call, at the
@@ -566,9 +644,8 @@ fn call_inner(method: &str, params: &Value, server: &Server) -> Result<Answer, R
 /// append them as they are, and return nothing to the caller when they cannot, as `bmk` does.
 pub fn log_lines(log_text: &str, now: u64, events: &LogEvents) -> Result<Vec<String>, String> {
     let Some((policy, events)) = events else { return Ok(Vec::new()) };
-    if !log_text.is_empty() && !log_text.ends_with('\n') {
-        return Err("the log's last line is not complete: the log was cut or edited".to_string());
-    }
+    // A log whose last line lost its line break is refused by `next_line` (`CUT_LOG`), as by every
+    // writer of the kit.
     let mut text = log_text.to_string();
     let mut lines = Vec::new();
     for event in events {

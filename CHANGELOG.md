@@ -4,6 +4,18 @@
 
 ### Fixed
 
+* **External audit of 2026-12-16, custodian mode and local API (BMK-CUST).** No writer of the audit
+  log (`bmk`, `bmk-custody`, `bmk-api`, the window) appends to a log whose last line lost its line
+  break, which merged two entries and broke the chain for good. `bmk-custody` refuses an option its
+  subcommand does not take, named by its position (a misspelt `--log` ran the check unlogged and
+  exited 0), and `export` writes its files only once its log line can be appended. An approver's
+  name holds 1 to 64 characters, counted as characters, and no control character. `bmk-api` refuses
+  with 403 a request that names an `Origin`, or on the loopback address a `Host` that is no loopback
+  name, even with the cookie; it binds its address or socket before it writes the cookie, so that a
+  second server cannot lock out the clients of a running one; and, where it reads a cookie the user
+  made, it holds the secret, not the whole line, to 32 characters. A refusal no longer repeats a
+  plan's network, or a report's facts digest, that is not one.
+
 * **`bmk-api --socket` refuses a path too long for a Unix socket, plainly and before the cookie is
   written.** A socket's path takes at most 103 bytes on macOS and 107 on Linux; a longer one made
   the server write the cookie, then stop with "cannot bind the socket: path must be shorter than

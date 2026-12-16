@@ -371,7 +371,7 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
             EXIT_FACTS,
             format!(
                 "facts refused: they are not those the report was computed from (the report names facts of SHA-256 {}, these are {facts_sha256})",
-                report["facts"]["sha256"].as_str().unwrap_or("none")
+                digest_named(report["facts"]["sha256"].as_str())
             ),
         ));
     }
@@ -1655,10 +1655,7 @@ pub fn after_versions(
     for (n, e) in earlier.iter().enumerate() {
         let theirs = e.value["context"]["network"].as_str().unwrap_or_default();
         if theirs != network {
-            return Err(fail(
-                EXIT_INPUT,
-                format!("earlier plan {} refused: it is of the network {theirs}, the plan of {network}", n + 1),
-            ));
+            return Err(other_network(&format!("earlier plan {}", n + 1), theirs, network));
         }
     }
     let versions: Vec<&PlanFile> = std::iter::once(plan).chain(earlier).collect();
@@ -1761,12 +1758,37 @@ pub fn read_earlier(texts: &[String], network: &str) -> Result<Vec<PlanFile>, Fa
         let file = read_plan(value).map_err(|f| fail(f.code, format!("{what}: {}", f.message)))?;
         let theirs = file.value["context"]["network"].as_str().unwrap_or_default();
         if theirs != network {
-            return Err(fail(
-                EXIT_INPUT,
-                format!("{what} refused: it is of the network {theirs}, the plan of {network}"),
-            ));
+            return Err(other_network(&what, theirs, network));
         }
         out.push(file);
     }
     Ok(out)
+}
+
+/// What a refusal says of a network a plan names: the name, when it is one; else that it is none,
+/// never the text, which may be a secret pasted in the wrong place.
+fn network_named(text: &str) -> &str {
+    if parse_network(text).is_some() {
+        text
+    } else {
+        "(a text that is no network name, not repeated)"
+    }
+}
+
+/// The refusal of `what` (an earlier plan), of the network `theirs` where the plan is of `ours`.
+fn other_network(what: &str, theirs: &str, ours: &str) -> Failure {
+    fail(
+        EXIT_INPUT,
+        format!("{what} refused: it is of the network {}, the plan of {}", network_named(theirs), network_named(ours)),
+    )
+}
+
+/// What a refusal says of the facts digest a report names: the digest, when it is 64 hexadecimal
+/// digits; else that it is none, never the text.
+fn digest_named(text: Option<&str>) -> &str {
+    let is_digest = |digest: &&str| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
+    match text.filter(is_digest) {
+        Some(digest) => digest,
+        None => "none (or a text that is no digest, not repeated)",
+    }
 }

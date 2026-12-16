@@ -58,7 +58,7 @@ fn start(d: &Path, transport: &[&str]) -> Served {
 
 fn request(body: &str, credential: Option<&str>) -> Vec<u8> {
     let auth = credential.map(|a| format!("Authorization: Basic {}\r\n", STANDARD.encode(a))).unwrap_or_default();
-    format!("POST / HTTP/1.1\r\nHost: x\r\n{auth}Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
+    format!("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Content-Length: {}\r\n\r\n{body}", body.len()).into_bytes()
 }
 
 /// Sends `bytes` and reads the answer, waiting at most `wait`: (status, body), or None.
@@ -101,7 +101,7 @@ fn breaking_a_connection_without_the_cookie_does_not_hold_the_owner_s_calls() {
 fn breaking_a_body_above_the_limit_is_refused_before_it_is_read_or_authenticated() {
     let d = dir("large");
     let s = start(&d, &["--listen", "127.0.0.1:0"]);
-    let head = format!("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n", (300u64 << 20) + 1);
+    let head = format!("POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: {}\r\n\r\n", (300u64 << 20) + 1);
     let (status, _) = exchange(&s.addr, head.as_bytes(), Duration::from_secs(10)).expect("an answer");
     assert_eq!(status, 413);
     // The server still answers its owner afterwards.
