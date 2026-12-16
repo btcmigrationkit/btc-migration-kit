@@ -537,7 +537,11 @@ pub fn other_network(text: &str, network: Network) -> Option<String> {
         }
         let here = network_label(network);
         let hint = if a.is_valid_for_network(Network::Bitcoin) {
-            format!("This address ({}) is for Bitcoin, the real network: choose Bitcoin above, or give an address of {here}.", shown(t))
+            format!(
+                "This address ({}) is for Bitcoin, the real network: choose Bitcoin above, or give an address of \
+                 {here}.",
+                shown(t)
+            )
         } else if a.is_valid_for_network(Network::Regtest) && !a.is_valid_for_network(Network::Testnet) {
             format!("This address ({}) is for Regtest: choose Regtest above, or give an address of {here}.", shown(t))
         } else if network == Network::Bitcoin {
@@ -650,7 +654,8 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     for ((file, label), left_out) in parsed_files.iter().zip(&labels).zip(uncovered) {
         if !left_out.is_empty() {
             notes.push(format!(
-                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
+                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a \
+                 Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
                 left_out.join(", ")
             ));
         }

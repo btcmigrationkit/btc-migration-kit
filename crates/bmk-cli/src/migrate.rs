@@ -348,11 +348,13 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
         );
     }
     if let Some(policy) = &custody {
-        custody_log(
-            &args.custody,
-            policy,
-            json!({ "kind": "psbts-written", "plan": plan.value["digest"], "signer": signer.name(), "transactions": plan.txs.len() }),
-        )?;
+        let event = json!({
+            "kind": "psbts-written",
+            "plan": plan.value["digest"],
+            "signer": signer.name(),
+            "transactions": plan.txs.len(),
+        });
+        custody_log(&args.custody, policy, event)?;
     }
     Ok(())
 }
