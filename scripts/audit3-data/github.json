@@ -31,6 +31,10 @@
    "protected": false
   },
   {
+   "name": "lot/electrum-nodelay",
+   "protected": false
+  },
+  {
    "name": "main",
    "protected": true
   }
@@ -162,7 +166,9 @@
     "btc-migration-kit_0.1.5_linux_amd64.deb",
     "btc-migration-kit_0.1.5_macos_universal.dmg",
     "btc-migration-kit_0.1.5_windows_x64-setup.exe",
-    "SHA256SUMS"
+    "SHA256SUMS",
+    "SHA256SUMS.minisig",
+    "SHA256SUMS.minisig2"
    ],
    "draft": false,
    "published_at": "2026-12-16T00:16:34Z",

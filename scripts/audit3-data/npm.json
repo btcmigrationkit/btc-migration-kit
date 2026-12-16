@@ -1,34 +1,36 @@
 {
- "recorded": "registry.npmjs.org, 2026-12-14",
+ "recorded": "registry.npmjs.org, 2026-12-16",
  "name": "@btcmigrationkit/wasm",
- "version": "0.1.4",
- "latest": "0.1.4",
+ "version": "0.1.5",
+ "latest": "0.1.5",
  "versions": [
   "0.0.0-stage",
   "0.1.1",
   "0.1.2",
   "0.1.3",
-  "0.1.4"
+  "0.1.4",
+  "0.1.5"
  ],
- "published": "2026-12-14T19:16:03.192Z",
+ "published": "2026-12-16T00:37:28.704Z",
  "publisher": "lockerprotocol",
  "maintainers": [
   "lockerprotocol"
  ],
  "dist": {
-  "tarball": "https://registry.npmjs.org/@btcmigrationkit/wasm/-/wasm-0.1.4.tgz",
-  "integrity": "sha512-PrBVmKKbSj1IzWXXwRWfIWE4MIpagMf+/9brBoGf0UZgzg9Q2v+2FhQsF30A1rYT3PIP8EuqyfditrSwDgVbEA==",
-  "shasum": "8e654a957dc520039c774476407f36f633c0f0eb",
+  "tarball": "https://registry.npmjs.org/@btcmigrationkit/wasm/-/wasm-0.1.5.tgz",
+  "integrity": "sha512-9Ii5iyDelpjbP+qBBm1TcOljjA66xVNMAuueR117bmo1j+rG1gn3SxSM13zHVeqQclNUdn9Nrpf4okJdxO4elw==",
+  "shasum": "81ae8c85877d81edde15175a299102365581243b",
   "fileCount": 10,
   "attestations": null,
   "signatures": [
+   "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
    "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
   ]
  },
  "scripts": null,
  "dependencies": null,
- "archive_sha512_base64": "PrBVmKKbSj1IzWXXwRWfIWE4MIpagMf+/9brBoGf0UZgzg9Q2v+2FhQsF30A1rYT3PIP8EuqyfditrSwDgVbEA==",
- "archive_sha1": "8e654a957dc520039c774476407f36f633c0f0eb",
+ "archive_sha512_base64": "9Ii5iyDelpjbP+qBBm1TcOljjA66xVNMAuueR117bmo1j+rG1gn3SxSM13zHVeqQclNUdn9Nrpf4okJdxO4elw==",
+ "archive_sha1": "81ae8c85877d81edde15175a299102365581243b",
  "top_level": [
   "package"
  ],
@@ -38,10 +40,10 @@
   "README.md": "29aa163ece7da609e414b1e064b1a2f95c705222f46757cacfff4034713786e6",
   "index.d.ts": "966c4fef56aa86f0fbc0473c7c43f62a8c0148dbaaf484e0e91359c3eae2bb5c",
   "node.js": "f75e3edf9f7f6d84b1f4bd6adf5b9ca24c2a0f2b571499c0b9b4babf005ba824",
-  "package.json": "3e40dff50283457d0e2b56298bd9070dd7e440f86cdd4c0c018cc64be34cc42c",
+  "package.json": "f7fba4e6daac9d065659df5dac51f2dc56fc2f2193f82deeb8e393a4b3ef9087",
   "pkg/bmk_wasm.d.ts": "8df3a1efd3bb8cc9cfff6fab0a846713214728922c187252816626c3fefc361a",
   "pkg/bmk_wasm.js": "6337562361f997d6f407dfa012dd3c5b2b881a2a6797f271e401779be9ff076c",
-  "pkg/bmk_wasm_bg.wasm": "e1ee44def0b60092fd5c7e81a833709c280b4ac89310ad832ad61258aa399ae6",
-  "pkg/manifest.json": "957e6cc38d968ad6a7d2b646c9f1211fbfafb6ad7b6c5b459d867b0dc224805d"
+  "pkg/bmk_wasm_bg.wasm": "fce3447fed19e52806ea6e721a140a60b18cc23de2d8ebb0c30e4996fba00664",
+  "pkg/manifest.json": "dd73daadde9a480c99e0e556107a4b18bf16eac6e4de280e2a6035e93fc8c11e"
  }
 }
