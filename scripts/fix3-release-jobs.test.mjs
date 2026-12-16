@@ -199,11 +199,36 @@ test('NEUTRAL: the scripts that built, signed and attached before this correctio
         'Archive and attach': 'the repository named: the job checks out nothing (the first run of v0.1.3 stopped there)',
         'Attach': 'the repository named: the job checks out nothing but the macOS signing configuration, under a condition',
     };
+    // BMK-SURF-05 (69f58d2): no script expands ${{ }} any more; the matrix's fields and the release's
+    // version reach it as the job's variables. A script so changed, and in nothing else, still counts as
+    // there: the one before, each expression replaced by its variable, is a script of the workflow now.
+    const withVariables = (step) => step.run.replace(/\$\{\{ (?:matrix\.(\w+)|needs\.release\.outputs\.version) \}\}/g, (expression, field) => {
+        const variable = field ? `MATRIX_${field.toUpperCase()}` : 'KIT_VERSION';
+        if (step.shell === 'pwsh') {
+            return `$($env:${variable})`;
+        }
+        return `\${${variable}}`;
+    });
     const missing = [];
+    const madeVariables = [];
     for (const [id, job] of Object.entries(BEFORE.jobs)) {
-        for (const s of job.steps ?? []) if (s.run && !now.has(s.run) && !changed[s.name]) missing.push(`${id}: ${s.name ?? s.run.slice(0, 40)}`);
+        for (const s of job.steps ?? []) {
+            if (!s.run || now.has(s.run) || changed[s.name]) {
+                continue;
+            }
+            const scriptWithVariables = withVariables(s);
+            if (scriptWithVariables !== s.run && now.has(scriptWithVariables)) {
+                madeVariables.push(`${id}: ${s.name}`);
+                continue;
+            }
+            missing.push(`${id}: ${s.name ?? s.run.slice(0, 40)}`);
+        }
     }
     assert.deepEqual(missing, [], 'every other script is there, byte for byte');
+    assert.equal(madeVariables.length, 9, `the scripts BMK-SURF-05 gave variables: ${madeVariables.join('; ')}`);
+    for (const script of now) {
+        assert.ok(!script.includes('${{'), `no expression in a script: ${script.slice(0, 60)}`);
+    }
     for (const [name, why] of Object.entries(changed)) assert.ok(why && Object.values(BEFORE.jobs).some((j) => (j.steps ?? []).some((s) => s.name === name)), `${name}: a step of the workflow before`);
     for (const id of ['cli-build', 'window-build', 'tauri-cli']) {
         assert.ok(!DOC.jobs[id].steps.some((s) => /(^|[\s;&|(])gh /m.test(s.run ?? '') || Object.keys(s.env ?? {}).includes('GH_TOKEN')), `${id} runs no gh`);
