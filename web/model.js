@@ -73,6 +73,34 @@ export function networkOf(address) {
 }
 
 /**
+ * Whether `error` is a trap of the WebAssembly module rather than a refusal it returned. The module is
+ * built to abort on a panic (Cargo.toml, profile wasm-release, panic = "abort"): a panic reaches the
+ * page as a WebAssembly.RuntimeError ("unreachable"), after which the instance's memory and
+ * wasm-bindgen's stack are in no known state. A refusal is a JavaScript Error the module made.
+ */
+export function isModuleTrap(error) {
+  return error instanceof WebAssembly.RuntimeError;
+}
+
+/**
+ * `moduleFunction`, an export of the module, guarded: when a call traps, `onTrap(error)` is called
+ * to put the instance out of use, and the error goes on to the caller (BMK-SURF-19). A refusal
+ * and a result go through unchanged.
+ */
+export function guardTraps(moduleFunction, onTrap) {
+  return (...args) => {
+    try {
+      return moduleFunction(...args);
+    } catch (error) {
+      if (isModuleTrap(error)) {
+        onTrap(error);
+      }
+      throw error;
+    }
+  };
+}
+
+/**
  * Reads one address with the kit's rules: { address, type, network }, or { refusal } with the key of
  * its reason. `parse` is the module's parse_addresses. A text the kit does not read as an address is
  * named when it is clearly the address of another network (`other_chain:<name>`, web/other-chains.js);
@@ -90,8 +118,15 @@ export function readAddress(text, parse) {
       const address = /^(bc|tb|bcrt)1/i.test(entry.address) ? entry.address.toLowerCase() : entry.address;
       return { address, type: typeOf(entry.script_pubkey), network };
     }
-  } catch (e) {
-    if (/private key|recovery phrase|secret/i.test(String(e?.message ?? e))) return { refusal: 'secret' };
+  } catch (error) {
+    // A trap is the module failing, not the text refused: it is never said to the visitor as "not an
+    // address" (BMK-SURF-19).
+    if (isModuleTrap(error)) {
+      throw error;
+    }
+    if (/private key|recovery phrase|secret/i.test(String(error?.message ?? error))) {
+      return { refusal: 'secret' };
+    }
   }
   const other = otherChainOf(text);
   return { refusal: other ? `other_chain:${other.name}` : 'not_address' };
