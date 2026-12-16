@@ -31,6 +31,7 @@ use bitcoin::block::Header;
 use bitcoin::consensus::encode::serialize_hex;
 use bitcoin::{Amount, BlockHash, Network, OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_core::facts::ChainTip;
+use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
@@ -38,7 +39,7 @@ use serde_json::{json, Value};
 use crate::derive::{derive_wallet, key_neighbours, script_neighbours, WalletScript};
 use crate::merkle::{is_64_byte_transaction, proves_inclusion};
 use crate::patience::Progress;
-use crate::work;
+use crate::{counted, work, Provenance};
 
 /// A script's history as a server lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -260,6 +261,88 @@ impl Scanned {
             self.parents_not_fetched,
             self.prevout_limit.unwrap_or_default()
         ))
+    }
+
+    /// What the facts' `source` text says of the neighbour scripts: how many were asked and how many
+    /// have a history, or that none was asked.
+    pub(crate) fn neighbour_words(&self, neighbours: bool) -> String {
+        if !neighbours {
+            return ", no neighbour scripts".to_string();
+        }
+        format!(
+            ", and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history",
+            self.neighbour_scripts, self.neighbours_with_history
+        )
+    }
+
+    /// The counts the one-line summary of a reading by script gives, in its order: wallet scripts,
+    /// neighbour scripts, transactions, unspent outputs.
+    pub(crate) fn summary_counts(&self) -> [String; 4] {
+        [
+            counted(self.wallet_scripts as u64, "wallet script", "wallet scripts"),
+            counted(self.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
+            counted(self.transactions.len() as u64, "transaction", "transactions"),
+            counted(self.utxos.len() as u64, "unspent output", "unspent outputs"),
+        ]
+    }
+
+    /// The end of the one-line summary when transactions were left out for the bound on parent
+    /// transactions; empty when none was.
+    pub(crate) fn summary_left_out(&self) -> String {
+        if self.left_out == 0 {
+            return String::new();
+        }
+        format!(
+            "; {} (--max-prevout-fetches)",
+            counted(self.left_out as u64, "transaction left out", "transactions left out")
+        )
+    }
+
+    /// The `provenance` of facts read from a server by script: what it was asked and what was
+    /// checked.
+    pub(crate) fn provenance(
+        &self,
+        server_kind: &'static str,
+        server: String,
+        software: Option<String>,
+        remote: bool,
+    ) -> Provenance {
+        Provenance {
+            mode: "light",
+            server_kind,
+            server,
+            software,
+            remote,
+            scripts_asked: (self.wallet_scripts + self.neighbour_scripts) as u64,
+            neighbour_scripts_asked: self.neighbour_scripts as u64,
+            merkle_proofs_checked: self.merkle_checked,
+            unconfirmed_ignored: self.unconfirmed,
+        }
+    }
+
+    /// The facts document of a reading by script, read at `tip` on `network`, with its `source` text
+    /// and its `provenance`.
+    pub(crate) fn facts_document(
+        &self,
+        network: Network,
+        tip: &ChainTip,
+        source: &str,
+        provenance: &Provenance,
+    ) -> Value {
+        let mut facts = json!({
+            "format": "chain-facts/1",
+            "network": network_name(network),
+            "tip": {"height": tip.height, "hash": tip.hash.to_string()},
+            "history": "partial",
+            "bip360_active": false,
+            "source": source,
+            "provenance": provenance.to_json(),
+            "utxos": self.utxos,
+            "transactions": self.transactions,
+        });
+        // Only when the server lists one: facts without them are written as before.
+        self.write_mempool(&mut facts);
+        facts
     }
 
     /// Writes `mempool_spends` and `mempool_pays` into `facts`, each when it names something: a file

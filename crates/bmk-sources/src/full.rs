@@ -19,70 +19,116 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
-use crate::derive::derive_wallet;
+use crate::derive::{derive_wallet, WalletScript};
 use crate::index::Replayed;
 use crate::{counted, Provenance};
 
+/// What the replayed chain says of the wallet's scripts, each counted once.
+#[derive(Default)]
+struct WalletFacts {
+    /// The wallet's distinct scripts.
+    seen: BTreeSet<ScriptBuf>,
+    /// The `scripts[]` entries: each script with a history, its transaction and spend counts.
+    scripts: Vec<Value>,
+    /// The `utxos[]` entries.
+    utxos: Vec<Value>,
+    /// The transactions that published a commitment of a wallet script.
+    evidence_txids: BTreeSet<Txid>,
+    /// Commitments of the wallet's scripts looked up in the evidence.
+    lookups: u64,
+}
+
+impl WalletFacts {
+    /// Adds what the replayed chain says of `wallet_script`, unless it was added already.
+    fn add(&mut self, replayed: &Replayed, wallet_script: &WalletScript) {
+        let script = &wallet_script.script;
+        if !self.seen.insert(script.clone()) {
+            return;
+        }
+        if let Some(entry) = script_entry(replayed, script) {
+            self.scripts.push(entry);
+        }
+        if let Some(outputs) = replayed.utxos.get(script) {
+            for (outpoint, value, height) in outputs {
+                self.utxos.push(json!({
+                    "outpoint": outpoint.to_string(),
+                    "script_pubkey": script.to_hex_string(),
+                    "value_sats": value.to_sat(),
+                    "height": height,
+                }));
+            }
+        }
+        for (_, lookup) in derived_lookups(&recognize(script.as_bytes())) {
+            self.lookups += 1;
+            if let Some(published_at) = replayed.evidence.lookup(&lookup).and_then(|sighting| sighting.at) {
+                self.evidence_txids.insert(published_at.txid);
+            }
+        }
+    }
+}
+
+/// The `scripts[]` entry of `script`, when some transaction of the chain touches it: its transaction
+/// count, and its spend count and first spend when it was spent.
+fn script_entry(replayed: &Replayed, script: &ScriptBuf) -> Option<Value> {
+    let transaction_count = replayed.tx_counts.get(script)?;
+    let mut entry = json!({"script_pubkey": script.to_hex_string(), "tx_count": transaction_count});
+    if let Some(spends) = replayed.spends.get(script).filter(|spends| spends.count > 0) {
+        entry["spend_count"] = json!(spends.count);
+        if let Some(first_spend) = spends.first {
+            entry["first_spend"] = json!({"txid": first_spend.txid.to_string(), "height": first_spend.height});
+        }
+    }
+    Some(entry)
+}
+
+/// The `transactions[]` entry of the replayed transaction `txid`: its height, its bytes and the
+/// scripts its inputs spend.
+fn transaction_entry(replayed: &Replayed, txid: &Txid) -> Option<Value> {
+    let (height, transaction, prevouts) = replayed.txs.get(txid)?;
+    let mut prevout_scripts: Vec<Value> = Vec::with_capacity(prevouts.len());
+    for prevout in prevouts {
+        let prevout_script = prevout.as_ref().map_or(Value::Null, |script| json!(script.to_hex_string()));
+        prevout_scripts.push(prevout_script);
+    }
+    Some(json!({
+        "txid": txid.to_string(),
+        "height": height,
+        "hex": serialize_hex(transaction),
+        "prevout_scripts": prevout_scripts,
+    }))
+}
+
+/// The facts of the wallet `parsed` from the replayed chain, read from the node's REST interface at
+/// `rest_addr`; returns them with a one-line summary.
+///
+/// # Errors
+///
+/// When the wallet cannot be derived.
 pub fn facts(
     parsed: &[ParsedDescriptor],
-    r: &Replayed,
+    replayed: &Replayed,
     gap_limit: u32,
     rest_addr: &str,
     network: Network,
     remote: bool,
 ) -> Result<(Value, String), String> {
     let wallet = derive_wallet(parsed, gap_limit, &mut |scripts| {
-        Ok(scripts
-            .iter()
-            .map(|s| ScriptUse { used: r.used(s), holding: r.utxos.get(s).is_some_and(|o| !o.is_empty()) })
-            .collect())
+        let mut uses = Vec::with_capacity(scripts.len());
+        for script in scripts {
+            let holding = replayed.utxos.get(script).is_some_and(|outputs| !outputs.is_empty());
+            uses.push(ScriptUse { used: replayed.used(script), holding });
+        }
+        Ok(uses)
     })?;
-    let mut seen: BTreeSet<ScriptBuf> = BTreeSet::new();
-    let mut scripts = Vec::new();
-    let mut utxos = Vec::new();
-    let mut evidence_txs: BTreeSet<Txid> = BTreeSet::new();
-    let mut lookups = 0u64;
-    for w in &wallet {
-        if !seen.insert(w.script.clone()) {
-            continue;
-        }
-        if let Some(n) = r.tx_counts.get(&w.script) {
-            let mut entry = json!({"script_pubkey": w.script.to_hex_string(), "tx_count": n});
-            if let Some(s) = r.spends.get(&w.script).filter(|s| s.count > 0) {
-                entry["spend_count"] = json!(s.count);
-                if let Some(f) = s.first {
-                    entry["first_spend"] = json!({"txid": f.txid.to_string(), "height": f.height});
-                }
-            }
-            scripts.push(entry);
-        }
-        let Some(outs) = r.utxos.get(&w.script) else { continue };
-        for (op, value, height) in outs {
-            utxos.push(json!({
-                "outpoint": op.to_string(),
-                "script_pubkey": w.script.to_hex_string(),
-                "value_sats": value.to_sat(),
-                "height": height,
-            }));
-        }
-        for (_, q) in derived_lookups(&recognize(w.script.as_bytes())) {
-            lookups += 1;
-            if let Some(at) = r.evidence.lookup(&q).and_then(|s| s.at) {
-                evidence_txs.insert(at.txid);
-            }
-        }
+    let mut wallet_facts = WalletFacts::default();
+    for wallet_script in &wallet {
+        wallet_facts.add(replayed, wallet_script);
     }
-    let mut transactions = Vec::new();
-    for t in &evidence_txs {
-        let (height, tx, prevouts) = &r.txs[t];
-        let prevouts: Vec<Value> =
-            prevouts.iter().map(|p| p.as_ref().map_or(Value::Null, |s| json!(s.to_hex_string()))).collect();
-        transactions.push(json!({
-            "txid": t.to_string(),
-            "height": height,
-            "hex": serialize_hex(tx),
-            "prevout_scripts": prevouts,
-        }));
+    let mut transactions = Vec::with_capacity(wallet_facts.evidence_txids.len());
+    for txid in &wallet_facts.evidence_txids {
+        // Every evidence transaction is one the replay listed.
+        let entry = transaction_entry(replayed, txid).ok_or_else(|| format!("tx {txid}: unknown to the index"))?;
+        transactions.push(entry);
     }
     let provenance = Provenance {
         mode: "full",
@@ -96,34 +142,39 @@ pub fn facts(
         merkle_proofs_checked: 0,
         unconfirmed_ignored: 0,
     };
+    let tip_height = replayed.tip.height;
+    let examined = replayed.transactions;
     let source = format!(
-        "full mode: local index of every block of the node's best chain, 0 to {}, read from Bitcoin Core's \
+        "full mode: local index of every block of the node's best chain, 0 to {tip_height}, read from Bitcoin Core's \
          REST interface at {rest_addr} (/rest/block and /rest/spenttxouts; the spent outputs checked against the \
-         outputs replayed); {} transactions examined, every confirmed spend counted; stored block hashes compared \
-         with the node's best chain at each sync, so blocks reorganised away are dropped. No script was asked of the node.",
-        r.tip.height, r.transactions
+         outputs replayed); {examined} transactions examined, every confirmed spend counted; stored block hashes compared \
+         with the node's best chain at each sync, so blocks reorganised away are dropped. No script was asked of the node."
     );
-    let summary = format!(
-        "full: tip {} ({}); {}, {} with history, {}, {}, {} listed",
-        r.tip.height,
-        r.tip.hash,
-        counted(seen.len() as u64, "wallet script", "wallet scripts"),
-        scripts.len(),
-        counted(utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(lookups, "commitment lookup", "commitment lookups"),
-        counted(transactions.len() as u64, "evidence transaction", "evidence transactions")
-    );
+    let summary = summary_words(replayed, &wallet_facts, transactions.len());
     let facts = json!({
         "format": "chain-facts/1",
         "network": network_name(network),
-        "tip": {"height": r.tip.height, "hash": r.tip.hash.to_string()},
+        "tip": {"height": replayed.tip.height, "hash": replayed.tip.hash.to_string()},
         "history": "complete",
         "bip360_active": false,
         "source": source,
         "provenance": provenance.to_json(),
-        "utxos": utxos,
-        "scripts": scripts,
+        "utxos": wallet_facts.utxos,
+        "scripts": wallet_facts.scripts,
         "transactions": transactions,
     });
     Ok((facts, summary))
+}
+
+/// The one-line summary of the facts.
+fn summary_words(replayed: &Replayed, wallet_facts: &WalletFacts, transaction_count: usize) -> String {
+    let wallet_scripts = counted(wallet_facts.seen.len() as u64, "wallet script", "wallet scripts");
+    let scripts_with_history = wallet_facts.scripts.len();
+    let unspent_outputs = counted(wallet_facts.utxos.len() as u64, "unspent output", "unspent outputs");
+    let lookups = counted(wallet_facts.lookups, "commitment lookup", "commitment lookups");
+    let transactions = counted(transaction_count as u64, "evidence transaction", "evidence transactions");
+    format!(
+        "full: tip {} ({}); {wallet_scripts}, {scripts_with_history} with history, {unspent_outputs}, {lookups}, {transactions} listed",
+        replayed.tip.height, replayed.tip.hash
+    )
 }

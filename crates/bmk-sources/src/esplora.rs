@@ -59,7 +59,7 @@ use bitcoin::{BlockHash, Network, ScriptBuf, Txid};
 use bmk_core::facts::ChainTip;
 use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::http::{field_values, split_answer, status_of, HTTP_OK, HTTP_SERVICE_UNAVAILABLE};
 use crate::merkle::branch_of_answer;
@@ -67,7 +67,7 @@ use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, 
 use crate::script_scan::{
     branch_proves, check_past_block, check_tip, holds_block, scan_bounded, History, Scanned, ScriptIndex,
 };
-use crate::{counted, first_reached, resolve_all, server_text, work, Attempt, Provenance, Reach, MAX_SERVER_WORDS};
+use crate::{counted, first_reached, resolve_all, server_text, work, Attempt, Reach, MAX_SERVER_WORDS};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -1233,32 +1233,10 @@ fn read_facts(
     }
     check_tip_still_holds(client, &tip)?;
     let server = client.url().to_string();
-    let provenance = Provenance {
-        mode: "light",
-        server_kind: "esplora",
-        server: server.clone(),
-        software: None,
-        remote: client.remote,
-        scripts_asked: (found.wallet_scripts + found.neighbour_scripts) as u64,
-        neighbour_scripts_asked: found.neighbour_scripts as u64,
-        merkle_proofs_checked: found.merkle_checked,
-        unconfirmed_ignored: found.unconfirmed,
-    };
+    let provenance = found.provenance("esplora", server.clone(), None, client.remote);
     let source = source_words(client, &found, &server, neighbours, left_out.as_deref());
     let summary = summary_words(client, &found, &tip);
-    let mut facts = json!({
-        "format": "chain-facts/1",
-        "network": network_name(network),
-        "tip": {"height": tip.height, "hash": tip.hash.to_string()},
-        "history": "partial",
-        "bip360_active": false,
-        "source": source,
-        "provenance": provenance.to_json(),
-        "utxos": found.utxos,
-        "transactions": found.transactions,
-    });
-    // Only when the server lists one: facts without them are written as before.
-    found.write_mempool(&mut facts);
+    let facts = found.facts_document(network, &tip, &source, &provenance);
     Ok((facts, summary))
 }
 
@@ -1313,14 +1291,7 @@ fn source_words(client: &Esplora, found: &Scanned, server: &str, neighbours: boo
         Some(height) => format!("read as the chain stood at block {height}, below the server's tip; "),
         None => String::new(),
     };
-    let neighbour_words = if neighbours {
-        format!(
-            ", and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history",
-            found.neighbour_scripts, found.neighbours_with_history
-        )
-    } else {
-        ", no neighbour scripts".to_string()
-    };
+    let neighbour_words = found.neighbour_words(neighbours);
     let retry_words = if client.retries > 0 {
         format!(", {} tried again after a refusal for load", client.retries)
     } else {
@@ -1353,22 +1324,11 @@ fn source_words(client: &Esplora, found: &Scanned, server: &str, neighbours: boo
 
 /// The one-line summary of the reading.
 fn summary_words(client: &Esplora, found: &Scanned, tip: &ChainTip) -> String {
-    let left_out_words = match found.left_out {
-        0 => String::new(),
-        left_out_count => format!(
-            "; {} (--max-prevout-fetches)",
-            counted(left_out_count as u64, "transaction left out", "transactions left out")
-        ),
-    };
+    let [wallet_scripts, neighbour_scripts, transactions, unspent_outputs] = found.summary_counts();
+    let requests = counted(client.requests, "request", "requests");
+    let left_out = found.summary_left_out();
     format!(
-        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}",
-        tip.height,
-        tip.hash,
-        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
-        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
-        counted(found.transactions.len() as u64, "transaction", "transactions"),
-        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(client.requests, "request", "requests"),
-        left_out_words
+        "esplora: tip {} ({}); {wallet_scripts}, {neighbour_scripts}, {transactions} listed and checked by Merkle proof, {unspent_outputs}; {requests}{left_out}",
+        tip.height, tip.hash
     )
 }
