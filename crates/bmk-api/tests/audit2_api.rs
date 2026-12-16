@@ -23,6 +23,9 @@ use bitcoin::secp256k1::{Keypair, Secp256k1, SecretKey};
 use bmk_custody::approval::{Approval, Subject};
 use serde_json::{json, Value};
 
+#[cfg(unix)]
+mod socket_dir;
+
 fn dir(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("api-audit2-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -212,7 +215,8 @@ fn neutral_a_page_of_another_origin_or_a_rebound_name_gets_nothing_without_the_c
 #[test]
 fn inverse_through_the_unix_socket_a_client_without_the_cookie_is_refused_before_its_body_too() {
     let d = dir("socket");
-    let path = d.join("api.sock");
+    let sd = socket_dir::SocketDir::new("a2");
+    let path = sd.socket();
     let s = start(&d, &["--socket", &path.display().to_string()]);
     let c = std::os::unix::net::UnixStream::connect(&path).expect("connect");
     c.set_read_timeout(Some(Duration::from_secs(5))).expect("timeout");

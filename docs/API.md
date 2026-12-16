@@ -13,8 +13,9 @@ bmk-api --socket ~/.bmk/api.sock --cookie-file ~/.bmk/api.cookie --log audit.log
 ```
 
 * `--listen` takes a loopback address only (`127.0.0.1` or `::1`; port 0 picks a free one);
-  `--socket` a Unix socket, made readable by its owner only. The address bound is printed as
-  `listening on <address>`.
+  `--socket` a Unix socket, made readable by its owner only, whose path takes at most 103 bytes on
+  macOS and 107 on Linux (a longer one is refused at start, before the cookie is written). The
+  address bound is printed as `listening on <address>`.
 * `--cookie-file`: at each start the server writes `__cookie__:<64 hex>` (32 random bytes) there,
   readable by its owner only. A client sends it with HTTP basic authentication, as for Bitcoin Core:
   `Authorization: Basic base64(__cookie__:<hex>)`. Where `/dev/urandom` is missing, the file must

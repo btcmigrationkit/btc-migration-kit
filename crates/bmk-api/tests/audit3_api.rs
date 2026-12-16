@@ -32,6 +32,8 @@ use bitcoin::secp256k1::{Keypair, Secp256k1, SecretKey};
 use bmk_custody::approval::{Approval, Subject};
 use serde_json::{json, Value};
 
+mod socket_dir;
+
 fn dir(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("api-audit3-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -236,8 +238,8 @@ fn passing_the_cookie_and_the_socket_are_owner_only_in_place_of_whatever_was_at_
     assert_ne!(s.credential, "__cookie__:old");
     drop(s);
     // The socket: owner-only under the same umask, and it answers its owner.
-    let socket = std::env::temp_dir().join(format!("bmk-a3-{}.sock", std::process::id()));
-    let _ = std::fs::remove_file(&socket);
+    let sd = socket_dir::SocketDir::new("a3");
+    let socket = sd.socket();
     let s = start(&d, &d.join("cookie-socket"), "000", &["--socket", &socket.display().to_string()]);
     assert_eq!(mode(&socket), 0o600);
     assert_eq!(mode(&d.join("cookie-socket")), 0o600);
@@ -250,7 +252,6 @@ fn passing_the_cookie_and_the_socket_are_owner_only_in_place_of_whatever_was_at_
     c.read_to_string(&mut answer).expect("answer");
     assert!(answer.starts_with("HTTP/1.1 200") && answer.contains("btc-migration-kit"), "{answer}");
     drop(s);
-    let _ = std::fs::remove_file(&socket);
 }
 
 #[test]

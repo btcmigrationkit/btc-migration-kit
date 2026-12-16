@@ -14,6 +14,9 @@ use bitcoin::secp256k1::{Keypair, Secp256k1, SecretKey};
 use bmk_custody::approval::{Approval, Subject};
 use serde_json::{json, Value};
 
+#[cfg(unix)]
+mod socket_dir;
+
 fn dir(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("api-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -331,7 +334,8 @@ fn inverse_with_a_log_the_gate_and_the_check_append_to_it_and_log_verify_reads_t
 #[test]
 fn inverse_the_unix_socket_answers_as_the_loopback_address_does() {
     let d = dir("unix");
-    let sock = d.join("api.sock");
+    let sd = socket_dir::SocketDir::new("api");
+    let sock = sd.socket();
     let u = start(&d, &["--socket", &sock.display().to_string()], None);
     let t = start(&d, &["--listen", "127.0.0.1:0"], None);
     let c = case("wpkh-at-rest");
