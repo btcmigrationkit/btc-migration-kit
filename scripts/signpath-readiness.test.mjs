@@ -126,10 +126,13 @@ test('DERIVED: each fact PRIVACY.md states is the code\'s: the servers and their
     assert.ok(personal.includes("'Agree and read')") && PRIVACY.includes('"Agree and read"'));
     assert.ok(personal.includes('will see the addresses of this wallet') && personal.includes('It can link them together.'));
     assert.match(read('desktop/src-tauri/src/personal.rs'), /pub const GAP_LIMIT: u32 = 20;/);
-    assert.match(read('crates/bmk-sources/src/bin/bmk-facts.rs'), /self\.opt\("gap-limit"\)\.unwrap_or\("20"\)/);
+    // Since BMK-SRC-11 (2186500) the default is a named constant: its value, and the option that falls back to it.
+    const facts = read('crates/bmk-sources/src/bin/bmk-facts.rs');
+    assert.match(facts, /const DEFAULT_GAP_LIMIT: &str = "20";/);
+    assert.match(facts, /\.opt\("gap-limit"\)\n\s+\.unwrap_or\(DEFAULT_GAP_LIMIT\)/);
     assert.ok(PRIVACY.includes('up to the gap limit, 20 by default'));
     assert.match(read('desktop/src-tauri/src/personal.rs'), /if params\["confirmed"\] != true \{\n\s+return Err\(refused\("usage", "a transaction is broadcast only once the person confirms it"\)\);/);
-    assert.match(read('crates/bmk-sources/src/bin/bmk-facts.rs'), /fn get\(&self, k: &str\) -> Result<&str, Failure> \{\n\s+self\.opt\(k\)\.ok_or_else\(\|\| usage\(format!\("--\{k\} is required"\)\)\)/);
+    assert.match(facts, /fn get\(&self, name: &str\) -> Result<&str, Failure> \{\n\s+self\.opt\(name\)\.ok_or_else\(\|\| usage\(format!\("--\{name\} is required"\)\)\)/);
     assert.match(read('crates/bmk-sources/src/core_wallet.rs'), /pub const DEFAULT_WALLET: &str = "bmk-facts-watch";/);
     const tauri = JSON.parse(read('desktop/src-tauri/tauri.conf.json'));
     assert.equal(tauri.identifier, 'com.btcmigrationkit.kit');
