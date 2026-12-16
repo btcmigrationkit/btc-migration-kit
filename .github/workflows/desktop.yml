@@ -41,10 +41,12 @@ jobs:
           node-version: 22
           # No cache: nothing another run wrote is read here (BMK-SURF-04).
           package-manager-cache: false
-      - name: The browser tests' Chrome and modules (playwright-core and @ngraveio/bc-ur, pinned, no install script run)
+      # Every module and every dependency of theirs as the committed lock names it, with its integrity, and
+      # no install script run (BMK-SURF-17).
+      - name: The browser tests' Chrome and modules (playwright-core and @ngraveio/bc-ur, from their lock file)
         run: |
-          npm install --prefix "$RUNNER_TEMP/audit3" --no-save --ignore-scripts playwright-core@1.64.1 @ngraveio/bc-ur@1.1.13
-          echo "AUDIT3_NODE_MODULES=$RUNNER_TEMP/audit3/node_modules" >> "$GITHUB_ENV"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix desktop/dev/browser-modules
+          echo "AUDIT3_NODE_MODULES=$GITHUB_WORKSPACE/desktop/dev/browser-modules/node_modules" >> "$GITHUB_ENV"
           if [ "$RUNNER_OS" = macOS ]; then chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; else chrome=$(command -v google-chrome); fi
           test -x "$chrome"
           echo "CHROME_BIN=$chrome" >> "$GITHUB_ENV"

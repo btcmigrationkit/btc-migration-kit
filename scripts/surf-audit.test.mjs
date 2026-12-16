@@ -8,7 +8,8 @@
 //   BMK-SURF-05  a workflow's run block expands no expression: the matrix and the version reach it as variables;
 //   BMK-SURF-06  one release run per tag at a time;
 //   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph;
-//   BMK-SURF-12  the security policy counts every program and surface the release ships.
+//   BMK-SURF-12  the security policy counts every program and surface the release ships;
+//   BMK-SURF-17  every npm module a workflow installs comes from a committed lock file.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -323,4 +324,101 @@ test('INVERSE: every surface SECURITY.md counts is one PRIVACY.md describes', ()
 test('DERIVED: what does not count still sends a disagreement with BIP 362 to its own discussion', () => {
     assert.ok(SECURITY.indexOf('## What does not') > SECURITY.indexOf('## What counts'));
     assert.match(SECURITY, /Disagreement with BIP 362 itself/);
+});
+
+// ---- BMK-SURF-17: every npm module a workflow installs comes from a committed lock file.
+
+/** The files git tracks. */
+const TRACKED_FILES = new Set(execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n'));
+
+/** The folder of the browser tests' modules, and the exact versions the desktop workflow installed before its lock. */
+const BROWSER_MODULES = 'desktop/dev/browser-modules';
+const BROWSER_MODULE_VERSIONS = { '@ngraveio/bc-ur': '1.1.13', 'playwright-core': '1.64.1' };
+
+/** The registry every module of a lock must come from. */
+const NPM_REGISTRY = 'https://registry.npmjs.org/';
+
+/** The folder an `npm ci` line installs into: its `--prefix`, else the repository's root. */
+function npmCiFolder(line) {
+    const prefix = /--prefix\s+("?)([^\s"]+)\1/.exec(line);
+    if (prefix === null) {
+        return '.';
+    }
+    return prefix[2];
+}
+
+/** What is wrong with one npm line of a run block: an install from no lock, a lock git does not track, an install script let run. */
+function npmLineFindings(line, tracked) {
+    if (/\bnpm (install|i|add|update)\b/.test(line)) {
+        return ['npm install, with no lock file'];
+    }
+    if (!/\bnpm ci\b/.test(line)) {
+        return [];
+    }
+    const found = [];
+    const lockFile = `${npmCiFolder(line)}/package-lock.json`.replace(/^\.\//, '');
+    if (!tracked.has(lockFile)) {
+        found.push(`npm ci of ${lockFile}, which git does not track`);
+    }
+    if (!line.includes('--ignore-scripts')) {
+        found.push('npm ci that runs install scripts');
+    }
+    return found;
+}
+
+/** The npm installs of a workflow's run blocks that are not an `npm ci --ignore-scripts` of a committed lock file, each with its job. */
+function unlockedNpmInstalls(doc, tracked = TRACKED_FILES) {
+    const found = [];
+    for (const { job, step } of stepsOf(doc)) {
+        for (const line of String(step.run ?? '').split('\n')) {
+            for (const finding of npmLineFindings(line, tracked)) {
+                found.push(`${job}: ${finding}`);
+            }
+        }
+    }
+    return found;
+}
+
+const DESKTOP_WORKFLOW = WORKFLOWS.find((workflow) => workflow.name === 'desktop.yml');
+
+test('PASSING: the desktop workflow installs the browser tests\' modules from their committed lock file, at the versions it pinned', () => {
+    assert.ok(DESKTOP_WORKFLOW.text.includes(`npm ci --ignore-scripts --no-audit --no-fund --prefix ${BROWSER_MODULES}`));
+    assert.ok(DESKTOP_WORKFLOW.text.includes(`AUDIT3_NODE_MODULES=$GITHUB_WORKSPACE/${BROWSER_MODULES}/node_modules`));
+    assert.ok(TRACKED_FILES.has(`${BROWSER_MODULES}/package-lock.json`));
+    const manifest = JSON.parse(read(`${BROWSER_MODULES}/package.json`));
+    assert.deepEqual(manifest.dependencies, BROWSER_MODULE_VERSIONS);
+});
+
+test('BREAKING: the install the desktop workflow ran before, the two modules pinned and their dependencies not, is found, its job named', () => {
+    const before = DESKTOP_WORKFLOW.text.replace(
+        `npm ci --ignore-scripts --no-audit --no-fund --prefix ${BROWSER_MODULES}`,
+        'npm install --prefix "$RUNNER_TEMP/audit3" --no-save --ignore-scripts playwright-core@1.64.1 @ngraveio/bc-ur@1.1.13',
+    );
+    assert.deepEqual(unlockedNpmInstalls(parseYaml(before)), ['desktop: npm install, with no lock file']);
+});
+
+test('NEUTRAL: the lock holds the same two versions, and every module of it comes from npm\'s registry with its integrity', () => {
+    const lock = JSON.parse(read(`${BROWSER_MODULES}/package-lock.json`));
+    for (const [name, version] of Object.entries(BROWSER_MODULE_VERSIONS)) {
+        assert.equal(lock.packages[`node_modules/${name}`].version, version, name);
+    }
+    const modules = Object.entries(lock.packages).filter(([path]) => path !== '');
+    assert.ok(modules.length > Object.keys(BROWSER_MODULE_VERSIONS).length, 'the dependencies of the two are locked too');
+    for (const [path, entry] of modules) {
+        assert.ok(entry.resolved.startsWith(NPM_REGISTRY), `${path}: ${entry.resolved}`);
+        assert.match(entry.integrity, /^sha512-/, path);
+    }
+});
+
+test('INVERSE: an npm ci of a lock git does not track, or one that runs install scripts, is found', () => {
+    const untrackedLock = DESKTOP_WORKFLOW.text.replace(`--prefix ${BROWSER_MODULES}`, '--prefix "$RUNNER_TEMP/audit3"');
+    assert.deepEqual(unlockedNpmInstalls(parseYaml(untrackedLock)), ['desktop: npm ci of $RUNNER_TEMP/audit3/package-lock.json, which git does not track']);
+    const withScripts = DESKTOP_WORKFLOW.text.replace('npm ci --ignore-scripts', 'npm ci');
+    assert.deepEqual(unlockedNpmInstalls(parseYaml(withScripts)), ['desktop: npm ci that runs install scripts']);
+});
+
+test('DERIVED: every npm install of a workflow is an npm ci of a committed lock file', () => {
+    for (const { name, doc } of WORKFLOWS) {
+        assert.deepEqual(unlockedNpmInstalls(doc), [], name);
+    }
 });
