@@ -1,7 +1,7 @@
 //! PSBT versions for the btc-migration-kit.
 //!
 //! Bitcoin Core 32 creates PSBT version 2 (BIP 370) by default, while a part of the signers in
-//! service read only version 0 (BIP 174): the libraries of SeedSigner, Krux and Specter DIY had
+//! service read only version 0 (BIP 174): the libraries of `SeedSigner`, Krux and Specter DIY had
 //! no version 2 at the time of writing. The kit therefore **writes version 0 by default**, reads
 //! both, converts for the signer in use, and keeps the fields it does not know (BIP 174 requires
 //! it).
@@ -68,7 +68,7 @@ impl fmt::Display for PsbtError {
             Self::Unreadable { as_v0, as_v2 } => {
                 write!(f, "not a readable PSBT: as version 0, {as_v0}; as version 2, {as_v2}")
             }
-            Self::LockTime(e) => write!(f, "conflicting lock time requirements: {e}"),
+            Self::LockTime(reason) => write!(f, "conflicting lock time requirements: {reason}"),
             Self::WouldDegrade(what) => write!(f, "writing version 0 would lose {what}"),
         }
     }
@@ -78,49 +78,70 @@ impl std::error::Error for PsbtError {}
 
 /// Reads a PSBT of version 0 or 2. A version 0 PSBT carries its version implicitly (no version
 /// field, or 0) and a global unsigned transaction; a version 2 PSBT carries version 2 and none.
+/// Any other version, a key given twice, or bytes after the PSBT are refused.
+///
+/// # Errors
+///
+/// [`PsbtError::Unreadable`], with the reasons of both decoders, when the bytes are a PSBT of
+/// neither version.
 pub fn read(bytes: &[u8]) -> Result<ReadPsbt, PsbtError> {
     let as_v0 = match psbt_v2::PsbtV0::deserialize(bytes) {
-        Ok(v0) => return Ok(ReadPsbt { psbt: v0.into_psbt(), version: PsbtVersion::V0 }),
-        Err(e) => e.to_string(),
+        Ok(version_0) => return Ok(ReadPsbt { psbt: version_0.into_psbt(), version: PsbtVersion::V0 }),
+        Err(reason) => reason.to_string(),
     };
     match Psbt::deserialize_unresolved(bytes) {
         Ok(psbt) => Ok(ReadPsbt { psbt, version: PsbtVersion::V2 }),
-        Err(e) => Err(PsbtError::Unreadable { as_v0, as_v2: e.to_string() }),
+        Err(reason) => Err(PsbtError::Unreadable { as_v0, as_v2: reason.to_string() }),
     }
 }
 
 /// Writes `psbt` in `version`. For version 0, `allow_degraded` says whether information version 0
 /// cannot hold may be dropped; the loss is reported either way.
+///
+/// # Errors
+///
+/// For version 0: [`PsbtError::LockTime`] when no single lock time satisfies the inputs, and
+/// [`PsbtError::WouldDegrade`] when information would be lost and `allow_degraded` is false.
 pub fn write(psbt: Psbt, version: PsbtVersion, allow_degraded: bool) -> Result<Written, PsbtError> {
     match version {
         PsbtVersion::V2 => Ok(Written { bytes: psbt.serialize(), degraded: None }),
         PsbtVersion::V0 => {
-            let v0 = psbt_v2::PsbtV0::from_psbt(psbt).map_err(|e| PsbtError::LockTime(e.to_string()))?;
-            let degraded = v0.degraded();
+            let version_0 =
+                psbt_v2::PsbtV0::from_psbt(psbt).map_err(|reason| PsbtError::LockTime(reason.to_string()))?;
+            let degraded = version_0.degraded();
             if !degraded.is_empty() && !allow_degraded {
-                return Err(PsbtError::WouldDegrade(describe(&degraded)));
+                return Err(PsbtError::WouldDegrade(describe_loss(&degraded)));
             }
-            Ok(Written { bytes: v0.serialize(), degraded: Some(degraded) })
+            Ok(Written { bytes: version_0.serialize(), degraded: Some(degraded) })
         }
     }
 }
 
 /// Reads a PSBT of either version and writes it in `version`.
+///
+/// # Errors
+///
+/// Those of [`read`], then those of [`write`].
 pub fn convert(bytes: &[u8], version: PsbtVersion, allow_degraded: bool) -> Result<Written, PsbtError> {
     write(read(bytes)?.psbt, version, allow_degraded)
 }
 
 /// Writes a PSBT in the version `signer` reads.
+///
+/// # Errors
+///
+/// Those of [`convert`].
 pub fn for_signer(bytes: &[u8], signer: Signer, allow_degraded: bool) -> Result<Written, PsbtError> {
     convert(bytes, signer.psbt_version(), allow_degraded)
 }
 
-fn describe(d: &Degraded) -> String {
+/// What a version 0 encoding loses, in words.
+fn describe_loss(degraded: &Degraded) -> String {
     let mut parts = Vec::new();
-    if d.lock_time_inputs > 0 {
-        parts.push(format!("the lock time requirements of {} input(s)", d.lock_time_inputs));
+    if degraded.lock_time_inputs > 0 {
+        parts.push(format!("the lock time requirements of {} input(s)", degraded.lock_time_inputs));
     }
-    if d.tx_modifiable_flags.is_some() {
+    if degraded.tx_modifiable_flags.is_some() {
         parts.push("the modifiable flags".to_string());
     }
     if parts.is_empty() {
