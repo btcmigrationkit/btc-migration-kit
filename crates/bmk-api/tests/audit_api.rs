@@ -16,6 +16,9 @@ use bitcoin::base64::engine::general_purpose::STANDARD;
 use bitcoin::base64::Engine as _;
 use serde_json::{json, Value};
 
+#[cfg(unix)]
+mod socket_dir;
+
 fn dir(name: &str) -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("api-audit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -165,7 +168,8 @@ fn neutral_a_secret_sent_where_a_descriptor_is_expected_is_refused_and_never_rep
 fn inverse_the_unix_socket_is_its_owner_s_alone_and_answers_as_the_address_does() {
     use std::os::unix::fs::PermissionsExt;
     let d = dir("socket");
-    let path = d.join("api.sock");
+    let sd = socket_dir::SocketDir::new("a1");
+    let path = sd.socket();
     let s = start(&d, &["--socket", &path.display().to_string()]);
     let mode = std::fs::metadata(&path).expect("socket").permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);

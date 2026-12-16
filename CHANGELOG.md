@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+* **`bmk-api --socket` refuses a path too long for a Unix socket, plainly and before the cookie is
+  written.** A socket's path takes at most 103 bytes on macOS and 107 on Linux; a longer one made
+  the server write the cookie, then stop with "cannot bind the socket: path must be shorter than
+  SUN_LEN". It now exits with code 2 and says how long the path is, the limit of the system, and to
+  give a shorter one, such as one under `/tmp`; the path itself is not repeated. The help and
+  [the local API](docs/API.md) give the limit (`crates/bmk-api/tests/socket_path.rs`).
+* **The API's tests bind their sockets in a short directory under `/tmp`**, removed after them,
+  rather than under the target directory: with a long `CARGO_TARGET_DIR` the socket's path went
+  over the limit (111 bytes seen) and the tests failed for their environment, not for the code.
+
 ## 0.1.5 (2026-12-16)
 
 The chain read with more care, and checked against the main network: `bmk-facts light` asks a public

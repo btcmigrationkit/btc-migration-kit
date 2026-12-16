@@ -55,7 +55,8 @@ usage:
 options:
   --listen ADDRESS     a loopback address and a port (127.0.0.1 or ::1; port 0 picks a free one);
                        the address bound is printed as `listening on <address>`
-  --socket PATH        a Unix socket, readable by its owner only, instead of --listen
+  --socket PATH        a Unix socket, readable by its owner only, instead of --listen; its path
+                       takes at most 103 bytes on macOS, 107 on Linux
   --cookie-file PATH   where to write the cookie (`__cookie__:<64 hex>`, a new one at each start,
                        readable by its owner only); clients send it by HTTP basic authentication
   --log PATH           the custodian's audit log: the events of the calls are appended to it
@@ -109,6 +110,34 @@ fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
     }
     Ok(out)
 }
+
+/// Refuses, before the cookie is written, a socket path longer than this system takes: binding it
+/// would fail with "path must be shorter than SUN_LEN", which names neither the option nor the
+/// limit. The path itself is not repeated, as for the other refusals of a path.
+#[cfg(unix)]
+fn socket_path_fits(path: &str) -> Result<(), Failure> {
+    if std::os::unix::net::SocketAddr::from_pathname(path).is_ok() {
+        return Ok(());
+    }
+    Err(Failure(
+        2,
+        format!(
+            "refused --socket: its path is {} bytes long, more than this system takes for a Unix socket \
+             (at most {SOCKET_PATH_MAX} bytes here); give a shorter path, such as one under /tmp",
+            path.len()
+        ),
+    ))
+}
+
+/// The longest path of a Unix socket, in bytes: the size of `sun_path` less its final NUL byte
+/// (104 bytes on macOS and the BSDs, 108 on Linux).
+#[cfg(unix)]
+const SOCKET_PATH_MAX: usize =
+    if cfg!(any(target_os = "linux", target_os = "android", target_os = "solaris", target_os = "illumos")) {
+        107
+    } else {
+        103
+    };
 
 /// Writes a new cookie (or, without /dev/urandom, reads the one the file holds) and returns the
 /// credential `__cookie__:<hex>`.
@@ -338,6 +367,7 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             {
                 use std::os::unix::fs::PermissionsExt;
                 use std::os::unix::net::UnixListener;
+                socket_path_fits(path)?;
                 let shared = Arc::new(Shared {
                     credential: cookie(cookie_path)?,
                     log: log.map(str::to_string),
