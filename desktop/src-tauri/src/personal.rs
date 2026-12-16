@@ -290,8 +290,36 @@ pub(crate) fn kit_words(e: &str) -> String {
     server_words(e).map_or_else(|| e.to_string(), |(kit, _)| kit)
 }
 
-fn text<'a>(params: &'a Value, k: &str) -> Result<&'a str, Value> {
-    params[k].as_str().ok_or_else(|| refused("usage", format!("{k} is required, as text")))
+fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Value> {
+    params[key].as_str().ok_or_else(|| refused("usage", format!("{key} is required, as text")))
+}
+
+/// The text of `params[key]` when it is given: absent or null is no text; any other kind than a text
+/// is refused, never read as empty (BMK-SURF-07). The refusal names the parameter, never its value.
+fn optional_text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Value> {
+    match &params[key] {
+        Value::Null => Ok(""),
+        Value::String(given) => Ok(given),
+        _ => Err(refused("usage", format!("{key} must be a text"))),
+    }
+}
+
+/// The texts of the files the page opened (`files: [{ name, text }]`), in their order: absent or null
+/// is no file; a list whose items are not objects with a `text` is refused (BMK-SURF-07).
+fn file_texts(params: &Value) -> Result<Vec<&str>, Value> {
+    let files = match &params["files"] {
+        Value::Null => return Ok(Vec::new()),
+        Value::Array(files) => files,
+        _ => return Err(refused("usage", "files must be a list of { name, text }")),
+    };
+    let mut texts = Vec::with_capacity(files.len());
+    for (index, file) in files.iter().enumerate() {
+        let text = file["text"]
+            .as_str()
+            .ok_or_else(|| refused("usage", format!("file {}: its text is required, as text", index + 1)))?;
+        texts.push(text);
+    }
+    Ok(texts)
 }
 
 fn network(params: &Value) -> Result<Network, Value> {
@@ -509,7 +537,11 @@ pub fn other_network(text: &str, network: Network) -> Option<String> {
         }
         let here = network_label(network);
         let hint = if a.is_valid_for_network(Network::Bitcoin) {
-            format!("This address ({}) is for Bitcoin, the real network: choose Bitcoin above, or give an address of {here}.", shown(t))
+            format!(
+                "This address ({}) is for Bitcoin, the real network: choose Bitcoin above, or give an address of \
+                 {here}.",
+                shown(t)
+            )
         } else if a.is_valid_for_network(Network::Regtest) && !a.is_valid_for_network(Network::Testnet) {
             format!("This address ({}) is for Regtest: choose Regtest above, or give an address of {here}.", shown(t))
         } else if network == Network::Bitcoin {
@@ -535,11 +567,11 @@ fn is_extended_key(token: &str) -> bool {
 /// Returns its descriptors, one per derivation path, and notes.
 pub fn wallet(params: &Value) -> Result<Value, Value> {
     let network = network(params)?;
-    let pasted = params["text"].as_str().unwrap_or_default();
+    let pasted = optional_text(params, "text")?;
     no_secret("pasted text", pasted)?;
-    let files = params["files"].as_array().cloned().unwrap_or_default();
-    for (i, f) in files.iter().enumerate() {
-        no_secret(&format!("file {}", i + 1), f["text"].as_str().unwrap_or_default())?;
+    let files = file_texts(params)?;
+    for (index, file_text) in files.iter().enumerate() {
+        no_secret(&format!("file {}", index + 1), file_text)?;
     }
     if pasted.trim().is_empty() && files.is_empty() {
         return Err(refused("input", "Paste your wallet's public data, or open a file, first."));
@@ -586,8 +618,7 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
             }
         }
     }
-    for (i, f) in files.iter().enumerate() {
-        let t = f["text"].as_str().unwrap_or_default();
+    for (i, t) in files.iter().copied().enumerate() {
         let looks_like_list = !t.contains('(')
             && !t.trim_start().starts_with('{')
             && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start())
@@ -623,7 +654,8 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     for ((file, label), left_out) in parsed_files.iter().zip(&labels).zip(uncovered) {
         if !left_out.is_empty() {
             notes.push(format!(
-                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
+                "{label}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a \
+                 Passport writes too) were not read: give the wallet's multisig setup file or its descriptor",
                 left_out.join(", ")
             ));
         }
@@ -777,10 +809,18 @@ pub fn fees(personal: &Personal) -> Result<Value, Value> {
 pub fn addresses(params: &Value) -> Result<Value, Value> {
     let network = network(params)?;
     let mut out = Vec::new();
-    for s in params["scripts"].as_array().into_iter().flatten() {
-        let bytes = Vec::<u8>::from_hex(s.as_str().unwrap_or_default())
-            .map_err(|_| refused("usage", "scripts must be hex texts"))?;
-        out.push(Address::from_script(&ScriptBuf::from_bytes(bytes), network).ok().map(|a| a.to_string()));
+    let not_hex = || refused("usage", "scripts must be hex texts");
+    let scripts: &[Value] = match &params["scripts"] {
+        Value::Null => &[],
+        Value::Array(scripts) => scripts,
+        _ => return Err(not_hex()),
+    };
+    for script in scripts {
+        // A script that is not a text is refused, never read as the empty script (BMK-SURF-07).
+        let script_hex = script.as_str().ok_or_else(not_hex)?;
+        let bytes = Vec::<u8>::from_hex(script_hex).map_err(|_| not_hex())?;
+        let address = Address::from_script(&ScriptBuf::from_bytes(bytes), network).ok();
+        out.push(address.map(|address| address.to_string()));
     }
     Ok(json!(out))
 }

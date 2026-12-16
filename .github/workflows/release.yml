@@ -58,6 +58,13 @@ env:
 # .git/config (persist-credentials: false). Every checkout names the tag in full, refs/tags/...: by
 # a bare name, actions/checkout would take a branch of that name first.
 
+# One run per tag at a time: a tag pushed and a run by hand for the same tag would both attach their
+# files (--clobber), and SHA256SUMS could be written over the files of one run before the other
+# replaced them (BMK-SURF-06). A second run for the tag waits for the first to end.
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     name: the release, as a draft
@@ -137,6 +144,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - id: version
         name: The tag's version is the kit's and the window's
         run: |
@@ -196,6 +205,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
@@ -260,6 +271,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - name: Rust ${{ env.RUST_TOOLCHAIN }}
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal

@@ -198,11 +198,11 @@ fn derived_the_window_s_configuration_is_held_to_its_page_its_commands_and_its_r
     let mut commands = bmk_desktop::COMMANDS.to_vec();
     commands.sort_unstable();
     assert_eq!(invoked, commands);
-    // The page's rights: the core's defaults, nothing of a plugin.
+    // The page's rights: none of a plugin, Tauri's core plugins included (BMK-SURF-01).
     let cap: Value =
         serde_json::from_str(&std::fs::read_to_string(here.join("capabilities/default.json")).expect("capability"))
             .expect("JSON");
-    assert_eq!(cap["permissions"], json!(["core:default"]));
+    assert_eq!(cap["permissions"], json!([]));
     // The window's own code opens no socket and runs no program.
     for f in ["src/lib.rs", "src/main.rs"] {
         let text = std::fs::read_to_string(here.join(f)).expect("source");

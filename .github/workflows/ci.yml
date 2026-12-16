@@ -72,6 +72,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh vectors
         env:
           KIT_REFERENCE_DIR: ${{ github.workspace }}/reference
@@ -107,6 +109,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh wasm
 
   web:
@@ -118,6 +122,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh web
 
   repo:
@@ -137,4 +143,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh repo

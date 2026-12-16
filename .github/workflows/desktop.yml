@@ -39,6 +39,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - name: The browser tests' Chrome and modules (playwright-core and @ngraveio/bc-ur, pinned, no install script run)
         run: |
           npm install --prefix "$RUNNER_TEMP/audit3" --no-save --ignore-scripts playwright-core@1.64.1 @ngraveio/bc-ur@1.1.13

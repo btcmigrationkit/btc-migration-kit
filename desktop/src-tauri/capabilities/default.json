@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The window's only rights: the core's defaults. Its commands (COMMANDS in src/lib.rs) are the application's own; no plugin is reachable from the page.",
+  "description": "The window's only rights: none of a plugin, Tauri's core plugins included. Its commands (COMMANDS in src/lib.rs) are the application's own, which Tauri lets its own page reach without a permission; no plugin command is reachable from the page (BMK-SURF-01).",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": []
 }

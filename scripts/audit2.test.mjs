@@ -150,7 +150,7 @@ test('INVERSE: the window asks for no right beyond the core defaults and its pag
     const csp = conf.app.security.csp;
     assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:\/\/(?!ipc\.localhost)|\*/, csp);
     const capability = JSON.parse(read('desktop/src-tauri/capabilities/default.json'));
-    assert.deepEqual(capability.permissions, ['core:default']);
+    assert.deepEqual(capability.permissions, []);
     assert.equal(capability.remote, undefined, 'no remote page is given the commands');
     for (const f of readdirSync(join(ROOT, 'desktop/ui')).filter((f) => f.endsWith('.js') || f.endsWith('.html'))) {
         const text = read(`desktop/ui/${f}`);
