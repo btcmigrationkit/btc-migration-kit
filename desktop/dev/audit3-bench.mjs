@@ -38,10 +38,14 @@ export const outside = (name) => createRequire(join(MODULES, 'x.js'))(name);
 export const V = JSON.parse(readFileSync(join(KIT, 'vectors/migration/migration-vectors-1.json'), 'utf8'));
 export const vcase = (id) => V.cases.find((x) => x.id === id);
 
-/** The development server in front of the real kit: its origin, and how to stop it. */
+/**
+ * The development server in front of the real kit: its origin, and how to stop it. Without an audit
+ * log, as the person's own window: a server that keeps one writes PSBTs and finalizes only under a
+ * custodian's policy (BMK-CUST-11), which the person's path these tests walk has not.
+ */
 export async function startWindow() {
   const work = mkdtempSync(join(tmpdir(), 'bmk-audit3-'));
-  const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
   const origin = await new Promise((ok, ko) => {
     let out = '';
     srv.on('exit', (code) => ko(new Error(`serve.mjs stopped (${code})`)));
@@ -58,7 +62,7 @@ export async function startWindow() {
 
 /** A headless Chrome, under this machine's language and regional format. */
 export function chrome() {
-  return outside('playwright-core').chromium.launch({ executablePath: CHROME, headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
+  return outside('playwright-core').chromium.launch({ executablePath: CHROME, headless: true, args: ['--use-mock-keychain', '--password-store=basic', '--mute-audio'] });
 }
 
 // ---- A small Esplora server: an empty regtest chain, and what the test makes it answer ---------------
