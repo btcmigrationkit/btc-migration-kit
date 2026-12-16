@@ -21,11 +21,14 @@ pub struct ApproverKey {
     secret: SecretKey,
 }
 
-fn hex_digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
+/// The value of one hexadecimal digit, written in either case.
+fn hex_digit(character: u8) -> Option<u8> {
+    /// The value of the digit `a`.
+    const TEN: u8 = 10;
+    match character {
+        b'0'..=b'9' => Some(character - b'0'),
+        b'a'..=b'f' => Some(character - b'a' + TEN),
+        b'A'..=b'F' => Some(character - b'A' + TEN),
         _ => None,
     }
 }
@@ -39,9 +42,9 @@ impl ApproverKey {
             return Err("not 32 bytes of hex".to_string());
         }
         let mut bytes = Zeroizing::new([0u8; 32]);
-        for (i, pair) in trimmed.chunks_exact(2).enumerate() {
+        for (index, pair) in trimmed.chunks_exact(2).enumerate() {
             match (hex_digit(pair[0]), hex_digit(pair[1])) {
-                (Some(hi), Some(lo)) => bytes[i] = (hi << 4) | lo,
+                (Some(high), Some(low)) => bytes[index] = (high << 4) | low,
                 _ => return Err("not 32 bytes of hex".to_string()),
             }
         }

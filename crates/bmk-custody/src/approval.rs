@@ -20,6 +20,12 @@ use crate::policy::Approver;
 use crate::tagged_hash;
 
 const TAG: &[u8] = b"bmk/custody-approval/1";
+/// The byte of the message signed that says a policy is approved.
+const POLICY_KIND_BYTE: u8 = 1;
+/// The byte of the message signed that says a plan is approved.
+const PLAN_KIND_BYTE: u8 = 2;
+/// The members of an approval, each required, no other taken.
+const APPROVAL_MEMBERS: [&str; 4] = ["kind", "digest", "key", "signature"];
 
 /// What an approval is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,10 +37,12 @@ pub enum Subject {
 }
 
 impl Subject {
+    /// The subject's kind as an approvals file names it, its byte in the message signed, and its
+    /// digest.
     fn kind(&self) -> (&'static str, u8, &[u8; 32]) {
         match self {
-            Subject::Policy(d) => ("policy", 1, d),
-            Subject::Plan(d) => ("plan", 2, d),
+            Subject::Policy(digest) => ("policy", POLICY_KIND_BYTE, digest),
+            Subject::Plan(digest) => ("plan", PLAN_KIND_BYTE, digest),
         }
     }
 }
@@ -42,7 +50,7 @@ impl Subject {
 /// The 32 bytes an approval signs.
 pub fn message(subject: &Subject) -> [u8; 32] {
     let (_, kind, digest) = subject.kind();
-    let mut data = Vec::with_capacity(33);
+    let mut data = Vec::with_capacity(1 + digest.len());
     data.push(kind);
     data.extend_from_slice(digest);
     tagged_hash(TAG, &data)
@@ -73,9 +81,9 @@ impl Approval {
 
     /// Whether the signature holds.
     pub fn holds(&self) -> bool {
-        let Ok(sig) = schnorr::Signature::from_slice(&self.signature) else { return false };
+        let Ok(signature) = schnorr::Signature::from_slice(&self.signature) else { return false };
         Secp256k1::verification_only()
-            .verify_schnorr(&sig, &Message::from_digest(message(&self.subject)), &self.key)
+            .verify_schnorr(&signature, &Message::from_digest(message(&self.subject)), &self.key)
             .is_ok()
     }
 
@@ -93,39 +101,50 @@ impl Approval {
 
     /// Reads a line of an approvals file.
     pub fn from_line(line: &str) -> Result<Approval, String> {
-        let v: Value = serde_json::from_str(line).map_err(|_| "an approval is not JSON".to_string())?;
+        let value: Value = serde_json::from_str(line).map_err(|_| "an approval is not JSON".to_string())?;
         // A member written twice is read with its last value, where a person sees the first.
         if crate::member_written_twice(line).is_some() {
             return Err("an approval names one of its members twice".to_string());
         }
-        let o = v.as_object().ok_or("an approval is not an object")?;
-        if o.len() != 4 {
+        let members = value.as_object().ok_or("an approval is not an object")?;
+        // Each member is named: a misspelt one (`sig` for `signature`) is refused as such, never
+        // read as a missing one.
+        let has_other_members = members.len() != APPROVAL_MEMBERS.len()
+            || members.keys().any(|name| !APPROVAL_MEMBERS.contains(&name.as_str()));
+        if has_other_members {
             return Err("an approval has members other than kind, digest, key and signature".to_string());
         }
-        let digest = <[u8; 32]>::from_hex(o.get("digest").and_then(Value::as_str).unwrap_or_default())
-            .map_err(|_| "an approval's digest is not 32 bytes of hex")?;
-        let subject = match o.get("kind").and_then(Value::as_str) {
-            Some("policy") => Subject::Policy(digest),
-            Some("plan") => Subject::Plan(digest),
+        let text_of = |name: &str| members.get(name).and_then(Value::as_str).unwrap_or_default();
+        let digest =
+            <[u8; 32]>::from_hex(text_of("digest")).map_err(|_| "an approval's digest is not 32 bytes of hex")?;
+        let subject = match text_of("kind") {
+            "policy" => Subject::Policy(digest),
+            "plan" => Subject::Plan(digest),
             _ => return Err("an approval's kind is neither policy nor plan".to_string()),
         };
-        let key = <[u8; 32]>::from_hex(o.get("key").and_then(Value::as_str).unwrap_or_default())
+        let key = <[u8; 32]>::from_hex(text_of("key"))
             .ok()
-            .and_then(|k| XOnlyPublicKey::from_slice(&k).ok())
+            .and_then(|key_bytes| XOnlyPublicKey::from_slice(&key_bytes).ok())
             .ok_or("an approval's key is not an x-only public key")?;
-        let signature = <[u8; 64]>::from_hex(o.get("signature").and_then(Value::as_str).unwrap_or_default())
-            .map_err(|_| "an approval's signature is not 64 bytes of hex")?;
+        let signature =
+            <[u8; 64]>::from_hex(text_of("signature")).map_err(|_| "an approval's signature is not 64 bytes of hex")?;
         Ok(Approval { subject, key, signature })
     }
 }
 
 /// Reads an approvals file: one approval per non-empty line.
 pub fn parse_file(text: &str) -> Result<Vec<Approval>, String> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(n, l)| Approval::from_line(l.trim()).map_err(|e| format!("approvals, line {}: {e}", n + 1)))
-        .collect()
+    let mut approvals = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let approval =
+            Approval::from_line(trimmed).map_err(|refusal| format!("approvals, line {}: {refusal}", index + 1))?;
+        approvals.push(approval);
+    }
+    Ok(approvals)
 }
 
 /// What a set of approvals gives for one subject.
@@ -152,17 +171,22 @@ impl Quorum {
 /// looked at; an approver counts once however many times they signed.
 pub fn quorum(subject: &Subject, approvals: &[Approval], approvers: &[Approver], needed: usize) -> Quorum {
     let mut signed = BTreeSet::new();
-    let (mut invalid, mut unknown_keys) = (0, 0);
-    for a in approvals.iter().filter(|a| a.subject == *subject) {
-        if !a.holds() {
+    let mut invalid = 0;
+    let mut unknown_keys = 0;
+    for approval in approvals.iter().filter(|approval| approval.subject == *subject) {
+        let is_approvers_key = approvers.iter().any(|approver| approver.key == approval.key);
+        if !approval.holds() {
             invalid += 1;
-        } else if approvers.iter().any(|p| p.key == a.key) {
-            signed.insert(a.key.serialize());
+        } else if is_approvers_key {
+            signed.insert(approval.key.serialize());
         } else {
             unknown_keys += 1;
         }
     }
-    let approved_by =
-        approvers.iter().filter(|p| signed.contains(&p.key.serialize())).map(|p| p.name.clone()).collect();
+    let approved_by = approvers
+        .iter()
+        .filter(|approver| signed.contains(&approver.key.serialize()))
+        .map(|approver| approver.name.clone())
+        .collect();
     Quorum { approved_by, invalid, unknown_keys, needed }
 }

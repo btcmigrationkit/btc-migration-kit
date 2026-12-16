@@ -49,8 +49,8 @@ pub fn fail(code: u8, message: impl Into<String>) -> Failure {
 }
 
 /// An input refused (`EXIT_INPUT`), with the reason the parser gave.
-pub fn input_error(e: impl std::fmt::Display) -> Failure {
-    fail(EXIT_INPUT, format!("input refused: {e}"))
+pub fn input_error(reason: impl std::fmt::Display) -> Failure {
+    fail(EXIT_INPUT, format!("input refused: {reason}"))
 }
 
 /// A JSON text read as a value; the error names the line and column, never the content. A text an
@@ -58,8 +58,9 @@ pub fn input_error(e: impl std::fmt::Display) -> Failure {
 /// reader keeps the last of the two, where a person reading the plan, the report or the facts sees
 /// the first, and their digest covers what is read, not the bytes.
 pub fn json_text(text: &str, what: &str, code: u8) -> Result<serde_json::Value, Failure> {
-    let value = serde_json::from_str(text)
-        .map_err(|e| fail(code, format!("the {what} is not JSON (line {}, column {})", e.line(), e.column())))?;
+    let value = serde_json::from_str(text).map_err(|error| {
+        fail(code, format!("the {what} is not JSON (line {}, column {})", error.line(), error.column()))
+    })?;
     if let Some((_, line)) = bmk_custody::member_written_twice(text) {
         return Err(fail(
             code,

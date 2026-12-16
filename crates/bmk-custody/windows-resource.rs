@@ -45,14 +45,15 @@ pub fn version_numbers(version: &str) -> Result<[u16; 4], String> {
     if parts.len() != 3 {
         return Err(format!("the version {version:?} is not MAJOR.MINOR.PATCH"));
     }
-    let mut out = [0u16; 4];
-    for (k, part) in parts.iter().enumerate() {
-        if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+    let mut numbers = [0u16; 4];
+    for (index, part) in parts.iter().enumerate() {
+        let is_number = !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+        if !is_number {
             return Err(format!("the version {version:?} is not MAJOR.MINOR.PATCH"));
         }
-        out[k] = part.parse().map_err(|_| format!("the version {version:?} has a number above 65535"))?;
+        numbers[index] = part.parse().map_err(|_| format!("the version {version:?} has a number above 65535"))?;
     }
-    Ok(out)
+    Ok(numbers)
 }
 
 /// The strings of the resource, in the order it holds them.
