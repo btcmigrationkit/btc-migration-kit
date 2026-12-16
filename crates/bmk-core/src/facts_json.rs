@@ -10,8 +10,10 @@
 //! per-script counts are all refused, with the location of the problem.
 //!
 //! Error messages name a location (`scripts[0].spend_count`, or a line and
-//! column) and say what is wrong in fixed words. They never repeat a value of
-//! the document, nor a member name that is not a plain identifier.
+//! column) and say what is wrong in fixed words. They never repeat a text of
+//! the document (a string value, or a member name that is not a plain
+//! identifier); they may name a number it holds, such as a height above the
+//! tip or a count below what the listed transactions show.
 //!
 //! The confirmed spends that the listed transactions make are counted: every
 //! non-coinbase input spends an output with the `scriptPubKey` its prevout
@@ -26,7 +28,7 @@ use std::str::FromStr;
 use bitcoin::consensus::encode::deserialize;
 use bitcoin::hashes::Hash;
 use bitcoin::hex::FromHex;
-use bitcoin::{Amount, BlockHash, Network, OutPoint, ScriptBuf, Transaction, TxOut, Txid};
+use bitcoin::{Amount, BlockHash, Network, OutPoint, Script, ScriptBuf, Transaction, TxOut, Txid};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -65,7 +67,7 @@ struct FactsDoc {
     #[serde(default)]
     indexed_commitments: Vec<IndexedDoc>,
     #[serde(default)]
-    provenance: Option<ProvenanceDoc>,
+    provenance: Option<Provenance>,
     #[serde(default)]
     mempool_spends: Vec<MempoolSpendDoc>,
     #[serde(default)]
@@ -99,33 +101,20 @@ struct IndexedDoc {
     index_height: u32,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ProvenanceDoc {
-    mode: String,
-    server_kind: String,
-    server: String,
-    #[serde(default)]
-    software: Option<String>,
-    remote: bool,
-    scripts_asked: u64,
-    neighbour_scripts_asked: u64,
-    merkle_proofs_checked: u64,
-    unconfirmed_ignored: u64,
-}
-
 /// Where a facts document says its facts come from (the `provenance` member, written by the
-/// sources of `bmk-facts`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// sources of `bmk-facts`). The parser reads it as it is written; [`parse_facts`] then checks it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Provenance {
-    /// `light`, `full` or `tables`.
+    /// `light`, `full`, `utxo-set` or `tables` ([`PROVENANCE_MODES`]).
     pub mode: String,
     /// The kind of server asked.
     pub server_kind: String,
     /// Its address, or the tables' directory.
     pub server: String,
     /// What it says it runs.
+    #[serde(default)]
     pub software: Option<String>,
     /// Whether it is on another machine than the one the facts were written on.
     pub remote: bool,
@@ -234,11 +223,11 @@ pub struct FactsError {
 }
 
 impl core::fmt::Display for FactsError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.at.is_empty() {
-            f.write_str(&self.message)
+            formatter.write_str(&self.message)
         } else {
-            write!(f, "{}: {}", self.at, self.message)
+            write!(formatter, "{}: {}", self.at, self.message)
         }
     }
 }
@@ -305,13 +294,9 @@ const TX: Shape = Shape::Object(&[
     ("prevout_scripts", true, PREVOUTS),
 ]);
 const INDEXED: Shape = Shape::Object(&[
-    (
-        "lookup",
-        true,
-        Shape::OneOf(&["key_hash", "wrapped_key_hash", "script_hash", "wrapped_script_hash", "script_sha256"]),
-    ),
+    ("lookup", true, Shape::OneOf(&INDEXED_LOOKUP_NAMES)),
     ("hash", true, TEXT),
-    ("table", true, Shape::OneOf(&["pubkey_hash_index.bin", "script_hash_index_20.bin", "script_hash_index_32.bin"])),
+    ("table", true, Shape::OneOf(&INDEX_TABLE_NAMES)),
     ("index_height", true, HEIGHT),
 ]);
 const PROVENANCE: Shape = Shape::Object(&[
@@ -328,8 +313,8 @@ const PROVENANCE: Shape = Shape::Object(&[
 const MEMPOOL_SPEND: Shape = Shape::Object(&[
     ("outpoint", true, TEXT),
     ("txid", true, TEXT),
-    ("fee_sats", false, COUNT),
-    ("vsize", false, COUNT),
+    ("fee_sats", false, OPT_COUNT),
+    ("vsize", false, OPT_COUNT),
 ]);
 const MEMPOOL_SPENDS: Shape = Shape::List(&MEMPOOL_SPEND);
 const MEMPOOL_PAY: Shape = Shape::Object(&[("script_pubkey", true, TEXT), ("txid", true, TEXT)]);
@@ -372,7 +357,8 @@ fn member_path(at: &str, name: &str) -> String {
 /// An unknown member is named only when its name is a short plain identifier,
 /// like a misspelt member; any other name is not repeated.
 fn unknown_member(at: &str, name: &str) -> FactsError {
-    let plain = !name.is_empty() && name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let plain =
+        !name.is_empty() && name.len() <= 32 && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
     if plain {
         err(member_path(at, name), "unknown member")
     } else {
@@ -385,13 +371,13 @@ fn locate(value: &Value, shape: &Shape, at: &str) -> Option<FactsError> {
     match *shape {
         Shape::Text => (!value.is_string()).then(|| err(at, "expected a string")),
         Shape::Integer(max) => match value.as_u64() {
-            Some(n) if n <= max => None,
+            Some(number) if number <= max => None,
             _ if max == u64::MAX => Some(err(at, "expected a non-negative integer")),
             _ => Some(err(at, format!("expected an integer from 0 to {max}"))),
         },
         Shape::Flag => (!value.is_boolean()).then(|| err(at, "expected true or false")),
         Shape::OneOf(options) => match value.as_str() {
-            Some(s) if options.contains(&s) => None,
+            Some(text) if options.contains(&text) => None,
             _ => Some(err(at, format!("expected one of: {}", options.join(", ")))),
         },
         Shape::OrNull(inner) => {
@@ -403,7 +389,9 @@ fn locate(value: &Value, shape: &Shape, at: &str) -> Option<FactsError> {
         }
         Shape::List(inner) => match value.as_array() {
             None => Some(err(at, "expected an array")),
-            Some(items) => items.iter().enumerate().find_map(|(i, item)| locate(item, inner, &format!("{at}[{i}]"))),
+            Some(items) => {
+                items.iter().enumerate().find_map(|(position, item)| locate(item, inner, &format!("{at}[{position}]")))
+            }
         },
         Shape::Object(members) => {
             let Some(map) = value.as_object() else {
@@ -414,7 +402,7 @@ fn locate(value: &Value, shape: &Shape, at: &str) -> Option<FactsError> {
                 });
             };
             for (name, item) in map {
-                match members.iter().find(|(n, _, _)| n == name) {
+                match members.iter().find(|(member_name, _, _)| member_name == name) {
                     Some((_, _, member)) => {
                         if let Some(problem) = locate(item, member, &member_path(at, name)) {
                             return Some(problem);
@@ -429,6 +417,56 @@ fn locate(value: &Value, shape: &Shape, at: &str) -> Option<FactsError> {
                 .map(|(name, _, _)| err(member_path(at, name), "missing"))
         }
     }
+}
+
+/// The hash of a kind of commitment an `indexed_commitments[]` entry names: its width, and how the
+/// commitment is built from it.
+#[derive(Clone, Copy)]
+enum IndexedHash {
+    /// A `HASH160`.
+    Hash160(fn([u8; HASH160_LEN]) -> Lookup),
+    /// A `SHA256`.
+    Sha256(fn([u8; SHA256_LEN]) -> Lookup),
+}
+
+/// Widths of the two hashes, in bytes.
+const HASH160_LEN: usize = 20;
+const SHA256_LEN: usize = 32;
+
+/// The kinds of commitment `indexed_commitments[].lookup` names: the one table the parser, the shape
+/// and the error text read.
+const INDEXED_LOOKUPS: [(&str, IndexedHash); 5] = [
+    ("key_hash", IndexedHash::Hash160(Lookup::KeyHash)),
+    ("wrapped_key_hash", IndexedHash::Hash160(Lookup::WrappedKeyHash)),
+    ("script_hash", IndexedHash::Hash160(Lookup::ScriptHash)),
+    ("wrapped_script_hash", IndexedHash::Hash160(Lookup::WrappedScriptHash)),
+    ("script_sha256", IndexedHash::Sha256(Lookup::ScriptSha256)),
+];
+
+/// The names of [`INDEXED_LOOKUPS`].
+const INDEXED_LOOKUP_NAMES: [&str; INDEXED_LOOKUPS.len()] = indexed_lookup_names();
+
+const fn indexed_lookup_names() -> [&'static str; INDEXED_LOOKUPS.len()] {
+    let mut names = [""; INDEXED_LOOKUPS.len()];
+    let mut position = 0;
+    while position < names.len() {
+        names[position] = INDEXED_LOOKUPS[position].0;
+        position += 1;
+    }
+    names
+}
+
+/// The table names `indexed_commitments[].table` accepts, as [`IndexTable::file_name`] writes them.
+const INDEX_TABLE_NAMES: [&str; IndexTable::ALL.len()] = index_table_names();
+
+const fn index_table_names() -> [&'static str; IndexTable::ALL.len()] {
+    let mut names = [""; IndexTable::ALL.len()];
+    let mut position = 0;
+    while position < names.len() {
+        names[position] = IndexTable::ALL[position].file_name();
+        position += 1;
+    }
+    names
 }
 
 /// Turns a failed strict parse into a located error that repeats nothing of
@@ -512,20 +550,25 @@ pub struct ParsedFacts {
 /// units, the most a block holds (BIP 141), in virtual bytes.
 const MAX_WAITING_VSIZE: u64 = 1_000_000;
 
-fn hex_bytes(at: &str, s: &str) -> Result<Vec<u8>, FactsError> {
-    Vec::<u8>::from_hex(s).map_err(|_| err(at, "not an even-length hexadecimal string"))
+/// Lengths of a public key, in bytes: x-only (BIP 340), compressed SEC, uncompressed or hybrid SEC.
+const XONLY_KEY_LEN: usize = 32;
+const COMPRESSED_KEY_LEN: usize = 33;
+const UNCOMPRESSED_KEY_LEN: usize = 65;
+
+fn hex_bytes(at: &str, hex: &str) -> Result<Vec<u8>, FactsError> {
+    Vec::<u8>::from_hex(hex).map_err(|_| err(at, "not an even-length hexadecimal string"))
 }
 
-fn hex32(at: &str, s: &str) -> Result<[u8; 32], FactsError> {
-    let bytes = hex_bytes(at, s)?;
+fn hex32(at: &str, hex: &str) -> Result<[u8; 32], FactsError> {
+    let bytes = hex_bytes(at, hex)?;
     <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| err(at, "must be 32 bytes"))
 }
 
-fn txid(at: &str, s: &str) -> Result<Txid, FactsError> {
-    if s.len() != 64 {
+fn txid(at: &str, hex: &str) -> Result<Txid, FactsError> {
+    if hex.len() != 64 {
         return Err(err(at, "a transaction id is 64 hexadecimal characters"));
     }
-    Txid::from_str(s).map_err(|_| err(at, "not a transaction id"))
+    Txid::from_str(hex).map_err(|_| err(at, "not a transaction id"))
 }
 
 fn check_height(at: &str, height: u32, tip: &ChainTip) -> Result<(), FactsError> {
@@ -535,25 +578,27 @@ fn check_height(at: &str, height: u32, tip: &ChainTip) -> Result<(), FactsError>
     Ok(())
 }
 
+/// The transaction an entry names by its optional `txid` and `height`, given together or not at all.
 fn optional_ref(
     at: &str,
-    txid_field: &Option<String>,
+    txid_text: Option<&str>,
     height: Option<u32>,
     tip: &ChainTip,
 ) -> Result<Option<TxRef>, FactsError> {
-    match (txid_field, height) {
+    match (txid_text, height) {
         (None, None) => Ok(None),
-        (Some(t), Some(h)) => {
-            check_height(&format!("{at}.height"), h, tip)?;
-            Ok(Some(TxRef { txid: txid(&format!("{at}.txid"), t)?, height: h }))
+        (Some(txid_text), Some(height)) => {
+            check_height(&format!("{at}.height"), height, tip)?;
+            Ok(Some(TxRef { txid: txid(&format!("{at}.txid"), txid_text)?, height }))
         }
         _ => Err(err(at, "txid and height must be given together")),
     }
 }
 
 /// Parses the network names this tool accepts.
-pub fn parse_network(s: &str) -> Option<Network> {
-    match s {
+#[must_use]
+pub fn parse_network(name: &str) -> Option<Network> {
+    match name {
         "bitcoin" => Some(Network::Bitcoin),
         "testnet" => Some(Network::Testnet),
         "testnet4" => Some(Network::Testnet4),
@@ -564,6 +609,7 @@ pub fn parse_network(s: &str) -> Option<Network> {
 }
 
 /// The name of a network as this tool writes it.
+#[must_use]
 pub fn network_name(network: Network) -> &'static str {
     match network {
         Network::Bitcoin => "bitcoin",
@@ -602,456 +648,596 @@ struct Listing {
     txids: BTreeSet<Txid>,
 }
 
-fn earlier(a: &TxRef, b: &TxRef) -> bool {
-    (a.height, a.txid.to_byte_array()) < (b.height, b.txid.to_byte_array())
+fn earlier(candidate: &TxRef, current: &TxRef) -> bool {
+    (candidate.height, candidate.txid.to_byte_array()) < (current.height, current.txid.to_byte_array())
 }
 
-/// Parses a facts document.
-pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
-    let doc: FactsDoc = serde_json::from_str(text).map_err(|e| explain(text, &e))?;
-    if doc.format != FACTS_FORMAT {
-        return Err(err("format", format!("expected \"{FACTS_FORMAT}\"")));
-    }
-    let network = parse_network(&doc.network)
-        .ok_or_else(|| err("network", "expected bitcoin, testnet, testnet4, signet or regtest"))?;
-    if doc.tip.hash.len() != 64 {
+/// The `utxos[]` entries, read, and the entry that lists each outpoint.
+struct UnspentList {
+    utxos: Vec<Utxo>,
+    entry_of: BTreeMap<OutPoint, usize>,
+}
+
+/// The `transactions[]` entries, decoded, and the entry that lists each transaction id.
+struct TransactionList {
+    listed: Vec<Listed>,
+    entry_of: BTreeMap<Txid, usize>,
+}
+
+/// The tip, checked: a 64-character block hash.
+fn parse_tip(tip: &TipDoc) -> Result<ChainTip, FactsError> {
+    if tip.hash.len() != 64 {
         return Err(err("tip.hash", "a block hash is 64 hexadecimal characters"));
     }
-    let tip = ChainTip {
-        height: doc.tip.height,
-        hash: BlockHash::from_str(&doc.tip.hash).map_err(|_| err("tip.hash", "not a block hash"))?,
-    };
-    if let Some(source) = &doc.source {
-        if source.len() > MAX_SOURCE_LEN {
-            return Err(err("source", format!("longer than {MAX_SOURCE_LEN} bytes")));
-        }
-    }
-    let mut index = EvidenceIndex::new(network, tip, doc.history, doc.bip360_active);
-    let mut counts = FactsCounts::default();
+    let hash = BlockHash::from_str(&tip.hash).map_err(|_| err("tip.hash", "not a block hash"))?;
+    Ok(ChainTip { height: tip.height, hash })
+}
 
-    let mut utxos = Vec::with_capacity(doc.utxos.len());
-    let mut utxo_entry: BTreeMap<OutPoint, usize> = BTreeMap::new();
+/// The unspent outputs: each outpoint once, each value and their sum at most 21 million bitcoin, no
+/// height above the tip.
+fn parse_utxos(entries: &[UtxoDoc], tip: &ChainTip) -> Result<UnspentList, FactsError> {
+    let mut list = UnspentList { utxos: Vec::with_capacity(entries.len()), entry_of: BTreeMap::new() };
     let mut total = Amount::ZERO;
-    for (i, u) in doc.utxos.iter().enumerate() {
-        let at = format!("utxos[{i}]");
-        let outpoint = OutPoint::from_str(&u.outpoint)
+    for (entry, utxo) in entries.iter().enumerate() {
+        let at = format!("utxos[{entry}]");
+        let outpoint = OutPoint::from_str(&utxo.outpoint)
             .map_err(|_| err(format!("{at}.outpoint"), "expected <txid>:<output index>"))?;
-        if utxo_entry.insert(outpoint, i).is_some() {
+        if list.entry_of.insert(outpoint, entry).is_some() {
             return Err(err(format!("{at}.outpoint"), "listed twice"));
         }
-        let value = Amount::from_sat(u.value_sats);
+        let value = Amount::from_sat(utxo.value_sats);
         if value > Amount::MAX_MONEY {
             return Err(err(format!("{at}.value_sats"), "above 21,000,000 BTC"));
         }
         total = total
             .checked_add(value)
-            .filter(|t| *t <= Amount::MAX_MONEY)
+            .filter(|sum| *sum <= Amount::MAX_MONEY)
             .ok_or_else(|| err(format!("{at}.value_sats"), "the unspent outputs add up to more than 21,000,000 BTC"))?;
-        check_height(&format!("{at}.height"), u.height, &tip)?;
-        let script_pubkey = ScriptBuf::from_bytes(hex_bytes(&format!("{at}.script_pubkey"), &u.script_pubkey)?);
-        utxos.push(Utxo { outpoint, value, script_pubkey, height: u.height });
-        counts.utxos += 1;
+        check_height(&format!("{at}.height"), utxo.height, tip)?;
+        let script_pubkey = ScriptBuf::from_bytes(hex_bytes(&format!("{at}.script_pubkey"), &utxo.script_pubkey)?);
+        list.utxos.push(Utxo { outpoint, value, script_pubkey, height: utxo.height });
     }
+    Ok(list)
+}
 
-    // What a server said waits in the mempool: never evidence of anything, only read by the plan to
-    // name the outputs a waiting transaction already spends. Each names an output of utxos[], once.
+/// The outputs a transaction waiting in the mempool spends, as a server said: never evidence of
+/// anything, only read by the plan to name the outputs a waiting transaction already spends. Each
+/// names an output of `utxos[]`, once; a fee and a virtual size come together, the same for each
+/// output the same transaction spends. Returns how many there are.
+fn check_mempool_spends(entries: &[MempoolSpendDoc], unspent: &UnspentList) -> Result<usize, FactsError> {
     let mut pending = BTreeSet::new();
-    let mut said: BTreeMap<Txid, (u64, u64)> = BTreeMap::new();
-    for (i, m) in doc.mempool_spends.iter().enumerate() {
-        let at = format!("mempool_spends[{i}]");
-        let outpoint = OutPoint::from_str(&m.outpoint)
+    let mut fee_and_size_of: BTreeMap<Txid, (u64, u64)> = BTreeMap::new();
+    for (entry, spend) in entries.iter().enumerate() {
+        let at = format!("mempool_spends[{entry}]");
+        let outpoint = OutPoint::from_str(&spend.outpoint)
             .map_err(|_| err(format!("{at}.outpoint"), "expected <txid>:<output index>"))?;
-        if !utxo_entry.contains_key(&outpoint) {
+        if !unspent.entry_of.contains_key(&outpoint) {
             return Err(err(format!("{at}.outpoint"), "names no output of utxos[]"));
         }
         if !pending.insert(outpoint) {
             return Err(err(format!("{at}.outpoint"), "listed twice"));
         }
-        let spender = txid(&format!("{at}.txid"), &m.txid)?;
-        // The fee and the virtual size of the waiting transaction, given together, the same for each
-        // output it spends.
-        match (m.fee_sats, m.vsize) {
-            (None, None) => {}
-            (Some(fee), Some(vsize)) => {
-                if Amount::from_sat(fee) > Amount::MAX_MONEY {
-                    return Err(err(format!("{at}.fee_sats"), "more than 21,000,000 BTC"));
-                }
-                if vsize == 0 || vsize > MAX_WAITING_VSIZE {
-                    return Err(err(format!("{at}.vsize"), format!("must be from 1 to {MAX_WAITING_VSIZE}")));
-                }
-                if let Some(&(f, v)) = said.get(&spender) {
-                    if (f, v) != (fee, vsize) {
-                        return Err(err(
-                            format!("{at}.fee_sats"),
-                            "another fee or size than an entry of the same txid",
-                        ));
-                    }
-                }
-                said.insert(spender, (fee, vsize));
-            }
+        let spender = txid(&format!("{at}.txid"), &spend.txid)?;
+        let (fee_sats, vsize) = match (spend.fee_sats, spend.vsize) {
+            (None, None) => continue,
+            (Some(fee_sats), Some(vsize)) => (fee_sats, vsize),
             (Some(_), None) => return Err(err(format!("{at}.vsize"), "required with fee_sats")),
             (None, Some(_)) => return Err(err(format!("{at}.fee_sats"), "required with vsize")),
+        };
+        if Amount::from_sat(fee_sats) > Amount::MAX_MONEY {
+            return Err(err(format!("{at}.fee_sats"), "more than 21,000,000 BTC"));
         }
-        counts.mempool_spends += 1;
+        if vsize == 0 || vsize > MAX_WAITING_VSIZE {
+            return Err(err(format!("{at}.vsize"), format!("must be from 1 to {MAX_WAITING_VSIZE}")));
+        }
+        let said_before = fee_and_size_of.insert(spender, (fee_sats, vsize));
+        if said_before.is_some_and(|earlier_pair| earlier_pair != (fee_sats, vsize)) {
+            return Err(err(format!("{at}.fee_sats"), "another fee or size than an entry of the same txid"));
+        }
     }
-    // The unused scripts of the wallet a waiting transaction pays: each pair once.
+    Ok(entries.len())
+}
+
+/// The unused scripts of the wallet a waiting transaction pays: each pair once. Returns how many
+/// there are.
+fn check_mempool_pays(entries: &[MempoolPayDoc]) -> Result<usize, FactsError> {
     let mut paid = BTreeSet::new();
-    for (i, m) in doc.mempool_pays.iter().enumerate() {
-        let at = format!("mempool_pays[{i}]");
-        let script = hex_bytes(&format!("{at}.script_pubkey"), &m.script_pubkey)?;
-        let spender = txid(&format!("{at}.txid"), &m.txid)?;
+    for (entry, payment) in entries.iter().enumerate() {
+        let at = format!("mempool_pays[{entry}]");
+        let script = hex_bytes(&format!("{at}.script_pubkey"), &payment.script_pubkey)?;
+        let spender = txid(&format!("{at}.txid"), &payment.txid)?;
         if !paid.insert((script, spender)) {
             return Err(err(at, "listed twice"));
         }
-        counts.mempool_pays += 1;
     }
+    Ok(entries.len())
+}
 
-    let mut declared = Vec::with_capacity(doc.scripts.len());
+/// The `scripts[]` entries: each script once, a first spend only with a positive spend count.
+fn parse_declared_scripts(entries: &[ScriptDoc], tip: &ChainTip) -> Result<Vec<Declared>, FactsError> {
+    let mut declared = Vec::with_capacity(entries.len());
     let mut seen_scripts = BTreeSet::new();
-    for (i, s) in doc.scripts.iter().enumerate() {
-        let at = format!("scripts[{i}]");
-        let script_pubkey = ScriptBuf::from_bytes(hex_bytes(&format!("{at}.script_pubkey"), &s.script_pubkey)?);
+    for (entry, script) in entries.iter().enumerate() {
+        let at = format!("scripts[{entry}]");
+        let script_pubkey = ScriptBuf::from_bytes(hex_bytes(&format!("{at}.script_pubkey"), &script.script_pubkey)?);
         if !seen_scripts.insert(script_pubkey.clone()) {
             return Err(err(format!("{at}.script_pubkey"), "listed twice"));
         }
-        let first_spend = match (s.spend_count, &s.first_spend) {
+        let first_spend = match (script.spend_count, &script.first_spend) {
             (None, Some(_)) => return Err(err(format!("{at}.first_spend"), "given without spend_count")),
             (Some(0), Some(_)) => return Err(err(format!("{at}.first_spend"), "given with a spend_count of 0")),
-            (_, Some(r)) => {
-                check_height(&format!("{at}.first_spend.height"), r.height, &tip)?;
-                Some(TxRef { txid: txid(&format!("{at}.first_spend.txid"), &r.txid)?, height: r.height })
+            (_, Some(first)) => {
+                check_height(&format!("{at}.first_spend.height"), first.height, tip)?;
+                let first_txid = txid(&format!("{at}.first_spend.txid"), &first.txid)?;
+                Some(TxRef { txid: first_txid, height: first.height })
             }
             (_, None) => None,
         };
         declared.push(Declared {
-            entry: i,
+            entry,
             script_pubkey,
-            tx_count: s.tx_count,
-            spend_count: s.spend_count,
+            tx_count: script.tx_count,
+            spend_count: script.spend_count,
             first_spend,
         });
-        counts.scripts += 1;
     }
+    Ok(declared)
+}
 
+/// Records the `published_keys[]` entries; returns how many there are and how many were ignored
+/// as not valid points.
+fn add_published_keys(
+    entries: &[KeyDoc],
+    tip: &ChainTip,
+    index: &mut EvidenceIndex,
+) -> Result<(usize, usize), FactsError> {
     let mut seen_keys = BTreeSet::new();
-    for (i, k) in doc.published_keys.iter().enumerate() {
-        let at = format!("published_keys[{i}]");
-        let bytes = hex_bytes(&format!("{at}.key"), &k.key)?;
-        if !matches!(bytes.len(), 32 | 33 | 65) {
+    let mut ignored = 0;
+    for (entry, key) in entries.iter().enumerate() {
+        let at = format!("published_keys[{entry}]");
+        let bytes = hex_bytes(&format!("{at}.key"), &key.key)?;
+        if !matches!(bytes.len(), XONLY_KEY_LEN | COMPRESSED_KEY_LEN | UNCOMPRESSED_KEY_LEN) {
             return Err(err(format!("{at}.key"), "a public key is 32, 33 or 65 bytes"));
         }
-        let at_ref = optional_ref(&at, &k.txid, k.height, &tip)?;
+        let at_ref = optional_ref(&at, key.txid.as_deref(), key.height, tip)?;
         if !seen_keys.insert((bytes.clone(), at_ref)) {
             return Err(err(&at, "repeats an earlier entry: same key, txid and height"));
         }
-        if !index.publish_key(&bytes, true, at_ref) {
-            counts.ignored_keys += 1;
+        // A 32-byte entry is an x-only key (BIP 362, "Terminology").
+        let is_recorded = index.publish_key(&bytes, true, at_ref);
+        if !is_recorded {
+            ignored += 1;
         }
-        counts.published_keys += 1;
     }
+    Ok((entries.len(), ignored))
+}
 
+/// Records the `revealed_scripts[]` entries; returns how many there are.
+fn add_revealed_scripts(
+    entries: &[RevealedScriptDoc],
+    tip: &ChainTip,
+    index: &mut EvidenceIndex,
+) -> Result<usize, FactsError> {
     let mut seen_revealed = BTreeSet::new();
-    for (i, s) in doc.revealed_scripts.iter().enumerate() {
-        let at = format!("revealed_scripts[{i}]");
-        let script = hex_bytes(&format!("{at}.script"), &s.script)?;
-        let at_ref = optional_ref(&at, &s.txid, s.height, &tip)?;
+    for (entry, revealed) in entries.iter().enumerate() {
+        let at = format!("revealed_scripts[{entry}]");
+        let script = hex_bytes(&format!("{at}.script"), &revealed.script)?;
+        let at_ref = optional_ref(&at, revealed.txid.as_deref(), revealed.height, tip)?;
         if !seen_revealed.insert((script.clone(), at_ref)) {
             return Err(err(&at, "repeats an earlier entry: same script, txid and height"));
         }
         index.reveal_script(&script, at_ref);
-        counts.revealed_scripts += 1;
     }
+    Ok(entries.len())
+}
 
+/// Records the `revealed_leaves[]` entries; returns how many there are.
+fn add_revealed_leaves(entries: &[LeafDoc], tip: &ChainTip, index: &mut EvidenceIndex) -> Result<usize, FactsError> {
     let mut seen_leaves = BTreeSet::new();
-    for (i, l) in doc.revealed_leaves.iter().enumerate() {
-        let at = format!("revealed_leaves[{i}]");
-        if l.path.len() > MAX_PATH_LEN {
+    for (entry, revealed) in entries.iter().enumerate() {
+        let at = format!("revealed_leaves[{entry}]");
+        if revealed.path.len() > MAX_PATH_LEN {
             return Err(err(format!("{at}.path"), format!("more than {MAX_PATH_LEN} hashes")));
         }
-        let path = l
-            .path
-            .iter()
-            .enumerate()
-            .map(|(j, h)| hex32(&format!("{at}.path[{j}]"), h))
-            .collect::<Result<Vec<_>, _>>()?;
-        let script = hex_bytes(&format!("{at}.script"), &l.script)?;
-        let leaf = RevealedLeaf::new(l.leaf_version, script, path)
-            .map_err(|e| err(format!("{at}.leaf_version"), e.to_string()))?;
-        let at_ref = optional_ref(&at, &l.txid, l.height, &tip)?;
+        let mut path = Vec::with_capacity(revealed.path.len());
+        for (step, hash) in revealed.path.iter().enumerate() {
+            path.push(hex32(&format!("{at}.path[{step}]"), hash)?);
+        }
+        let script = hex_bytes(&format!("{at}.script"), &revealed.script)?;
+        let leaf = RevealedLeaf::new(revealed.leaf_version, script, path)
+            .map_err(|leaf_error| err(format!("{at}.leaf_version"), leaf_error.to_string()))?;
+        let at_ref = optional_ref(&at, revealed.txid.as_deref(), revealed.height, tip)?;
         if !seen_leaves.insert((leaf.clone(), at_ref)) {
             return Err(err(&at, "repeats an earlier entry: same leaf, path, txid and height"));
         }
         index.reveal_leaf(&leaf, at_ref);
-        counts.revealed_leaves += 1;
     }
+    Ok(entries.len())
+}
 
-    let mut listed = Vec::with_capacity(doc.transactions.len());
-    let mut listed_entry: BTreeMap<Txid, usize> = BTreeMap::new();
-    for (i, t) in doc.transactions.iter().enumerate() {
-        let at = format!("transactions[{i}]");
-        let declared_txid = txid(&format!("{at}.txid"), &t.txid)?;
-        check_height(&format!("{at}.height"), t.height, &tip)?;
-        let bytes = hex_bytes(&format!("{at}.hex"), &t.hex)?;
-        let tx: Transaction =
-            deserialize(&bytes).map_err(|e| err(format!("{at}.hex"), format!("not a serialized transaction: {e}")))?;
+/// The `transactions[]` entries, decoded: each id matches its transaction and is listed once, one
+/// prevout script per input, null only for a coinbase input.
+fn parse_transactions(entries: &[TxDoc], tip: &ChainTip) -> Result<TransactionList, FactsError> {
+    let mut list = TransactionList { listed: Vec::with_capacity(entries.len()), entry_of: BTreeMap::new() };
+    for (entry, listed) in entries.iter().enumerate() {
+        let at = format!("transactions[{entry}]");
+        let declared_txid = txid(&format!("{at}.txid"), &listed.txid)?;
+        check_height(&format!("{at}.height"), listed.height, tip)?;
+        let bytes = hex_bytes(&format!("{at}.hex"), &listed.hex)?;
+        let tx: Transaction = deserialize(&bytes).map_err(|decode_error| {
+            err(format!("{at}.hex"), format!("not a serialized transaction: {decode_error}"))
+        })?;
         if tx.compute_txid() != declared_txid {
             return Err(err(format!("{at}.txid"), "does not match the transaction"));
         }
-        if listed_entry.insert(declared_txid, i).is_some() {
+        if list.entry_of.insert(declared_txid, entry).is_some() {
             return Err(err(format!("{at}.txid"), "listed twice"));
         }
-        if t.prevout_scripts.len() != tx.input.len() {
+        if listed.prevout_scripts.len() != tx.input.len() {
             return Err(err(
                 format!("{at}.prevout_scripts"),
-                format!("{} entries for {} inputs", t.prevout_scripts.len(), tx.input.len()),
+                format!("{} entries for {} inputs", listed.prevout_scripts.len(), tx.input.len()),
             ));
         }
-        let mut prevouts = Vec::with_capacity(t.prevout_scripts.len());
-        for (j, (p, input)) in t.prevout_scripts.iter().zip(&tx.input).enumerate() {
-            let pat = format!("{at}.prevout_scripts[{j}]");
-            match p {
-                Some(h) => prevouts.push(Some(ScriptBuf::from_bytes(hex_bytes(&pat, h)?))),
+        let mut prevouts = Vec::with_capacity(listed.prevout_scripts.len());
+        for (input_index, (prevout, input)) in listed.prevout_scripts.iter().zip(&tx.input).enumerate() {
+            let prevout_at = format!("{at}.prevout_scripts[{input_index}]");
+            match prevout {
+                Some(hex) => prevouts.push(Some(ScriptBuf::from_bytes(hex_bytes(&prevout_at, hex)?))),
                 None if input.previous_output.is_null() => prevouts.push(None),
-                None => return Err(err(pat, "null is allowed only for a coinbase input")),
+                None => return Err(err(prevout_at, "null is allowed only for a coinbase input")),
             }
         }
-        listed.push(Listed { at, tx, txref: TxRef { txid: declared_txid, height: t.height }, prevouts });
-        counts.transactions += 1;
+        let txref = TxRef { txid: declared_txid, height: listed.height };
+        list.listed.push(Listed { at, tx, txref, prevouts });
     }
+    Ok(list)
+}
 
-    // The listed transactions must agree with the unspent outputs and with
-    // each other.
-    let mut created: BTreeMap<OutPoint, (usize, &TxOut)> = BTreeMap::new();
-    for (k, l) in listed.iter().enumerate() {
-        for (vout, out) in l.tx.output.iter().enumerate() {
-            created.insert(OutPoint { txid: l.txref.txid, vout: vout as u32 }, (k, out));
+/// Every output the listed transactions create, with the entry that creates it.
+fn created_outputs(transactions: &TransactionList) -> BTreeMap<OutPoint, (usize, &TxOut)> {
+    let mut created = BTreeMap::new();
+    for (entry, listed) in transactions.listed.iter().enumerate() {
+        for (vout, output) in (0u32..).zip(&listed.tx.output) {
+            created.insert(OutPoint { txid: listed.txref.txid, vout }, (entry, output));
         }
     }
-    for (i, u) in utxos.iter().enumerate() {
-        let at = format!("utxos[{i}]");
-        match created.get(&u.outpoint) {
-            Some(&(k, out)) => {
-                let by = &listed[k].at;
-                if out.script_pubkey != u.script_pubkey {
-                    return Err(err(format!("{at}.script_pubkey"), format!("differs from the output {by} creates")));
-                }
-                if out.value != u.value {
-                    return Err(err(format!("{at}.value_sats"), format!("differs from the output {by} creates")));
-                }
-                if listed[k].txref.height != u.height {
-                    return Err(err(format!("{at}.height"), format!("differs from the height of {by}")));
-                }
+    created
+}
+
+/// Each unspent output a listed transaction creates has its script, value and height.
+fn check_utxos_against_creations(
+    unspent: &UnspentList,
+    transactions: &TransactionList,
+    created: &BTreeMap<OutPoint, (usize, &TxOut)>,
+) -> Result<(), FactsError> {
+    for (entry, utxo) in unspent.utxos.iter().enumerate() {
+        let at = format!("utxos[{entry}]");
+        let Some(&(creator, output)) = created.get(&utxo.outpoint) else {
+            if let Some(&creator) = transactions.entry_of.get(&utxo.outpoint.txid) {
+                return Err(err(format!("{at}.outpoint"), format!("transactions[{creator}] has no such output")));
             }
-            None => {
-                if let Some(&k) = listed_entry.get(&u.outpoint.txid) {
-                    return Err(err(format!("{at}.outpoint"), format!("transactions[{k}] has no such output")));
-                }
-            }
+            continue;
+        };
+        let creator_at = &transactions.listed[creator].at;
+        if output.script_pubkey != utxo.script_pubkey {
+            return Err(err(format!("{at}.script_pubkey"), format!("differs from the output {creator_at} creates")));
+        }
+        if output.value != utxo.value {
+            return Err(err(format!("{at}.value_sats"), format!("differs from the output {creator_at} creates")));
+        }
+        if transactions.listed[creator].txref.height != utxo.height {
+            return Err(err(format!("{at}.height"), format!("differs from the height of {creator_at}")));
         }
     }
+    Ok(())
+}
+
+/// No listed input spends an unspent output or an output another input spends; an input that
+/// spends a listed output gives its script and comes no lower than it.
+fn check_listed_spends(
+    unspent: &UnspentList,
+    transactions: &TransactionList,
+    created: &BTreeMap<OutPoint, (usize, &TxOut)>,
+) -> Result<(), FactsError> {
     let mut spent: BTreeMap<OutPoint, (usize, usize)> = BTreeMap::new();
-    for (k, l) in listed.iter().enumerate() {
-        for (j, input) in l.tx.input.iter().enumerate() {
+    for (entry, listed) in transactions.listed.iter().enumerate() {
+        for (input_index, input) in listed.tx.input.iter().enumerate() {
             let outpoint = input.previous_output;
             if outpoint.is_null() {
                 continue;
             }
-            if let Some(&i) = utxo_entry.get(&outpoint) {
-                return Err(err(&l.at, format!("input {j} spends utxos[{i}], which is listed as unspent")));
-            }
-            if let Some((k2, j2)) = spent.insert(outpoint, (k, j)) {
+            if let Some(&utxo_entry) = unspent.entry_of.get(&outpoint) {
                 return Err(err(
-                    &l.at,
-                    format!("input {j} spends the same output as input {j2} of transactions[{k2}]"),
+                    &listed.at,
+                    format!("input {input_index} spends utxos[{utxo_entry}], which is listed as unspent"),
                 ));
             }
-            if let Some(&(kc, out)) = created.get(&outpoint) {
-                if l.prevouts[j].as_ref() != Some(&out.script_pubkey) {
-                    return Err(err(
-                        format!("{}.prevout_scripts[{j}]", l.at),
-                        format!("differs from the output it spends, created by transactions[{kc}]"),
-                    ));
-                }
-                if l.txref.height < listed[kc].txref.height {
-                    return Err(err(
-                        format!("{}.height", l.at),
-                        format!("below the height of transactions[{kc}], whose output input {j} spends"),
-                    ));
-                }
+            if let Some((other_entry, other_input)) = spent.insert(outpoint, (entry, input_index)) {
+                return Err(err(
+                    &listed.at,
+                    format!("input {input_index} spends the same output as input {other_input} of transactions[{other_entry}]"),
+                ));
             }
-        }
-    }
-
-    // Evidence, and the spends and transactions the listing shows per script.
-    let mut listing: BTreeMap<ScriptBuf, Listing> = BTreeMap::new();
-    for l in &listed {
-        let refs: Vec<Option<&bitcoin::Script>> = l.prevouts.iter().map(|p| p.as_deref()).collect();
-        index.add_transaction(&l.tx, &refs, Some(l.txref)).map_err(|e| err(&l.at, e.to_string()))?;
-        for (input, prevout) in l.tx.input.iter().zip(&l.prevouts) {
-            let Some(script) = prevout.as_ref().filter(|_| !input.previous_output.is_null()) else {
+            let Some(&(creator, output)) = created.get(&outpoint) else {
                 continue;
             };
-            let entry = listing.entry(script.clone()).or_default();
-            entry.spends += 1;
-            if entry.earliest_spend.as_ref().is_none_or(|e| earlier(&l.txref, e)) {
-                entry.earliest_spend = Some(l.txref);
-            }
-            entry.txids.insert(l.txref.txid);
-        }
-        for out in &l.tx.output {
-            listing.entry(out.script_pubkey.clone()).or_default().txids.insert(l.txref.txid);
-        }
-    }
-
-    // A declared count may exceed what the listing shows (the listing need not
-    // be every transaction), never fall below it.
-    let mut declared_scripts = BTreeSet::new();
-    for d in &declared {
-        let at = format!("scripts[{}]", d.entry);
-        let shown = listing.get(&d.script_pubkey);
-        let listed_spends = shown.map_or(0, |s| s.spends);
-        let listed_txs = shown.map_or(0, |s| s.txids.len() as u64);
-        if let Some(n) = d.tx_count.filter(|n| *n < listed_txs) {
-            return Err(err(
-                format!("{at}.tx_count"),
-                format!("{n} is lower than the {listed_txs} listed transactions that fund or spend this script"),
-            ));
-        }
-        if let Some(n) = d.spend_count.filter(|n| *n < listed_spends) {
-            return Err(err(
-                format!("{at}.spend_count"),
-                format!("{n} is lower than the {listed_spends} spends of this script in the listed transactions"),
-            ));
-        }
-        if let Some(first) = d.first_spend {
-            if let Some(earliest) = shown.and_then(|s| s.earliest_spend).filter(|e| e.height < first.height) {
+            if listed.prevouts[input_index].as_ref() != Some(&output.script_pubkey) {
                 return Err(err(
-                    format!("{at}.first_spend"),
-                    format!("a listed transaction spends this script at height {}, before it", earliest.height),
+                    format!("{}.prevout_scripts[{input_index}]", listed.at),
+                    format!("differs from the output it spends, created by transactions[{creator}]"),
                 ));
             }
-            if let Some(&k) = listed_entry.get(&first.txid) {
-                let l = &listed[k];
-                let spends_it =
-                    l.tx.input
-                        .iter()
-                        .zip(&l.prevouts)
-                        .any(|(input, p)| !input.previous_output.is_null() && p.as_ref() == Some(&d.script_pubkey));
-                if !spends_it {
-                    return Err(err(
-                        format!("{at}.first_spend.txid"),
-                        format!("names {}, which spends no output with this script", l.at),
-                    ));
-                }
-                if l.txref.height != first.height {
-                    return Err(err(
-                        format!("{at}.first_spend.height"),
-                        format!("differs from the height of {}", l.at),
-                    ));
-                }
+            if listed.txref.height < transactions.listed[creator].txref.height {
+                return Err(err(
+                    format!("{}.height", listed.at),
+                    format!("below the height of transactions[{creator}], whose output input {input_index} spends"),
+                ));
             }
         }
-        let tx_count = d.tx_count.or((listed_txs > 0).then_some(listed_txs));
-        if let Some(n) = tx_count {
-            index.set_tx_count(d.script_pubkey.clone(), n);
-        }
-        let spend_count = d.spend_count.or((listed_spends > 0).then_some(listed_spends));
-        if let Some(count) = spend_count {
-            let first_spend = d.first_spend.or(shown.and_then(|s| s.earliest_spend));
-            index.set_spend_count(d.script_pubkey.clone(), SpendCount { count, first_spend });
-        }
-        declared_scripts.insert(d.script_pubkey.clone());
     }
-    for (script, shown) in listing.into_iter().filter(|(s, _)| !declared_scripts.contains(s)) {
-        index.set_tx_count(script.clone(), shown.txids.len() as u64);
+    Ok(())
+}
+
+/// Records the evidence of every listed transaction, and returns the spends and transactions the
+/// listing shows per script.
+fn add_listed_evidence(
+    transactions: &TransactionList,
+    index: &mut EvidenceIndex,
+) -> Result<BTreeMap<ScriptBuf, Listing>, FactsError> {
+    let mut listing: BTreeMap<ScriptBuf, Listing> = BTreeMap::new();
+    for listed in &transactions.listed {
+        let prevout_refs: Vec<Option<&Script>> = listed.prevouts.iter().map(Option::as_deref).collect();
+        index
+            .add_transaction(&listed.tx, &prevout_refs, Some(listed.txref))
+            .map_err(|extract_error| err(&listed.at, extract_error.to_string()))?;
+        for (input, prevout) in listed.tx.input.iter().zip(&listed.prevouts) {
+            if input.previous_output.is_null() {
+                continue;
+            }
+            let Some(spent_script) = prevout else {
+                continue;
+            };
+            let shown = listing.entry(spent_script.clone()).or_default();
+            shown.spends += 1;
+            let is_earliest = shown.earliest_spend.as_ref().is_none_or(|earliest| earlier(&listed.txref, earliest));
+            if is_earliest {
+                shown.earliest_spend = Some(listed.txref);
+            }
+            shown.txids.insert(listed.txref.txid);
+        }
+        for output in &listed.tx.output {
+            listing.entry(output.script_pubkey.clone()).or_default().txids.insert(listed.txref.txid);
+        }
+    }
+    Ok(listing)
+}
+
+/// A declared first spend agrees with the listed transactions: none spends the script earlier, and
+/// a listed transaction it names spends the script at that height.
+fn check_first_spend(
+    at: &str,
+    declared: &Declared,
+    first: &TxRef,
+    shown: Option<&Listing>,
+    transactions: &TransactionList,
+) -> Result<(), FactsError> {
+    let earliest_listed = shown.and_then(|listing| listing.earliest_spend);
+    if let Some(earliest) = earliest_listed.filter(|earliest| earliest.height < first.height) {
+        return Err(err(
+            format!("{at}.first_spend"),
+            format!("a listed transaction spends this script at height {}, before it", earliest.height),
+        ));
+    }
+    let Some(&entry) = transactions.entry_of.get(&first.txid) else {
+        return Ok(());
+    };
+    let named = &transactions.listed[entry];
+    let spends_the_script =
+        named.tx.input.iter().zip(&named.prevouts).any(|(input, prevout)| {
+            !input.previous_output.is_null() && prevout.as_ref() == Some(&declared.script_pubkey)
+        });
+    if !spends_the_script {
+        return Err(err(
+            format!("{at}.first_spend.txid"),
+            format!("names {}, which spends no output with this script", named.at),
+        ));
+    }
+    if named.txref.height != first.height {
+        return Err(err(format!("{at}.first_spend.height"), format!("differs from the height of {}", named.at)));
+    }
+    Ok(())
+}
+
+/// Records the transaction and spend counts of every script: a declared count may exceed what the
+/// listing shows (the listing need not be every transaction), never fall below it; a script the
+/// listing shows and no entry declares gets the listing's counts.
+fn record_counts(
+    declared_scripts: &[Declared],
+    mut listing: BTreeMap<ScriptBuf, Listing>,
+    transactions: &TransactionList,
+    index: &mut EvidenceIndex,
+) -> Result<(), FactsError> {
+    for declared in declared_scripts {
+        let at = format!("scripts[{}]", declared.entry);
+        let shown = listing.remove(&declared.script_pubkey);
+        let listed_spends = shown.as_ref().map_or(0, |listing| listing.spends);
+        let listed_txs = shown.as_ref().map_or(0, |listing| listing.txids.len() as u64);
+        if let Some(tx_count) = declared.tx_count.filter(|tx_count| *tx_count < listed_txs) {
+            return Err(err(
+                format!("{at}.tx_count"),
+                format!("{tx_count} is lower than the {listed_txs} listed transactions that fund or spend this script"),
+            ));
+        }
+        if let Some(spend_count) = declared.spend_count.filter(|spend_count| *spend_count < listed_spends) {
+            return Err(err(
+                format!("{at}.spend_count"),
+                format!(
+                    "{spend_count} is lower than the {listed_spends} spends of this script in the listed transactions"
+                ),
+            ));
+        }
+        if let Some(first) = &declared.first_spend {
+            check_first_spend(&at, declared, first, shown.as_ref(), transactions)?;
+        }
+        let shown_tx_count = (listed_txs > 0).then_some(listed_txs);
+        if let Some(tx_count) = declared.tx_count.or(shown_tx_count) {
+            index.set_tx_count(declared.script_pubkey.clone(), tx_count);
+        }
+        let shown_spend_count = (listed_spends > 0).then_some(listed_spends);
+        if let Some(count) = declared.spend_count.or(shown_spend_count) {
+            let first_spend = declared.first_spend.or(shown.and_then(|listing| listing.earliest_spend));
+            index.set_spend_count(declared.script_pubkey.clone(), SpendCount { count, first_spend });
+        }
+    }
+    for (script_pubkey, shown) in listing {
+        index.set_tx_count(script_pubkey.clone(), shown.txids.len() as u64);
         if shown.spends > 0 {
-            index.set_spend_count(script, SpendCount { count: shown.spends, first_spend: shown.earliest_spend });
+            let count = SpendCount { count: shown.spends, first_spend: shown.earliest_spend };
+            index.set_spend_count(script_pubkey, count);
         }
     }
+    Ok(())
+}
+
+/// Records the unspent outputs, and the keys their scripts show.
+fn add_unspent_outputs(utxos: Vec<Utxo>, index: &mut EvidenceIndex) {
     for utxo in utxos {
         // BIP 362, "Published": a key in a scriptPubKey of a confirmed transaction. An unspent
         // output of P2PK, bare multisig or P2TR shows its keys itself: they are published by the
         // transaction that created it, at its height, whether that transaction is listed or not.
-        let at = Some(TxRef { txid: utxo.outpoint.txid, height: utxo.height });
-        for x in crate::extract::output_script_keys(utxo.script_pubkey.as_bytes()) {
-            index.publish_x(&x, at);
+        let created_by = Some(TxRef { txid: utxo.outpoint.txid, height: utxo.height });
+        for x_coordinate in crate::extract::output_script_keys(utxo.script_pubkey.as_bytes()) {
+            index.publish_x(&x_coordinate, created_by);
         }
         index.add_utxo(utxo);
     }
+}
 
-    // Records of a chain-wide index: a commitment disclosed at or below the index's height.
-    let mut seen_indexed = BTreeSet::new();
-    for (i, x) in doc.indexed_commitments.iter().enumerate() {
-        let at = format!("indexed_commitments[{i}]");
-        let width = match x.lookup.as_str() {
-            "key_hash" | "wrapped_key_hash" | "script_hash" | "wrapped_script_hash" => 20,
-            "script_sha256" => 32,
-            _ => {
-                return Err(err(
-                    format!("{at}.lookup"),
-                    "expected one of: key_hash, wrapped_key_hash, script_hash, wrapped_script_hash, script_sha256",
-                ))
-            }
-        };
-        let bytes = hex_bytes(&format!("{at}.hash"), &x.hash)?;
-        if bytes.len() != width {
-            return Err(err(format!("{at}.hash"), format!("a {} is {width} bytes", x.lookup)));
+/// The commitment an `indexed_commitments[]` entry names: its kind first, then its hash, of the
+/// width of that kind.
+fn indexed_lookup(at: &str, record: &IndexedDoc) -> Result<Lookup, FactsError> {
+    let kind = INDEXED_LOOKUPS.iter().find(|(name, _)| *name == record.lookup).map(|(_, kind)| *kind);
+    let Some(kind) = kind else {
+        return Err(err(format!("{at}.lookup"), format!("expected one of: {}", INDEXED_LOOKUP_NAMES.join(", "))));
+    };
+    let bytes = hex_bytes(&format!("{at}.hash"), &record.hash)?;
+    let wrong_width = |width: usize| err(format!("{at}.hash"), format!("a {} is {width} bytes", record.lookup));
+    let lookup = match kind {
+        IndexedHash::Hash160(make) => {
+            let hash = <[u8; HASH160_LEN]>::try_from(bytes.as_slice()).map_err(|_| wrong_width(HASH160_LEN))?;
+            make(hash)
         }
-        let lookup = match x.lookup.as_str() {
-            "key_hash" => Lookup::KeyHash(bytes.as_slice().try_into().expect("20 bytes")),
-            "wrapped_key_hash" => Lookup::WrappedKeyHash(bytes.as_slice().try_into().expect("20 bytes")),
-            "script_hash" => Lookup::ScriptHash(bytes.as_slice().try_into().expect("20 bytes")),
-            "wrapped_script_hash" => Lookup::WrappedScriptHash(bytes.as_slice().try_into().expect("20 bytes")),
-            _ => Lookup::ScriptSha256(bytes.as_slice().try_into().expect("32 bytes, checked above")),
-        };
-        let table = IndexTable::from_file_name(&x.table).ok_or_else(|| err(format!("{at}.table"), "not a table"))?;
-        check_height(&format!("{at}.index_height"), x.index_height, &tip)?;
-        if !index.index_record(lookup, table, x.index_height) {
-            return Err(err(format!("{at}.table"), format!("{} does not hold a {}", x.table, x.lookup)));
+        IndexedHash::Sha256(make) => {
+            let hash = <[u8; SHA256_LEN]>::try_from(bytes.as_slice()).map_err(|_| wrong_width(SHA256_LEN))?;
+            make(hash)
+        }
+    };
+    Ok(lookup)
+}
+
+/// Records the `indexed_commitments[]` entries (a commitment disclosed at or below the index's
+/// height); returns how many there are.
+fn add_indexed_commitments(
+    entries: &[IndexedDoc],
+    tip: &ChainTip,
+    index: &mut EvidenceIndex,
+) -> Result<usize, FactsError> {
+    let mut seen_indexed = BTreeSet::new();
+    for (entry, record) in entries.iter().enumerate() {
+        let at = format!("indexed_commitments[{entry}]");
+        let lookup = indexed_lookup(&at, record)?;
+        let table =
+            IndexTable::from_file_name(&record.table).ok_or_else(|| err(format!("{at}.table"), "not a table"))?;
+        check_height(&format!("{at}.index_height"), record.index_height, tip)?;
+        if !index.index_record(lookup, table, record.index_height) {
+            return Err(err(format!("{at}.table"), format!("{} does not hold a {}", record.table, record.lookup)));
         }
         if !seen_indexed.insert(lookup) {
             return Err(err(&at, "repeats an earlier entry: same lookup and hash"));
         }
-        counts.indexed_commitments += 1;
     }
+    Ok(entries.len())
+}
 
-    let provenance = match doc.provenance {
-        None => None,
-        Some(p) => {
-            if !PROVENANCE_MODES.contains(&p.mode.as_str()) {
-                return Err(err("provenance.mode", format!("expected one of: {}", PROVENANCE_MODES.join(", "))));
-            }
-            for (name, text) in
-                [("server_kind", Some(&p.server_kind)), ("server", Some(&p.server)), ("software", p.software.as_ref())]
-            {
-                if text.is_some_and(|t| t.len() > MAX_PROVENANCE_TEXT) {
-                    return Err(err(format!("provenance.{name}"), format!("longer than {MAX_PROVENANCE_TEXT} bytes")));
-                }
-            }
-            if p.neighbour_scripts_asked > p.scripts_asked {
-                return Err(err("provenance.neighbour_scripts_asked", "above scripts_asked"));
-            }
-            Some(Provenance {
-                mode: p.mode,
-                server_kind: p.server_kind,
-                server: p.server,
-                software: p.software,
-                remote: p.remote,
-                scripts_asked: p.scripts_asked,
-                neighbour_scripts_asked: p.neighbour_scripts_asked,
-                merkle_proofs_checked: p.merkle_proofs_checked,
-                unconfirmed_ignored: p.unconfirmed_ignored,
-            })
-        }
+/// The `provenance` member, checked: a known mode, bounded texts, no more neighbour scripts than
+/// scripts.
+fn parse_provenance(provenance: Option<Provenance>) -> Result<Option<Provenance>, FactsError> {
+    let Some(provenance) = provenance else {
+        return Ok(None);
     };
+    if !PROVENANCE_MODES.contains(&provenance.mode.as_str()) {
+        return Err(err("provenance.mode", format!("expected one of: {}", PROVENANCE_MODES.join(", "))));
+    }
+    let texts = [
+        ("server_kind", Some(&provenance.server_kind)),
+        ("server", Some(&provenance.server)),
+        ("software", provenance.software.as_ref()),
+    ];
+    for (name, text) in texts {
+        if text.is_some_and(|text| text.len() > MAX_PROVENANCE_TEXT) {
+            return Err(err(format!("provenance.{name}"), format!("longer than {MAX_PROVENANCE_TEXT} bytes")));
+        }
+    }
+    if provenance.neighbour_scripts_asked > provenance.scripts_asked {
+        return Err(err("provenance.neighbour_scripts_asked", "above scripts_asked"));
+    }
+    Ok(Some(provenance))
+}
+
+/// Parses a facts document.
+///
+/// The members are read and checked in a fixed order (header, unspent outputs, mempool entries,
+/// scripts, published keys, revealed scripts and leaves, transactions, then the agreement of the
+/// transactions with the rest, the indexed commitments and the provenance), so that a document
+/// with several problems is always refused at the same one.
+///
+/// # Errors
+///
+/// [`FactsError`], naming the first problem found and where it is.
+pub fn parse_facts(text: &str) -> Result<ParsedFacts, FactsError> {
+    let document: FactsDoc = serde_json::from_str(text).map_err(|parse_error| explain(text, &parse_error))?;
+    if document.format != FACTS_FORMAT {
+        return Err(err("format", format!("expected \"{FACTS_FORMAT}\"")));
+    }
+    let network = parse_network(&document.network)
+        .ok_or_else(|| err("network", "expected bitcoin, testnet, testnet4, signet or regtest"))?;
+    let tip = parse_tip(&document.tip)?;
+    if document.source.as_ref().is_some_and(|source| source.len() > MAX_SOURCE_LEN) {
+        return Err(err("source", format!("longer than {MAX_SOURCE_LEN} bytes")));
+    }
+    let mut index = EvidenceIndex::new(network, tip, document.history, document.bip360_active);
+    let mut counts = FactsCounts::default();
+
+    let unspent = parse_utxos(&document.utxos, &tip)?;
+    counts.utxos = unspent.utxos.len();
+    counts.mempool_spends = check_mempool_spends(&document.mempool_spends, &unspent)?;
+    counts.mempool_pays = check_mempool_pays(&document.mempool_pays)?;
+    let declared_scripts = parse_declared_scripts(&document.scripts, &tip)?;
+    counts.scripts = declared_scripts.len();
+    (counts.published_keys, counts.ignored_keys) = add_published_keys(&document.published_keys, &tip, &mut index)?;
+    counts.revealed_scripts = add_revealed_scripts(&document.revealed_scripts, &tip, &mut index)?;
+    counts.revealed_leaves = add_revealed_leaves(&document.revealed_leaves, &tip, &mut index)?;
+    let transactions = parse_transactions(&document.transactions, &tip)?;
+    counts.transactions = transactions.listed.len();
+
+    // The listed transactions must agree with the unspent outputs and with each other.
+    let created = created_outputs(&transactions);
+    check_utxos_against_creations(&unspent, &transactions, &created)?;
+    check_listed_spends(&unspent, &transactions, &created)?;
+    let listing = add_listed_evidence(&transactions, &mut index)?;
+    record_counts(&declared_scripts, listing, &transactions, &mut index)?;
+    add_unspent_outputs(unspent.utxos, &mut index);
+    counts.indexed_commitments = add_indexed_commitments(&document.indexed_commitments, &tip, &mut index)?;
+    let provenance = parse_provenance(document.provenance)?;
 
     let meta = FactsMeta {
-        format: doc.format,
+        format: document.format,
         network,
         tip,
-        history: doc.history,
-        bip360_active: doc.bip360_active,
-        source: doc.source,
+        history: document.history,
+        bip360_active: document.bip360_active,
+        source: document.source,
         counts,
         provenance,
     };
