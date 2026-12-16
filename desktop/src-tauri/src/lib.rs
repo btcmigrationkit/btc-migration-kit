@@ -100,7 +100,8 @@ fn choose_log<R: Runtime>(
 fn save<R: Runtime>(app: &AppHandle<R>, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().set_file_name(name).blocking_save_file() else { return Ok(None) };
     let path = picked.into_path().map_err(|reason| format!("not a file on this computer: {reason}"))?;
-    bmk_inputs::files::write_whole(&path, bytes).map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
+    bmk_inputs::files::write_whole(&path, bytes)
+        .map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 
