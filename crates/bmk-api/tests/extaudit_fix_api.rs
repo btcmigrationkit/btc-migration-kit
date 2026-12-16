@@ -277,6 +277,26 @@ fn derived_every_writer_reads_the_log_up_to_one_limit() {
     assert_eq!(verified.code, -32005, "{verified:?}");
 }
 
+#[test]
+fn breaking_a_log_above_the_limit_is_refused_by_a_call_that_appends_and_nothing_is_appended() {
+    let directory = work_dir("limit-append");
+    let log = directory.join("audit.log");
+    let limit = usize::try_from(MAX_LOG_BYTES).expect("64 MiB");
+    let migration = case("wpkh-at-rest");
+    let (policy, approvals) = custody(&migration, 10);
+    let params = json!({ "policy": policy, "approvals": approvals, "plan": migration["plan"]["text"] });
+    let above_the_limit = vec![b'\n'; limit + 1];
+    std::fs::write(&log, &above_the_limit).expect("log");
+    let refused = call_with("custody_check", &params, &log_setup(&log), || Ok(NOW)).expect_err("above the limit");
+    assert_eq!(refused.code, -32005, "{refused:?}");
+    assert!(refused.message.contains("larger than 64 MiB"), "{}", refused.message);
+    assert!(std::fs::read(&log).expect("log") == above_the_limit, "nothing appended");
+    // A log at the limit is read: the call goes on to its own answer, not the log's refusal.
+    std::fs::write(&log, vec![b'\n'; limit]).expect("log");
+    let answered = call_with("custody_check", &params, &log_setup(&log), || Ok(NOW));
+    assert!(answered.as_ref().err().is_none_or(|error| error.code != -32005), "{answered:?}");
+}
+
 // BMK-CUST-15: a clock that cannot be read.
 
 #[test]

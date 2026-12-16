@@ -978,16 +978,18 @@ mod tests {
             std::fs::remove_dir_all(&folder).expect("clean");
         }
 
+        /// The server's sources never connect (crates/bmk-cli/tests/no_network.rs): that the socket
+        /// answers at its path is tested from outside, in tests/api.rs.
         #[test]
-        fn passing_the_socket_bound_answers_at_its_path() {
+        fn passing_the_socket_is_bound_at_its_path_for_its_owner_only() {
             let folder = short_folder("answer");
             let path = folder.join("api.sock");
             let listener =
                 bind_owner_only(&path.display().to_string()).unwrap_or_else(|failure| panic!("{}", failure.1));
-            let client = std::os::unix::net::UnixStream::connect(&path).expect("connect");
-            let (_accepted, _) = listener.accept().expect("accept");
-            drop(client);
+            let file_at_path = std::fs::symlink_metadata(&path).expect("a file at the path");
+            assert!(std::os::unix::fs::FileTypeExt::is_socket(&file_at_path.file_type()), "{file_at_path:?}");
             assert_eq!(mode(&path), Some(0o600));
+            drop(listener);
             std::fs::remove_dir_all(&folder).expect("clean");
         }
 

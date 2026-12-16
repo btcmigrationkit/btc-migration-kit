@@ -51,19 +51,17 @@ struct Held<'a> {
     /// The open log and how it is held; none when the log is not made yet.
     file: Option<(std::fs::File, Access)>,
     text: String,
-    /// The largest log read ([`MAX_LOG_BYTES`] but in the tests).
-    max_bytes: u64,
 }
 
 impl<'a> Held<'a> {
-    fn open(path: &'a Path, max_bytes: u64) -> Result<Held<'a>, String> {
+    fn open(path: &'a Path) -> Result<Held<'a>, String> {
         let file = match std::fs::OpenOptions::new().read(true).append(true).open(path) {
             Ok(file) => {
                 file.lock().map_err(|error| format!("cannot lock the log: {error}"))?;
                 (file, Access::Append)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Held { path, file: None, text: String::new(), max_bytes })
+                return Ok(Held { path, file: None, text: String::new() })
             }
             Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
                 let file = std::fs::OpenOptions::new()
@@ -75,8 +73,8 @@ impl<'a> Held<'a> {
             }
             Err(error) => return Err(format!("cannot read the log: {error}")),
         };
-        let text = read_text_up_to(&file.0, max_bytes)?;
-        Ok(Held { path, file: Some(file), text, max_bytes })
+        let text = read_text_up_to(&file.0, MAX_LOG_BYTES)?;
+        Ok(Held { path, file: Some(file), text })
     }
 
     /// Appends the lines of `events`, chained to the text held, all of them in one write, or none,
@@ -111,7 +109,7 @@ impl<'a> Held<'a> {
         }
         let file = options.open(self.path).map_err(|error| format!("cannot append to the log: {error}"))?;
         file.lock().map_err(|error| format!("cannot lock the log: {error}"))?;
-        self.text = read_text_up_to(&file, self.max_bytes)?;
+        self.text = read_text_up_to(&file, MAX_LOG_BYTES)?;
         self.file = Some((file, Access::Append));
         Ok(())
     }
@@ -127,7 +125,7 @@ pub fn append(path: &Path, events: &LogEvents, now: u64) -> Result<(), String> {
     if events.is_none() {
         return Ok(());
     }
-    Held::open(path, MAX_LOG_BYTES)?.append(events, &|| Ok(now))
+    Held::open(path)?.append(events, &|| Ok(now))
 }
 
 /// One call answered on this machine at the Unix time `now`, with the audit log when there is one:
@@ -185,17 +183,6 @@ pub fn call_with(
     setup: &Setup,
     clock: impl Fn() -> Result<u64, String>,
 ) -> Result<Value, RpcError> {
-    call_with_log_up_to(method, params, setup, &clock, MAX_LOG_BYTES)
-}
-
-/// [`call_with`], with a log of at most `max_log_bytes` bytes.
-fn call_with_log_up_to(
-    method: &str,
-    params: &Value,
-    setup: &Setup,
-    clock: &dyn Fn() -> Result<u64, String>,
-    max_log_bytes: u64,
-) -> Result<Value, RpcError> {
     let server = |log_text: Option<String>, now: u64| Server { writes_log: setup.log.is_some(), log_text, now };
     let answer_with = |answering: &Server| crate::call_held_to(method, params, answering, setup.policy_text);
     let holds_the_log = METHODS_THAT_HOLD_THE_LOG.contains(&method);
@@ -203,43 +190,13 @@ fn call_with_log_up_to(
         let now = clock().map_err(clock_failure)?;
         return crate::caught(|| answer_with(&server(None, now)).result);
     };
-    let mut held = Held::open(path, max_log_bytes).map_err(|problem| log_failure(&problem))?;
+    let mut held = Held::open(path).map_err(|problem| log_failure(&problem))?;
     let now = clock().map_err(clock_failure)?;
     let log_text = std::mem::take(&mut held.text);
     let answering = server(Some(log_text), now);
     let answer = crate::caught(|| Ok(answer_with(&answering)))?;
     // The text read is the one the events chain to: given back to the log held, unchanged.
     held.text = answering.log_text.unwrap_or_default();
-    held.append(&answer.log_event, clock).map_err(|problem| log_failure(&problem))?;
+    held.append(&answer.log_event, &clock).map_err(|problem| log_failure(&problem))?;
     answer.result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{call_with_log_up_to, Setup};
-    use serde_json::json;
-
-    /// The bytes of the log the test of the limit writes, over the limit it is read with.
-    const TEST_LIMIT_BYTES: u64 = 1 << 10;
-
-    #[test]
-    fn breaking_a_log_above_the_limit_is_refused() {
-        let directory = std::env::temp_dir().join(format!("bmk-api-limit-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).expect("directory");
-        let path = directory.join("audit.log");
-        let over_the_limit = "\n".repeat(2 * usize::try_from(TEST_LIMIT_BYTES).expect("a small number"));
-        std::fs::write(&path, &over_the_limit).expect("log");
-        let setup = Setup { log: Some(&path), policy_text: None };
-        let refused = call_with_log_up_to("log_verify", &json!({}), &setup, &|| Ok(1), TEST_LIMIT_BYTES)
-            .expect_err("a log above the limit");
-        assert_eq!(refused.code, -32005, "{refused:?}");
-        assert!(refused.message.contains("larger than"), "{}", refused.message);
-        assert_eq!(std::fs::read_to_string(&path).expect("log"), over_the_limit, "nothing appended");
-        // A log at the limit is read: the call goes on to its own refusal (no policy given).
-        std::fs::write(&path, "\n".repeat(1024)).expect("log");
-        let answered = call_with_log_up_to("log_verify", &json!({}), &setup, &|| Ok(1), TEST_LIMIT_BYTES)
-            .expect_err("no policy given");
-        assert_ne!(answered.code, -32005, "{answered:?}");
-        std::fs::remove_dir_all(&directory).expect("clean");
-    }
 }

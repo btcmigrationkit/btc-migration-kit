@@ -91,8 +91,8 @@ fn passing_an_unknown_method_or_parameter_is_answered_with_the_names_the_api_has
     let e = error("after", &json!({ "plan": "{}", "colour": 1 }));
     assert_eq!(
         e.message,
-        "unknown parameter: this method takes plan, before, after, min_confirmations and earlier_plans; the name sent is not \
-         repeated here"
+        "unknown parameter: this method takes plan, before, after, min_confirmations, earlier_plans, finalized and \
+         facts_after; the name sent is not repeated here"
     );
 }
 
