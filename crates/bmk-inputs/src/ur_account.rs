@@ -60,6 +60,19 @@ const MAX_MESSAGE: usize = 65_536;
 /// after it make up for it.
 const MIXED_FLOOR: usize = 1 << 20;
 
+/// The most missing parts an error names.
+const MISSING_PARTS_NAMED: usize = 10;
+
+/// Bytes a part may carry beside its fragment: the CBOR of its number, count, length and checksum,
+/// and the CRC-32 of its words, with room to spare.
+const PART_OVERHEAD_BYTES: usize = 64;
+
+/// Characters of minimal bytewords per byte (BCR-2020-012: two letters a byte).
+const CHARS_PER_BYTE: usize = 2;
+
+/// The most characters the words of one part are read with: a whole message and its overhead.
+const MAX_PART_WORDS_CHARS: usize = CHARS_PER_BYTE * (MAX_MESSAGE + PART_OVERHEAD_BYTES);
+
 /// The most CBOR items, and the deepest nesting, a message is read with.
 const MAX_ITEMS: usize = 4_096;
 const MAX_DEPTH: usize = 16;
@@ -89,9 +102,10 @@ const V2: Tags = Tags { hdkey: 40303, keypath: 40304, coin_info: 40305 };
 /// starts with `ur:crypto-account/`, `ur:detailed-account/` or `ur:portfolio/`, in either case.
 fn code_type(text: &str) -> Option<&'static str> {
     let (_, line) = lines(text).next()?;
-    CODE_TYPES
-        .into_iter()
-        .find(|t| line.get(..t.len() + 4).is_some_and(|p| p.eq_ignore_ascii_case(&format!("ur:{t}/"))))
+    CODE_TYPES.into_iter().find(|code| {
+        let prefix = format!("ur:{code}/");
+        line.get(..prefix.len()).is_some_and(|start| start.eq_ignore_ascii_case(&prefix))
+    })
 }
 
 /// Whether `text` is the parts of a `ur:crypto-account` code: its first line that is neither blank
@@ -157,7 +171,7 @@ pub fn parse_account_code(text: &str, network: Network, label: &str) -> Result<V
     account_code_descriptors(text, network, label)?
         .iter()
         .enumerate()
-        .map(|(i, d)| parse_descriptor(d, network, &format!("{label}, output {}", i + 1)))
+        .map(|(position, text)| parse_descriptor(text, network, &format!("{label}, output {}", position + 1)))
         .collect()
 }
 
@@ -166,7 +180,7 @@ pub fn parse_crypto_account(text: &str, network: Network, label: &str) -> Result
     crypto_account_descriptors(text, network, label)?
         .iter()
         .enumerate()
-        .map(|(i, d)| parse_descriptor(d, network, &format!("{label}, output {}", i + 1)))
+        .map(|(position, text)| parse_descriptor(text, network, &format!("{label}, output {}", position + 1)))
         .collect()
 }
 
@@ -210,13 +224,13 @@ fn message(text: &str, code: &str, label: &str) -> Result<Vec<u8>, InputError> {
     // are not all given.
     let mut fountain: Option<Fountain> = None;
     let mut mixed = 0usize;
-    for (n, line) in lines(text) {
-        let at = |m: &str| InputError::new(format!("{label}, line {}", n + 1), m);
+    for (line_index, line) in lines(text) {
+        let at = |message: &str| InputError::new(format!("{label}, line {}", line_index + 1), message);
         read += 1;
         if read > MAX_PARTS {
             return Err(InputError::new(label, "more than 1,000 parts: not the code of an account"));
         }
-        match frame(line, code).map_err(|m| at(&m))? {
+        match frame(line, code).map_err(|message| at(&message))? {
             Frame::Single(bytes) => {
                 if single.is_some() || shape.is_some() {
                     return Err(at("a code of one part given with other parts: give one code"));
@@ -238,7 +252,7 @@ fn message(text: &str, code: &str, label: &str) -> Result<Vec<u8>, InputError> {
                 }
                 fountain.get_or_insert_with(|| Fountain::new(part.count, part.length, part.checksum)).receive(&part);
                 // A pure part fills its fragment; a mixed one (a number above the count) is the fountain's.
-                match part.number.checked_sub(1).and_then(|i| fragments.get_mut(i)) {
+                match part.number.checked_sub(1).and_then(|fragment_index| fragments.get_mut(fragment_index)) {
                     Some(slot) => match slot {
                         None => *slot = Some(part.data),
                         Some(known) if *known == part.data => {}
@@ -255,8 +269,13 @@ fn message(text: &str, code: &str, label: &str) -> Result<Vec<u8>, InputError> {
     let Some((count, length, checksum, _)) = shape else {
         return Err(InputError::new(label, format!("no part of a ur:{code} code")));
     };
-    let missing: Vec<String> =
-        fragments.iter().enumerate().filter(|(_, f)| f.is_none()).map(|(i, _)| (i + 1).to_string()).take(10).collect();
+    let missing: Vec<String> = fragments
+        .iter()
+        .enumerate()
+        .filter(|(_, fragment)| fragment.is_none())
+        .map(|(fragment_index, _)| (fragment_index + 1).to_string())
+        .take(MISSING_PARTS_NAMED)
+        .collect();
     let fragments = match fountain {
         // The pure parts, all given, are the message, whatever the mixed parts say.
         _ if missing.is_empty() => fragments,
@@ -280,7 +299,7 @@ fn message(text: &str, code: &str, label: &str) -> Result<Vec<u8>, InputError> {
         None => return Err(InputError::new(label, format!("no part of a ur:{code} code"))),
     };
     let mut message: Vec<u8> = fragments.into_iter().flatten().flatten().collect();
-    if message.get(length..).is_some_and(|padding| padding.iter().any(|&b| b != 0)) {
+    if message.get(length..).is_some_and(|padding| padding.iter().any(|&byte| byte != 0)) {
         return Err(InputError::new(label, "the parts do not add up to the message they announce"));
     }
     message.truncate(length);
@@ -299,7 +318,7 @@ fn frame(line: &str, code: &str) -> Result<Frame, String> {
         Some((number, body)) => (Some(number), body),
         None => (None, rest),
     };
-    if body.len() > 2 * (MAX_MESSAGE + 64) {
+    if body.len() > MAX_PART_WORDS_CHARS {
         return Err("a part longer than the code of an account".to_string());
     }
     let bytes = bytewords(body).ok_or("a part whose words or checksum do not read: copy it again")?;
@@ -315,12 +334,15 @@ fn frame(line: &str, code: &str) -> Result<Frame, String> {
     Ok(Frame::Part(part))
 }
 
+/// The most digits a part's number is read with: more than any count within [`MAX_PARTS`] needs.
+const MAX_PART_NUMBER_DIGITS: usize = 9;
+
 /// A number written in decimal digits only, as an encoder writes a part's number.
-fn decimal(s: &str) -> Option<usize> {
-    if s.is_empty() || s.len() > 9 || !s.bytes().all(|b| b.is_ascii_digit()) {
+fn decimal(digits: &str) -> Option<usize> {
+    if digits.is_empty() || digits.len() > MAX_PART_NUMBER_DIGITS || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    s.parse().ok()
+    digits.parse().ok()
 }
 
 /// The bytes of minimal bytewords, their last four (a CRC-32 of the others, big-endian) checked
@@ -330,14 +352,14 @@ fn bytewords(body: &str) -> Option<Vec<u8>> {
     if !letters.len().is_multiple_of(2) || letters.len() < 10 {
         return None;
     }
-    let mut bytes = letters.chunks_exact(2).map(word_byte).collect::<Option<Vec<u8>>>()?;
+    let mut bytes = letters.chunks_exact(CHARS_PER_BYTE).map(word_byte).collect::<Option<Vec<u8>>>()?;
     let sum = bytes.split_off(bytes.len() - 4);
     (crc32(&bytes).to_be_bytes()[..] == sum[..]).then_some(bytes)
 }
 
 /// The byte a minimal byteword stands for.
 fn word_byte(pair: &[u8]) -> Option<u8> {
-    MINIMAL.chunks_exact(2).position(|word| word == pair).and_then(|i| u8::try_from(i).ok())
+    MINIMAL.chunks_exact(CHARS_PER_BYTE).position(|word| word == pair).and_then(|byte| u8::try_from(byte).ok())
 }
 
 /// CRC-32 (ISO-HDLC, the one of BCR-2020-005 and BCR-2020-012).
@@ -363,7 +385,7 @@ fn fountain_part(bytes: &[u8]) -> Result<Part, &'static str> {
     else {
         return Err(BAD);
     };
-    let small = |v: u64| usize::try_from(v).ok().filter(|v| *v > 0);
+    let small = |value: u64| usize::try_from(value).ok().filter(|converted| *converted > 0);
     let (Some(number), Some(count), Some(length)) = (small(*number), small(*count), small(*length)) else {
         return Err(BAD);
     };
@@ -394,22 +416,25 @@ impl Xoshiro256 {
         seed[4..].copy_from_slice(&checksum.to_be_bytes());
         let digest = sha256::Hash::hash(&seed).to_byte_array();
         let mut state = [0u64; 4];
-        for (word, bytes) in state.iter_mut().zip(digest.chunks_exact(8)) {
-            *word = u64::from_be_bytes(bytes.try_into().expect("8 bytes"));
+        // The 32 bytes of the digest are the four 8-byte words of the state, none left over.
+        let (words, _) = digest.as_chunks::<8>();
+        for (word, bytes) in state.iter_mut().zip(words) {
+            *word = u64::from_be_bytes(*bytes);
         }
         Xoshiro256(state)
     }
 
     fn next(&mut self) -> u64 {
-        let s = &mut self.0;
-        let result = s[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
-        let t = s[1] << 17;
-        s[2] ^= s[0];
-        s[3] ^= s[1];
-        s[1] ^= s[2];
-        s[0] ^= s[3];
-        s[2] ^= t;
-        s[3] = s[3].rotate_left(45);
+        // Xoshiro256** as its authors write it (Blackman and Vigna), state words s[0] to s[3].
+        let state = &mut self.0;
+        let result = state[1].wrapping_mul(5).rotate_left(7).wrapping_mul(9);
+        let shifted = state[1] << 17;
+        state[2] ^= state[0];
+        state[3] ^= state[1];
+        state[1] ^= state[2];
+        state[0] ^= state[3];
+        state[2] ^= shifted;
+        state[3] = state[3].rotate_left(45);
         result
     }
 
@@ -428,47 +453,50 @@ impl Xoshiro256 {
 /// How many fragments a mixed part combines, from 1 to the count, drawn with the weights 1, 1/2, ...,
 /// 1/count by the alias method (BCR-2020-005; the `ur` crate's `sampler.rs`): one table per code.
 struct Degrees {
-    probs: Vec<f64>,
+    probabilities: Vec<f64>,
     aliases: Vec<usize>,
 }
 
 impl Degrees {
     fn new(count: usize) -> Self {
-        let mut weights: Vec<f64> = (1..=count).map(|x| 1.0 / x as f64).collect();
+        let mut weights: Vec<f64> = (1..=count).map(|degree| 1.0 / degree as f64).collect();
         let summed = weights.iter().sum::<f64>();
-        for w in &mut weights {
-            *w *= count as f64 / summed;
+        for weight in &mut weights {
+            *weight *= count as f64 / summed;
         }
         let (mut small, mut large): (Vec<usize>, Vec<usize>) =
-            (1..=count).map(|j| count - j).partition(|&j| weights[j] < 1.0);
-        let mut probs = vec![0.0; count];
+            (1..=count).map(|from_end| count - from_end).partition(|&degree| weights[degree] < 1.0);
+        let mut probabilities = vec![0.0; count];
         let mut aliases = vec![0; count];
-        while let (Some(a), Some(g)) = (small.last().copied(), large.last().copied()) {
+        while let (Some(lesser), Some(greater)) = (small.last().copied(), large.last().copied()) {
             small.pop();
             large.pop();
-            probs[a] = weights[a];
-            aliases[a] = g;
-            weights[g] += weights[a] - 1.0;
-            if weights[g] < 1.0 {
-                small.push(g);
+            probabilities[lesser] = weights[lesser];
+            aliases[lesser] = greater;
+            weights[greater] += weights[lesser] - 1.0;
+            if weights[greater] < 1.0 {
+                small.push(greater);
             } else {
-                large.push(g);
+                large.push(greater);
             }
         }
-        while let Some(g) = large.pop() {
-            probs[g] = 1.0;
+        while let Some(greater) = large.pop() {
+            probabilities[greater] = 1.0;
         }
-        while let Some(a) = small.pop() {
-            probs[a] = 1.0;
+        while let Some(lesser) = small.pop() {
+            probabilities[lesser] = 1.0;
         }
-        Degrees { probs, aliases }
+        Degrees { probabilities, aliases }
     }
 
     fn next(&self, rng: &mut Xoshiro256) -> usize {
-        let r1 = rng.next_double();
-        let r2 = rng.next_double();
-        let i = (self.probs.len() as f64 * r1) as usize;
-        1 + if r2 < self.probs[i] { i } else { self.aliases[i] }
+        // Vose's alias method, as the reference encoder draws it: one draw picks a column, the next
+        // picks between the column and its alias.
+        let column_draw = rng.next_double();
+        let alias_draw = rng.next_double();
+        let column = (self.probabilities.len() as f64 * column_draw) as usize;
+        let chosen = if alias_draw < self.probabilities[column] { column } else { self.aliases[column] };
+        1 + chosen
     }
 }
 
@@ -494,34 +522,71 @@ fn combined(number: u32, count: usize, checksum: u32, degrees: &Degrees) -> Vec<
 /// A set of fragments, one bit each.
 type Fragments = Vec<u64>;
 
-fn holds(set: &Fragments, i: usize) -> bool {
-    set[i / 64] >> (i % 64) & 1 == 1
+/// Fragments one word of a [`Fragments`] set holds.
+const FRAGMENTS_PER_WORD: usize = 64;
+
+/// An empty set for a code of `count` fragments.
+fn no_fragments(count: usize) -> Fragments {
+    vec![0; count.div_ceil(FRAGMENTS_PER_WORD)]
 }
 
+/// The word of a set that holds fragment `fragment_index`, and its bit in it.
+fn bit_of(fragment_index: usize) -> (usize, u64) {
+    let word = fragment_index / FRAGMENTS_PER_WORD;
+    let bit = 1 << (fragment_index % FRAGMENTS_PER_WORD);
+    (word, bit)
+}
+
+fn holds(set: &Fragments, fragment_index: usize) -> bool {
+    let (word, bit) = bit_of(fragment_index);
+    set[word] & bit != 0
+}
+
+fn insert(set: &mut Fragments, fragment_index: usize) {
+    let (word, bit) = bit_of(fragment_index);
+    set[word] |= bit;
+}
+
+fn remove(set: &mut Fragments, fragment_index: usize) {
+    let (word, bit) = bit_of(fragment_index);
+    set[word] &= !bit;
+}
+
+/// How many fragments a set holds.
 fn size(set: &Fragments) -> u32 {
-    set.iter().map(|w| w.count_ones()).sum()
+    set.iter().map(|word| word.count_ones()).sum()
 }
 
-/// Whether `a` is a part of `b` and not the whole of it.
-fn strictly_within(a: &Fragments, b: &Fragments) -> bool {
-    a != b && a.iter().zip(b).all(|(x, y)| x & !y == 0)
+/// Whether `part` is a part of `whole` and not the whole of it.
+fn strictly_within(part: &Fragments, whole: &Fragments) -> bool {
+    part != whole && part.iter().zip(whole).all(|(part_word, whole_word)| part_word & !whole_word == 0)
 }
 
 fn without(set: &mut Fragments, other: &Fragments) {
-    for (x, y) in set.iter_mut().zip(other) {
-        *x &= !y;
+    for (word, other_word) in set.iter_mut().zip(other) {
+        *word &= !other_word;
     }
 }
 
 fn xor_into(data: &mut [u8], other: &[u8]) {
-    for (d, o) in data.iter_mut().zip(other) {
-        *d ^= o;
+    for (byte, other_byte) in data.iter_mut().zip(other) {
+        *byte ^= other_byte;
     }
 }
 
+/// Bytes of one word of a [`Fragments`] set.
+const WORD_BYTES: usize = 8;
+
+/// Bytes counted for the entry of one mixed part kept, beside its data and its set: the two vectors'
+/// headers and the room the list gives them, rounded up.
+const ENTRY_BYTES: usize = 64;
+
+/// What the mixed parts kept may weigh, as a multiple of the message they announce.
+const MIXED_ROOM_PER_MESSAGE: usize = 4;
+
 /// What a mixed part kept weighs: its data, its set and its entry.
 fn weight(set: &Fragments, data: &[u8]) -> usize {
-    data.len() + 8 * set.len() + 64
+    data.len() + WORD_BYTES * set.len() + ENTRY_BYTES
 }
 
 /// The fountain decoder of BCR-2020-005, as the readers of UR codes run it: a pure part gives its
@@ -566,68 +631,88 @@ impl Fountain {
         }
         let count = self.count;
         let degrees = self.degrees.get_or_insert_with(|| Degrees::new(count));
-        let mut set: Fragments = vec![0; count.div_ceil(64)];
-        for i in combined(number, count, self.checksum, degrees) {
-            set[i / 64] |= 1 << (i % 64);
+        let mut set = no_fragments(count);
+        for fragment_index in combined(number, count, self.checksum, degrees) {
+            insert(&mut set, fragment_index);
         }
         self.add(set, part.data.clone());
     }
 
+    /// Takes a part and every part it frees in turn, until none is left or the code is complete.
     fn add(&mut self, set: Fragments, data: Vec<u8>) {
-        let room = (4 * self.length).max(MIXED_FLOOR);
         let mut queue = vec![(set, data)];
-        while let Some((mut set, mut data)) = queue.pop() {
+        while let Some((set, data)) = queue.pop() {
             if self.complete() {
                 return;
             }
-            for (i, fragment) in self.fragments.iter().enumerate() {
-                if let Some(fragment) = fragment.as_ref().filter(|_| holds(&set, i)) {
-                    xor_into(&mut data, fragment);
-                    set[i / 64] &= !(1 << (i % 64));
-                }
+            let (set, data) = self.reduce(set, data);
+            if size(&set) == 1 {
+                self.learn_fragment(&set, data, &mut queue);
+            } else if size(&set) > 1 {
+                self.keep_mixed(set, data, &mut queue);
             }
-            for (kept, kept_data) in &self.mixed {
-                if strictly_within(kept, &set) {
-                    xor_into(&mut data, kept_data);
-                    without(&mut set, kept);
-                }
+        }
+    }
+
+    /// A part without the fragments known and without the mixed parts kept that it holds.
+    fn reduce(&self, mut set: Fragments, mut data: Vec<u8>) -> (Fragments, Vec<u8>) {
+        for (fragment_index, fragment) in self.fragments.iter().enumerate() {
+            let Some(fragment) = fragment else { continue };
+            if holds(&set, fragment_index) {
+                xor_into(&mut data, fragment);
+                remove(&mut set, fragment_index);
             }
-            match size(&set) {
-                0 => {}
-                1 => {
-                    let i = (0..self.count).find(|&i| holds(&set, i)).expect("one fragment");
-                    self.fragments[i] = Some(data);
-                    self.known += 1;
-                    // The mixed parts kept that hold it go back through the queue, to be reduced.
-                    for (kept, kept_data) in std::mem::take(&mut self.mixed) {
-                        if holds(&kept, i) {
-                            self.held -= weight(&kept, &kept_data);
-                            queue.push((kept, kept_data));
-                        } else {
-                            self.mixed.push((kept, kept_data));
-                        }
-                    }
-                }
-                _ if self.mixed.iter().any(|(kept, _)| *kept == set) => {}
-                _ => {
-                    // The mixed parts kept that hold this one are reduced by it.
-                    for (mut kept, mut kept_data) in std::mem::take(&mut self.mixed) {
-                        if strictly_within(&set, &kept) {
-                            self.held -= weight(&kept, &kept_data);
-                            without(&mut kept, &set);
-                            xor_into(&mut kept_data, &data);
-                            queue.push((kept, kept_data));
-                        } else {
-                            self.mixed.push((kept, kept_data));
-                        }
-                    }
-                    let w = weight(&set, &data);
-                    if self.held + w <= room {
-                        self.held += w;
-                        self.mixed.push((set, data));
-                    }
-                }
+        }
+        for (kept, kept_data) in &self.mixed {
+            if strictly_within(kept, &set) {
+                xor_into(&mut data, kept_data);
+                without(&mut set, kept);
             }
+        }
+        (set, data)
+    }
+
+    /// A part reduced to one fragment: that fragment is known, and the mixed parts kept that hold it
+    /// go back through the queue, to be reduced.
+    fn learn_fragment(&mut self, set: &Fragments, data: Vec<u8>, queue: &mut Vec<(Fragments, Vec<u8>)>) {
+        // A set of size one holds exactly one of the fragments below the count.
+        let Some(fragment_index) = (0..self.count).find(|&candidate| holds(set, candidate)) else {
+            return;
+        };
+        self.fragments[fragment_index] = Some(data);
+        self.known += 1;
+        for (kept, kept_data) in std::mem::take(&mut self.mixed) {
+            if holds(&kept, fragment_index) {
+                self.held -= weight(&kept, &kept_data);
+                queue.push((kept, kept_data));
+            } else {
+                self.mixed.push((kept, kept_data));
+            }
+        }
+    }
+
+    /// A part still mixed after its reduction: the mixed parts kept that hold it are reduced by it, and
+    /// it is kept, if it is new and there is room for it.
+    fn keep_mixed(&mut self, set: Fragments, data: Vec<u8>, queue: &mut Vec<(Fragments, Vec<u8>)>) {
+        let already_kept = self.mixed.iter().any(|(kept, _)| *kept == set);
+        if already_kept {
+            return;
+        }
+        for (mut kept, mut kept_data) in std::mem::take(&mut self.mixed) {
+            if strictly_within(&set, &kept) {
+                self.held -= weight(&kept, &kept_data);
+                without(&mut kept, &set);
+                xor_into(&mut kept_data, &data);
+                queue.push((kept, kept_data));
+            } else {
+                self.mixed.push((kept, kept_data));
+            }
+        }
+        let room = (MIXED_ROOM_PER_MESSAGE * self.length).max(MIXED_FLOOR);
+        let kept_weight = weight(&set, &data);
+        if self.held + kept_weight <= room {
+            self.held += kept_weight;
+            self.mixed.push((set, data));
         }
     }
 }
@@ -684,8 +769,8 @@ impl<'a> CborReader<'a> {
 
     /// A count of items, each of at least `bytes` bytes: never more than what is left to read.
     fn count(&self, argument: u64, bytes: usize) -> Option<usize> {
-        let n = usize::try_from(argument).ok()?;
-        (n.checked_mul(bytes)? <= self.rest.len()).then_some(n)
+        let items = usize::try_from(argument).ok()?;
+        (items.checked_mul(bytes)? <= self.rest.len()).then_some(items)
     }
 
     fn item(&mut self, depth: usize) -> Option<Cbor> {
@@ -708,14 +793,14 @@ impl<'a> CborReader<'a> {
             2 => Some(Cbor::Bytes(self.take(usize::try_from(argument).ok()?)?.to_vec())),
             3 => core::str::from_utf8(self.take(usize::try_from(argument).ok()?)?)
                 .ok()
-                .map(|t| Cbor::Text(t.to_string())),
+                .map(|text| Cbor::Text(text.to_string())),
             4 => {
-                let n = self.count(argument, 1)?;
-                (0..n).map(|_| self.item(depth + 1)).collect::<Option<Vec<_>>>().map(Cbor::Array)
+                let items = self.count(argument, 1)?;
+                (0..items).map(|_| self.item(depth + 1)).collect::<Option<Vec<_>>>().map(Cbor::Array)
             }
             5 => {
-                let n = self.count(argument, 2)?;
-                (0..n)
+                let pairs = self.count(argument, 2)?;
+                (0..pairs)
                     .map(|_| Some((self.item(depth + 1)?, self.item(depth + 1)?)))
                     .collect::<Option<Vec<_>>>()
                     .map(Cbor::Map)
@@ -742,12 +827,12 @@ fn members(item: &Cbor) -> Option<Vec<(u64, &Cbor)>> {
 
 /// The value of `key` among `members`.
 fn member<'a>(members: &[(u64, &'a Cbor)], key: u64) -> Option<&'a Cbor> {
-    members.iter().find(|(k, _)| *k == key).map(|(_, value)| *value)
+    members.iter().find(|(member_key, _)| *member_key == key).map(|(_, value)| *value)
 }
 
 /// Whether every key of `members` is within `keys`.
 fn only(members: &[(u64, &Cbor)], keys: core::ops::RangeInclusive<u64>) -> bool {
-    members.iter().all(|(k, _)| keys.contains(k))
+    members.iter().all(|(member_key, _)| keys.contains(member_key))
 }
 
 // ---- The account (BCR-2020-015) --------------------------------------------------------------------
@@ -755,35 +840,36 @@ fn only(members: &[(u64, &Cbor)], keys: core::ops::RangeInclusive<u64>) -> bool 
 /// The descriptor of each output of an account: `{1: master fingerprint, 2: [outputs]}`, untagged as a
 /// UR carries it, or behind its tag.
 fn account_descriptors(account: &Cbor, network: NetworkKind, label: &str) -> Result<Vec<String>, InputError> {
-    let err = |m: &str| InputError::new(label, m);
+    let refused = |message: &str| InputError::new(label, message);
     let account = match account {
         Cbor::Tag(TAG_ACCOUNT, inner) => inner.as_ref(),
         other => other,
     };
-    let fields = members(account).ok_or_else(|| err("the code's content is not an account (crypto-account)"))?;
+    let fields = members(account).ok_or_else(|| refused("the code's content is not an account (crypto-account)"))?;
     if !only(&fields, 1..=2) {
-        return Err(err("the account carries a field this version of the kit does not read"));
+        return Err(refused("the account carries a field this version of the kit does not read"));
     }
     let master = match member(&fields, 1) {
         Some(Cbor::Uint(fingerprint)) => {
-            u32::try_from(*fingerprint).map_err(|_| err("the account's master fingerprint is not 4 bytes"))?
+            u32::try_from(*fingerprint).map_err(|_| refused("the account's master fingerprint is not 4 bytes"))?
         }
-        _ => return Err(err("the account names no master fingerprint")),
+        _ => return Err(refused("the account names no master fingerprint")),
     };
     let Some(Cbor::Array(outputs)) = member(&fields, 2) else {
-        return Err(err("the account lists no output"));
+        return Err(refused("the account lists no output"));
     };
     if outputs.is_empty() || outputs.len() > MAX_OUTPUTS {
-        return Err(err("the account lists no output, or more than 32"));
+        return Err(refused("the account lists no output, or more than 32"));
     }
     let mut descriptors = Vec::new();
-    for (i, output) in outputs.iter().enumerate() {
-        if let Some(descriptor) = output_descriptor(output, master, network, &format!("{label}, output {}", i + 1))? {
+    for (position, output) in outputs.iter().enumerate() {
+        let at = format!("{label}, output {}", position + 1);
+        if let Some(descriptor) = output_descriptor(output, master, network, &at)? {
             descriptors.push(descriptor);
         }
     }
     if descriptors.is_empty() {
-        return Err(err("the account lists multisig cosigner keys only: give the multisig wallet's descriptor"));
+        return Err(refused("the account lists multisig cosigner keys only: give the multisig wallet's descriptor"));
     }
     Ok(descriptors)
 }
@@ -798,7 +884,7 @@ fn output_descriptor(
     network: NetworkKind,
     label: &str,
 ) -> Result<Option<String>, InputError> {
-    let err = |m: &str| InputError::new(label, m);
+    let refused = |message: &str| InputError::new(label, message);
     let mut scripts: Vec<u64> = Vec::new();
     let mut item = match output {
         Cbor::Tag(TAG_OUTPUT, inner) => inner.as_ref(),
@@ -817,7 +903,7 @@ fn output_descriptor(
     let key = match item {
         Cbor::Tag(tag, key) if *tag == V1.hdkey => key,
         _ => {
-            return Err(err(
+            return Err(refused(
                 "an output whose key is not an extended public key (crypto-hdkey): give the wallet's descriptor",
             ))
         }
@@ -828,7 +914,7 @@ fn output_descriptor(
         [400, 404] => ("sh(wpkh(", "))"),
         [403] => ("pkh(", ")"),
         _ => {
-            return Err(err(
+            return Err(refused(
                 "an output of another kind than wpkh, tr, sh(wpkh) or pkh of one key: give the wallet's descriptor",
             ))
         }
@@ -849,84 +935,88 @@ fn account_key(
     tags: Tags,
     label: &str,
 ) -> Result<String, InputError> {
-    let err = |m: &str| InputError::new(label, m);
-    let fields = members(key).ok_or_else(|| err("its key is not the map of an extended key"))?;
+    let refused = |message: &str| InputError::new(label, message);
+    let fields = members(key).ok_or_else(|| refused("its key is not the map of an extended key"))?;
     if !only(&fields, 1..=10) {
-        return Err(err("its key carries a field this version of the kit does not read"));
+        return Err(refused("its key carries a field this version of the kit does not read"));
     }
     // A private key is refused as a secret first, whatever else the key says.
     let key_data = match member(&fields, 3) {
         Some(Cbor::Bytes(bytes)) => bytes.as_slice(),
-        _ => return Err(err("its key carries no key data")),
+        _ => return Err(refused("its key carries no key data")),
     };
     if matches!(member(&fields, 2), Some(Cbor::Bool(true))) || key_data.first() == Some(&0) {
         return Err(InputError::new(label, Secret::PrivateKey.refusal()));
     }
     if !matches!(member(&fields, 2), None | Some(Cbor::Bool(false))) {
-        return Err(err("its key is not the map of an extended key"));
+        return Err(refused("its key is not the map of an extended key"));
     }
     match member(&fields, 1) {
         None | Some(Cbor::Bool(false)) => {}
         Some(Cbor::Bool(true)) => {
-            return Err(err("its key is a master key, not an account's: give the account's export or descriptor"))
+            return Err(refused("its key is a master key, not an account's: give the account's export or descriptor"))
         }
-        Some(_) => return Err(err("its key is not the map of an extended key")),
+        Some(_) => return Err(refused("its key is not the map of an extended key")),
     }
     let public_key = match key_data.len() {
-        33 => PublicKey::from_slice(key_data).map_err(|_| err("its key data is not a public key"))?,
-        _ => return Err(err("its key data is not a compressed public key")),
+        33 => PublicKey::from_slice(key_data).map_err(|_| refused("its key data is not a public key"))?,
+        _ => return Err(refused("its key data is not a compressed public key")),
     };
     let chain_code: [u8; 32] = match member(&fields, 4) {
-        Some(Cbor::Bytes(bytes)) => bytes.as_slice().try_into().map_err(|_| err("its chain code is not 32 bytes"))?,
-        _ => return Err(err("its key carries no chain code: the account's addresses cannot be derived")),
+        Some(Cbor::Bytes(bytes)) => {
+            bytes.as_slice().try_into().map_err(|_| refused("its chain code is not 32 bytes"))?
+        }
+        _ => return Err(refused("its key carries no chain code: the account's addresses cannot be derived")),
     };
     let kind = match (member(&fields, 5), coin) {
         (None, coin) => coin.unwrap_or(NetworkKind::Main),
         (Some(info), coin) => {
             let kind = coin_network(info, tags)
-                .ok_or_else(|| err("its key is of another coin than Bitcoin, or of no known network"))?;
-            if coin.is_some_and(|c| c != kind) {
-                return Err(err("its key is of another network than the coin it is listed under"));
+                .ok_or_else(|| refused("its key is of another coin than Bitcoin, or of no known network"))?;
+            if coin.is_some_and(|listed| listed != kind) {
+                return Err(refused("its key is of another network than the coin it is listed under"));
             }
             kind
         }
     };
     if kind != network {
-        return Err(err(match kind {
+        return Err(refused(match kind {
             NetworkKind::Main => "the account is of Bitcoin, the real network: choose Bitcoin",
             NetworkKind::Test => "the account is of a test network: choose Testnet4, Testnet3, Signet or Regtest",
         }));
     }
     let origin = member(&fields, 6)
-        .ok_or_else(|| err("its key has no origin: a signer would find no key of its own and sign nothing"))?;
+        .ok_or_else(|| refused("its key has no origin: a signer would find no key of its own and sign nothing"))?;
     let (source, path) =
-        keypath(origin, tags).ok_or_else(|| err("its key's origin is not a path from a master key"))?;
+        keypath(origin, tags).ok_or_else(|| refused("its key's origin is not a path from a master key"))?;
     // BCR-2020-015: the fingerprint the key's origin names, when it names one, is the key's; else the
     // account's (NBCR-2023-002: the coin's).
     let fingerprint = source.or(master).ok_or_else(|| {
-        err("its key's origin names no master fingerprint: a signer would find no key of its own and sign nothing")
+        refused("its key's origin names no master fingerprint: a signer would find no key of its own and sign nothing")
     })?;
     if fingerprint == 0 {
-        return Err(err("the account's master fingerprint is zero: a signer would find no key of its own"));
+        return Err(refused("the account's master fingerprint is zero: a signer would find no key of its own"));
     }
     let (Some(&child_number), Ok(depth)) = (path.last(), u8::try_from(path.len())) else {
-        return Err(err("its key's origin is not a path from a master key"));
+        return Err(refused("its key's origin is not a path from a master key"));
     };
     if let Some(children) = member(&fields, 7) {
         if !receive_chain(children, tags) {
-            return Err(err("its key names other children than the receive chain (0/*): give the wallet's descriptor"));
+            return Err(refused(
+                "its key names other children than the receive chain (0/*): give the wallet's descriptor",
+            ));
         }
     }
     let parent = match member(&fields, 8) {
         None => [0; 4],
         Some(Cbor::Uint(parent)) => {
-            u32::try_from(*parent).map_err(|_| err("its parent fingerprint is not 4 bytes"))?.to_be_bytes()
+            u32::try_from(*parent).map_err(|_| refused("its parent fingerprint is not 4 bytes"))?.to_be_bytes()
         }
-        Some(_) => return Err(err("its parent fingerprint is not 4 bytes")),
+        Some(_) => return Err(refused("its parent fingerprint is not 4 bytes")),
     };
     for text in [9, 10] {
-        if member(&fields, text).is_some_and(|v| !matches!(v, Cbor::Text(_))) {
-            return Err(err("its key's name or note is not a text"));
+        if member(&fields, text).is_some_and(|value| !matches!(value, Cbor::Text(_))) {
+            return Err(refused("its key's name or note is not a text"));
         }
     }
     let xpub = Xpub {
@@ -1048,22 +1138,22 @@ fn detailed_account(
     network: NetworkKind,
     label: &str,
 ) -> Result<Vec<String>, InputError> {
-    let err = |m: &str| InputError::new(label, m);
+    let refused = |message: &str| InputError::new(label, message);
     let item = match item {
         Cbor::Tag(TAG_DETAILED_ACCOUNT, inner) => inner.as_ref(),
         other => other,
     };
     let fields = members(item)
-        .filter(|f| only(f, 1..=2))
-        .ok_or_else(|| err("the code's content is not an account (detailed-account)"))?;
+        .filter(|fields| only(fields, 1..=2))
+        .ok_or_else(|| refused("the code's content is not an account (detailed-account)"))?;
     if let Some(tokens) = member(&fields, 2) {
-        let token = |t: &Cbor| match t {
+        let token = |item: &Cbor| match item {
             Cbor::Text(_) => true,
             Cbor::Tag(TAG_HEX_STRING, bytes) => matches!(bytes.as_ref(), Cbor::Bytes(_)),
             _ => false,
         };
         if !matches!(tokens, Cbor::Array(ids) if !ids.is_empty() && ids.iter().all(token)) {
-            return Err(err("the account's token ids are not a list of texts"));
+            return Err(refused("the account's token ids are not a list of texts"));
         }
     }
     match member(&fields, 1) {
@@ -1076,7 +1166,7 @@ fn detailed_account(
             let chosen = if network == NetworkKind::Main { Network::Bitcoin } else { Network::Testnet };
             crate::xpub::descriptor_texts(&key, chosen, label)
         }
-        _ => Err(err(
+        _ => Err(refused(
             "the account is neither an extended public key (hdkey) nor an output descriptor: give the wallet's \
              descriptor",
         )),
@@ -1093,10 +1183,10 @@ fn output_descriptor_of_one_key(
     network: NetworkKind,
     label: &str,
 ) -> Result<String, InputError> {
-    let err = |m: &str| InputError::new(label, m);
+    let refused = |message: &str| InputError::new(label, message);
     let fields = members(item)
-        .filter(|f| only(f, 1..=4))
-        .ok_or_else(|| err("its output descriptor is not the map of one (output-descriptor)"))?;
+        .filter(|fields| only(fields, 1..=4))
+        .ok_or_else(|| refused("its output descriptor is not the map of one (output-descriptor)"))?;
     let (open, close) = match member(&fields, 1) {
         Some(Cbor::Text(source)) => match source.as_str() {
             "wpkh(@0)" => ("wpkh(", ")"),
@@ -1104,30 +1194,30 @@ fn output_descriptor_of_one_key(
             "sh(wpkh(@0))" => ("sh(wpkh(", "))"),
             "pkh(@0)" => ("pkh(", ")"),
             _ => {
-                return Err(err(
+                return Err(refused(
                     "an output of another kind than wpkh, tr, sh(wpkh) or pkh of one key: give the wallet's \
                      descriptor",
                 ))
             }
         },
-        _ => return Err(err("its output descriptor has no source text")),
+        _ => return Err(refused("its output descriptor has no source text")),
     };
     for text in [3, 4] {
-        if member(&fields, text).is_some_and(|v| !matches!(v, Cbor::Text(_))) {
-            return Err(err("its output descriptor's name or note is not a text"));
+        if member(&fields, text).is_some_and(|value| !matches!(value, Cbor::Text(_))) {
+            return Err(refused("its output descriptor's name or note is not a text"));
         }
     }
     let key = match member(&fields, 2) {
         Some(Cbor::Array(keys)) => match keys.as_slice() {
             [Cbor::Tag(tag, key)] if *tag == V2.hdkey => key.as_ref(),
             [_] => {
-                return Err(err(
+                return Err(refused(
                     "an output whose key is not an extended public key (hdkey): give the wallet's descriptor",
                 ))
             }
-            _ => return Err(err("its output descriptor holds not one key: give the wallet's descriptor")),
+            _ => return Err(refused("its output descriptor holds not one key: give the wallet's descriptor")),
         },
-        _ => return Err(err("its output descriptor holds no key")),
+        _ => return Err(refused("its output descriptor holds no key")),
     };
     let key = account_key(key, master, coin, network, V2, label)?;
     Ok(format!("{open}{key}/<0;1>/*{close}"))
@@ -1149,38 +1239,38 @@ fn bitcoin_kind(identity: &Cbor) -> Option<NetworkKind> {
 /// `{1: #6.41401(coin-identity), 2: [#6.41402(detailed-account)], ? 3: master fingerprint}`. A key's
 /// master fingerprint is the one its origin names, else its coin's, else the metadata's.
 fn portfolio(item: &Cbor, network: NetworkKind, label: &str) -> Result<Vec<String>, InputError> {
-    let err = |m: &str| InputError::new(label, m);
+    let refused = |message: &str| InputError::new(label, message);
     let item = match item {
         Cbor::Tag(TAG_PORTFOLIO, inner) => inner.as_ref(),
         other => other,
     };
     let fields = members(item)
-        .filter(|f| only(f, 1..=2))
-        .ok_or_else(|| err("the code's content is not a portfolio (portfolio)"))?;
+        .filter(|fields| only(fields, 1..=2))
+        .ok_or_else(|| refused("the code's content is not a portfolio (portfolio)"))?;
     // NBCR-2023-002's metadata: `{? 1: sync id, ? 2: language, ? 3: firmware, ? 4: device}`. Its own
     // example writes the master fingerprint as the first field: read as the coins' when they name
     // none, and when it is a number of 32 bits (a sync id is 16 bytes).
     let mut metadata_master = None;
     if let Some(metadata) = member(&fields, 2) {
         let meta = match metadata {
-            Cbor::Tag(TAG_PORTFOLIO_METADATA, inner) => members(inner).filter(|f| only(f, 1..=4)),
+            Cbor::Tag(TAG_PORTFOLIO_METADATA, inner) => members(inner).filter(|fields| only(fields, 1..=4)),
             _ => None,
         };
-        let meta = meta.ok_or_else(|| err("the portfolio's metadata is not a portfolio-metadata"))?;
+        let meta = meta.ok_or_else(|| refused("the portfolio's metadata is not a portfolio-metadata"))?;
         if let Some(Cbor::Uint(f)) = member(&meta, 1) {
             metadata_master = u32::try_from(*f).ok();
         }
     }
     let Some(Cbor::Array(coins)) = member(&fields, 1) else {
-        return Err(err("the portfolio lists no coin"));
+        return Err(refused("the portfolio lists no coin"));
     };
     let mut descriptors = Vec::new();
     let mut bitcoin = false;
-    for (c, coin) in coins.iter().enumerate() {
-        let at = format!("{label}, coin {}", c + 1);
+    for (coin_position, coin) in coins.iter().enumerate() {
+        let at = format!("{label}, coin {}", coin_position + 1);
         let not_a_coin = || InputError::new(&at, "not a coin of a portfolio (portfolio-coin)");
         let Cbor::Tag(TAG_PORTFOLIO_COIN, coin) = coin else { return Err(not_a_coin()) };
-        let coin = members(coin).filter(|f| only(f, 1..=3)).ok_or_else(not_a_coin)?;
+        let coin = members(coin).filter(|fields| only(fields, 1..=3)).ok_or_else(not_a_coin)?;
         let Some(Cbor::Tag(TAG_COIN_IDENTITY, identity)) = member(&coin, 1) else { return Err(not_a_coin()) };
         // A coin of another blockchain is passed over.
         let Some(kind) = bitcoin_kind(identity) else { continue };
@@ -1196,7 +1286,7 @@ fn portfolio(item: &Cbor, network: NetworkKind, label: &str) -> Result<Vec<Strin
             Some(Cbor::Array(accounts)) if !accounts.is_empty() => accounts,
             _ => return Err(InputError::new(&at, "the coin lists no account")),
         };
-        for (a, account) in accounts.iter().enumerate() {
+        for (account_position, account) in accounts.iter().enumerate() {
             if !matches!(account, Cbor::Tag(TAG_DETAILED_ACCOUNT, _)) {
                 return Err(InputError::new(&at, "an account of the coin is not a detailed-account"));
             }
@@ -1205,15 +1295,15 @@ fn portfolio(item: &Cbor, network: NetworkKind, label: &str) -> Result<Vec<Strin
                 master,
                 Some(kind),
                 network,
-                &format!("{at}, account {}", a + 1),
+                &format!("{at}, account {}", account_position + 1),
             )?);
         }
     }
     if !bitcoin {
-        return Err(err("the portfolio holds no Bitcoin account"));
+        return Err(refused("the portfolio holds no Bitcoin account"));
     }
     if descriptors.len() > MAX_OUTPUTS {
-        return Err(err(
+        return Err(refused(
             "the portfolio's Bitcoin accounts give more than 32 descriptors: give the wallet's descriptors",
         ));
     }

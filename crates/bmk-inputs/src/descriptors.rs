@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use std::str::FromStr;
 
 use bitcoin::address::NetworkUnchecked;
-use bitcoin::bip32::{ChildNumber, Xpub};
+use bitcoin::bip32::{ChildNumber, DerivationPath, Fingerprint, Xpub};
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::key::TweakedPublicKey;
 use bitcoin::secp256k1::{Secp256k1, VerifyOnly};
@@ -64,15 +64,15 @@ impl SingleDescriptor {
     /// Every key expression of the descriptor.
     pub fn keys(&self) -> Vec<DescriptorPublicKey> {
         match &self.form {
-            SingleForm::Miniscript(d) => {
+            SingleForm::Miniscript(descriptor) => {
                 let mut out = Vec::new();
-                d.for_each_key(|k| {
-                    out.push(k.clone());
+                descriptor.for_each_key(|key| {
+                    out.push(key.clone());
                     true
                 });
                 out
             }
-            SingleForm::RawTr(k) => vec![k.clone()],
+            SingleForm::RawTr(key) => vec![key.clone()],
             SingleForm::Script(_) => Vec::new(),
         }
     }
@@ -81,8 +81,8 @@ impl SingleDescriptor {
     pub fn xkeys(&self) -> Vec<DescriptorXKey<Xpub>> {
         self.keys()
             .into_iter()
-            .filter_map(|k| match k {
-                DescriptorPublicKey::XPub(x) => Some(x),
+            .filter_map(|key| match key {
+                DescriptorPublicKey::XPub(extended) => Some(extended),
                 _ => None,
             })
             .collect()
@@ -109,24 +109,30 @@ pub struct ParsedDescriptor {
 /// Top-level forms read here rather than by `miniscript`.
 const OWN_FORMS: [&str; 4] = ["addr", "raw", "rawtr", "combo"];
 
-fn has_hardened_step(x: &DescriptorXKey<Xpub>) -> bool {
-    x.wildcard == Wildcard::Hardened || x.derivation_path.into_iter().any(ChildNumber::is_hardened)
+fn has_hardened_step(extended: &DescriptorXKey<Xpub>) -> bool {
+    extended.wildcard == Wildcard::Hardened || extended.derivation_path.into_iter().any(ChildNumber::is_hardened)
 }
 
-/// The BIP 380 checksum of a descriptor written without one.
-fn checksum_of(descriptor: &str) -> String {
+/// What an extended key's origin, when it has one, says that the key contradicts
+/// ([`crate::xpub::origin_contradiction`]).
+fn contradiction_of(xkey: &Xpub, origin: Option<&(Fingerprint, DerivationPath)>) -> Option<&'static str> {
+    let (fingerprint, path) = origin?;
+    crate::xpub::origin_contradiction(xkey, *fingerprint, path)
+}
+
+/// The BIP 380 checksum of a descriptor written without one; `None` for a text with a character the
+/// checksum does not cover.
+fn checksum_of(descriptor: &str) -> Option<String> {
     let mut engine = Engine::new();
-    match engine.input(descriptor) {
-        Ok(()) => engine.checksum(),
-        Err(_) => String::new(),
-    }
+    engine.input(descriptor).ok()?;
+    Some(engine.checksum())
 }
 
 /// A fixed description of a checksum problem; at most a position is computed.
 fn checksum_problem(text: &str, error: ChecksumError) -> String {
     match error {
         ChecksumError::InvalidCharacter { pos, .. } => {
-            let position = text.get(..pos).map_or(pos, |s| s.chars().count()) + 1;
+            let position = text.get(..pos).map_or(pos, |before| before.chars().count()) + 1;
             format!("character {position} is not allowed in a descriptor")
         }
         ChecksumError::InvalidChecksumLength { .. } => "its checksum, after #, is not 8 characters long".to_string(),
@@ -138,7 +144,8 @@ fn checksum_problem(text: &str, error: ChecksumError) -> String {
 fn nested_own_form(body: &str) -> bool {
     OWN_FORMS.iter().any(|name| {
         let pattern = format!("{name}(");
-        body.match_indices(&pattern).any(|(at, _)| at > 0 && body[..at].ends_with(['(', ',', '{', ':']))
+        let inside_an_expression = |(at, _): (usize, &str)| at > 0 && body[..at].ends_with(['(', ',', '{', ':']);
+        body.match_indices(&pattern).any(inside_an_expression)
     })
 }
 
@@ -146,8 +153,8 @@ fn nested_own_form(body: &str) -> bool {
 /// be computed here without quoting it.
 fn descriptor_problem(body: &str) -> String {
     let mut depth: i64 = 0;
-    for c in body.chars() {
-        match c {
+    for character in body.chars() {
+        match character {
             '(' | '{' => depth += 1,
             ')' | '}' => {
                 depth -= 1;
@@ -185,7 +192,7 @@ fn split(descriptor: Descriptor<DescriptorPublicKey>, label: &str) -> Result<Vec
         .into_single_descriptors()
         .map_err(|_| InputError::new(label, "its multipath key expressions do not have the same number of paths"))?
         .into_iter()
-        .map(|d| SingleDescriptor { ranged: d.has_wildcard(), form: SingleForm::Miniscript(d) })
+        .map(|single| SingleDescriptor { ranged: single.has_wildcard(), form: SingleForm::Miniscript(single) })
         .collect())
 }
 
@@ -228,7 +235,7 @@ fn parse_own_form(
             let singles = key
                 .into_single_keys()
                 .into_iter()
-                .map(|k| SingleDescriptor { ranged: k.has_wildcard(), form: SingleForm::RawTr(k) })
+                .map(|single| SingleDescriptor { ranged: single.has_wildcard(), form: SingleForm::RawTr(single) })
                 .collect();
             Ok((singles, rendered))
         }
@@ -270,43 +277,53 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
         return Err(InputError::new(label, HEX_KEY_REFUSAL));
     }
     let text = text.trim();
-    let body = verify_checksum(text).map_err(|e| InputError::new(label, checksum_problem(text, e)))?;
+    let body = verify_checksum(text).map_err(|error| InputError::new(label, checksum_problem(text, error)))?;
     let (singles, checksum, rendered) = match own_form(body) {
         Some((name, argument)) => {
             let (singles, rendered) = parse_own_form(name, argument, network, label)?;
-            let checksum = checksum_of(&rendered);
-            let rendered = if checksum.is_empty() { rendered } else { format!("{rendered}#{checksum}") };
+            // Every form read here is written with the characters of an address, a key or hex digits,
+            // all of which the checksum covers.
+            let checksum = checksum_of(&rendered)
+                .ok_or_else(|| InputError::new(label, "it cannot be written back with a BIP 380 checksum"))?;
+            let rendered = format!("{rendered}#{checksum}");
             (singles, checksum, rendered)
         }
         None => {
             let descriptor = Descriptor::<DescriptorPublicKey>::from_str(text)
                 .map_err(|_| InputError::new(label, descriptor_problem(body)))?;
             let rendered = descriptor.to_string();
-            let checksum = rendered.rsplit_once('#').map(|(_, c)| c.to_string()).unwrap_or_default();
+            let checksum =
+                rendered.rsplit_once('#').map(|(_, written_checksum)| written_checksum.to_string()).unwrap_or_default();
             (split(descriptor, label)?, checksum, rendered)
         }
     };
     let mut wrong_network = false;
     let mut hardened = false;
+    let mut origin_problem = None;
     let mut fingerprints = Vec::new();
     for single in &singles {
         for key in single.keys() {
             let origin = match &key {
-                DescriptorPublicKey::Single(s) => s.origin.clone(),
-                DescriptorPublicKey::XPub(x) => {
-                    hardened |= has_hardened_step(x);
-                    wrong_network |= x.xkey.network != NetworkKind::from(network);
-                    x.origin.clone()
+                DescriptorPublicKey::Single(single_key) => single_key.origin.clone(),
+                DescriptorPublicKey::XPub(extended) => {
+                    hardened |= has_hardened_step(extended);
+                    wrong_network |= extended.xkey.network != NetworkKind::from(network);
+                    origin_problem =
+                        origin_problem.or_else(|| contradiction_of(&extended.xkey, extended.origin.as_ref()));
+                    extended.origin.clone()
                 }
-                DescriptorPublicKey::MultiXPub(x) => {
-                    hardened |= x.wildcard == Wildcard::Hardened
-                        || x.derivation_paths.paths().iter().any(|p| p.into_iter().any(ChildNumber::is_hardened));
-                    wrong_network |= x.xkey.network != NetworkKind::from(network);
-                    x.origin.clone()
+                DescriptorPublicKey::MultiXPub(extended) => {
+                    let hardened_path = |path: &DerivationPath| path.into_iter().any(ChildNumber::is_hardened);
+                    hardened |= extended.wildcard == Wildcard::Hardened
+                        || extended.derivation_paths.paths().iter().any(hardened_path);
+                    wrong_network |= extended.xkey.network != NetworkKind::from(network);
+                    origin_problem =
+                        origin_problem.or_else(|| contradiction_of(&extended.xkey, extended.origin.as_ref()));
+                    extended.origin.clone()
                 }
             };
-            if let Some((fp, _)) = origin {
-                fingerprints.push(fp.to_string());
+            if let Some((fingerprint, _)) = origin {
+                fingerprints.push(fingerprint.to_string());
             }
         }
     }
@@ -318,6 +335,9 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
             label,
             "it derives a hardened step after an extended public key, which needs the private key",
         ));
+    }
+    if let Some(problem) = origin_problem {
+        return Err(InputError::new(label, problem));
     }
     fingerprints.sort();
     fingerprints.dedup();
@@ -344,7 +364,7 @@ pub fn parse_descriptor(text: &str, network: Network, label: &str) -> Result<Par
 /// `/0/*` and `/1/*`: it is read as its `<0;1>` line alone. The descriptors of more paths are kept
 /// first, and those kept stay in the file's order.
 pub fn parse_descriptor_file(text: &str, network: Network, label: &str) -> Result<Vec<ParsedDescriptor>, InputError> {
-    parse_descriptor_file_noting(text, network, label).map(|f| f.descriptors)
+    parse_descriptor_file_noting(text, network, label).map(|file| file.descriptors)
 }
 
 /// A descriptor file as read, with what a Coldcard file says beyond its descriptors.
@@ -369,7 +389,7 @@ pub fn parse_descriptor_file_noting(text: &str, network: Network, label: &str) -
 /// What one derivation path computes, written: two that are written alike give the same scripts.
 fn written(single: &SingleDescriptor) -> String {
     match &single.form {
-        SingleForm::Miniscript(d) => d.to_string(),
+        SingleForm::Miniscript(descriptor) => descriptor.to_string(),
         SingleForm::Script(script) => format!("raw({})", script.to_hex_string()),
         SingleForm::RawTr(key) => format!("rawtr({key})"),
     }
@@ -379,15 +399,15 @@ fn written(single: &SingleDescriptor) -> String {
 /// of more paths are taken first (among as many, the first written), and those kept stay in order.
 fn without_repeats(descriptors: Vec<ParsedDescriptor>) -> Vec<ParsedDescriptor> {
     let mut order: Vec<usize> = (0..descriptors.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(descriptors[i].singles.len()));
+    order.sort_by_key(|&position| std::cmp::Reverse(descriptors[position].singles.len()));
     let mut described = BTreeSet::new();
     let mut kept = vec![false; descriptors.len()];
-    for i in order {
-        for single in &descriptors[i].singles {
-            kept[i] |= described.insert(written(single));
+    for position in order {
+        for single in &descriptors[position].singles {
+            kept[position] |= described.insert(written(single));
         }
     }
-    descriptors.into_iter().zip(kept).filter_map(|(d, keep)| keep.then_some(d)).collect()
+    descriptors.into_iter().zip(kept).filter_map(|(descriptor, keep)| keep.then_some(descriptor)).collect()
 }
 
 /// The descriptors of a file as it writes them, repeats included.
@@ -427,15 +447,15 @@ fn read_descriptor_file(text: &str, network: Network, label: &str) -> Result<Des
         });
     }
     if trimmed.starts_with('{') {
-        let root: Value = serde_json::from_str(trimmed).map_err(|e| {
-            InputError::new(label, format!("not valid JSON (line {}, column {})", e.line(), e.column()))
+        let root: Value = serde_json::from_str(trimmed).map_err(|error| {
+            InputError::new(label, format!("not valid JSON (line {}, column {})", error.line(), error.column()))
         })?;
         let items = root
             .get("descriptors")
             .and_then(Value::as_array)
             .ok_or_else(|| InputError::new(label, "expected a \"descriptors\" array, as listdescriptors writes"))?;
-        for (i, item) in items.iter().enumerate() {
-            let item_label = format!("{label}, descriptors[{i}]");
+        for (position, item) in items.iter().enumerate() {
+            let item_label = format!("{label}, descriptors[{position}]");
             let desc = item
                 .get("desc")
                 .and_then(Value::as_str)
@@ -444,15 +464,15 @@ fn read_descriptor_file(text: &str, network: Network, label: &str) -> Result<Des
         }
     } else {
         // A phrase written across the lines (a Coldcard setup file checks its own above).
-        if lines_hold_recovery_phrase(text.lines().map(str::trim).filter(|l| !l.starts_with('#'))) {
+        if lines_hold_recovery_phrase(text.lines().map(str::trim).filter(|line| !line.starts_with('#'))) {
             return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
         }
-        for (i, line) in text.lines().enumerate() {
+        for (line_index, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            out.push(parse_descriptor(line, network, &format!("{label}, line {}", i + 1))?);
+            out.push(parse_descriptor(line, network, &format!("{label}, line {}", line_index + 1))?);
         }
     }
     if out.is_empty() {
@@ -461,26 +481,37 @@ fn read_descriptor_file(text: &str, network: Network, label: &str) -> Result<Des
     Ok(DescriptorFile { descriptors: out, cosigner_sections: Vec::new(), multisig: None })
 }
 
+/// The label of file `position`, or its position counted from 1 when `labels` names fewer files.
+fn label_of(labels: &[String], position: usize) -> String {
+    labels.get(position).cloned().unwrap_or_else(|| format!("file {}", position + 1))
+}
+
 /// For each file, the names of its Coldcard multisig sections that no multisig setup file among
 /// `files` covers. A section is covered by a setup file of its format that lists the device's
 /// master fingerprint at the section's path: that key must be the section's, or the files
 /// contradict each other and the whole input is refused. `labels[i]` names `files[i]`.
 pub fn resolve_cosigner_sections(files: &[DescriptorFile], labels: &[String]) -> Result<Vec<Vec<String>>, InputError> {
-    let wallets: Vec<(usize, &crate::coldcard_multisig::ColdcardMultisig)> =
-        files.iter().enumerate().filter_map(|(i, f)| f.multisig.as_ref().map(|w| (i, w))).collect();
+    let wallets: Vec<(usize, &crate::coldcard_multisig::ColdcardMultisig)> = files
+        .iter()
+        .enumerate()
+        .filter_map(|(position, file)| file.multisig.as_ref().map(|wallet| (position, wallet)))
+        .collect();
     let mut uncovered = Vec::with_capacity(files.len());
-    for (i, f) in files.iter().enumerate() {
+    for (file_position, file) in files.iter().enumerate() {
         let mut names = Vec::new();
-        for s in &f.cosigner_sections {
+        for section in &file.cosigner_sections {
             let mut covered = false;
-            for (j, w) in &wallets {
-                for c in w.cosigners.iter().filter(|c| c.xfp == s.master && c.deriv == s.deriv) {
-                    if w.format != s.format || c.xpub != s.xpub {
+            for (wallet_position, wallet) in &wallets {
+                let at_this_path = |cosigner: &&crate::coldcard_multisig::Cosigner| {
+                    cosigner.xfp == section.master && cosigner.deriv == section.deriv
+                };
+                for cosigner in wallet.cosigners.iter().filter(at_this_path) {
+                    if wallet.format != section.format || cosigner.xpub != section.xpub {
                         return Err(InputError::new(
-                            format!("{}, section {}", labels[i], s.name),
+                            format!("{}, section {}", label_of(labels, file_position), section.name),
                             format!(
                                 "{} lists this device at this path with another key or format: the files contradict each other",
-                                labels[*j]
+                                label_of(labels, *wallet_position)
                             ),
                         ));
                     }
@@ -488,7 +519,7 @@ pub fn resolve_cosigner_sections(files: &[DescriptorFile], labels: &[String]) ->
                 }
             }
             if !covered {
-                names.push(s.name.to_string());
+                names.push(section.name.to_string());
             }
         }
         uncovered.push(names);
@@ -528,12 +559,12 @@ impl Deriver {
     /// Derives the script of `single` at `index` (ignored if not ranged).
     pub fn derive(&self, single: &SingleDescriptor, index: u32, label: &str) -> Result<DerivedScript, InputError> {
         let cannot = || InputError::new(label, format!("cannot derive index {index}"));
-        let at = single.ranged.then_some(index);
+        let derived_index = single.ranged.then_some(index);
         match &single.form {
-            SingleForm::Miniscript(d) => {
-                let derived = d.derived_descriptor(&self.secp, index).map_err(|_| cannot())?;
-                let keys = derived.iter_pk().map(|pk| x_of(&pk.inner)).collect();
-                Ok(DerivedScript { script_pubkey: derived.script_pubkey(), keys, index: at })
+            SingleForm::Miniscript(descriptor) => {
+                let derived = descriptor.derived_descriptor(&self.secp, index).map_err(|_| cannot())?;
+                let keys = derived.iter_pk().map(|public_key| x_of(&public_key.inner)).collect();
+                Ok(DerivedScript { script_pubkey: derived.script_pubkey(), keys, index: derived_index })
             }
             SingleForm::Script(script) => {
                 Ok(DerivedScript { script_pubkey: script.clone(), keys: Vec::new(), index: None })
@@ -542,7 +573,7 @@ impl Deriver {
                 let definite = key.clone().at_derivation_index(index).map_err(|_| cannot())?;
                 let (xonly, _) = definite.derive_public_key(&self.secp).inner.x_only_public_key();
                 let script_pubkey = ScriptBuf::new_p2tr_tweaked(TweakedPublicKey::dangerous_assume_tweaked(xonly));
-                Ok(DerivedScript { script_pubkey, keys: vec![xonly.serialize()], index: at })
+                Ok(DerivedScript { script_pubkey, keys: vec![xonly.serialize()], index: derived_index })
             }
         }
     }
