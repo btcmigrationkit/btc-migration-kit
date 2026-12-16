@@ -25,7 +25,7 @@ use bmk_core::EvidenceIndex;
 
 use crate::patience::Progress;
 use crate::rest::{parse_spent_txouts, Rest};
-use crate::tables::{build_tables, BuiltTables, Funded};
+use crate::tables::{build_tables, output_program, BuiltTables, Funded, OutputProgram};
 
 /// The list of the stored chain's block hashes, one `<height> <hash>` line each.
 const CHAIN_LIST: &str = "chain.txt";
@@ -33,18 +33,6 @@ const CHAIN_LIST: &str = "chain.txt";
 const BLOCKS_DIRECTORY: &str = "blocks";
 /// The cache directory of the outputs each block spends (`/rest/spenttxouts`).
 const UNDO_DIRECTORY: &str = "undo";
-
-/// Opcodes and pushes of the output templates the filter's entries are funded by (BIP 141 for the
-/// witness programs; the P2MR program is witness version 2, `OP_2`, of 32 bytes).
-const OP_0: u8 = 0x00;
-const OP_2: u8 = 0x52;
-const OP_DUP: u8 = 0x76;
-const OP_EQUAL: u8 = 0x87;
-const OP_EQUALVERIFY: u8 = 0x88;
-const OP_HASH160: u8 = 0xa9;
-const OP_CHECKSIG: u8 = 0xac;
-const PUSH_20_BYTES: u8 = 0x14;
-const PUSH_32_BYTES: u8 = 0x20;
 
 pub struct Store {
     dir: PathBuf,
@@ -103,15 +91,16 @@ struct FundedHeights {
 impl FundedHeights {
     /// Notes the output script `script_pubkey`, funded at `height`, under its template.
     fn record(&mut self, script_pubkey: &[u8], height: u32) {
-        match script_pubkey {
-            [OP_DUP, OP_HASH160, PUSH_20_BYTES, payload @ .., OP_EQUALVERIFY, OP_CHECKSIG]
-            | [OP_0, PUSH_20_BYTES, payload @ ..] => record_earliest(&mut self.key_hashes, payload, height),
-            [OP_HASH160, PUSH_20_BYTES, payload @ .., OP_EQUAL] => {
-                record_earliest(&mut self.script_hashes, payload, height);
+        match output_program(script_pubkey) {
+            Some(OutputProgram::P2pkh(key_hash) | OutputProgram::P2wpkh(key_hash)) => {
+                record_earliest(&mut self.key_hashes, key_hash, height);
             }
-            [OP_0, PUSH_32_BYTES, payload @ ..] => record_earliest(&mut self.witness_script_hashes, payload, height),
-            [OP_2, PUSH_32_BYTES, payload @ ..] => record_earliest(&mut self.p2mr_roots, payload, height),
-            _ => {}
+            Some(OutputProgram::P2sh(script_hash)) => record_earliest(&mut self.script_hashes, script_hash, height),
+            Some(OutputProgram::P2wsh(script_sha256)) => {
+                record_earliest(&mut self.witness_script_hashes, script_sha256, height);
+            }
+            Some(OutputProgram::P2mr(root)) => record_earliest(&mut self.p2mr_roots, root, height),
+            None => {}
         }
     }
 
@@ -136,12 +125,8 @@ impl FundedHeights {
     }
 }
 
-/// Keeps the lower of the stored height and `height` for `payload`, when it has the map's length
-/// (a push of the template's length always has it).
-fn record_earliest<const LENGTH: usize>(map: &mut BTreeMap<[u8; LENGTH], u32>, payload: &[u8], height: u32) {
-    let Ok(commitment) = <[u8; LENGTH]>::try_from(payload) else {
-        return;
-    };
+/// Keeps the lower of the stored height and `height` for `commitment`.
+fn record_earliest<const LENGTH: usize>(map: &mut BTreeMap<[u8; LENGTH], u32>, commitment: [u8; LENGTH], height: u32) {
     let earliest = map.entry(commitment).or_insert(height);
     *earliest = (*earliest).min(height);
 }
@@ -245,13 +230,21 @@ pub const TEMPORARY_SUFFIX: &str = ".tmp";
 ///
 /// When `path` names no file, or the temporary file cannot be written, flushed or renamed.
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_chunks_atomically(path, &[bytes])
+}
+
+/// [`write_atomically`] of `chunks` written one after the other, so that a large file made of many
+/// records is never gathered in memory first.
+pub(crate) fn write_chunks_atomically(path: &Path, chunks: &[&[u8]]) -> Result<(), String> {
     let file_name = path.file_name().ok_or_else(|| format!("{}: not a file path", path.display()))?;
     let mut temporary_name = file_name.to_os_string();
     temporary_name.push(TEMPORARY_SUFFIX);
     let temporary_path = path.with_file_name(temporary_name);
     let temporary_error = |error: std::io::Error| format!("{}: {error}", temporary_path.display());
     let mut temporary_file = fs::File::create(&temporary_path).map_err(temporary_error)?;
-    temporary_file.write_all(bytes).map_err(temporary_error)?;
+    for chunk in chunks {
+        temporary_file.write_all(chunk).map_err(temporary_error)?;
+    }
     temporary_file.sync_all().map_err(temporary_error)?;
     drop(temporary_file);
     fs::rename(&temporary_path, path).map_err(|error| format!("{}: {error}", path.display()))
