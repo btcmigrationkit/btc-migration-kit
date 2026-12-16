@@ -7,7 +7,8 @@
 //   BMK-SURF-04  no workflow reads a package cache another run could have written;
 //   BMK-SURF-05  a workflow's run block expands only values the workflow itself sets;
 //   BMK-SURF-06  one release run per tag at a time;
-//   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph.
+//   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph;
+//   BMK-SURF-12  the security policy counts every program and surface the release ships.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -240,4 +241,39 @@ test('DERIVED: the glib version the reason names is the one the window\'s lock h
     const versions = lockedVersions(WINDOW_LOCK, 'glib');
     assert.equal(versions.length, 1, versions.join(' '));
     assert.ok(glib.reason.includes(`glib ${versions[0].split('.').slice(0, 2).join('.')}`), `${glib.reason} / ${versions[0]}`);
+});
+
+// ---- BMK-SURF-12: the security policy counts every program and surface the release ships.
+
+const SECURITY = read('SECURITY.md');
+const WHAT_COUNTS = SECURITY.slice(SECURITY.indexOf('## What counts'), SECURITY.indexOf('## What does not'));
+/** What a release ships, as PRIVACY.md lists it, and the words SECURITY.md names each by. */
+const SHIPPED = { 'bmk scan': '`bmk scan`', 'bmk-facts': '`bmk-facts`', 'bmk-api': '`bmk-api`', 'bmk-custody': '`bmk-custody`', window: 'the window', module: 'the WebAssembly module', page: 'address-check page' };
+
+test('PASSING: what counts as a vulnerability names each program and surface the release ships', () => {
+    for (const [surface, words] of Object.entries(SHIPPED)) assert.ok(WHAT_COUNTS.includes(words), `${surface}: ${words}`);
+});
+
+test('BREAKING: a policy that leaves the window, the local API and the custodian mode out is found', () => {
+    const before = execFileSync('git', ['show', 'a76ab6f:SECURITY.md'], { cwd: ROOT, encoding: 'utf8' });
+    const counted = before.slice(before.indexOf('## What counts'), before.indexOf('## What does not'));
+    const missing = Object.entries(SHIPPED).filter(([, words]) => !counted.includes(words)).map(([surface]) => surface);
+    assert.deepEqual(missing, ['bmk-api', 'bmk-custody', 'window', 'page']);
+});
+
+test('NEUTRAL: the reporting channel and the rule on secrets in a report are unchanged', () => {
+    assert.match(SECURITY, /\*\*Report a vulnerability\*\*/);
+    assert.match(SECURITY, /never send a private key, an extended private key or a recovery phrase/);
+});
+
+test('INVERSE: every surface SECURITY.md counts is one PRIVACY.md describes', () => {
+    const privacy = read('PRIVACY.md');
+    for (const words of ['`bmk-facts`', '`bmk-api`', '`bmk-custody`', 'The window', 'The WebAssembly module', 'address-check page']) {
+        assert.ok(privacy.includes(words), words);
+    }
+});
+
+test('DERIVED: what does not count still sends a disagreement with BIP 362 to its own discussion', () => {
+    assert.ok(SECURITY.indexOf('## What does not') > SECURITY.indexOf('## What counts'));
+    assert.match(SECURITY, /Disagreement with BIP 362 itself/);
 });

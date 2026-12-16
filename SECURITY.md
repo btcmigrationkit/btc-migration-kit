@@ -30,6 +30,16 @@ In particular:
   without `--allow-remote`;
 * a facts file, an input file or a report that makes either program crash, hang or use memory out
   of proportion to its size;
+* the window (the app BTC Migration Kit) letting its page call a command of a plugin, or any
+  command from a page of another origin; writing a file the person did not name in its dialog; or
+  asking a server the person did not choose, or a remote one before the person agreed;
+* `bmk-api` answering a request that does not carry its credential, or one sent by a web page
+  (a cross-origin request, DNS rebinding);
+* the custodian mode (`bmk-custody`, `bmk-api`, the window) letting through a plan its policy
+  refuses, counting an approval for another plan or twice, or an audit log changed without its
+  check failing;
+* the address-check page of btcmigrationkit.com running a script from what it is given (a pasted
+  text, a file, a server's answer), or sending an address to a server before the visitor agrees;
 * a report or a PDF whose digest check can be passed by a report that was changed;
 * the WebAssembly module, rebuilt from its tag (`node wasm/build.mjs --check`), not giving the bytes
   that are published. The other files of a release are not proven reproducible yet
