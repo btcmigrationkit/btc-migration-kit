@@ -36,6 +36,7 @@ pub mod esplora;
 pub mod filter;
 pub mod filter_check;
 pub mod full;
+mod http;
 pub mod index;
 pub mod light;
 pub mod manifest;
@@ -63,31 +64,44 @@ pub enum Reach {
     AllowRemote,
 }
 
-/// The first address of `addr` (`host:port`), as [`resolve_all`] gives them.
-pub fn resolve(addr: &str, reach: Reach) -> Result<SocketAddr, String> {
-    resolve_all(addr, reach).map(|socks| socks[0])
+/// The first address of `server_address` (`host:port`), as [`resolve_all`] gives them.
+///
+/// # Errors
+///
+/// As [`resolve_all`].
+pub fn resolve(server_address: &str, reach: Reach) -> Result<SocketAddr, String> {
+    let addresses = resolve_all(server_address, reach)?;
+    addresses.first().copied().ok_or_else(|| format!("address {server_address}: nothing to connect to"))
 }
 
-/// Every address of `addr` (`host:port`), in the resolver's order, each once. A source tries them in
-/// turn ([`first_reached`]), so under [`Reach::LocalOnly`] the name is refused when any of them is
-/// not a loopback address: a name that also leads to another machine is not this machine's.
-pub fn resolve_all(addr: &str, reach: Reach) -> Result<Vec<SocketAddr>, String> {
-    let mut socks: Vec<SocketAddr> = Vec::new();
-    for sock in addr.to_socket_addrs().map_err(|e| format!("address {addr}: {e}"))? {
-        if !socks.contains(&sock) {
-            socks.push(sock);
+/// Every address of `server_address` (`host:port`), in the resolver's order, each once. A source
+/// tries them in turn ([`first_reached`]), so under [`Reach::LocalOnly`] the name is refused when any
+/// of them is not a loopback address: a name that also leads to another machine is not this
+/// machine's.
+///
+/// # Errors
+///
+/// When the name does not resolve, resolves to nothing, or leads to another machine under
+/// [`Reach::LocalOnly`].
+pub fn resolve_all(server_address: &str, reach: Reach) -> Result<Vec<SocketAddr>, String> {
+    let resolved = server_address.to_socket_addrs().map_err(|error| format!("address {server_address}: {error}"))?;
+    let mut addresses: Vec<SocketAddr> = Vec::new();
+    for address in resolved {
+        if !addresses.contains(&address) {
+            addresses.push(address);
         }
     }
-    if socks.is_empty() {
-        return Err(format!("address {addr}: nothing to connect to"));
+    if addresses.is_empty() {
+        return Err(format!("address {server_address}: nothing to connect to"));
     }
-    if reach == Reach::LocalOnly && socks.iter().any(|sock| !sock.ip().is_loopback()) {
+    let leaves_this_machine = addresses.iter().any(|address| !address.ip().is_loopback());
+    if reach == Reach::LocalOnly && leaves_this_machine {
         return Err(format!(
-            "address {addr} is not on this machine: a remote server would see every script asked; \
+            "address {server_address} is not on this machine: a remote server would see every script asked; \
              pass --allow-remote to accept that, and the facts will say so"
         ));
     }
-    Ok(socks)
+    Ok(addresses)
 }
 
 /// What one try at one address of a server gave, when it gave no answer.
@@ -100,40 +114,54 @@ pub enum Attempt {
     Failed(String),
 }
 
-/// `fetch` at each of `socks` in turn, until one reaches the server: the address and its answer, or
-/// the failure of the server reached; when no address reaches it, an error naming each one tried.
-/// A name often resolves to several addresses of which one may be down (an IPv6 address among
-/// IPv4 ones, `localhost` as `::1` before `127.0.0.1` for a server bound to the latter).
+/// `fetch` at each of `addresses` in turn, until one reaches the server: the address and its
+/// answer, or the failure of the server reached; when no address reaches it, an error naming each
+/// one tried. A name often resolves to several addresses of which one may be down (an IPv6 address
+/// among IPv4 ones, `localhost` as `::1` before `127.0.0.1` for a server bound to the latter).
+///
+/// # Errors
+///
+/// The failure of the server reached, or, when none is, every address tried with its failure.
 pub fn first_reached<T>(
-    addr: &str,
-    socks: &[SocketAddr],
+    server_address: &str,
+    addresses: &[SocketAddr],
     mut fetch: impl FnMut(SocketAddr) -> Result<T, Attempt>,
 ) -> Result<(SocketAddr, T), String> {
-    let mut tried = Vec::new();
-    for &sock in socks {
-        match fetch(sock) {
-            Ok(answer) => return Ok((sock, answer)),
-            Err(Attempt::Failed(e)) => return Err(e),
-            Err(Attempt::Unreached(e)) => tried.push(format!("{sock}: {e}")),
+    let mut unreached = Vec::new();
+    for &address in addresses {
+        match fetch(address) {
+            Ok(answer) => return Ok((address, answer)),
+            Err(Attempt::Failed(error)) => return Err(error),
+            Err(Attempt::Unreached(error)) => unreached.push(format!("{address}: {error}")),
         }
     }
-    if tried.is_empty() {
-        return Err(format!("address {addr}: nothing to connect to"));
+    if unreached.is_empty() {
+        return Err(format!("address {server_address}: nothing to connect to"));
     }
-    Err(format!("connect {addr}: {}", tried.join("; ")))
+    Err(format!("connect {server_address}: {}", unreached.join("; ")))
 }
 
-/// `n` and what it counts, the noun agreeing with the number: "1 unspent output", "2 unspent outputs".
-/// The one-line summaries of the sources speak so; the facts' own `source` text keeps its words.
-pub fn counted(n: impl Into<u64>, one: &str, many: &str) -> String {
-    let n = n.into();
-    format!("{n} {}", if n == 1 { one } else { many })
+/// `count` and what it counts, the noun agreeing with the number: "1 unspent output", "2 unspent
+/// outputs". The one-line summaries of the sources speak so; the facts' own `source` text keeps its
+/// words.
+pub fn counted(count: impl Into<u64>, one: &str, many: &str) -> String {
+    let count = count.into();
+    let noun = if count == 1 { one } else { many };
+    format!("{count} {noun}")
 }
 
-/// A connection to the first of `socks` that accepts one, each given `timeout`.
-pub fn connect_any(addr: &str, socks: &[SocketAddr], timeout: Duration) -> Result<(SocketAddr, TcpStream), String> {
-    first_reached(addr, socks, |sock| {
-        TcpStream::connect_timeout(&sock, timeout).map_err(|e| Attempt::Unreached(e.to_string()))
+/// A connection to the first of `addresses` that accepts one, each given `timeout`.
+///
+/// # Errors
+///
+/// When no address accepts a connection: each one tried, with its failure.
+pub fn connect_any(
+    server_address: &str,
+    addresses: &[SocketAddr],
+    timeout: Duration,
+) -> Result<(SocketAddr, TcpStream), String> {
+    first_reached(server_address, addresses, |address| {
+        TcpStream::connect_timeout(&address, timeout).map_err(|error| Attempt::Unreached(error.to_string()))
     })
 }
 
@@ -144,6 +172,7 @@ pub const MAX_SERVER_WORDS: usize = 400;
 /// A server's own words as the kit may show them, on a terminal or in a facts file: each control
 /// character (an escape sequence would drive the terminal) made a space, the ends trimmed, and cut on
 /// a character boundary to at most `max_bytes` bytes. A server chooses every byte of what it says.
+#[must_use]
 pub fn server_text(text: &str, max_bytes: usize) -> String {
     let mut words = String::new();
     for character in text.chars() {
@@ -157,6 +186,7 @@ pub fn server_text(text: &str, max_bytes: usize) -> String {
 }
 
 /// The networks a source accepts, by the name Bitcoin Core gives them.
+#[must_use]
 pub fn network_of_chain(chain: &str) -> Option<Network> {
     match chain {
         "main" => Some(Network::Bitcoin),
@@ -194,6 +224,7 @@ pub struct Provenance {
 
 impl Provenance {
     /// The `provenance` member.
+    #[must_use]
     pub fn to_json(&self) -> Value {
         json!({
             "mode": self.mode,
