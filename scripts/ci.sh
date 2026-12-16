@@ -74,7 +74,10 @@
 #            (scripts/third-party.mjs --check, from cargo tree), the Windows installer's licence
 #            and privacy text as LICENSE-MIT and PRIVACY.md give it (scripts/installer-text.mjs
 #            --check) and the readiness for SignPath Foundation (scripts/signpath-readiness.test.mjs:
-#            the privacy policy against the code, the pipeline policy, the GitHub rulesets)
+#            the privacy policy against the code, the pipeline policy, the GitHub rulesets), the
+#            completeness audit of the window and its guide (scripts/audit-gaps.test.mjs) and the
+#            external audit's checks of the outer surfaces and the supply chain
+#            (scripts/surf-audit.test.mjs: every test file of the repository run by this script)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
@@ -162,7 +165,8 @@ step_repo() {
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
         node --test scripts/ci-split.test.mjs scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
             scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs &&
-        node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs
+        node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs &&
+        node --test scripts/audit-gaps.test.mjs scripts/surf-audit.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then
