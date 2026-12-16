@@ -4,10 +4,15 @@
 // page as text, never as markup; a refusal shown is the page's own sentence, never what was typed.
 // The module is run only if its bytes have the SHA-256 the page was built with.
 
-import init, { classify_address, kit_info, parse_addresses, scan_address_list } from './pkg/bmk_wasm.js';
+import init, {
+  classify_address as moduleClassifyAddress,
+  kit_info,
+  parse_addresses as moduleParseAddresses,
+  scan_address_list as moduleScanAddressList,
+} from './pkg/bmk_wasm.js';
 import { esploraFacts } from './esplora-facts.js';
 import { iconSvg } from './icons.js';
-import { GROUPS, btc, chainRows, counts, emptyFacts, fill, keptInField, offlineRows, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
+import { GROUPS, btc, chainRows, counts, emptyFacts, fill, guardTraps, keptInField, offlineRows, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, shorten } from './model.js';
 
 const data = JSON.parse(document.getElementById('page-data').textContent);
 const { lang, wizard: t, levels: lv, dyn: d } = data;
@@ -25,6 +30,12 @@ const WORDS = {
 };
 
 const state = { step: 1, items: [], refusals: {}, typed: '', mode: 'offline', server: null, consent: false, consentHint: false, busy: false, error: null, result: null, ready: false };
+
+// The module's exports the page calls, each guarded: a trap of the module puts it out of use
+// (moduleLost) before its error goes on to the caller (BMK-SURF-19).
+const classify_address = guardTraps(moduleClassifyAddress, moduleLost);
+const parse_addresses = guardTraps(moduleParseAddresses, moduleLost);
+const scan_address_list = guardTraps(moduleScanAddressList, moduleLost);
 const urls = [];
 
 /** An element, its attributes, and children (strings become text, never markup). */
@@ -341,6 +352,8 @@ async function check() {
     state.result = { rows, offline: false, server: server.name, height: read.tip.height, facts, report };
     state.step = 3;
   } catch {
+    // A trap of the module has already put it out of use (moduleLost): the check says it could not
+    // be read, and shows no result.
     state.error = 'unreadable';
   } finally {
     state.busy = false;
@@ -365,6 +378,25 @@ function render() {
   title.focus({ preventScroll: true });
 }
 
+/** The integrity banner set to say the module failed: it is not loaded, or no longer in use. */
+function showModuleFailed() {
+  const integrity = document.getElementById('integrity');
+  integrity.className = 'integrity ko';
+  integrity.dataset.state = 'failed';
+  integrity.replaceChildren(icon('triangle-alert', 14), t.module_failed);
+}
+
+/**
+ * After a trap the module's instance is in no known state: the page stops using it until it is
+ * reloaded (BMK-SURF-19). Nothing more can be added or checked (both wait for state.ready), the call
+ * that trapped gives no result, and the banner says the module failed.
+ */
+function moduleLost() {
+  state.ready = false;
+  showModuleFailed();
+  render();
+}
+
 async function start() {
   for (const b of document.querySelectorAll('#steps-bar button')) {
     b.addEventListener('click', () => {
@@ -385,9 +417,7 @@ async function start() {
     integrity.replaceChildren(icon('badge-check', 14), t.module_ready, h('span', { class: 'mono' }, `${info.module_version} · SHA-256 ${digest.slice(0, 12)}...`));
     state.ready = true;
   } catch {
-    integrity.className = 'integrity ko';
-    integrity.dataset.state = 'failed';
-    integrity.replaceChildren(icon('triangle-alert', 14), t.module_failed);
+    showModuleFailed();
   }
   render();
 }

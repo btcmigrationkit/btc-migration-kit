@@ -51,7 +51,8 @@
 #            asked of it (desktop/dev/fix-window.test.mjs), the third audit's fixes (desktop/dev/fix3-*.test.mjs),
 #            the window driven in a browser (desktop/dev/audit3-*.test.mjs, desktop/dev/fix3-window.test.mjs:
 #            CHROME_BIN names a Chrome or Chromium, AUDIT3_NODE_MODULES a node_modules holding
-#            playwright-core and @ngraveio/bc-ur; on macOS with swiftc, in a WKWebView too), then its native side, a
+#            playwright-core and @ngraveio/bc-ur, as `npm ci --ignore-scripts --prefix desktop/dev/browser-modules`
+#            installs them from their lock file; on macOS with swiftc, in a WKWebView too), then its native side, a
 #            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
 #            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash

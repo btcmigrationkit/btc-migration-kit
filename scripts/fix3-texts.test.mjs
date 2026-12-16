@@ -113,14 +113,57 @@ test('BREAKING: the sentence of the audited SECURITY.md, and a release file said
     for (const s of ['* a release artifact that cannot be rebuilt to the same bytes.', '* any file of a release that cannot be rebuilt to the same bytes.', '* a release file that cannot be\n  rebuilt to the same bytes.']) assert.ok(everyRelease(s), s);
 });
 
-test('NEUTRAL: every other line of what counts as a vulnerability is as it was at the audit', () => {
-    const before = bullets(git('show', `${AUDITED}:SECURITY.md`));
-    const now = bullets(read('SECURITY.md'));
-    assert.equal(now.length, before.length);
-    const changed = now.filter((b, k) => b !== before[k]);
+/**
+ * The bullets the external audit of 2026-12-16 added to what counts (BMK-SURF-12): the window, the local
+ * API, the custodian mode and the address-check page, which the policy audited here did not name. Each is
+ * given by its opening words; they are expected in addition to the audited bullets (BMK-SURF-15).
+ */
+const SURF_12_BULLETS = [
+    'the window (the app BTC Migration Kit) letting its page call a command of a plugin',
+    '`bmk-api` answering a request that does not carry its credential',
+    'the custodian mode (`bmk-custody`, `bmk-api`, the window) letting through a plan its policy refuses',
+    'the address-check page of btcmigrationkit.com running a script from what it is given',
+];
+
+/** Whether a bullet of what counts is one of SURF_12_BULLETS. */
+const isSurf12Bullet = (bullet) => SURF_12_BULLETS.some((opening) => bullet.startsWith(opening));
+
+/**
+ * What counts in `security`, held against the audited policy: the SURF_12_BULLETS it holds (by their
+ * index in that list), and the other bullets that differ from the audited ones at the same place.
+ */
+function whatCountsAgainstAudit(security) {
+    const auditedBullets = bullets(git('show', `${AUDITED}:SECURITY.md`));
+    const allBullets = bullets(security);
+    const addedByAudit = allBullets.filter(isSurf12Bullet);
+    const others = allBullets.filter((bullet) => !isSurf12Bullet(bullet));
+    const changed = others.filter((bullet, index) => bullet !== auditedBullets[index]);
+    return {
+        surf12Indexes: addedByAudit.map((bullet) => SURF_12_BULLETS.findIndex((opening) => bullet.startsWith(opening))),
+        otherCount: others.length,
+        auditedCount: auditedBullets.length,
+        changed,
+    };
+}
+
+test('NEUTRAL: every other line of what counts as a vulnerability is as it was at the audit, the four bullets of BMK-SURF-12 added', () => {
+    const { surf12Indexes, otherCount, auditedCount, changed } = whatCountsAgainstAudit(read('SECURITY.md'));
+    assert.deepEqual(surf12Indexes, [0, 1, 2, 3], 'exactly the four bullets of BMK-SURF-12, once each');
+    assert.equal(otherCount, auditedCount);
     assert.equal(changed.length, 1);
     assert.match(changed[0], /^the WebAssembly module/);
     assert.equal(read('SECURITY.md').split('## What does not')[1], git('show', `${AUDITED}:SECURITY.md`).split('## What does not')[1], 'the rest of the file');
+});
+
+test('BREAKING: a bullet added to what counts that BMK-SURF-12 does not name, or one of its bullets dropped, is found (BMK-SURF-15)', () => {
+    const security = read('SECURITY.md');
+    const reportOpening = '* a report or a PDF whose digest check';
+    const withUnnamedBullet = security.replace(reportOpening, `* a bullet no audit added;\n${reportOpening}`);
+    const unnamed = whatCountsAgainstAudit(withUnnamedBullet);
+    assert.equal(unnamed.otherCount, unnamed.auditedCount + 1);
+    const pageOpening = '* the address-check page of btcmigrationkit.com';
+    const pageBullet = security.slice(security.indexOf(pageOpening), security.indexOf(reportOpening));
+    assert.deepEqual(whatCountsAgainstAudit(security.replace(pageBullet, '')).surf12Indexes, [0, 1, 2]);
 });
 
 test('INVERSE: the documents that say the builds are not proven reproducible still say it, SECURITY.md points to one of them, and the record says why', () => {

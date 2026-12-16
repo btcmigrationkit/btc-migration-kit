@@ -37,18 +37,20 @@ pub const AGAIN: &str = "try again: sending the same transaction twice does no h
 /// Electrum server in its error. Then the transaction was sent before, from here or from elsewhere: no
 /// refusal, which `AGAIN` promises.
 pub fn in_chain(said: &str) -> bool {
-    let s = said.to_ascii_lowercase();
-    ["already in utxo set", "already in block chain", "txn-already-known"].iter().any(|w| s.contains(w))
+    let lowercase = said.to_ascii_lowercase();
+    ["already in utxo set", "already in block chain", "txn-already-known"]
+        .iter()
+        .any(|phrase| lowercase.contains(phrase))
 }
 
 /// A server's refusal of a transaction, as the page shows it: `message` in the window's words, the
 /// server's own words apart (`said`, see [`server_said`]), the kit's own words in `detail`.
 pub fn refusal(message: String, detail: String, words: &str) -> Value {
-    let mut v = json!({ "kind": "source", "message": message, "detail": detail });
+    let mut shown = json!({ "kind": "source", "message": message, "detail": detail });
     if let Some(said) = server_said(words) {
-        v["said"] = json!(said);
+        shown["said"] = json!(said);
     }
-    v
+    shown
 }
 
 /// The block a transaction's lock time keeps it out of every block up to, when the block after `tip`
@@ -91,9 +93,9 @@ pub fn ready(tx: &Transaction, tip: Result<ChainTip, String>, server: &str) -> R
             })),
             None => Ok(()),
         },
-        Err(e) if no_answer(&e) => Err(did_not_answer(server, AGAIN, e)),
-        Err(e) => match busy_answer(&e) {
-            Some((status, said)) => Err(busy(server, status, &said, kit_words(&e))),
+        Err(error) if no_answer(&error) => Err(did_not_answer(server, AGAIN, error)),
+        Err(error) => match busy_answer(&error) {
+            Some((status, said)) => Err(busy(server, status, &said, kit_words(&error))),
             None => Ok(()),
         },
     }

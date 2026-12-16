@@ -149,6 +149,12 @@ fn fail(code: u8, message: impl Into<String>) -> Failure {
     Failure { code, message: message.into() }
 }
 
+/// A refusal of bmk-ops (the operations shared with the local API) as the command line's failure: its
+/// exit code and its message.
+fn failure_of(refused: bmk_ops::Failure) -> Failure {
+    fail(refused.code, refused.message)
+}
+
 /// A path as error messages name it: by the option that gave it and its rank among that option's
 /// values ("(path of --addresses no. 2)"), never by its text. A path that cannot be opened may be a
 /// secret typed where a path is expected: whether or not it looks like one, it is not repeated.
@@ -179,12 +185,12 @@ fn given_with(value: &OsStr, arguments: &[OsString]) -> Option<String> {
     let mut uses: Vec<(&[u8], usize)> = Vec::new();
     for (i, argument) in arguments.iter().enumerate() {
         let bytes = argument.as_encoded_bytes();
-        let Some(option) = bytes.strip_prefix(b"--").filter(|o| !o.is_empty()) else { continue };
-        let (name, inline) = match option.iter().position(|&b| b == b'=') {
+        let Some(option) = bytes.strip_prefix(b"--").filter(|option_name| !option_name.is_empty()) else { continue };
+        let (name, inline) = match option.iter().position(|&byte| byte == b'=') {
             Some(at) => (&option[..at], Some(&option[at + 1..])),
             None => (option, None),
         };
-        let rank = match uses.iter_mut().find(|(n, _)| *n == name) {
+        let rank = match uses.iter_mut().find(|(used_name, _)| *used_name == name) {
             Some((_, count)) => {
                 *count += 1;
                 *count
@@ -195,7 +201,7 @@ fn given_with(value: &OsStr, arguments: &[OsString]) -> Option<String> {
             }
         };
         let holds = match inline {
-            Some(v) => v == value.as_encoded_bytes(),
+            Some(inline_value) => inline_value == value.as_encoded_bytes(),
             None => arguments.get(i + 1).is_some_and(|next| next.as_os_str() == value),
         };
         if holds {
@@ -235,32 +241,37 @@ fn no_secret_path(path: &Path) -> Result<(), Failure> {
 /// which quotes the argument it could not use: that may be a secret typed in the wrong place,
 /// whether or not it looks like one. Only the names of the command's own options, subcommands and
 /// values are written.
-fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
-    let texts: Vec<String> = arguments.iter().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+fn usage_error(parse_error: &clap::Error, arguments: &[OsString]) -> String {
+    let texts: Vec<String> = arguments.iter().skip(1).map(|argument| argument.to_string_lossy().into_owned()).collect();
     let mut command = Cli::command();
     command.build();
     // The command named, if any: its usage, and which of its options take a value.
-    let named = texts.first().and_then(|first| command.find_subcommand(first)).map(|c| c.get_name().to_string());
+    let named = texts
+        .first()
+        .and_then(|first| command.find_subcommand(first))
+        .map(|subcommand| subcommand.get_name().to_string());
     let command = match named.as_deref() {
         Some(name) => command.find_subcommand_mut(name).expect("found above").clone(),
         None => command,
     };
     let takes_value = |argument: &str| {
-        argument.strip_prefix("--").filter(|o| !o.contains('=')).is_some_and(|long| {
-            command.get_arguments().any(|a| a.get_long() == Some(long) && a.get_action().takes_values())
+        argument.strip_prefix("--").filter(|option_text| !option_text.contains('=')).is_some_and(|long| {
+            command
+                .get_arguments()
+                .any(|defined| defined.get_long() == Some(long) && defined.get_action().takes_values())
         })
     };
-    let ours = |kind: ContextKind| match e.get(kind) {
-        Some(ContextValue::String(s)) => Some(s.clone()),
-        Some(ContextValue::Strings(v)) => Some(v.join(", ")),
+    let ours = |kind: ContextKind| match parse_error.get(kind) {
+        Some(ContextValue::String(text)) => Some(text.clone()),
+        Some(ContextValue::Strings(texts)) => Some(texts.join(", ")),
         _ => None,
     };
-    let theirs = |kind: ContextKind| match e.get(kind) {
-        Some(ContextValue::String(s)) => Some(s.clone()),
+    let theirs = |kind: ContextKind| match parse_error.get(kind) {
+        Some(ContextValue::String(text)) => Some(text.clone()),
         _ => None,
     };
-    let at = |i: Option<usize>| match i {
-        Some(i) => format!("argument {} of the command line, not repeated here", i + 1),
+    let at = |position: Option<usize>| match position {
+        Some(index) => format!("argument {} of the command line, not repeated here", index + 1),
         None => "not repeated here".to_string(),
     };
     // An argument that stands alone where the parser found the text at fault: not the value of an
@@ -277,7 +288,7 @@ fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
     };
     let option = ours(ContextKind::InvalidArg);
     let mut lines = Vec::new();
-    match e.kind() {
+    match parse_error.kind() {
         ErrorKind::UnknownArgument => {
             lines.push(format!("unexpected argument: {}", at(alone(theirs(ContextKind::InvalidArg)))));
             if let Some(similar) = ours(ContextKind::SuggestedArg) {
@@ -292,7 +303,7 @@ fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
         }
         ErrorKind::InvalidValue | ErrorKind::ValueValidation => {
             let option = option.unwrap_or_else(|| "an option".to_string());
-            match theirs(ContextKind::InvalidValue).filter(|v| !v.is_empty()) {
+            match theirs(ContextKind::InvalidValue).filter(|invalid| !invalid.is_empty()) {
                 Some(value) => lines.push(format!("invalid value for {option}: {}", at(value_of(&option, &value)))),
                 None => lines.push(format!("a value is required for {option}")),
             }
@@ -319,7 +330,7 @@ fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
             lines.push(format!("required arguments were not given: {}", option.unwrap_or_default()));
         }
         ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
-            let names: Vec<&str> = command.get_subcommands().map(|c| c.get_name()).collect();
+            let names: Vec<&str> = command.get_subcommands().map(|subcommand| subcommand.get_name()).collect();
             lines.push(format!("a command is required: {}", names.join(", ")));
         }
         ErrorKind::InvalidUtf8 => lines.push("an argument is not valid UTF-8 text".to_string()),
@@ -336,11 +347,12 @@ fn usage_error(e: &clap::Error, arguments: &[OsString]) -> String {
 }
 
 fn read_limited(path: &Path, limit: u64, what: &str, code: u8) -> Result<Vec<u8>, Failure> {
-    let file = File::open(path).map_err(|e| fail(code, format!("cannot open the {what} {}: {e}", shown(path))))?;
+    let file =
+        File::open(path).map_err(|error| fail(code, format!("cannot open the {what} {}: {error}", shown(path))))?;
     let mut bytes = Vec::new();
     file.take(limit + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| fail(code, format!("cannot read the {what} {}: {e}", shown(path))))?;
+        .map_err(|error| fail(code, format!("cannot read the {what} {}: {error}", shown(path))))?;
     if bytes.len() as u64 > limit {
         return Err(fail(code, format!("the {what} {} is larger than {limit} bytes", shown(path))));
     }
@@ -349,64 +361,64 @@ fn read_limited(path: &Path, limit: u64, what: &str, code: u8) -> Result<Vec<u8>
 
 fn read_text(path: &Path, limit: u64, what: &str, code: u8) -> Result<(String, String), Failure> {
     let bytes = read_limited(path, limit, what, code)?;
-    let sha = bmk_core::hashes::sha256(&bytes).to_lower_hex_string();
+    let sha256_hex = bmk_core::hashes::sha256(&bytes).to_lower_hex_string();
     let text =
         String::from_utf8(bytes).map_err(|_| fail(code, format!("the {what} {} is not UTF-8 text", shown(path))))?;
-    Ok((text, sha))
+    Ok((text, sha256_hex))
 }
 
 fn print_summary(report: &Report, read: &[bmk_ops::scan::DescriptorRead], out: &str) {
-    let mut err = std::io::stderr();
-    let s = &report.summary;
-    let _ = writeln!(err, "{} {}, BIP 362 {}", report.tool.name, report.tool.version, report.standard.bip362);
+    let mut stderr = std::io::stderr();
+    let summary = &report.summary;
+    let _ = writeln!(stderr, "{} {}, BIP 362 {}", report.tool.name, report.tool.version, report.standard.bip362);
     let _ = writeln!(
-        err,
+        stderr,
         "facts: {} at height {} ({}), history {}",
         report.network, report.facts.tip.height, report.facts.tip.hash, report.facts.history
     );
     // Each descriptor read, whole, as bmk plan reads it back (--descriptor, --destination): a device's
     // export shows neither its keys nor its descriptors.
-    for d in read {
-        let _ = writeln!(err, "read: {}: {}", d.label, d.text);
-        for (step, text) in &d.chains {
+    for descriptor in read {
+        let _ = writeln!(stderr, "read: {}: {}", descriptor.label, descriptor.text);
+        for (step, text) in &descriptor.chains {
             let which = match step {
                 0 => "receive chain".to_string(),
                 1 => "change chain".to_string(),
-                n => format!("chain {n}"),
+                other => format!("chain {other}"),
             };
-            let _ = writeln!(err, "  {which}: {text}");
+            let _ = writeln!(stderr, "  {which}: {text}");
         }
     }
-    let _ = writeln!(err, "outputs: {} ({} sats)", s.total.outputs, s.total.value_sats);
-    for (level, t) in &s.by_level {
+    let _ = writeln!(stderr, "outputs: {} ({} sats)", summary.total.outputs, summary.total.value_sats);
+    for (level, totals) in &summary.by_level {
         let meaning = match level.as_str() {
             "EXPOSED_ON_SPEND" => "  (no exposure found on chain up to the tip)",
             _ => "",
         };
         let _ = writeln!(
-            err,
+            stderr,
             "  {level:<17} {:>7} outputs {:>18} sats  action {}{meaning}",
-            t.outputs, t.value_sats, t.action
+            totals.outputs, totals.value_sats, totals.action
         );
     }
-    if s.out_of_band_disclosure.outputs > 0 {
+    if summary.out_of_band_disclosure.outputs > 0 {
         let _ = writeln!(
-            err,
+            stderr,
             "  declared off-chain disclosure (not from the chain, level unchanged): {} outputs, {} sats",
-            s.out_of_band_disclosure.outputs, s.out_of_band_disclosure.value_sats
+            summary.out_of_band_disclosure.outputs, summary.out_of_band_disclosure.value_sats
         );
     }
-    for w in &report.warnings {
-        let _ = writeln!(err, "warning: {w}");
+    for warning in &report.warnings {
+        let _ = writeln!(stderr, "warning: {warning}");
     }
-    let _ = writeln!(err, "report: {out} (digest {})", report.digest);
+    let _ = writeln!(stderr, "report: {out} (digest {})", report.digest);
 }
 
 fn run_scan(args: ScanArgs) -> Result<(), Failure> {
-    if let Some(path) = args.out.as_deref().filter(|p| *p != Path::new("-")) {
+    if let Some(path) = args.out.as_deref().filter(|out| *out != Path::new("-")) {
         no_secret_path(path)?;
     }
-    let mut req = bmk_ops::scan::ScanRequest {
+    let mut request = bmk_ops::scan::ScanRequest {
         network: args.network.clone(),
         descriptors: args.descriptors.clone(),
         // Counted before they are read: the checks that need no file come first.
@@ -418,25 +430,25 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
         signed_messages: Vec::new(),
         facts: Vec::new(),
     };
-    bmk_ops::scan::precheck(&req).map_err(|f| fail(f.code, f.message))?;
-    for (k, path) in args.descriptor_files.iter().enumerate() {
-        req.descriptor_files[k] = read_text(path, MAX_LIST_BYTES, "descriptor file", EXIT_INPUT)?.0;
+    bmk_ops::scan::precheck(&request).map_err(failure_of)?;
+    for (index, path) in args.descriptor_files.iter().enumerate() {
+        request.descriptor_files[index] = read_text(path, MAX_LIST_BYTES, "descriptor file", EXIT_INPUT)?.0;
     }
-    for (k, path) in args.address_files.iter().enumerate() {
-        req.address_lists[k] = read_text(path, MAX_LIST_BYTES, "address list", EXIT_INPUT)?.0;
+    for (index, path) in args.address_files.iter().enumerate() {
+        request.address_lists[index] = read_text(path, MAX_LIST_BYTES, "address list", EXIT_INPUT)?.0;
     }
     for path in &args.signed_messages {
-        req.signed_messages.push(read_text(path, MAX_MESSAGE_BYTES, "signed message", EXIT_INPUT)?.0);
+        request.signed_messages.push(read_text(path, MAX_MESSAGE_BYTES, "signed message", EXIT_INPUT)?.0);
     }
-    req.facts = read_limited(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
-    let report = bmk_ops::scan::run(&req).map_err(|f| fail(f.code, f.message))?;
-    let read = bmk_ops::scan::descriptors_read(&req).map_err(|f| fail(f.code, f.message))?;
+    request.facts = read_limited(&args.facts, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?;
+    let report = bmk_ops::scan::run(&request).map_err(failure_of)?;
+    let read = bmk_ops::scan::descriptors_read(&request).map_err(failure_of)?;
 
     let json = report.to_json_pretty();
     let destination = match args.out.as_deref() {
         Some(path) if path != Path::new("-") => {
             files::write_whole(path, json.as_bytes())
-                .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the report to {}: {e}", shown(path))))?;
+                .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the report to {}: {error}", shown(path))))?;
             written(path)
         }
         _ => {
@@ -444,7 +456,7 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
             stdout
                 .write_all(json.as_bytes())
                 .and_then(|_| stdout.flush())
-                .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the report to standard output: {e}")))?;
+                .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the report to standard output: {error}")))?;
             "standard output".to_string()
         }
     };
@@ -453,10 +465,10 @@ fn run_scan(args: ScanArgs) -> Result<(), Failure> {
 }
 
 fn run_vectors(args: VectorsArgs) -> Result<(), Failure> {
-    let mut err = std::io::stderr();
-    let (run, conditions) = run_text_vectors(TEXT_VECTORS).map_err(|e| fail(EXIT_INTERNAL, e))?;
+    let mut stderr = std::io::stderr();
+    let (run, conditions) = run_text_vectors(TEXT_VECTORS).map_err(|reason| fail(EXIT_INTERNAL, reason))?;
     let _ = writeln!(
-        err,
+        stderr,
         "BIP 362 {} document: {} script vectors and {} Appendix A rows run, {} failures; its {} history conditions are \
          realized as scenarios by the test suite",
         bmk_core::BIP362_VERSION,
@@ -478,23 +490,24 @@ fn run_vectors(args: VectorsArgs) -> Result<(), Failure> {
         }
         None => ("reference vectors, embedded (commit 148e9618)", REFERENCE_VECTORS.to_string()),
     };
-    let r = run_reference_vectors(&text).map_err(|e| fail(EXIT_USAGE, format!("vector file refused: {e}")))?;
+    let reference_run =
+        run_reference_vectors(&text).map_err(|reason| fail(EXIT_USAGE, format!("vector file refused: {reason}")))?;
     let _ = writeln!(
-        err,
+        stderr,
         "{label}: {} run ({} script, {} history, {} classification, {} extraction), {} classification \
          targets, {} Appendix A rows, {} failures",
-        r.total(),
-        r.script,
-        r.history,
-        r.classification,
-        r.extraction,
-        r.targets,
-        r.appendix_a,
-        r.failures.len()
+        reference_run.total(),
+        reference_run.script,
+        reference_run.history,
+        reference_run.classification,
+        reference_run.extraction,
+        reference_run.targets,
+        reference_run.appendix_a,
+        reference_run.failures.len()
     );
-    failures.extend(r.failures);
-    for f in &failures {
-        let _ = writeln!(err, "FAIL {f}");
+    failures.extend(reference_run.failures);
+    for failure in &failures {
+        let _ = writeln!(stderr, "FAIL {failure}");
     }
     if failures.is_empty() {
         Ok(())
@@ -506,11 +519,14 @@ fn run_vectors(args: VectorsArgs) -> Result<(), Failure> {
 fn run_report_pdf(args: ReportPdfArgs) -> Result<(), Failure> {
     no_secret_path(&args.out)?;
     let (text, _) = read_text(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| fail(EXIT_INPUT, format!("the report is not JSON (line {}, column {})", e.line(), e.column())))?;
-    let pdf = bmk_scan::pdf::report_pdf(&value).map_err(|e| fail(EXIT_INPUT, format!("report refused: {e}")))?;
+    // serde_json's message may quote the text: only where it stopped is said.
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|error| {
+        fail(EXIT_INPUT, format!("the report is not JSON (line {}, column {})", error.line(), error.column()))
+    })?;
+    let pdf =
+        bmk_scan::pdf::report_pdf(&value).map_err(|reason| fail(EXIT_INPUT, format!("report refused: {reason}")))?;
     files::write_whole(&args.out, &pdf)
-        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the PDF to {}: {e}", shown(&args.out))))?;
+        .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the PDF to {}: {error}", shown(&args.out))))?;
     let _ = writeln!(std::io::stderr(), "PDF: {} ({} bytes)", written(&args.out), pdf.len());
     Ok(())
 }
@@ -519,14 +535,14 @@ fn main() -> ExitCode {
     let arguments: Vec<OsString> = std::env::args_os().collect();
     let cli = match Cli::try_parse_from(&arguments) {
         Ok(cli) => cli,
-        Err(e) => {
-            if !e.use_stderr() {
+        Err(parse_error) => {
+            if !parse_error.use_stderr() {
                 // Help or version, on standard output.
-                let _ = e.print();
+                let _ = parse_error.print();
                 return ExitCode::SUCCESS;
             }
             // The parser's own message quotes the argument it could not use: never shown.
-            let _ = writeln!(std::io::stderr(), "{}", usage_error(&e, &arguments));
+            let _ = writeln!(std::io::stderr(), "{}", usage_error(&parse_error, &arguments));
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -541,9 +557,9 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(f) => {
-            let _ = writeln!(std::io::stderr(), "error: {}", f.message);
-            ExitCode::from(f.code)
+        Err(failure) => {
+            let _ = writeln!(std::io::stderr(), "error: {}", failure.message);
+            ExitCode::from(failure.code)
         }
     }
 }

@@ -4,16 +4,25 @@
 // written into the page as text, never as markup. The module runs only if its bytes have the SHA-256
 // the page was built with.
 
-import init, { classify_script, kit_info, parse_addresses } from './pkg/page/bmk_wasm.js';
+import init, {
+  classify_script as moduleClassifyScript,
+  kit_info,
+  parse_addresses as moduleParseAddresses,
+} from './pkg/page/bmk_wasm.js';
 import { classified, coinsOf, HASH_TYPES, readInput, typeName, viewOf, whyOf } from './bip362-model.js';
 import { esploraFacts } from './esplora-facts.js';
 import { iconSvg } from './icons.js';
-import { btc, fill, plural, refusalText } from './model.js';
+import { btc, fill, guardTraps, isModuleTrap, plural, refusalText } from './model.js';
 
 const data = JSON.parse(document.getElementById('page-data').textContent);
 const { lang, t, wizard: w, dyn: d, levels: lv } = data;
 
 const state = { ready: false, refusal: null, result: null, read: null, server: null, consent: false, hint: false, busy: false, error: false, turn: 0 };
+
+// The module's exports the page calls, each guarded: a trap of the module puts it out of use
+// (moduleLost) before its error goes on to the caller (BMK-SURF-19).
+const classify_script = guardTraps(moduleClassifyScript, moduleLost);
+const parse_addresses = guardTraps(moduleParseAddresses, moduleLost);
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -54,13 +63,25 @@ function classify(text) {
   state.turn += 1;
   // A consent is for the address it was ticked over: the next one asks again.
   Object.assign(state, { refusal: null, result: null, read: null, busy: false, error: false, consent: false, hint: false });
-  const what = readInput(text, parse_addresses);
+  let what;
+  try {
+    what = readInput(text, parse_addresses);
+  } catch (error) {
+    if (isModuleTrap(error)) {
+      // moduleLost has already said the module failed: the text is neither refused nor classified.
+      return;
+    }
+    throw error;
+  }
   if (what.refusal) state.refusal = what.refusal;
   else {
     try {
       state.result = classified(classify_script, what.script, what.network);
-    } catch (e) {
-      state.refusal = /private key|recovery phrase/i.test(String(e?.message ?? e)) ? 'secret' : 'not_script';
+    } catch (error) {
+      if (isModuleTrap(error)) {
+        return;
+      }
+      state.refusal = /private key|recovery phrase/i.test(String(error?.message ?? error)) ? 'secret' : 'not_script';
     }
   }
   if (state.refusal === 'secret') {
@@ -168,6 +189,7 @@ async function readChain(result) {
     const read = classified(classify_script, result.script_pubkey, result.network, JSON.stringify(facts));
     state.read = { result: read, facts, server: server.name, height: facts.tip.height };
   } catch {
+    // A trap of the module moved the turn on (moduleLost): its answer is for no one either.
     if (turn !== state.turn) return;
     state.error = true;
   }
@@ -227,6 +249,31 @@ function start() {
   load();
 }
 
+/** The integrity banner set to say the module failed: it is not loaded, or no longer in use. */
+function showModuleFailed() {
+  const integrity = document.getElementById('integrity');
+  integrity.className = 'integrity ko';
+  integrity.dataset.state = 'failed';
+  integrity.replaceChildren(icon('triangle-alert', 14), w.module_failed);
+}
+
+/**
+ * After a trap the module's instance is in no known state: the page stops using it until it is
+ * reloaded (BMK-SURF-19). No text can be classified any more, the result shown goes, and the banner
+ * says the module failed.
+ */
+function moduleLost() {
+  state.ready = false;
+  state.turn += 1;
+  Object.assign(state, { refusal: null, result: null, read: null, busy: false, error: false });
+  button.disabled = true;
+  for (const sample of samples) {
+    sample.disabled = true;
+  }
+  showModuleFailed();
+  render();
+}
+
 async function load() {
   const integrity = document.getElementById('integrity');
   try {
@@ -239,9 +286,7 @@ async function load() {
     integrity.replaceChildren(icon('badge-check', 14), w.module_ready, h('span', { class: 'mono' }, `${info.module_version} · SHA-256 ${digest.slice(0, 12)}...`));
     state.ready = true;
   } catch {
-    integrity.className = 'integrity ko';
-    integrity.dataset.state = 'failed';
-    integrity.replaceChildren(icon('triangle-alert', 14), w.module_failed);
+    showModuleFailed();
     return;
   }
   for (const b of samples) b.disabled = false;

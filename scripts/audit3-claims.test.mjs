@@ -15,7 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
+import { advisoryFindings, releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(ROOT, path), 'utf8');
@@ -209,7 +209,22 @@ test('NEUTRAL: the two lock files of the release last published are those of mai
     assert.equal(deps.advisory_db.length, 1);
     assert.equal(deps.advisory_db[0].fetched.slice(0, 10), deps.recorded, 'the advisory base was fetched the day of the record');
     for (const config of ['deny.toml', 'desktop/src-tauri/deny.toml']) assert.match(read(config), /^yanked = "deny"$/m, `${config}: a yanked crate fails the check`);
-    for (const config of ['deny.toml', 'desktop/src-tauri/deny.toml']) assert.doesNotMatch(read(config), /^\s*ignore\s*=/m, `${config}: no advisory is set aside`);
+    // The kit's graph sets no advisory aside; the window's sets aside only the two of Tauri's GTK 3 stack
+    // that cargo-deny reports once its scope is the whole graph (BMK-SURF-09), each with why it does not
+    // reach the window (BMK-SURF-14: this check had refused any `ignore` at all).
+    assert.deepEqual(advisoryFindings(read('deny.toml'), read('desktop/src-tauri/deny.toml'), read('desktop/src-tauri/Cargo.lock')), []);
+});
+
+test('BREAKING: an advisory set aside in the kit\'s graph, one more in the window\'s, or one without its reason is found (BMK-SURF-14)', () => {
+    const kitDeny = read('deny.toml');
+    const windowDeny = read('desktop/src-tauri/deny.toml');
+    const windowLock = read('desktop/src-tauri/Cargo.lock');
+    const kitIgnoring = kitDeny.replace('unsound = "all"', 'unsound = "all"\nignore = [{ id = "RUSTSEC-2024-0370", reason = "a reason long enough to pass the length check" }]');
+    assert.deepEqual(advisoryFindings(kitIgnoring, windowDeny, windowLock), ['deny.toml: the kit\'s graph sets an advisory aside']);
+    const oneMore = windowDeny.replace('ignore = [', 'ignore = [\n    { id = "RUSTSEC-2099-0001", reason = "an advisory no finding of the audit accepted, said at length" },');
+    assert.deepEqual(advisoryFindings(kitDeny, oneMore, windowLock), ['desktop/src-tauri/deny.toml: accepts RUSTSEC-2024-0370, RUSTSEC-2024-0429, RUSTSEC-2099-0001, not RUSTSEC-2024-0370, RUSTSEC-2024-0429']);
+    const unexplained = windowDeny.replace(/(\{ id = "RUSTSEC-2024-0429"), reason = "[^"]*"/, '$1');
+    assert.deepEqual(advisoryFindings(kitDeny, unexplained, windowLock), ['desktop/src-tauri/deny.toml: RUSTSEC-2024-0429 is accepted without a reason']);
 });
 
 test('INVERSE: what CODE-SIGNING-POLICY.md and SECURITY.md say of the accounts holds on GitHub, as recorded: one account can write, two-factor authentication is required, private reports are open', () => {

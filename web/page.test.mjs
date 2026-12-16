@@ -87,6 +87,18 @@
 //   DERIVED   nothing of the paste is repeated: the refusal holds no word of it, and neither does what
 //            the module said.
 //
+// A trap of the WebAssembly module (BMK-SURF-19; web/model.js, isModuleTrap and guardTraps; web/app.js and
+// web/bip362.js, moduleLost):
+//
+//   PASSING  a refusal the module returns (a JavaScript Error) leaves the module in use and is still
+//            said as before;
+//   BREAKING  a trap (WebAssembly.RuntimeError) puts the module out of use and goes on to the caller,
+//            never said as "not an address";
+//   NEUTRAL   a call that returns is returned unchanged, the module left in use;
+//   INVERSE  the /bip-362/ page reads its text the same way: a trap is not refused as "not a script";
+//   DERIVED   both pages call the module only through guarded exports, and putting it out of use stops
+//            the adding and the check until the page is reloaded.
+//
 // The link to the code signing policy (CODE-SIGNING-POLICY.md, SIGNING_POLICY in web/build.mjs), in
 // the footer every page shares, at the end of its license line:
 //
@@ -123,7 +135,8 @@ import { LUCIDE, iconSvg } from './icons.js';
 import { FactsUnreadable, esploraFacts } from './esplora-facts.js';
 import { CANDIDATES, EXCLUDED, ORIGIN, asBrowser, judge } from './servers.mjs';
 import { FEAR, LANGUAGES, QUANTUM, RTL, SAFETY, URGENCY, check, load, loadLearn, single } from './i18n/check.mjs';
-import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, offlineRows, isolate, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
+import { SERVERS, chainRows, counts, emptyFacts, fill, groupOf, guardTraps, isModuleTrap, offlineRows, isolate, pasteIsSecret, pasteLines, plural, readAddress, refusalShort, refusalText, serverOrigins, typeOf } from './model.js';
+import { readInput } from './bip362-model.js';
 import { CLAIMS, NAMES, TYPOGRAPHY, kitVersion } from '../scripts/repo-checks.mjs';
 
 const PKG = join(KIT_DIR, 'wasm', 'pkg');
@@ -1680,4 +1693,64 @@ test('DERIVED: the sixteen languages have the text, each its own, in its own scr
       assert.equal(manifest.files.find((f) => f.path === file)?.sha256, createHash('sha256').update(FILES.get(file)).digest('hex'), file);
     }
   }
+});
+
+// ---- A trap of the WebAssembly module (BMK-SURF-19).
+
+/** A module export that traps, as one built with panic = "abort" does on a panic. */
+const trappingExport = () => {
+  throw new WebAssembly.RuntimeError('unreachable');
+};
+
+/** A guarded export and the traps it reported: `moduleFunction` behind guardTraps, as the pages wrap theirs. */
+function watchedExport(moduleFunction) {
+  const traps = [];
+  const guarded = guardTraps(moduleFunction, (error) => traps.push(error));
+  return { guarded, traps };
+}
+
+test('PASSING: a refusal the module returns leaves the module in use and is still said as before', () => {
+  const { guarded, traps } = watchedExport(parse_addresses);
+  assert.equal(readAddress('hello', guarded).refusal, 'not_address');
+  assert.equal(isModuleTrap(new Error('input refused')), false);
+  assert.deepEqual(traps, []);
+});
+
+test('BREAKING: after a trap of the module the page puts it out of use, and the trap is never said as "not an address"', () => {
+  const { guarded, traps } = watchedExport(trappingExport);
+  assert.throws(() => readAddress('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', guarded), WebAssembly.RuntimeError);
+  assert.equal(traps.length, 1);
+  assert.equal(isModuleTrap(traps[0]), true);
+  assert.throws(() => pasteIsSecret('one\ntwo', guarded), WebAssembly.RuntimeError, 'a paste read whole meets the trap too');
+});
+
+test('NEUTRAL: a call that returns is returned unchanged, the module left in use', () => {
+  const { guarded, traps } = watchedExport(parse_addresses);
+  const address = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  assert.equal(guarded(address, 'bitcoin'), parse_addresses(address, 'bitcoin'));
+  assert.deepEqual(readAddress(address, guarded), readAddress(address, parse_addresses));
+  assert.deepEqual(traps, []);
+});
+
+test('INVERSE: the /bip-362/ page reads its text the same way: a trap is not refused as "not a script"', () => {
+  const { guarded, traps } = watchedExport(trappingExport);
+  assert.throws(() => readInput('0014751e76e8199196d454941c45d1b3a323f1433bd6', guarded), WebAssembly.RuntimeError);
+  assert.equal(traps.length, 1);
+});
+
+test('DERIVED: both pages call the module only through guarded exports, and putting it out of use stops adding and checking', () => {
+  const pages = { 'app.js': ['classify_address', 'parse_addresses', 'scan_address_list'], 'bip362.js': ['classify_script', 'parse_addresses'] };
+  for (const [file, exportsCalled] of Object.entries(pages)) {
+    const script = readFileSync(join(WEB_DIR, file), 'utf8');
+    for (const name of exportsCalled) {
+      assert.ok(script.includes(`as module${name.split('_').map((word) => word[0].toUpperCase() + word.slice(1)).join('')},`), `${file}: ${name} imported under another name`);
+      assert.match(script, new RegExp(`^const ${name} = guardTraps\\(module\\w+, moduleLost\\);$`, 'm'), `${file}: ${name} guarded`);
+    }
+    const moduleLost = script.slice(script.indexOf('function moduleLost()'), script.indexOf('\n}\n', script.indexOf('function moduleLost()')));
+    assert.match(moduleLost, /state\.ready = false;/, `${file}: the module is out of use`);
+    assert.match(moduleLost, /showModuleFailed\(\);/, `${file}: the banner says it failed`);
+  }
+  const app = readFileSync(join(WEB_DIR, 'app.js'), 'utf8');
+  assert.match(app, /const canCheck = state\.ready && !state\.busy;/, 'the check waits for a module in use');
+  assert.match(app, /if \(!state\.ready\) return added;/, 'so does the adding');
 });

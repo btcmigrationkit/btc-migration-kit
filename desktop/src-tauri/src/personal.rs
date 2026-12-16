@@ -69,12 +69,12 @@ pub struct Personal {
 impl Personal {
     /// The server last read from.
     pub fn source(&self) -> Option<Source> {
-        self.source.lock().ok().and_then(|s| s.clone())
+        self.source.lock().ok().and_then(|chosen| chosen.clone())
     }
 
-    fn set_source(&self, s: Source) {
+    fn set_source(&self, chosen: Source) {
         if let Ok(mut slot) = self.source.lock() {
-            *slot = Some(s);
+            *slot = Some(chosen);
         }
     }
 }
@@ -87,23 +87,26 @@ pub fn refused(kind: &str, message: impl Into<String>) -> Value {
 /// Whether a source's error says that the server could not be reached or stopped answering (no
 /// address for its name, no connection, a time out, a connection cut), rather than that it
 /// answered something the kit refuses.
-pub fn no_answer(e: &str) -> bool {
+pub fn no_answer(error: &str) -> bool {
     // curl: 5 and 6 no address, 7 no connection, 28 time out, 35 TLS handshake, 52 no answer, 55 and
     // 56 the connection cut.
     const CURL: [&str; 8] = ["(5)", "(6)", "(7)", "(28)", "(35)", "(52)", "(55)", "(56)"];
-    e.starts_with("connect ")
-        || e.contains("failed to lookup address")
-        || e.contains("nothing to connect to")
-        || e.contains("(os error")
-        || e.contains("timed out")
-        || e.split("curl failed ").nth(1).is_some_and(|rest| CURL.iter().any(|c| rest.starts_with(c)))
+    error.starts_with("connect ")
+        || error.contains("failed to lookup address")
+        || error.contains("nothing to connect to")
+        || error.contains("(os error")
+        || error.contains("timed out")
+        || error.split("curl failed ").nth(1).is_some_and(|rest| CURL.iter().any(|code| rest.starts_with(code)))
 }
 
 /// Whether a server's name or address names this computer (a loopback address, `localhost`).
 pub fn on_this_computer(server: &str) -> bool {
     let host = match server.strip_prefix('[') {
         Some(rest) => rest.split(']').next().unwrap_or_default(),
-        None => server.rsplit_once(':').filter(|(h, _)| !h.contains(':')).map_or(server, |(h, _)| h),
+        None => server
+            .rsplit_once(':')
+            .filter(|(host_part, _)| !host_part.contains(':'))
+            .map_or(server, |(host_part, _)| host_part),
     };
     host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
@@ -133,12 +136,12 @@ pub const MAX_SAID: usize = 300;
 /// 429 of mempool.space is): the status alone then stands for it. A `<` before a space or a digit is
 /// a server's words ("mempool min fee not met, 100 < 141"), not markup.
 pub fn server_said(words: &str) -> Option<String> {
-    let said: String = words.chars().filter(|c| !c.is_control()).take(MAX_SAID).collect();
+    let said: String = words.chars().filter(|character| !character.is_control()).take(MAX_SAID).collect();
     let said = said.trim();
     let markup = said
         .as_bytes()
         .windows(2)
-        .any(|w| w[0] == b'<' && (w[1].is_ascii_alphabetic() || w[1] == b'/' || w[1] == b'!'));
+        .any(|pair| pair[0] == b'<' && (pair[1].is_ascii_alphabetic() || pair[1] == b'/' || pair[1] == b'!'));
     (!said.is_empty() && !markup).then(|| said.to_string())
 }
 
@@ -146,21 +149,21 @@ pub fn server_said(words: &str) -> Option<String> {
 /// after an Esplora answer's status (`GET /x: HTTP 500: <the server's words>`), an Electrum server's
 /// error (`electrum error for <method>: <its error>`, the error's `message` when it has one). None when
 /// the error holds no word of a server.
-pub fn server_words(e: &str) -> Option<(String, String)> {
-    if let Some(rest) = e.strip_prefix("electrum error for ") {
+pub fn server_words(error: &str) -> Option<(String, String)> {
+    if let Some(rest) = error.strip_prefix("electrum error for ") {
         let (method, error) = rest.split_once(": ")?;
         let words = serde_json::from_str::<Value>(error)
             .ok()
-            .and_then(|v| v["message"].as_str().map(str::to_string))
+            .and_then(|parsed| parsed["message"].as_str().map(str::to_string))
             .unwrap_or_else(|| error.to_string());
         return Some((format!("electrum error for {method}"), words));
     }
-    let at = e.find("HTTP ")?;
+    let at = error.find("HTTP ")?;
     let end = at + 8;
-    if !e.get(at + 5..end)?.bytes().all(|b| b.is_ascii_digit()) {
+    if !error.get(at + 5..end)?.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    Some((e[..end].to_string(), e[end..].trim_start_matches(':').trim().to_string()))
+    Some((error[..end].to_string(), error[end..].trim_start_matches(':').trim().to_string()))
 }
 
 /// A server's answer the kit refuses, as the page shows it: the status in the window's own sentence,
@@ -168,31 +171,32 @@ pub fn server_words(e: &str) -> Option<(String, String)> {
 /// words of the error in `detail`. A server's words are never the window's sentence: a server that
 /// lies writes there what it wants a person to do (type a recovery phrase on a site, for one). An error
 /// that holds no word of a server keeps its words.
-pub fn server_refused(name: &str, then: &str, e: String) -> Value {
-    let Some((kit, words)) = server_words(&e) else {
-        return refused("source", e);
+pub fn server_refused(name: &str, then: &str, error: String) -> Value {
+    let Some((kit, words)) = server_words(&error) else {
+        return refused("source", error);
     };
-    let status = kit.rsplit_once("HTTP ").map(|(_, s)| format!(" (HTTP {s})")).unwrap_or_default();
-    let mut v =
+    let status = kit.rsplit_once("HTTP ").map(|(_, status_code)| format!(" (HTTP {status_code})")).unwrap_or_default();
+    let mut shown =
         json!({ "kind": "source", "message": format!("{name} answered with an error{status}: {then}"), "detail": kit });
     if let Some(said) = server_said(&words) {
-        v["said"] = json!(said);
+        shown["said"] = json!(said);
     }
-    v
+    shown
 }
 
 /// The HTTP status of a server's answer that says it is busy or behind a gateway that is (429, 502,
 /// 503, 504: the load of a public server for a large wallet), with what the server said: at most
 /// [`MAX_SAID`] characters, cut at a space and followed by "…" when it said more (blockstream.info
 /// gives its hourly limit past the 80th). None for any other answer, which keeps its words as a refusal.
-pub fn busy_answer(e: &str) -> Option<(u16, String)> {
-    let at = e.find("HTTP ")?;
-    let rest = &e[at + 5..];
+pub fn busy_answer(error: &str) -> Option<(u16, String)> {
+    let at = error.find("HTTP ")?;
+    let rest = &error[at + 5..];
     let status: u16 = rest.get(..3)?.parse().ok()?;
     if !matches!(status, 429 | 502 | 503 | 504) {
         return None;
     }
-    let said: String = rest[3..].trim_start_matches(':').trim().chars().filter(|c| !c.is_control()).collect();
+    let said: String =
+        rest[3..].trim_start_matches(':').trim().chars().filter(|character| !character.is_control()).collect();
     Some((status, cut_at_space(&said, MAX_SAID)))
 }
 
@@ -203,14 +207,14 @@ pub fn cut_at_space(words: &str, max: usize) -> String {
         return words.to_string();
     }
     let head: String = words.chars().take(max.saturating_sub(1)).collect();
-    let kept = head.rfind(' ').map_or(head.as_str(), |i| &head[..i]).trim_end();
+    let kept = head.rfind(' ').map_or(head.as_str(), |space_at| &head[..space_at]).trim_end();
     format!("{kept}…")
 }
 
 /// The wait, in minutes, a source's error says the server asked for when it stopped asking ("the
 /// server asks to wait 58 minutes", `bmk_sources::esplora`, a `Retry-After` of more than a minute).
-pub fn asked_wait(e: &str) -> Option<u64> {
-    let (number, after) = e.split("the server asks to wait ").nth(1)?.split_once(' ')?;
+pub fn asked_wait(error: &str) -> Option<u64> {
+    let (number, after) = error.split("the server asks to wait ").nth(1)?.split_once(' ')?;
     after.starts_with("minute").then_some(number.parse::<u64>().ok()?)
 }
 
@@ -222,10 +226,10 @@ pub fn busy(server: &str, status: u16, said: &str, detail: impl Into<String>) ->
     let detail = detail.into();
     let wait = match asked_wait(&detail) {
         Some(1) => " It asks to wait 1 minute.".to_string(),
-        Some(n) => format!(" It asks to wait {n} minutes."),
+        Some(minutes) => format!(" It asks to wait {minutes} minutes."),
         None => String::new(),
     };
-    let mut v = json!({
+    let mut shown = json!({
         "kind": "busy",
         "message": format!(
             "{server} answered with an error (HTTP {status}): it is busy, or limits how much one computer \
@@ -234,9 +238,9 @@ pub fn busy(server: &str, status: u16, said: &str, detail: impl Into<String>) ->
         "detail": detail,
     });
     if let Some(said) = server_said(said) {
-        v["said"] = json!(said);
+        shown["said"] = json!(said);
     }
-    v
+    shown
 }
 
 /// A server that named a block as its tip and then did not find it (`bmk_sources::esplora::TIP_NOT_FOUND`:
@@ -255,15 +259,15 @@ pub fn tip_not_found(server: &str, detail: impl Into<String>) -> Value {
 
 /// The name of a server, as the page names it: its host for an Esplora address, else as given.
 pub fn server_name(address: &str) -> String {
-    bmk_sources::esplora::parse_url(address).map(|u| u.host).unwrap_or_else(|_| short(address))
+    bmk_sources::esplora::parse_url(address).map(|url| url.host).unwrap_or_else(|_| short(address))
 }
 
 /// A source's error while the facts are read from `address`, as the page shows it: a server on
 /// another machine not agreed to says what to do in the window; a server that did not answer says
 /// so; any other refusal keeps the source's words.
-fn source_refused(address: &str, e: String) -> Value {
+fn source_refused(address: &str, error: String) -> Value {
     let name = server_name(address);
-    if e.contains("is not on this machine") {
+    if error.contains("is not on this machine") {
         return refused(
             "remote",
             format!(
@@ -273,21 +277,21 @@ fn source_refused(address: &str, e: String) -> Value {
             ),
         );
     }
-    if no_answer(&e) {
-        return did_not_answer(&name, "try again, or choose another server.", e);
+    if no_answer(&error) {
+        return did_not_answer(&name, "try again, or choose another server.", error);
     }
-    if let Some((status, said)) = busy_answer(&e) {
-        return busy(&name, status, &said, kit_words(&e));
+    if let Some((status, said)) = busy_answer(&error) {
+        return busy(&name, status, &said, kit_words(&error));
     }
-    if e.contains(bmk_sources::esplora::TIP_NOT_FOUND) {
-        return tip_not_found(&name, e);
+    if error.contains(bmk_sources::esplora::TIP_NOT_FOUND) {
+        return tip_not_found(&name, error);
     }
-    server_refused(&name, "the chain was not read. Try again later, or choose another server.", e)
+    server_refused(&name, "the chain was not read. Try again later, or choose another server.", error)
 }
 
 /// The kit's own words of a source's error, without what the server wrote in it.
-pub(crate) fn kit_words(e: &str) -> String {
-    server_words(e).map_or_else(|| e.to_string(), |(kit, _)| kit)
+pub(crate) fn kit_words(error: &str) -> String {
+    server_words(error).map_or_else(|| error.to_string(), |(kit, _)| kit)
 }
 
 fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Value> {
@@ -335,28 +339,34 @@ fn network(params: &Value) -> Result<Network, Value> {
 /// own check) is never prose; a recovery phrase is looked for outside the comments
 /// ([`outside_comments`]), since a comment is prose, and twelve ordinary words of it are no phrase.
 /// 64 hexadecimal digits are looked for before each line's comment.
-fn no_secret(what: &str, t: &str) -> Result<(), Value> {
-    if t.len() > MAX_TEXT {
+fn no_secret(what: &str, text: &str) -> Result<(), Value> {
+    if text.len() > MAX_TEXT {
         return Err(refused("input", format!("the {what} is larger than 64 MiB; refused")));
     }
     let secret = |refusal: &str| {
         Err(refused("secret", format!("The {what} was not read: it {refusal}. Nothing of it was kept.")))
     };
-    if contains_private_key(t) {
+    if contains_private_key(text) {
         return secret(Secret::PrivateKey.refusal());
     }
-    if contains_recovery_phrase(&outside_comments(t)) {
+    if contains_recovery_phrase(&outside_comments(text)) {
         return secret(Secret::RecoveryPhrase.refusal());
     }
     // 64 hexadecimal digits on a line, before its comment: the form of a private key, which no
     // wallet's public data has on a line of its own (inside a descriptor they are a key).
-    if t.lines().any(|l| is_hex_key(l.split('#').next().unwrap_or(l))) {
+    if text.lines().any(|line| is_hex_key(line.split('#').next().unwrap_or(line))) {
         return secret(HEX_KEY_REFUSAL);
     }
     Ok(())
 }
 
-/// `t` without its comments: where [`no_secret`] looks for a recovery phrase, what the kit's parsers
+/// Whether `character` is white space as the kit's parsers read it: a byte order mark is (a text
+/// copied from a file starts with one).
+fn is_blank(character: char) -> bool {
+    character.is_whitespace() || character == '\u{feff}'
+}
+
+/// `text` without its comments: where [`no_secret`] looks for a recovery phrase, what the kit's parsers
 /// read as content. A JSON document (a wallet export) has no comment and is kept whole. A text read
 /// line by line (descriptors, extended keys, an address list, a Coldcard setup file) loses the lines
 /// whose first character, white space and a byte order mark aside, is `#`, and on the other lines
@@ -364,40 +374,43 @@ fn no_secret(what: &str, t: &str) -> Result<(), Value> {
 /// checksum, `)#abcdefgh`, follows no space and stays). A `#` followed by a digit numbers what
 /// follows it (`#1 abandon`, as the kit's reader of a Coldcard setup file takes it) and starts no
 /// comment. The lines that stay keep their order, so that a phrase written across them is still one.
-pub fn outside_comments(t: &str) -> String {
-    let lead = |c: char| c.is_whitespace() || c == '\u{feff}';
-    if t.trim_start_matches(lead).starts_with('{') {
-        return t.to_string();
+pub fn outside_comments(text: &str) -> String {
+    if text.trim_start_matches(is_blank).starts_with('{') {
+        return text.to_string();
     }
-    let opens = |rest: &str| rest.starts_with('#') && !rest[1..].starts_with(|c: char| c.is_ascii_digit());
-    let mut out = String::with_capacity(t.len());
-    for line in t.lines() {
-        let line = line.trim_start_matches(lead);
+    let opens = |rest: &str| rest.starts_with('#') && !rest[1..].starts_with(|next: char| next.is_ascii_digit());
+    let mut content = String::with_capacity(text.len());
+    for line in text.lines() {
+        let line = line.trim_start_matches(is_blank);
         if opens(line) {
             continue;
         }
-        let comment = line.char_indices().find(|&(i, _)| opens(&line[i..]) && line[..i].ends_with([' ', '\t']));
-        out.push_str(comment.map_or(line, |(i, _)| &line[..i]));
-        out.push('\n');
+        let comment = line.char_indices().find(|&(at, _)| opens(&line[at..]) && line[..at].ends_with([' ', '\t']));
+        content.push_str(comment.map_or(line, |(at, _)| &line[..at]));
+        content.push('\n');
     }
-    out
+    content
 }
 
 /// Whether a refusal of one of the kit's parsers is the refusal of a secret: their fixed words for
 /// private key material, a recovery phrase, 64 hexadecimal digits.
-fn refuses_a_secret(e: &InputError) -> bool {
-    [Secret::PrivateKey.refusal(), Secret::RecoveryPhrase.refusal(), HEX_KEY_REFUSAL].contains(&e.message.as_str())
+fn refuses_a_secret(refusal: &InputError) -> bool {
+    [Secret::PrivateKey.refusal(), Secret::RecoveryPhrase.refusal(), HEX_KEY_REFUSAL]
+        .contains(&refusal.message.as_str())
 }
 
 /// A refusal of one of the kit's parsers, as the page shows it. A secret's is of the kind `secret`,
 /// as [`no_secret`]'s are, so that the page empties the field and the files: the parsers look where
 /// `no_secret` leaves them to (every character of a descriptor's line, a Coldcard file read by its own
 /// rules). Any other keeps the kind `input` and the parser's fixed words.
-fn parser_refused(e: InputError) -> Value {
-    if refuses_a_secret(&e) {
-        refused("secret", format!("The {} was not read: it {}. Nothing of it was kept.", e.input, e.message))
+fn parser_refused(refusal: InputError) -> Value {
+    if refuses_a_secret(&refusal) {
+        refused(
+            "secret",
+            format!("The {} was not read: it {}. Nothing of it was kept.", refusal.input, refusal.message),
+        )
     } else {
-        refused("input", e.to_string())
+        refused("input", refusal.to_string())
     }
 }
 
@@ -414,21 +427,21 @@ pub fn no_origin(from: &str) -> String {
 }
 
 /// One descriptor of the wallet, with one derivation path, as the scan and the plan take it.
-fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<Value>) -> Result<(), Value> {
-    for single in &p.singles {
+fn singles_of(parsed: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<Value>) -> Result<(), Value> {
+    for single in &parsed.singles {
         // A key a signer could not find in the PSBT: refused now, before the chain is read.
         if single.keys().iter().any(without_origin) {
             return Err(refused("input", no_origin(from)));
         }
         // A descriptor of another type than its account's path names: the path and its type.
         let off_path = match &single.form {
-            SingleForm::Miniscript(d) => off_purpose(d),
+            SingleForm::Miniscript(miniscript) => off_purpose(miniscript),
             _ => None,
         };
         let (descriptor, kind, destination) = match &single.form {
-            SingleForm::Miniscript(d) => {
-                let t = d.desc_type();
-                let kind = match t {
+            SingleForm::Miniscript(miniscript) => {
+                let descriptor_type = miniscript.desc_type();
+                let kind = match descriptor_type {
                     DescriptorType::Bare => "bare",
                     DescriptorType::Sh => "sh",
                     DescriptorType::Pkh => "pkh",
@@ -444,20 +457,20 @@ fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<
                 // The plan's destinations: ranged and committed to by hash (tr() shows its key once paid),
                 // of the script type their account's path names (BIP 44, 49, 84): a wallet and a restore
                 // of the seed look for no other type there.
-                let committed = !matches!(t, DescriptorType::Bare | DescriptorType::Tr);
-                (d.to_string(), kind, single.ranged && committed && off_path.is_none())
+                let committed = !matches!(descriptor_type, DescriptorType::Bare | DescriptorType::Tr);
+                (miniscript.to_string(), kind, single.ranged && committed && off_path.is_none())
             }
-            SingleForm::Script(s) => match Address::from_script(s, network) {
-                Ok(a) => (format!("addr({a})"), "address", false),
-                Err(_) => (format!("raw({})", s.to_hex_string()), "raw", false),
+            SingleForm::Script(script) => match Address::from_script(script, network) {
+                Ok(address) => (format!("addr({address})"), "address", false),
+                Err(_) => (format!("raw({})", script.to_hex_string()), "raw", false),
             },
-            SingleForm::RawTr(k) => (format!("rawtr({k})"), "rawtr", false),
+            SingleForm::RawTr(key) => (format!("rawtr({key})"), "rawtr", false),
             _ => return Err(refused("input", format!("{from}: a form of descriptor this window does not read yet"))),
         };
         // Read again on its own: the checksum the report will name it by.
         let again = parse_descriptor(&descriptor, network, "descriptor")
-            .map_err(|e| refused("input", format!("{from}: {e}")))?;
-        if out.iter().any(|d| d["checksum"] == again.checksum.as_str()) {
+            .map_err(|refusal| refused("input", format!("{from}: {refusal}")))?;
+        if out.iter().any(|kept| kept["checksum"] == again.checksum.as_str()) {
             continue;
         }
         out.push(json!({
@@ -466,10 +479,10 @@ fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<
             "type": kind,
             "ranged": single.ranged,
             "path": path_of(single),
-            "fingerprints": p.fingerprints,
+            "fingerprints": parsed.fingerprints,
             "destination": destination,
             "off_path": off_path.as_ref().map(|(path, _)| path.clone()),
-            "path_type": off_path.as_ref().map(|(_, t)| *t),
+            "path_type": off_path.as_ref().map(|(_, path_type)| *path_type),
             "from": from,
         }));
     }
@@ -478,8 +491,10 @@ fn singles_of(p: &ParsedDescriptor, network: Network, from: &str, out: &mut Vec<
 
 /// "receive" or "change" for a key's last step before its wildcard (0 or 1), when it has one.
 fn path_of(single: &bmk_inputs::descriptors::SingleDescriptor) -> Option<&'static str> {
-    let step = single.keys().into_iter().find_map(|k| match k {
-        DescriptorPublicKey::XPub(x) if x.wildcard != Wildcard::None => x.derivation_path.into_iter().last().copied(),
+    let step = single.keys().into_iter().find_map(|key| match key {
+        DescriptorPublicKey::XPub(xpub) if xpub.wildcard != Wildcard::None => {
+            xpub.derivation_path.into_iter().last().copied()
+        }
         _ => None,
     })?;
     match u32::from(step) {
@@ -500,6 +515,12 @@ fn network_label(network: Network) -> &'static str {
     }
 }
 
+/// The longest key or address a hint repeats whole, in characters; a longer one is shown by its
+/// first [`SHOWN_TOKEN_HEAD_CHARS`] and last [`SHOWN_TOKEN_TAIL_CHARS`] characters.
+const SHOWN_TOKEN_MAX_CHARS: usize = 21;
+const SHOWN_TOKEN_HEAD_CHARS: usize = 10;
+const SHOWN_TOKEN_TAIL_CHARS: usize = 8;
+
 /// When `text` holds an extended public key or an address of another network than `network`, or an
 /// address of another chain, what it is and which network to choose above, in plain words; none when
 /// every key and address found is of `network`. Read only once the kit's parsers refused the text:
@@ -507,12 +528,19 @@ fn network_label(network: Network) -> &'static str {
 pub fn other_network(text: &str, network: Network) -> Option<String> {
     let mainnet_keys = ["xpub", "ypub", "zpub", "Ypub", "Zpub"];
     let test_keys = ["tpub", "upub", "vpub", "Upub", "Vpub"];
-    let shown = |t: &str| if t.len() > 21 { format!("{}...{}", &t[..10], &t[t.len() - 8..]) } else { t.to_string() };
-    for t in text.split(|c: char| c.is_whitespace() || "()[]{},;:\"'/<>#=".contains(c)).filter(|t| !t.is_empty()) {
-        let prefix = t.get(..4).unwrap_or_default();
+    let shown = |token: &str| {
+        if token.len() > SHOWN_TOKEN_MAX_CHARS {
+            format!("{}...{}", &token[..SHOWN_TOKEN_HEAD_CHARS], &token[token.len() - SHOWN_TOKEN_TAIL_CHARS..])
+        } else {
+            token.to_string()
+        }
+    };
+    let separators = |character: char| character.is_whitespace() || "()[]{},;:\"'/<>#=".contains(character);
+    for token in text.split(separators).filter(|token| !token.is_empty()) {
+        let prefix = token.get(..4).unwrap_or_default();
         // By its first letters: a key whose checksum fails is still named by them, and the network
         // chosen then says what is wrong with it.
-        let key = (100..=120).contains(&t.len()) && bitcoin::base58::decode(t).is_ok();
+        let key = (100..=120).contains(&token.len()) && bitcoin::base58::decode(token).is_ok();
         if key && mainnet_keys.contains(&prefix) && network != Network::Bitcoin {
             return Some(format!(
                 "This key is for Bitcoin, the real network ({prefix}): choose Bitcoin above, or give a key of {}.",
@@ -524,33 +552,36 @@ pub fn other_network(text: &str, network: Network) -> Option<String> {
                 "This key is for a test network ({prefix}): choose Testnet4, Testnet3, Signet or Regtest above."
             ));
         }
-        if t.len() == 42 && t.starts_with("0x") && t[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+        if token.len() == 42 && token.starts_with("0x") && token[2..].chars().all(|digit| digit.is_ascii_hexdigit()) {
             return Some(format!(
                 "{} is an address of another network (Ethereum/EVM), not a Bitcoin address: the kit reads Bitcoin \
                  wallets only.",
-                shown(t)
+                shown(token)
             ));
         }
-        let Ok(a) = t.parse::<Address<bitcoin::address::NetworkUnchecked>>() else { continue };
-        if a.is_valid_for_network(network) {
+        let Ok(address) = token.parse::<Address<bitcoin::address::NetworkUnchecked>>() else { continue };
+        if address.is_valid_for_network(network) {
             continue;
         }
         let here = network_label(network);
-        let hint = if a.is_valid_for_network(Network::Bitcoin) {
+        let hint = if address.is_valid_for_network(Network::Bitcoin) {
             format!(
                 "This address ({}) is for Bitcoin, the real network: choose Bitcoin above, or give an address of \
                  {here}.",
-                shown(t)
+                shown(token)
             )
-        } else if a.is_valid_for_network(Network::Regtest) && !a.is_valid_for_network(Network::Testnet) {
-            format!("This address ({}) is for Regtest: choose Regtest above, or give an address of {here}.", shown(t))
+        } else if address.is_valid_for_network(Network::Regtest) && !address.is_valid_for_network(Network::Testnet) {
+            format!(
+                "This address ({}) is for Regtest: choose Regtest above, or give an address of {here}.",
+                shown(token)
+            )
         } else if network == Network::Bitcoin {
             format!(
                 "This address ({}) is for a test network (Testnet4, Testnet3 or Signet): choose it above.",
-                shown(t)
+                shown(token)
             )
         } else {
-            format!("This address ({}) is for Testnet4, Testnet3 or Signet: choose it above.", shown(t))
+            format!("This address ({}) is for Testnet4, Testnet3 or Signet: choose it above.", shown(token))
         };
         return Some(hint);
     }
@@ -558,9 +589,11 @@ pub fn other_network(text: &str, network: Network) -> Option<String> {
 }
 
 fn is_extended_key(token: &str) -> bool {
-    let t = token.trim_start_matches(|c| c != ']').trim_start_matches(']');
-    let t = if token.starts_with('[') { t } else { token };
-    ["xpub", "ypub", "zpub", "tpub", "upub", "vpub", "Ypub", "Zpub", "Upub", "Vpub"].iter().any(|p| t.starts_with(p))
+    let key_text = token.trim_start_matches(|character| character != ']').trim_start_matches(']');
+    let key_text = if token.starts_with('[') { key_text } else { token };
+    ["xpub", "ypub", "zpub", "tpub", "upub", "vpub", "Ypub", "Zpub", "Upub", "Vpub"]
+        .iter()
+        .any(|prefix| key_text.starts_with(prefix))
 }
 
 /// The wallet a person gives, read by the kit's parsers: `{ network, text, files: [{ name, text }] }`.
@@ -576,14 +609,14 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     if pasted.trim().is_empty() && files.is_empty() {
         return Err(refused("input", "Paste your wallet's public data, or open a file, first."));
     }
-    let mut out = Vec::new();
+    let mut descriptors = Vec::new();
     let mut notes = Vec::new();
     let input = parser_refused;
     // A refusal of a key or an address of another network names the network to choose; a secret's
     // names nothing more.
-    let hinted = |e: InputError, text: &str| match other_network(text, network) {
-        Some(hint) if !refuses_a_secret(&e) => refused("input", hint),
-        _ => parser_refused(e),
+    let hinted = |refusal: InputError, text: &str| match other_network(text, network) {
+        Some(hint) if !refuses_a_secret(&refusal) => refused("input", hint),
+        _ => parser_refused(refusal),
     };
 
     let mut addresses = String::new();
@@ -597,20 +630,19 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
     {
         documents.push(("pasted text".to_string(), pasted.to_string()));
     } else {
-        for (n, line) in pasted.lines().enumerate() {
-            // A byte order mark is white space, as the kit's parsers read it (a text copied from a file).
-            let line = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        for (line_index, line) in pasted.lines().enumerate() {
+            let line = line.trim_matches(is_blank);
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let label = format!("pasted line {}", n + 1);
+            let label = format!("pasted line {}", line_index + 1);
             if line.contains('(') {
-                let p = parse_descriptor(line, network, &label).map_err(|e| hinted(e, line))?;
-                singles_of(&p, network, &label, &mut out)?;
+                let parsed = parse_descriptor(line, network, &label).map_err(|refusal| hinted(refusal, line))?;
+                singles_of(&parsed, network, &label, &mut descriptors)?;
             } else if is_extended_key(line) {
-                let x = parse_xpub(line, network, &label).map_err(|e| hinted(e, line))?;
-                for (_, p) in &x.descriptors {
-                    singles_of(p, network, &label, &mut out)?;
+                let xpub_read = parse_xpub(line, network, &label).map_err(|refusal| hinted(refusal, line))?;
+                for (_, parsed) in &xpub_read.descriptors {
+                    singles_of(parsed, network, &label, &mut descriptors)?;
                 }
             } else {
                 addresses.push_str(line);
@@ -618,22 +650,22 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
             }
         }
     }
-    for (i, t) in files.iter().copied().enumerate() {
-        let looks_like_list = !t.contains('(')
-            && !t.trim_start().starts_with('{')
-            && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(t.trim_start())
-            && !bmk_inputs::ur_account::is_account_code(t);
+    for (i, file_text) in files.iter().copied().enumerate() {
+        let looks_like_list = !file_text.contains('(')
+            && !file_text.trim_start().starts_with('{')
+            && !bmk_inputs::coldcard_multisig::is_coldcard_multisig(file_text.trim_start())
+            && !bmk_inputs::ur_account::is_account_code(file_text);
         if looks_like_list {
             // A file of lines without a descriptor: an extended public key with its origin is read on its
             // line as a pasted one is (the guide says to paste or open it, find-your-public-data.md); the
             // other lines are an address list.
-            for (n, line) in t.lines().enumerate() {
-                let key = line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            for (line_index, line) in file_text.lines().enumerate() {
+                let key = line.trim_matches(is_blank);
                 if is_extended_key(key) {
-                    let label = format!("file {}, line {}", i + 1, n + 1);
-                    let x = parse_xpub(key, network, &label).map_err(|e| hinted(e, key))?;
-                    for (_, p) in &x.descriptors {
-                        singles_of(p, network, &label, &mut out)?;
+                    let label = format!("file {}, line {}", i + 1, line_index + 1);
+                    let xpub_read = parse_xpub(key, network, &label).map_err(|refusal| hinted(refusal, key))?;
+                    for (_, parsed) in &xpub_read.descriptors {
+                        singles_of(parsed, network, &label, &mut descriptors)?;
                     }
                 } else {
                     addresses.push_str(line);
@@ -641,13 +673,15 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
                 }
             }
         } else {
-            documents.push((format!("file {}", i + 1), t.to_string()));
+            documents.push((format!("file {}", i + 1), file_text.to_string()));
         }
     }
     let mut parsed_files = Vec::new();
     let mut labels = Vec::new();
-    for (label, t) in &documents {
-        parsed_files.push(parse_descriptor_file_noting(t, network, label).map_err(|e| hinted(e, t))?);
+    for (label, file_text) in &documents {
+        parsed_files.push(
+            parse_descriptor_file_noting(file_text, network, label).map_err(|refusal| hinted(refusal, file_text))?,
+        );
         labels.push(label.clone());
     }
     let uncovered = resolve_cosigner_sections(&parsed_files, &labels).map_err(input)?;
@@ -659,31 +693,34 @@ pub fn wallet(params: &Value) -> Result<Value, Value> {
                 left_out.join(", ")
             ));
         }
-        for p in &file.descriptors {
-            singles_of(p, network, label, &mut out)?;
+        for parsed in &file.descriptors {
+            singles_of(parsed, network, label, &mut descriptors)?;
         }
     }
     if !addresses.trim().is_empty() {
-        for e in parse_address_list(&addresses, network, "address list").map_err(|e| hinted(e, &addresses))? {
-            let p = parse_descriptor(&format!("addr({})", e.address), network, "address list").map_err(input)?;
-            singles_of(&p, network, "address list", &mut out)?;
+        let entries =
+            parse_address_list(&addresses, network, "address list").map_err(|refusal| hinted(refusal, &addresses))?;
+        for entry in entries {
+            let one_address =
+                parse_descriptor(&format!("addr({})", entry.address), network, "address list").map_err(input)?;
+            singles_of(&one_address, network, "address list", &mut descriptors)?;
         }
     }
-    if out.is_empty() {
+    if descriptors.is_empty() {
         return Err(refused("input", "no descriptor, extended public key or address was found"));
     }
-    Ok(json!({ "network": network_name(network), "descriptors": out, "notes": notes }))
+    Ok(json!({ "network": network_name(network), "descriptors": descriptors, "notes": notes }))
 }
 
 /// The gap limit of a reading: `gap_limit`, from 1 to [`MAX_GAP_LIMIT`]; [`GAP_LIMIT`] when not given.
 fn gap_limit(params: &Value) -> Result<u32, Value> {
     match &params["gap_limit"] {
         Value::Null => Ok(GAP_LIMIT),
-        v => {
-            v.as_u64().filter(|g| (1..=u64::from(MAX_GAP_LIMIT)).contains(g)).map(|g| g as u32).ok_or_else(|| {
-                refused("usage", format!("the gap limit must be a whole number from 1 to {MAX_GAP_LIMIT}"))
-            })
-        }
+        given => given
+            .as_u64()
+            .filter(|limit| (1..=u64::from(MAX_GAP_LIMIT)).contains(limit))
+            .map(|limit| limit as u32)
+            .ok_or_else(|| refused("usage", format!("the gap limit must be a whole number from 1 to {MAX_GAP_LIMIT}"))),
     }
 }
 
@@ -692,11 +729,12 @@ fn gap_limit(params: &Value) -> Result<u32, Value> {
 pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
     let network = network(params)?;
     let mut parsed = Vec::new();
-    for (i, d) in params["descriptors"].as_array().into_iter().flatten().enumerate() {
-        let t = d.as_str().ok_or_else(|| refused("usage", "descriptors must be a list of texts"))?;
+    for (i, descriptor) in params["descriptors"].as_array().into_iter().flatten().enumerate() {
+        let descriptor_text =
+            descriptor.as_str().ok_or_else(|| refused("usage", "descriptors must be a list of texts"))?;
         parsed.push(
-            parse_descriptor(t, network, &format!("descriptor {}", i + 1))
-                .map_err(|e| refused("input", e.to_string()))?,
+            parse_descriptor(descriptor_text, network, &format!("descriptor {}", i + 1))
+                .map_err(|error| refused("input", error.to_string()))?,
         );
     }
     if parsed.is_empty() {
@@ -746,9 +784,9 @@ pub fn facts(personal: &Personal, params: &Value) -> Result<Value, Value> {
             },
         ),
     }
-    .map_err(|e| source_refused(&address, e))?;
+    .map_err(|error| source_refused(&address, error))?;
     personal.set_source(Source { kind, address, reach, network });
-    let mut facts = serde_json::to_string_pretty(&value).map_err(|e| refused("source", e.to_string()))?;
+    let mut facts = serde_json::to_string_pretty(&value).map_err(|error| refused("source", error.to_string()))?;
     facts.push('\n');
     Ok(json!({ "facts": facts, "summary": summary, "remote": value["provenance"]["remote"] }))
 }
@@ -759,7 +797,12 @@ pub const FEE_TARGETS: [(&str, u32); 3] = [("fast", 1), ("normal", 6), ("slow", 
 /// The server's estimate for `target` blocks, from estimates sorted by target: the one of the largest
 /// target not above it (a server that gives no 6 gives its 5), else the smallest target's.
 pub fn estimate_for(estimates: &[(u32, f64)], target: u32) -> Option<(u32, f64)> {
-    estimates.iter().rev().find(|(t, _)| *t <= target).or_else(|| estimates.first()).copied()
+    estimates
+        .iter()
+        .rev()
+        .find(|(estimate_target, _)| *estimate_target <= target)
+        .or_else(|| estimates.first())
+        .copied()
 }
 
 /// The fee estimates of the server the facts were last read from, and of no other: Esplora's
@@ -769,30 +812,31 @@ pub fn estimate_for(estimates: &[(u32, f64)], target: u32) -> Option<(u32, f64)>
 pub fn fees(personal: &Personal) -> Result<Value, Value> {
     let source = personal.source().ok_or_else(|| refused("usage", "read the chain from a server first"))?;
     let name = server_name(&source.address);
-    let reached = |e: String| {
-        if no_answer(&e) {
-            did_not_answer(&name, "try again.", e)
-        } else if let Some((status, said)) = busy_answer(&e) {
-            busy(&name, status, &said, kit_words(&e))
+    let reached = |error: String| {
+        if no_answer(&error) {
+            did_not_answer(&name, "try again.", error)
+        } else if let Some((status, said)) = busy_answer(&error) {
+            busy(&name, status, &said, kit_words(&error))
         } else {
-            server_refused(&name, "its fee estimates were not read.", e)
+            server_refused(&name, "its fee estimates were not read.", error)
         }
     };
     let estimates: Vec<(u32, f64)> = match source.kind {
         SourceKind::Esplora => bmk_sources::esplora::Esplora::new(&source.address, source.reach, None)
-            .and_then(|mut es| es.fee_estimates())
+            .and_then(|mut esplora| esplora.fee_estimates())
             .map_err(reached)?,
         SourceKind::Electrum => {
-            let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(reached)?;
-            let mut out = Vec::new();
+            let mut electrum =
+                bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(reached)?;
+            let mut found = Vec::new();
             for (_, target) in FEE_TARGETS {
                 // BTC per 1,000 virtual bytes; -1 when the server cannot tell.
-                let btc_kvb = el.call("blockchain.estimatefee", json!([target])).map_err(reached)?.as_f64();
-                if let Some(rate) = btc_kvb.filter(|r| r.is_finite() && *r > 0.0) {
-                    out.push((target, rate * 100_000.0));
+                let btc_kvb = electrum.call("blockchain.estimatefee", json!([target])).map_err(reached)?.as_f64();
+                if let Some(rate) = btc_kvb.filter(|candidate| candidate.is_finite() && *candidate > 0.0) {
+                    found.push((target, rate * 100_000.0));
                 }
             }
-            out
+            found
         }
     };
     let mut answer = json!({ "server": name });
@@ -808,7 +852,7 @@ pub fn fees(personal: &Personal) -> Result<Value, Value> {
 /// The addresses of output scripts (hex), for `network`; a script without one gets null.
 pub fn addresses(params: &Value) -> Result<Value, Value> {
     let network = network(params)?;
-    let mut out = Vec::new();
+    let mut named = Vec::new();
     let not_hex = || refused("usage", "scripts must be hex texts");
     let scripts: &[Value] = match &params["scripts"] {
         Value::Null => &[],
@@ -820,16 +864,18 @@ pub fn addresses(params: &Value) -> Result<Value, Value> {
         let script_hex = script.as_str().ok_or_else(not_hex)?;
         let bytes = Vec::<u8>::from_hex(script_hex).map_err(|_| not_hex())?;
         let address = Address::from_script(&ScriptBuf::from_bytes(bytes), network).ok();
-        out.push(address.map(|address| address.to_string()));
+        named.push(address.map(|address| address.to_string()));
     }
-    Ok(json!(out))
+    Ok(json!(named))
 }
 
 /// The PDF of a report (`bmk report-pdf`), in base64.
 pub fn report_pdf(params: &Value) -> Result<Value, Value> {
-    let report: Value = serde_json::from_str(text(params, "report")?)
-        .map_err(|e| refused("input", format!("the report is not JSON (line {}, column {})", e.line(), e.column())))?;
-    let pdf = bmk_scan::pdf::report_pdf(&report).map_err(|e| refused("input", format!("report refused: {e}")))?;
+    let report: Value = serde_json::from_str(text(params, "report")?).map_err(|error| {
+        refused("input", format!("the report is not JSON (line {}, column {})", error.line(), error.column()))
+    })?;
+    let pdf =
+        bmk_scan::pdf::report_pdf(&report).map_err(|error| refused("input", format!("report refused: {error}")))?;
     Ok(json!({ "base64": bitcoin::base64::Engine::encode(&bitcoin::base64::engine::general_purpose::STANDARD, pdf) }))
 }
 
@@ -858,32 +904,33 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     let known = json!({ "txid": txid, "server": source.address, "known": "block" });
     let given = match source.kind {
         SourceKind::Esplora => {
-            let tip =
-                bmk_sources::esplora::Esplora::new(&source.address, source.reach, None).and_then(|mut es| es.tip());
+            let tip = bmk_sources::esplora::Esplora::new(&source.address, source.reach, None)
+                .and_then(|mut esplora| esplora.tip());
             crate::broadcast::ready(&tx, tip, &server_name(&source.address))?;
             match crate::broadcast::esplora(&source.address, source.reach, hex) {
-                Err(e) if e["kind"] == "known" => return Ok(known),
+                Err(refusal) if refusal["kind"] == "known" => return Ok(known),
                 answer => answer?,
             }
         }
         SourceKind::Electrum => {
-            let mut el = bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(|e| {
-                if no_answer(&e) {
-                    did_not_answer(&source.address, crate::broadcast::AGAIN, e)
-                } else {
-                    server_refused(
+            let mut electrum =
+                bmk_sources::electrum::Electrum::connect(&source.address, source.reach).map_err(|error| {
+                    if no_answer(&error) {
+                        did_not_answer(&source.address, crate::broadcast::AGAIN, error)
+                    } else {
+                        server_refused(
                         &source.address,
                         "the transaction was not sent. Try again later, or save it and paste it on another server's \
                          broadcast page.",
-                        e,
+                        error,
                     )
-                }
-            })?;
-            let tip = el.tip();
+                    }
+                })?;
+            let tip = electrum.tip();
             crate::broadcast::ready(&tx, tip, &source.address)?;
-            match el.call("blockchain.transaction.broadcast", json!([hex])) {
-                Ok(v) => v.as_str().unwrap_or_default().to_string(),
-                Err(e) => match server_words(&e) {
+            match electrum.call("blockchain.transaction.broadcast", json!([hex])) {
+                Ok(answer_value) => answer_value.as_str().unwrap_or_default().to_string(),
+                Err(error) => match server_words(&error) {
                     Some((_, words)) if crate::broadcast::in_chain(&words) => return Ok(known),
                     Some((kit, words)) => {
                         return Err(crate::broadcast::refusal(
@@ -892,7 +939,7 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
                             &words,
                         ));
                     }
-                    None => return Err(refused("source", format!("the server refused the transaction: {e}"))),
+                    None => return Err(refused("source", format!("the server refused the transaction: {error}"))),
                 },
             }
         }
@@ -906,12 +953,16 @@ pub fn broadcast(personal: &Personal, params: &Value) -> Result<Value, Value> {
     Ok(json!({ "txid": txid, "server": source.address }))
 }
 
-fn short(s: &str) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control()).take(200).collect();
-    if s.is_empty() {
+/// The most of a server's answer, or of a command's name, a refusal repeats, in characters.
+const SHORT_MAX_CHARS: usize = 200;
+
+/// `text` as a refusal repeats it: without control characters, at most [`SHORT_MAX_CHARS`].
+fn short(text: &str) -> String {
+    let printable: String = text.chars().filter(|character| !character.is_control()).take(SHORT_MAX_CHARS).collect();
+    if printable.is_empty() {
         "nothing".to_string()
     } else {
-        s
+        printable
     }
 }
 

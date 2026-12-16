@@ -25,7 +25,7 @@ pub mod api {
     use bitcoin::address::NetworkUnchecked;
     use bitcoin::hex::DisplayHex;
     use bitcoin::{Address, Network};
-    use bmk_core::facts_json::{network_name, parse_facts, parse_network};
+    use bmk_core::facts_json::{network_name, parse_facts, parse_network, ParsedFacts};
     use bmk_inputs::addresses::parse_address_list;
     use bmk_scan::{scan, Declarations, FactsInfo, ScanError, ScanInput, ScanOptions};
 
@@ -36,17 +36,42 @@ pub mod api {
     /// digest) is the same as the command line's.
     pub const LABEL: &str = "address list 1";
 
-    fn network(name: &str) -> Result<Network, String> {
+    /// The network a name gives, or the refusal that lists the names the kit reads.
+    pub(crate) fn network(name: &str) -> Result<Network, String> {
         parse_network(name)
             .ok_or_else(|| "the network must be bitcoin, testnet, testnet4, signet or regtest".to_string())
     }
 
-    fn facts_refused(e: impl core::fmt::Display) -> String {
-        format!("facts refused: {e}")
+    /// A refusal of the facts document, with the kit's reason.
+    pub(crate) fn facts_refused(reason: impl core::fmt::Display) -> String {
+        format!("facts refused: {reason}")
     }
 
-    fn input_refused(e: impl core::fmt::Display) -> String {
-        format!("input refused: {e}")
+    /// A refusal of the page's input, with the kit's reason (which never repeats the input).
+    fn input_refused(reason: impl core::fmt::Display) -> String {
+        format!("input refused: {reason}")
+    }
+
+    /// The facts parsed, once they describe `network`: a document of another network is refused.
+    pub(crate) fn facts_for(facts_json: &str, network: Network) -> Result<ParsedFacts, String> {
+        let parsed = parse_facts(facts_json).map_err(facts_refused)?;
+        if parsed.meta.network != network {
+            return Err(format!(
+                "facts refused: the facts describe {}, but the scan is for {}",
+                network_name(parsed.meta.network),
+                network_name(network)
+            ));
+        }
+        Ok(parsed)
+    }
+
+    /// One entry of a parsed address list, as the page reads it.
+    fn entry_json(entry: &bmk_inputs::addresses::AddressEntry) -> serde_json::Value {
+        serde_json::json!({
+          "line": entry.line,
+          "address": entry.address,
+          "script_pubkey": entry.script_pubkey.to_hex_string(),
+        })
     }
 
     /// What this module is, as one JSON object: its name and version, the BIP versions the kit
@@ -67,26 +92,20 @@ pub mod api {
     /// script type, how many pieces of evidence, and the P2MR pre-activation flag, as JSON. The
     /// address is parsed by rust-bitcoin, without the kit's input checks (those live in bmk-inputs).
     pub fn classify_address(facts_json: &str, address: &str, network_name_in: &str) -> Result<String, String> {
-        let net = network(network_name_in)?;
+        let scan_network = network(network_name_in)?;
+        // rust-bitcoin's own error names the text; the refusal never does.
         let address = Address::<NetworkUnchecked>::from_str(address)
             .map_err(|_| "not a valid Bitcoin address".to_string())?
-            .require_network(net)
+            .require_network(scan_network)
             .map_err(|_| "an address for another network".to_string())?;
-        let parsed = parse_facts(facts_json).map_err(facts_refused)?;
-        if parsed.meta.network != net {
-            return Err(format!(
-                "facts refused: the facts describe {}, but the scan is for {}",
-                network_name(parsed.meta.network),
-                network_name(net)
-            ));
-        }
-        let c = bmk_core::classify(&address.script_pubkey(), &parsed.index);
+        let parsed = facts_for(facts_json, scan_network)?;
+        let classification = bmk_core::classify(&address.script_pubkey(), &parsed.index);
         Ok(serde_json::json!({
-          "level": c.level.as_str(),
-          "action": c.action().as_str(),
-          "script_type": c.script_type.name(),
-          "evidence": c.evidence.len(),
-          "p2mr_pre_activation": c.p2mr_pre_activation,
+          "level": classification.level.as_str(),
+          "action": classification.action().as_str(),
+          "script_type": classification.script_type.name(),
+          "evidence": classification.evidence.len(),
+          "p2mr_pre_activation": classification.p2mr_pre_activation,
         })
         .to_string())
     }
@@ -95,13 +114,10 @@ pub mod api {
     /// refusals, the network check, duplicates kept once) and returns its entries as JSON:
     /// `[{"line", "address", "script_pubkey"}]`.
     pub fn parse_addresses(address_list: &str, network_name: &str) -> Result<String, String> {
-        let net = network(network_name)?;
-        let entries = parse_address_list(address_list, net, LABEL).map_err(input_refused)?;
-        let out: Vec<serde_json::Value> = entries
-      .iter()
-      .map(|e| serde_json::json!({ "line": e.line, "address": e.address, "script_pubkey": e.script_pubkey.to_hex_string() }))
-      .collect();
-        Ok(serde_json::Value::Array(out).to_string())
+        let list_network = network(network_name)?;
+        let entries = parse_address_list(address_list, list_network, LABEL).map_err(input_refused)?;
+        let entries_json: Vec<serde_json::Value> = entries.iter().map(entry_json).collect();
+        Ok(serde_json::Value::Array(entries_json).to_string())
     }
 
     /// Scans one address list against one facts document, as
@@ -109,24 +125,31 @@ pub mod api {
     /// command line writes it (indented JSON, final newline). The two SHA-256 the report records are
     /// taken over the UTF-8 bytes of the two texts, as the command line takes them over the files.
     pub fn scan_address_list(facts_json: &str, address_list: &str, network_name: &str) -> Result<String, String> {
-        let net = network(network_name)?;
-        let entries = parse_address_list(address_list, net, LABEL).map_err(input_refused)?;
+        let scan_network = network(network_name)?;
+        let entries = parse_address_list(address_list, scan_network, LABEL).map_err(input_refused)?;
         let file_sha256 = bmk_core::hashes::sha256(address_list.as_bytes()).to_lower_hex_string();
         let inputs = vec![ScanInput::Addresses { entries, file_sha256 }];
         let parsed = parse_facts(facts_json).map_err(facts_refused)?;
-        let info =
-            FactsInfo::new(parsed.meta.clone(), bmk_core::hashes::sha256(facts_json.as_bytes()).to_lower_hex_string());
-        let options = ScanOptions::new(net, GAP_LIMIT);
-        let report = scan(&inputs, &Declarations::default(), &parsed.index, &info, &options).map_err(|e| match e {
-            ScanError::NetworkMismatch { .. } => facts_refused(e),
-            ScanError::Input(e) => input_refused(e),
-            other => other.to_string(),
-        })?;
+        let facts_sha256 = bmk_core::hashes::sha256(facts_json.as_bytes()).to_lower_hex_string();
+        let info = FactsInfo::new(parsed.meta.clone(), facts_sha256);
+        let options = ScanOptions::new(scan_network, GAP_LIMIT);
+        let report = scan(&inputs, &Declarations::default(), &parsed.index, &info, &options).map_err(scan_refusal)?;
         Ok(report.to_json_pretty())
+    }
+
+    /// The refusal of a scan, in the words of the command line: the facts of another network, an
+    /// input refused, or the scan's own reason.
+    fn scan_refusal(error: ScanError) -> String {
+        match error {
+            ScanError::NetworkMismatch { .. } => facts_refused(error),
+            ScanError::Input(input_error) => input_refused(input_error),
+            other => other.to_string(),
+        }
     }
 }
 
-fn js(refusal: String) -> JsError {
+/// A refusal of the kit as the JavaScript error the page catches.
+fn js_error(refusal: String) -> JsError {
     JsError::new(&refusal)
 }
 
@@ -139,19 +162,19 @@ pub fn kit_info() -> String {
 /// [`api::classify_address`].
 #[wasm_bindgen]
 pub fn classify_address(facts_json: &str, address: &str, network_name: &str) -> Result<String, JsError> {
-    api::classify_address(facts_json, address, network_name).map_err(js)
+    api::classify_address(facts_json, address, network_name).map_err(js_error)
 }
 
 /// [`api::parse_addresses`].
 #[wasm_bindgen]
 pub fn parse_addresses(address_list: &str, network_name: &str) -> Result<String, JsError> {
-    api::parse_addresses(address_list, network_name).map_err(js)
+    api::parse_addresses(address_list, network_name).map_err(js_error)
 }
 
 /// [`api::scan_address_list`].
 #[wasm_bindgen]
 pub fn scan_address_list(facts_json: &str, address_list: &str, network_name: &str) -> Result<String, JsError> {
-    api::scan_address_list(facts_json, address_list, network_name).map_err(js)
+    api::scan_address_list(facts_json, address_list, network_name).map_err(js_error)
 }
 
 /// The site's extra export (feature `page`); a native build always has it, for its tests.
