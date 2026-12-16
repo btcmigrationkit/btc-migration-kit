@@ -6,7 +6,8 @@
 //   BMK-SURF-03  every test file of the repository is run by scripts/ci.sh;
 //   BMK-SURF-04  no workflow reads a package cache another run could have written;
 //   BMK-SURF-05  a workflow's run block expands only values the workflow itself sets;
-//   BMK-SURF-06  one release run per tag at a time.
+//   BMK-SURF-06  one release run per tag at a time;
+//   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph.
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -181,4 +182,62 @@ test('DERIVED: the release workflow runs once per tag at a time, a second run wa
     assert.equal(release.concurrency['cancel-in-progress'], 'false');
     const pages = WORKFLOWS.find((workflow) => workflow.name === 'pages.yml').doc;
     assert.equal(pages.concurrency['cancel-in-progress'], 'false', 'the site keeps its own rule');
+});
+
+// ---- BMK-SURF-09: cargo-deny reports every unmaintained or unsound crate of each graph.
+
+const KIT_DENY = read('deny.toml');
+const WINDOW_DENY = read('desktop/src-tauri/deny.toml');
+const WINDOW_LOCK = read('desktop/src-tauri/Cargo.lock');
+
+/** The `[advisories]` table of a deny.toml, as its lines up to the next table. */
+function advisoriesTable(denyToml) {
+    const start = denyToml.indexOf('[advisories]');
+    assert.ok(start >= 0, 'an [advisories] table');
+    const next = denyToml.indexOf('\n[', start + 1);
+    return next < 0 ? denyToml.slice(start) : denyToml.slice(start, next);
+}
+
+/** The advisories a deny.toml accepts: `{ id, reason }` for each entry of `ignore`. */
+function ignoredAdvisories(denyToml) {
+    const table = advisoriesTable(denyToml);
+    return [...table.matchAll(/\{\s*id\s*=\s*"([^"]+)"(?:\s*,\s*reason\s*=\s*"([^"]*)")?\s*\}/g)].map((entry) => ({ id: entry[1], reason: entry[2] ?? '' }));
+}
+
+/** The versions of a crate a Cargo.lock holds. */
+function lockedVersions(lock, crate) {
+    return [...lock.matchAll(new RegExp(`\\[\\[package\\]\\]\\nname = "${crate}"\\nversion = "([^"]+)"`, 'g'))].map((entry) => entry[1]);
+}
+
+test('PASSING: both graphs fail on any unmaintained or unsound crate, not only on a direct dependency', () => {
+    for (const [name, denyToml] of [['deny.toml', KIT_DENY], ['desktop/src-tauri/deny.toml', WINDOW_DENY]]) {
+        const table = advisoriesTable(denyToml);
+        assert.match(table, /^unmaintained = "all"$/m, name);
+        assert.match(table, /^unsound = "all"$/m, name);
+    }
+});
+
+test('BREAKING: an advisory accepted without a reason is found', () => {
+    const withoutReason = WINDOW_DENY.replace(/(\{ id = "RUSTSEC-2024-0370"), reason = "[^"]*"/, '$1');
+    const unexplained = ignoredAdvisories(withoutReason).filter((advisory) => advisory.reason.length < 40);
+    assert.deepEqual(unexplained.map((advisory) => advisory.id), ['RUSTSEC-2024-0370']);
+});
+
+test('NEUTRAL: a yanked crate still fails both graphs, and the kit\'s own graph accepts no advisory', () => {
+    for (const denyToml of [KIT_DENY, WINDOW_DENY]) assert.match(advisoriesTable(denyToml), /^yanked = "deny"$/m);
+    assert.deepEqual(ignoredAdvisories(KIT_DENY), []);
+});
+
+test('INVERSE: each advisory the window accepts is of a crate its lock holds, and says why', () => {
+    const accepted = ignoredAdvisories(WINDOW_DENY);
+    assert.deepEqual(accepted.map((advisory) => advisory.id), ['RUSTSEC-2024-0370', 'RUSTSEC-2024-0429']);
+    for (const advisory of accepted) assert.ok(advisory.reason.length >= 40, `${advisory.id}: a reason`);
+    assert.deepEqual(lockedVersions(WINDOW_LOCK, 'proc-macro-error'), ['1.0.4']);
+});
+
+test('DERIVED: the glib version the reason names is the one the window\'s lock holds', () => {
+    const glib = ignoredAdvisories(WINDOW_DENY).find((advisory) => advisory.id === 'RUSTSEC-2024-0429');
+    const versions = lockedVersions(WINDOW_LOCK, 'glib');
+    assert.equal(versions.length, 1, versions.join(' '));
+    assert.ok(glib.reason.includes(`glib ${versions[0].split('.').slice(0, 2).join('.')}`), `${glib.reason} / ${versions[0]}`);
 });

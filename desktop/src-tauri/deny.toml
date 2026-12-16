@@ -9,6 +9,16 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Every unmaintained or unsound crate of the graph fails the check, not only the window's direct
+# dependencies (cargo-deny's default, "workspace", left these two unreported: BMK-SURF-09). The two
+# the graph holds come with Tauri's GTK 3 stack on Linux (gtk 0.18, through muda and wry), which the
+# window cannot replace; each is accepted by its identifier, with why it does not reach the window.
+unmaintained = "all"
+unsound = "all"
+ignore = [
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, unmaintained: a procedural macro of glib-macros 0.18, run when the window is compiled on Linux, never part of the program" },
+    { id = "RUSTSEC-2024-0429", reason = "glib 0.18, VariantStrIter unsound: the window's code never reads a GVariant string array; glib comes with Tauri's GTK 3 stack on Linux" },
+]
 
 [licenses]
 version = 2
