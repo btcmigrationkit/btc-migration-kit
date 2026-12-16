@@ -84,7 +84,33 @@ fn input(m: impl Into<String>) -> Failure {
     Failure(3, m.into())
 }
 
-fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
+/// The options each subcommand takes, as its usage line in this file's header names them; `None` for
+/// a subcommand there is not.
+fn options_of(cmd: &str) -> Option<&'static [&'static str]> {
+    match cmd {
+        "pubkey" => Some(&["secret-key-file"]),
+        "approve" => Some(&["policy", "plan", "secret-key-file", "approvals"]),
+        "check" => Some(&["policy", "approvals", "plan", "at", "log"]),
+        "log-checkpoint" => Some(&["log", "policy", "secret-key-file"]),
+        "log-verify" => Some(&["log", "policy"]),
+        "export" => Some(&["plan", "before", "after", "min-confirmations", "policy", "log", "out-json", "out-csv"]),
+        _ => None,
+    }
+}
+
+/// The options `allowed`, as a sentence lists them: "--a", "--a and --b", "--a, --b and --c".
+fn listed_options(allowed: &[&str]) -> String {
+    let named: Vec<String> = allowed.iter().map(|option| format!("--{option}")).collect();
+    match named.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, first)) => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// The options of `cmd`'s command line `items`, each one of `allowed`: an option the subcommand does
+/// not take is refused, never ignored (a misspelt `--log` would run a check that logs nothing).
+fn args(cmd: &str, allowed: &[&str], items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
     let mut out = BTreeMap::new();
     let mut i = 0;
     while i < items.len() {
@@ -93,6 +119,9 @@ fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
         // (an approver's key, a recovery phrase).
         let at = format!("argument {} of the command line, not repeated here", i + 2);
         let k = items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
+        if !allowed.contains(&k) {
+            return Err(usage(format!("unknown option ({at}): bmk-custody {cmd} takes {}", listed_options(allowed))));
+        }
         let v = items.get(i + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
         if out.insert(k.to_string(), v.clone()).is_some() {
             return Err(usage(format!("an option is given twice ({at})")));
@@ -326,7 +355,8 @@ fn run(argv: &[String]) -> Result<(), Failure> {
         return Ok(());
     }
     let cmd = argv.first().ok_or_else(|| usage(USAGE))?;
-    let a = args(&argv[1..])?;
+    let allowed = options_of(cmd).ok_or_else(|| usage(USAGE))?;
+    let a = args(cmd, allowed, &argv[1..])?;
     no_secret_paths(cmd, &a)?;
     let mut err = std::io::stderr();
     match cmd.as_str() {
@@ -461,24 +491,27 @@ fn run(argv: &[String]) -> Result<(), Failure> {
             let (out_json, out_csv) = (get(&a, "out-json")?, get(&a, "out-csv")?);
             // The export is tied to the log's head, and its event chained to it: one lock for both.
             let mut held = HeldLog::open(log_path)?;
+            let time = now();
             let e = export::export(&export::ExportInput {
                 plan: &plan,
                 before: &before,
                 after: after.as_ref().map(|v| (v, min)),
                 policy: &p,
                 log_text: &held.text,
-                at: now(),
+                at: time,
             })
             .map_err(|e| Failure(7, e))?;
+            let digest = e.json["digest"].as_str().unwrap_or_default().to_string();
+            // The log line is made before any file is written: a line the log refuses (a clock set
+            // back, a cut log) leaves no export that the log does not record.
+            let event = json!({ "kind": "exported", "export": digest, "plan": e.json["plan_digest"] });
+            let line = log::next_line(&held.text, time, &p.digest, &event).map_err(input)?;
             let mut text = serde_json::to_string_pretty(&e.json).expect("an export always serializes");
             text.push('\n');
             write_whole(out_json, text.as_bytes())
                 .map_err(|e| Failure(5, format!("cannot write the JSON export: {e}")))?;
             write_whole(out_csv, e.csv.as_bytes())
                 .map_err(|e| Failure(5, format!("cannot write the CSV export: {e}")))?;
-            let digest = e.json["digest"].as_str().unwrap_or_default().to_string();
-            let event = json!({ "kind": "exported", "export": digest, "plan": e.json["plan_digest"] });
-            let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
             held.append(&line)?;
             let _ = writeln!(
                 err,

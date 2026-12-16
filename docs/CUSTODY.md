@@ -92,7 +92,10 @@ its append, so that two of them logging at once chain their lines one after the 
 appends a line whose time is before the last line's: if the machine's clock was set back, the step
 writes nothing and says so, since such a line would break the chain for good. Set the clock right and
 run the step again; after a line written by a clock set ahead, start a new log (the old one still
-verifies):
+verifies). Nor does any of them append to a log whose last line has lost its line break (an editor
+that strips it, a copy cut short): the line would continue that last line and break the chain; the
+step writes nothing and says the log was cut or edited. `bmk-custody export` writes its two files only
+once its line can be appended:
 
 ```
 bmk-custody log-checkpoint --log audit.log --policy policy.json --secret-key-file approver.key

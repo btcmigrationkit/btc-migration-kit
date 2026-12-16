@@ -45,13 +45,23 @@ pub fn head_of(text: &str) -> [u8; 32] {
     text.lines().rfind(|l| !l.is_empty()).map_or(GENESIS, |l| sha256(l.as_bytes()))
 }
 
+/// Why a writer appends nothing to a log whose last line lost its line break: a line appended to it
+/// would continue that last line, and the two entries, merged, would break the log for good.
+pub const CUT_LOG: &str = "the log's last line is not complete: the log was cut or edited";
+
 /// The next line to append to `text` (the log so far): its sequence number follows the last one,
-/// its `prev` is the head. Refused after a line of the largest sequence number, which none follows,
-/// and at a `time` before the last line's: the machine's clock was set back (or the last line was
-/// written by a clock set ahead). [`verify`] refuses a log whose times go back, so such a line would
-/// break the log for good; nothing is written instead, and the writer says why. The time is never
-/// changed to hide it: a clock that goes back is what the log must show, by refusing.
+/// its `prev` is the head. Refused when `text` does not end with a line break ([`CUT_LOG`]: every
+/// writer of the kit appends the line, then a line break, to the text it read), after a line of the
+/// largest sequence number, which none follows, and at a `time` before the last line's: the
+/// machine's clock was set back (or the last line was written by a clock set ahead). [`verify`]
+/// refuses a log whose times go back, so such a line would break the log for good; nothing is
+/// written instead, and the writer says why. The time is never changed to hide it: a clock that goes
+/// back is what the log must show, by refusing.
 pub fn next_line(text: &str, time: u64, policy: &[u8; 32], event: &Value) -> Result<String, String> {
+    let has_cut_last_line = !text.is_empty() && !text.ends_with('\n');
+    if has_cut_last_line {
+        return Err(CUT_LOG.to_string());
+    }
     let last = text.lines().rfind(|l| !l.is_empty());
     let seq = match last {
         None => 0,
