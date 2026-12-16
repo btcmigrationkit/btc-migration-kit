@@ -176,8 +176,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   error output every 15 seconds. A reading from an Esplora or Electrum server stops after 4 hours
   (`bmk-facts --time-limit`), writing nothing: a server that answers slowly cannot hold it for ever.
 * **Bounds.** A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a
-  script with more than 100,000 transactions in its history fails an Esplora reading (full mode
-  reads it).
+  script with more than 100,000 transactions in its history is not read whole by an Esplora reading:
+  at the tip the server's counts of it and its unspent outputs, each proven, are taken, and the
+  facts say so; at a past block the reading fails (full mode reads it).
 
 ## The migration (`bmk plan`, `bmk psbt`, `bmk finalize`, `bmk after`)
 

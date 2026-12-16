@@ -94,10 +94,10 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
     );
     let api = include_str!("../../bmk-api/src/bin/bmk-api.rs");
     for line in [
-        "const MAX_BODY: usize = 300 << 20;",
-        "const MAX_HEADER: usize = 16 << 10;",
+        "const MAX_BODY_BYTES: usize = 300 << 20;",
+        "const MAX_HEADER_BYTES: usize = 16 << 10;",
         "const READ_TIMEOUT: Duration = Duration::from_secs(60);",
-        "const MAX_REFUSED_BODY: usize = 64 << 10;",
+        "const MAX_REFUSED_BODY_BYTES: usize = 64 << 10;",
     ] {
         assert!(api.contains(line), "bmk-api: {line}");
     }
@@ -115,20 +115,29 @@ fn passing_the_limits_the_threat_model_states_are_the_code_s() {
     let esplora = include_str!("../../bmk-sources/src/esplora.rs");
     for line in [
         "pub const MAX_RETRIES: u32 = 4;",
-        "retry_delay: Duration::from_secs(1),",
+        "const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);",
+        "retry_delay: DEFAULT_RETRY_DELAY,",
         "wait *= 2;",
         "pub const MAX_RETRY_AFTER: u64 = 60;",
         "pub const CALM_ANSWERS: u32 = 30;",
     ] {
         assert!(esplora.contains(line), "esplora: {line}");
     }
-    says(tm, "A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a script with more than 100,000 transactions in its history fails an Esplora reading");
+    says(
+        tm,
+        "A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a script with more than \
+         100,000 transactions in its history is not read whole by an Esplora reading: at the tip the server's counts \
+         of it and its unspent outputs, each proven, are taken, and the facts say so; at a past block the reading \
+         fails (full mode reads it).",
+    );
     for (file, line) in [
         (include_str!("../../bmk-sources/src/electrum.rs"), "pub const MAX_LINE: u64 = 64 << 20;"),
         (include_str!("../../bmk-sources/src/rest.rs"), "pub const MAX_RESPONSE: u64 = 64 << 20;"),
         (include_str!("../../bmk-sources/src/rpc.rs"), "pub const MAX_RESPONSE: u64 = 64 << 20;"),
         (esplora, "pub const MAX_RESPONSE: u64 = 64 << 20;"),
         (esplora, "pub const MAX_HISTORY: usize = 100_000;"),
+        (esplora, "history_limit: MAX_HISTORY,"),
+        (esplora, "fn counted_history(&mut self, script_hash: &str, tip_height: u32) -> Result<History, String> {"),
     ] {
         assert!(file.contains(line), "{line}");
     }
