@@ -428,11 +428,14 @@ fn stated_rate_sat_per_kwu(stated: f64) -> Option<u64> {
     Some(thousandths.div_ceil(WU_PER_VBYTE))
 }
 
-/// The rate `each` pays, in sat/vB, for a person to read.
+/// The rate `each` pays, in sat/vB, for a person to read: its fee over its virtual size rounded up,
+/// the `vsize_max` the plan states and the size `bmk plan` pays the rate on (BMK-PLAN-14), so that a
+/// plan made at 2 sat/vB reads 2, not 2.005 over a weight that is not a multiple of 4.
 #[allow(clippy::cast_precision_loss)]
 fn rate_paid(each: &Paid) -> f64 {
+    let virtual_size_max = Weight::from_wu(each.weight_wu).to_vbytes_ceil().max(1);
     // A float for a detail only: the check itself compares whole sats.
-    each.fee_sats as f64 * WU_PER_VBYTE as f64 / each.weight_wu.max(1) as f64
+    each.fee_sats as f64 / virtual_size_max as f64
 }
 
 /// The audit log's event for an evaluation made at `step` (`check`, `psbt` or `finalize`): the same

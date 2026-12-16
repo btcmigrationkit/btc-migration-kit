@@ -245,7 +245,9 @@ fn derived_one_sat_of_fee_more_than_the_limit_gives_the_planner_s_weight_is_refu
     let t = &at_limit["transactions"][0];
     let weight = t["weight_max"].as_u64().expect("the planner's weight");
     let fee = t["fee_sats"].as_u64().expect("fee");
-    let allowed = (12_500 * weight).div_ceil(1_000);
+    // BMK-PLAN-14: 50 sat/vB on the virtual size rounded up, as the planner pays it.
+    let virtual_size_max = weight.div_ceil(4);
+    let allowed = 50 * virtual_size_max;
     assert_eq!(fee, allowed, "made at the limit");
     // One sat taken from the first output: the fee it states and the list of outputs follow, so
     // the transaction is the one the plan states, and only its rate is above the limit.
