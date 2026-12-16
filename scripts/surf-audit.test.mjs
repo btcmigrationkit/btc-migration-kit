@@ -9,6 +9,7 @@
 //   BMK-SURF-06  one release run per tag at a time;
 //   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph;
 //   BMK-SURF-12  the security policy counts every program and surface the release ships;
+//   BMK-SURF-13  every source line of the command line, the module and the window fits rustfmt's width;
 //   BMK-SURF-17  every npm module a workflow installs comes from a committed lock file.
 
 import assert from 'node:assert/strict';
@@ -421,4 +422,62 @@ test('DERIVED: every npm install of a workflow is an npm ci of a committed lock 
     for (const { name, doc } of WORKFLOWS) {
         assert.deepEqual(unlockedNpmInstalls(doc), [], name);
     }
+});
+
+// ---- BMK-SURF-13: every source line of the surfaces fits the formatter's width.
+
+/** The folders of the surfaces' Rust sources: the command line, the module and the window. */
+const SURFACE_SOURCE_FOLDERS = ['crates/bmk-cli/src', 'crates/bmk-wasm/src', 'desktop/src-tauri/src'];
+
+/** The width rustfmt formats to (rustfmt.toml, max_width), in characters. */
+const FORMATTER_WIDTH = Number(/^max_width = (\d+)$/m.exec(read('rustfmt.toml'))[1]);
+
+/** The Rust files git tracks under `folder`. */
+function trackedRustFiles(folder) {
+    const listed = execFileSync('git', ['ls-files', `${folder}/*.rs`], { cwd: ROOT, encoding: 'utf8' });
+    return listed.split('\n').filter((path) => path !== '');
+}
+
+/** The lines of `text` (a file named `name`) longer than `width` characters, as `name:line (length)`. */
+function linesPastWidth(name, text, width) {
+    const found = [];
+    text.split('\n').forEach((line, index) => {
+        // Counted in characters, not bytes or UTF-16 units: rustfmt counts a wide character once.
+        const length = [...line].length;
+        if (length > width) {
+            found.push(`${name}:${index + 1} (${length})`);
+        }
+    });
+    return found;
+}
+
+test('PASSING: every source line of the command line, the module and the window fits the formatter\'s width', () => {
+    for (const folder of SURFACE_SOURCE_FOLDERS) {
+        for (const file of trackedRustFiles(folder)) {
+            assert.deepEqual(linesPastWidth(file, read(file), FORMATTER_WIDTH), [], file);
+        }
+    }
+});
+
+test('BREAKING: a line one character past the width is found', () => {
+    const probe = `fn probe() {\n    let width = "${'w'.repeat(FORMATTER_WIDTH - 18)}";\n}\n`;
+    assert.equal([...probe.split('\n')[1]].length, FORMATTER_WIDTH + 1);
+    assert.deepEqual(linesPastWidth('probe.rs', probe, FORMATTER_WIDTH), [`probe.rs:2 (${FORMATTER_WIDTH + 1})`]);
+});
+
+test('NEUTRAL: the width is still rustfmt.toml\'s 120 columns', () => {
+    assert.equal(FORMATTER_WIDTH, 120);
+});
+
+test('INVERSE: a line exactly at the width, or of wide characters counted once each, is kept', () => {
+    const atWidth = 'x'.repeat(FORMATTER_WIDTH);
+    const wideCharacters = '₿'.repeat(FORMATTER_WIDTH);
+    assert.deepEqual(linesPastWidth('kept.rs', `${atWidth}\n${wideCharacters}\n`, FORMATTER_WIDTH), []);
+});
+
+test('DERIVED: each folder held is one of the surfaces\' sources and holds Rust files', () => {
+    for (const folder of SURFACE_SOURCE_FOLDERS) {
+        assert.ok(trackedRustFiles(folder).length > 0, folder);
+    }
+    assert.ok(trackedRustFiles('crates/bmk-wasm/src').includes('crates/bmk-wasm/src/lib.rs'));
 });
