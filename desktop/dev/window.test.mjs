@@ -70,9 +70,13 @@ const work = mkdtempSync(join(tmpdir(), 'bmk-window-test-'));
 const demo = writeDemo(join(BIN, 'bmk-custody'), join(work, 'demo'));
 const file = (name) => readFileSync(join(demo.out, name), 'utf8');
 
-/** Starts the development server; resolves with its origin and the process. */
-function serve() {
-  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'pipe'] });
+/**
+ * Starts the development server, with the custodian's audit log when `logFile` names one, without a
+ * log otherwise (the person's own window); resolves with its origin and the process.
+ */
+function serve(logFile) {
+  const logArguments = logFile ? ['--log', logFile] : [];
+  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), ...logArguments, '--native', NATIVE], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((ok, ko) => {
     let out = '';
     child.on('exit', (code) => ko(new Error(`serve.mjs stopped (${code})`)));
@@ -102,9 +106,13 @@ const call = async (origin, method, params) => JSON.parse((await http(origin, 'P
 const native = async (origin, command, params) => JSON.parse((await http(origin, 'POST', '/native', JSON.stringify({ command, params }))).body);
 const vector = JSON.parse(readFileSync(join(KIT, 'vectors/migration/migration-vectors-1.json'), 'utf8')).cases.find((c) => c.id === 'wpkh-at-rest');
 
-const server = await serve();
+const server = await serve(join(work, 'audit.log'));
+// The person's own window keeps no audit log: its finalize asks for no policy (BMK-CUST-11 holds a
+// server that keeps a log to one).
+const personalServer = await serve(null);
 test.after(() => {
   server.child.kill();
+  personalServer.child.kill();
   rmSync(work, { recursive: true, force: true });
 });
 
@@ -135,9 +143,12 @@ test('BREAKING: a path out of ui/, an unknown type, an encoded NUL, a POST elsew
   assert.equal(fileOf('/app.json'), null, 'a type the window has not');
   assert.equal((await http(server.origin, 'POST', '/', '{}')).status, 404);
   assert.equal((await http(server.origin, 'DELETE', '/index.html')).status, 404);
-  assert.throws(() => args(['--api', 'x']), /usage/);
+  assert.throws(() => args([]), /usage/);
+  assert.throws(() => args(['--log', 'y']), /usage/, 'the API is the one argument it needs');
+  assert.throws(() => args(['--api', 'x', '--log']), /usage/, 'an option without its value');
   assert.throws(() => args(['--api', 'x', '--log', 'y', '--other', 'z']), /usage/);
-  const r = spawnSync(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api')], { encoding: 'utf8' });
+  assert.equal(args(['--api', 'x']).log, undefined, 'without --log, no audit log: the person\'s own window');
+  const r = spawnSync(process.execPath, [join(HERE, 'serve.mjs'), '--log', join(work, 'unused.log')], { encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage/);
 });
@@ -416,9 +427,11 @@ test('DERIVED: the gap limit set on the Chain data step is what the facts and th
 
 // ---- The signer's answer as the transaction it finalized (Coldcard, Passport, Sparrow) -----------
 
-const finalizeWith = (answers) => call(server.origin, 'finalize', { plan: vector.plan.text, transaction: 0, psbt: vector.psbts[0].base64, answers });
+const finalizeOn = (origin, answers) => call(origin, 'finalize', { plan: vector.plan.text, transaction: 0, psbt: vector.psbts[0].base64, answers });
+const finalizeWith = (answers) => finalizeOn(personalServer.origin, answers);
 
 test('PASSING: a Coldcard\'s -final.txn given to the window\'s finalize gives the plan\'s transaction', async () => {
+  assert.equal((await call(personalServer.origin, 'getinfo', {})).result.writes_log, false, 'the person\'s own window keeps no log');
   const r = await finalizeWith([`${vector.finalized[0].hex}\r\n`]);
   assert.equal(r.result?.hex, vector.finalized[0].hex, JSON.stringify(r.error));
   assert.equal(r.result.txid, vector.finalized[0].txid);
@@ -431,6 +444,10 @@ test('BREAKING: another plan\'s transaction given as the answer is refused, sayi
   const r = await finalizeWith([`${other}\r\n`]);
   assert.equal(r.result, undefined);
   assert.match(r.error.message, /answer 0 is not the plan's transaction: the signer returned another transaction/);
+  // The custodian's window, which keeps a log, finalizes nothing without the policy (BMK-CUST-11).
+  const held = await finalizeOn(server.origin, [`${vector.finalized[0].hex}\r\n`]);
+  assert.equal(held.error?.code, -32002, JSON.stringify(held));
+  assert.match(held.error.message, /finalize is held to a policy/);
 });
 
 test('NEUTRAL: an answer file in UTF-8 reaches the kit as it is, and the published PSBT answer still finalizes', async () => {

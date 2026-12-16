@@ -63,8 +63,9 @@ server can leave a transaction out: the address is new as far as that server kno
   `addresses`, `report_pdf` and `broadcast` (`src/broadcast.rs`, the one file that runs a program:
   `curl`).
 * `dev/`: the page in a browser, for development and for its proofs. `serve.mjs` serves `ui/` on
-  a loopback address, passes the API's calls to a `bmk-api` it starts (with a cookie and an audit
-  log) and the window's own commands to `bmk-window-native` (the same functions, built only with
+  a loopback address, passes the API's calls to a `bmk-api` it starts (with a cookie, and the
+  custodian's audit log when `--log` names one: the kit then writes PSBTs and finalizes only under a
+  policy; without it, no log, as the person's own window) and the window's own commands to `bmk-window-native` (the same functions, built only with
   the `dev-native` feature, never bundled); `demo.mjs` writes a demo's files from the migration
   vectors, with test keys.
 

@@ -95,8 +95,10 @@ function windowSays(method, params, error, where = 'personal') {
 }
 
 // ---- The real kit, through the development server -----------------------------------------------
+// Without an audit log, as the person's own window: a server that keeps one writes PSBTs and finalizes
+// only under a custodian's policy (BMK-CUST-11), which a person's migration has not.
 const work = mkdtempSync(join(tmpdir(), 'bmk-audit-ux-'));
-const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
 const origin = await new Promise((ok, ko) => {
   let out = '';
   srv.on('exit', (code) => ko(new Error(`serve.mjs stopped (${code})`)));
@@ -280,17 +282,27 @@ test('BREAKING: the plan lists each output it keeps, with its reason', () => {
 });
 
 // Finding (GENANT), fixed. "no plan: transaction 0: a fee of 177500 sats is above the cap of 2000
-// sats": what to change was not said. Now: "Transaction 1 of the plan would pay 177,500 sats of fee,
+// sats": what to change was not said. Now: "Transaction 1 of the plan would pay 178,000 sats of fee,
 // more than your most of 2,000 sats: lower the fee rate, or raise the most fee for one transaction."
+// The fee is the rate times the signed size rounded up to a whole virtual byte (BMK-PLAN-14): 1,000
+// sat/vB on 710 weight units at most is 178 vB, 178,000 sats (177,500 before, on 177.5 vB).
+const FEE_RATE_ABOVE_THE_CAP_SAT_VB = 1000;
+const WEIGHT_UNITS_PER_VBYTE = 4;
+/** An amount as the window writes it, a narrow no-break space between groups of digits, as a pattern. */
+const amountPattern = (sats) => sats.toLocaleString('en-US').replaceAll(',', '\\s');
 test('BREAKING: a fee above the cap says what to change', async () => {
-  const args = planArgs(before, c.facts, { fee_rate: 1000, max_fee: 2000 });
+  const args = planArgs(before, c.facts, { fee_rate: FEE_RATE_ABOVE_THE_CAP_SAT_VB, max_fee: 2000 });
+  // The same coins to the same address at any rate: the weight of the plan made at the vector's rate.
+  const vsizeMax = Math.ceil(planValue.transactions[0].weight_max / WEIGHT_UNITS_PER_VBYTE);
+  assert.equal(vsizeMax, planValue.transactions[0].vsize_max);
+  const feeSats = FEE_RATE_ABOVE_THE_CAP_SAT_VB * vsizeMax;
   const r = await rpc('plan', args);
   assert.ok(r.error, 'refused');
   const said = windowSays('plan', args, r.error);
   assert.match(said.seen, /lower the fee rate|raise/i, said.seen);
   // Corrected in 0.1.3 (lot suite-b): amounts written with a narrow no-break space between their groups of digits,
   // which `visible` makes one space with the rest of the white space.
-  assert.match(said.seen, /177\s500 sats of fee, more than your most of 2\s000 sats/, said.seen);
+  assert.match(said.seen, new RegExp(`${amountPattern(feeSats)} sats of fee, more than your most of 2\\s000 sats`), said.seen);
 });
 
 // Finding (GENANT), fixed. The window showed the kit's refusals as they were, and two named an option of
