@@ -34,13 +34,33 @@ fn crate_path(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(relative)
 }
 
+/// The literals the renaming removed on purpose, none of them a text the crate writes: the messages
+/// of `expect` calls on values the code itself made (replaced by conversions that cannot fail), the
+/// connect timeout curl was given as a string (now the named duration's seconds), and the temporary
+/// name of a table file (now the one suffix of every atomic write).
+const REMOVED_ON_PURPOSE: [&str; 6] =
+    ["10", "32 bytes", "8 bytes", "a JSON value serializes", "every table is opened", "{}.tmp"];
+
 #[test]
 fn neutral_src11_every_error_text_of_the_crate_is_unchanged() {
     let snapshot_path = crate_path(LITERALS_BEFORE_RENAMING);
     let snapshot = std::fs::read_to_string(&snapshot_path).expect("the snapshot of the literals");
     let literals_now = string_literals::literals_under(&crate_path("src")).expect("the sources");
-    let missing: Vec<&str> = snapshot.lines().filter(|literal| !literals_now.contains(*literal)).collect();
+    let missing: Vec<&str> = snapshot
+        .lines()
+        .filter(|literal| !literals_now.contains(*literal) && !REMOVED_ON_PURPOSE.contains(literal))
+        .collect();
     assert!(missing.is_empty(), "texts changed or removed since the snapshot: {missing:#?}");
+}
+
+#[test]
+fn derived_src11_the_texts_removed_on_purpose_were_in_the_snapshot_and_are_gone() {
+    let snapshot = std::fs::read_to_string(crate_path(LITERALS_BEFORE_RENAMING)).expect("the snapshot");
+    let literals_now = string_literals::literals_under(&crate_path("src")).expect("the sources");
+    for removed in REMOVED_ON_PURPOSE {
+        assert!(snapshot.lines().any(|literal| literal == removed), "{removed:?} was a literal before");
+        assert!(!literals_now.contains(removed), "{removed:?} is still in the sources");
+    }
 }
 
 #[test]

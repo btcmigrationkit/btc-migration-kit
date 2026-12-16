@@ -42,17 +42,17 @@ fn tx(prev: OutPoint, outputs: &[(ScriptBuf, u64)], lock: u32) -> Transaction {
 /// again and waits in the mempool, `d` pays script 9 only (height 3).
 fn wallet() -> (BTreeMap<Txid, WalletTx>, [Txid; 4]) {
     let foreign = OutPoint { txid: Txid::from_byte_array([0x11; 32]), vout: 0 };
-    let a = tx(foreign, &[(script(1), 50_000), (script(9), 1_000)], 0);
-    let b = tx(OutPoint { txid: a.compute_txid(), vout: 0 }, &[(script(9), 49_000)], 0);
-    let c = tx(OutPoint { txid: Txid::from_byte_array([0x22; 32]), vout: 1 }, &[(script(1), 7_000)], 0);
-    let d = tx(OutPoint { txid: Txid::from_byte_array([0x33; 32]), vout: 0 }, &[(script(9), 3_000)], 7);
-    let ids = [a.compute_txid(), b.compute_txid(), c.compute_txid(), d.compute_txid()];
-    let mut w = BTreeMap::new();
-    w.insert(ids[0], WalletTx { tx: a, height: Some(2) });
-    w.insert(ids[1], WalletTx { tx: b, height: Some(3) });
-    w.insert(ids[2], WalletTx { tx: c, height: None });
-    w.insert(ids[3], WalletTx { tx: d, height: Some(3) });
-    (w, ids)
+    let paying = tx(foreign, &[(script(1), 50_000), (script(9), 1_000)], 0);
+    let spending = tx(OutPoint { txid: paying.compute_txid(), vout: 0 }, &[(script(9), 49_000)], 0);
+    let waiting = tx(OutPoint { txid: Txid::from_byte_array([0x22; 32]), vout: 1 }, &[(script(1), 7_000)], 0);
+    let other = tx(OutPoint { txid: Txid::from_byte_array([0x33; 32]), vout: 0 }, &[(script(9), 3_000)], 7);
+    let ids = [paying.compute_txid(), spending.compute_txid(), waiting.compute_txid(), other.compute_txid()];
+    let mut wallet_txs = BTreeMap::new();
+    wallet_txs.insert(ids[0], WalletTx { tx: paying, height: Some(2) });
+    wallet_txs.insert(ids[1], WalletTx { tx: spending, height: Some(3) });
+    wallet_txs.insert(ids[2], WalletTx { tx: waiting, height: None });
+    wallet_txs.insert(ids[3], WalletTx { tx: other, height: Some(3) });
+    (wallet_txs, ids)
 }
 
 fn block(n: u32) -> (Header, Vec<Txid>) {
