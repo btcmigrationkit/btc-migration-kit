@@ -124,6 +124,29 @@
 * **The API's tests bind their sockets in a short directory under `/tmp`**, removed after them,
   rather than under the target directory: with a long `CARGO_TARGET_DIR` the socket's path went
   over the limit (111 bytes seen) and the tests failed for their environment, not for the code.
+* **Found by the single test pass after the audit's fixes.** The least rate a fee bump must pay,
+  which the plan's mempool warning names, is searched by halving, at most 64 steps: the walk one
+  tenth of a sat/vB at a time never ended for a fee near the largest 64 bits hold (no fee the facts
+  allow, the supply bounding them). `bmk-custody` names the rate a plan pays over its virtual size
+  rounded up, as the planner pays it (a plan made at 2 sat/vB read 2.005). The outputs a
+  `shows_key_of_kept` warning names follow the order of their outpoints, not the order the wallet's
+  outputs were given in, which changed the plan's digest. `bmk finalize` given a transaction, or a
+  signer's answer, where the kit's PSBT goes refuses it as the wrong file (exit 7), where it asked
+  for `--prev-txs`, an option it does not take (exit 3). The window's check after of several
+  versions of a plan names no one plan when a transaction is counted in several, and its development
+  server opens the audit log only when `--log` names one, as the person's window does.
+* **Recorded files.** The example `crates/bmk-ops/examples/data/wpkh-at-rest.json` and the PSBT of
+  `crates/bmk-transport/examples/qr_parts.rs` are copied again from the migration vectors made again
+  (BMK-PLAN-14, BMK-BCAST-06). The test of the published vectors holds the new sum of the vectors
+  with the version and digests set aside (`bd90c199...71727134`, it was `777d6739...521db9ec` from
+  v0.1.2 to 0.1.5). The files of the main network's matrix (`examples/mainnet-matrix-2026-12/`) are
+  unchanged: every plan, PSBT and transaction is made again to the byte; the local API's finalize
+  answers hold one check more per transaction and per input, its check after answers carry the new
+  members, and its first plan checked alone alerts on the inputs its second plan spent (exit 8, not
+  complete with the plans after it); the custodian's export adds an empty `spent_elsewhere` and is
+  the recorded one to the byte without it. The no-network inventory names the two library files the
+  audit gave some I/O: `bmk-inputs/src/files.rs` (the file system alone, BMK-SURF-16) and
+  `bmk-custody/src/log.rs` (the `Read` trait alone, BMK-CUST-14).
 
 ## 0.1.5 (2026-12-16)
 
