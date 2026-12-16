@@ -34,7 +34,9 @@
 //!               never signed, and so the check after of any of the three says not complete; since
 //!               ee9ef91 the check after says that a transaction whose inputs another one spent will
 //!               not arrive, where the kit of the migration counted its outputs' confirmations, 0 of 6,
-//!               as if it waited;
+//!               as if it waited; since 0a1f061 (the external audit of 2026-12-16) the first plan
+//!               checked alone alerts on the inputs the second plan's transaction spent, and the
+//!               check after answers more members, while since 30dd1ad finalize holds more checks;
 //!             * the window once more, on the code that became the release, as the proof of 0.1.2
 //!               went: the report and the first plan from the wallet as it was pasted, the PSBT and the
 //!               transaction of both versions (the raised plan, made from facts the window did not
@@ -470,6 +472,47 @@ fn after_at_this_version(mut answered: Value) -> (Value, usize) {
     (answered, changed)
 }
 
+/// The commit of the external audit of 2026-12-16 that checks the kit's own PSBT like an answer
+/// (BMK-PSBT-01 to 05): two checks more than the kit of the migration held, one for the whole
+/// transaction (the plan lists one input for each input of its transaction) and one for each input
+/// (the descriptor gives the script of the output spent).
+const FINALIZE_CHECKS_FIX: &str = "30dd1ad";
+
+/// The commit of the same audit that adds to the check after what it found (BMK-BCAST-01 to 14): an
+/// alert on planned inputs a transaction no version of the plan made spends, each check's kind,
+/// transaction and outpoint, each transaction's family, and the notes on the server's history.
+const CHECK_AFTER_FIX: &str = "0a1f061";
+
+/// An answer of the local API's finalize, as this version gives it: since `FINALIZE_CHECKS_FIX`, one
+/// check more for the transaction and one more for each of its inputs; the transaction, its txid and
+/// its signatures as they were.
+fn finalize_at_this_version(mut answered: Value) -> Value {
+    let transaction: Transaction = deserialize_hex(answered["hex"].as_str().unwrap()).unwrap();
+    let checks_then = answered["checks"].as_u64().unwrap();
+    let checks_added = 1 + transaction.input.len() as u64;
+    answered["checks"] = json!(checks_then + checks_added);
+    answered
+}
+
+/// The members `CHECK_AFTER_FIX` added to an answer of the check after, the whole answer's and each
+/// check's, taken out of `answer`: what is left is an answer as the kit of the migration gave it.
+/// Each one must be there.
+fn members_the_audit_added_to_the_check_after(mut answer: Value) -> (Value, Value) {
+    let answer_object = answer.as_object_mut().unwrap();
+    let mut added = serde_json::Map::new();
+    for member in ["alert", "spent_elsewhere", "transactions", "notes"] {
+        let value = answer_object.remove(member).unwrap_or_else(|| panic!("{CHECK_AFTER_FIX}: no {member}"));
+        added.insert(member.to_string(), value);
+    }
+    for check in answer_object["checks"].as_array_mut().unwrap() {
+        let check_object = check.as_object_mut().unwrap();
+        for member in ["kind", "transaction", "outpoint"] {
+            assert!(check_object.remove(member).is_some(), "{CHECK_AFTER_FIX}: a check without its {member}");
+        }
+    }
+    (answer, Value::Object(added))
+}
+
 /// Asserts that `made`, which the replay wrote, is the folder's `file` to the byte.
 fn same(made: &Path, file: &str, what: &str) {
     assert_eq!(read(made), read(&matrix(file)), "{what}");
@@ -653,11 +696,28 @@ fn replay_local_api(dir: &Path) {
     }
     ok(&scan(&at("after/facts-after.json"), &wallet, &dir.join("report-after.json")), "the report after");
     same_report(&dir.join("report-after.json"), "local-api/after/report-after.json", "the report after");
+    // Since CHECK_AFTER_FIX (BMK-BCAST-05, 06), the first plan checked alone alerts, exit 8: its
+    // transaction 0, never sent, lost its inputs to a transaction of the second plan, which it does
+    // not know of. Given the two plans after it as versions, it says not complete, as each plan did.
     for (step, ..) in LOCAL_API {
         let file = |f: &str| at(&format!("{step}/{f}"));
         let o = after(&file("plan.json"), &file("report.json"), &at("after/report-after.json"), "6");
-        assert_eq!(code(&o), 7, "{step}: the check after, not complete: {}", stderr(&o));
+        let is_first_plan = step == "1-first";
+        let expected_code = if is_first_plan { 8 } else { 7 };
+        assert_eq!(code(&o), expected_code, "{step}: the check after, not complete: {}", stderr(&o));
+        assert_eq!(stderr(&o).contains("ALERT: tx-0:"), is_first_plan, "{step}: {}", stderr(&o));
     }
+    let mut with_the_plans_after = strings(&["after", "--plan"]);
+    with_the_plans_after.push(s(&at("1-first/plan.json")));
+    for later in ["2-rest", "3-raised"] {
+        with_the_plans_after.extend(["--earlier-plan".to_string(), s(&at(&format!("{later}/plan.json")))]);
+    }
+    with_the_plans_after.extend(["--before".to_string(), s(&at("1-first/report.json"))]);
+    with_the_plans_after.extend(["--after".to_string(), s(&at("after/report-after.json"))]);
+    with_the_plans_after.extend(strings(&["--min-confirmations", "6"]));
+    let o = bmk(&with_the_plans_after);
+    assert_eq!(code(&o), 7, "the first plan with the two after it: not complete, no alert: {}", stderr(&o));
+    assert!(!stderr(&o).contains("ALERT"), "{}", stderr(&o));
 }
 
 /// The window's last migration made again in `dir`: the report and the first plan; the PSBT and the
@@ -1069,7 +1129,8 @@ fn passing_three_address_types_are_made_again_to_the_byte_by_the_command_line_an
             "answers": [read(&at("tx-0.signed.psbt.txt")).trim()],
         }),
     );
-    assert_eq!(done, json(&at("api-finalize.json")), "the API's transaction");
+    let recorded = finalize_at_this_version(json(&at("api-finalize.json")));
+    assert_eq!(done, recorded, "the API's transaction, with the checks {FINALIZE_CHECKS_FIX} added");
     assert_eq!(format!("{}\n", done["hex"].as_str().unwrap()), read(&at("tx.hex")), "the command line's transaction");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1105,9 +1166,11 @@ fn passing_the_vault_account_is_made_again_from_its_code_and_from_the_parts_of_i
 
 #[test]
 fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_the_same_files() {
-    // Each call made again gives the answer it gave: a getinfo names this version, and a scan's report
-    // is as this version writes it.
+    // Each call made again gives the answer it gave: a getinfo names this version, a scan's report
+    // is as this version writes it, a finalize holds the checks FINALIZE_CHECKS_FIX added, and a check
+    // after gives its answer of then beside the members CHECK_AFTER_FIX added.
     let mut said_otherwise = Vec::new();
+    let mut added_by_the_audit = Vec::new();
     for (name, method, params, mut answered) in local_api_calls() {
         if method == "getinfo" {
             answered["version"] = Value::from(KIT_VERSION);
@@ -1115,12 +1178,19 @@ fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_
         if method == "scan" {
             answered["report"] = Value::from(report_at_this_version(answered["report"].as_str().unwrap()));
         }
-        if method == "after" {
-            let (now, changed) = after_at_this_version(answered);
-            said_otherwise.push((name.clone(), changed));
-            answered = now;
+        if method == "finalize" {
+            answered = finalize_at_this_version(answered);
         }
-        assert_eq!(call(&method, params), answered, "{name}");
+        let answer_now = call(&method, params);
+        if method == "after" {
+            let (was, changed) = after_at_this_version(answered);
+            said_otherwise.push((name.clone(), changed));
+            let (answer_as_before, added) = members_the_audit_added_to_the_check_after(answer_now);
+            assert_eq!(answer_as_before, was, "{name}");
+            added_by_the_audit.push((name.clone(), added));
+            continue;
+        }
+        assert_eq!(answer_now, answered, "{name}");
     }
     // The outputs said otherwise since GAP3_FIX: the first plan's two, never sent; the second plan's two,
     // replaced. The third plan's transaction that arrived, and its transaction never signed, are as said.
@@ -1128,6 +1198,34 @@ fn passing_the_local_api_answers_each_call_as_it_did_and_the_command_line_makes_
         .map(|(n, c)| (n.to_string(), c))
         .into();
     assert_eq!(said_otherwise, expected, "{GAP3_FIX}");
+    // What CHECK_AFTER_FIX adds: the first plan, checked alone, alerts on its transaction 0, never
+    // sent, whose two inputs the second plan's transaction spent (BMK-BCAST-05), a plan the first one
+    // does not know of; the second and the third plan, whose inputs their own transactions spent,
+    // raise none. Each says that the server's history is partial (BMK-BCAST-14).
+    let first_plan = json(&matrix("local-api/1-first/plan.json"));
+    let never_sent_inputs: Vec<Value> = first_plan["transactions"][0]["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|input| input["outpoint"].clone())
+        .collect();
+    for (name, added) in &added_by_the_audit {
+        let is_first_plan = name == "14-after-plan-1";
+        assert_eq!(added["alert"], json!(is_first_plan), "{name}: {CHECK_AFTER_FIX}");
+        let spent_elsewhere = added["spent_elsewhere"].as_array().unwrap();
+        if is_first_plan {
+            assert_eq!(spent_elsewhere.len(), 1, "{name}");
+            let mut inputs_named = spent_elsewhere[0]["inputs"].as_array().unwrap().clone();
+            let mut inputs_expected = never_sent_inputs.clone();
+            inputs_named.sort_by_key(ToString::to_string);
+            inputs_expected.sort_by_key(ToString::to_string);
+            assert_eq!(inputs_named, inputs_expected, "{name}: the never sent transaction's inputs");
+        } else {
+            assert!(spent_elsewhere.is_empty(), "{name}: {spent_elsewhere:?}");
+        }
+        let notes = added["notes"].as_array().unwrap();
+        assert!(notes.iter().any(|note| note.as_str().unwrap().contains("partial history")), "{name}: {notes:?}");
+    }
 
     // Its answers are the folder's files: the report, the plan, the PSBTs and the transaction sent of
     // each step, in the order of the calls, then the report after.
@@ -2002,11 +2100,22 @@ fn derived_the_custodians_log_is_made_again_from_the_steps_at_its_times_and_its_
             at: published["time"].as_u64().unwrap(),
         })
         .unwrap();
-        let mut made = serde_json::to_string_pretty(&e.json).unwrap();
+        // Since CHECK_AFTER_FIX the export's check after names the planned inputs spent elsewhere
+        // (BMK-BCAST-05, none here): without that member, the export is the custodian's to the byte,
+        // its digest made again over its content.
+        let mut made_as_then = e.json.clone();
+        let spent_elsewhere = made_as_then["after_check"].as_object_mut().map(|check| check.remove("spent_elsewhere"));
+        let expected_spent_elsewhere = after.map(|_| json!([]));
+        assert_eq!(spent_elsewhere.flatten(), expected_spent_elsewhere, "{name}: {CHECK_AFTER_FIX}");
+        let content = made_as_then.as_object_mut().unwrap();
+        content.remove("digest");
+        let digest_then = sha256::Hash::hash(bmk_scan::canonical::canonical_json(&made_as_then).as_bytes());
+        made_as_then["digest"] = json!(digest_then.to_string());
+        let mut made = serde_json::to_string_pretty(&made_as_then).unwrap();
         made.push('\n');
         assert_eq!(made, read(&at(&format!("custody/{name}.json"))), "{name}.json");
         assert_eq!(e.csv, read(&at(&format!("custody/{name}.csv"))), "{name}.csv");
-        let event = json!({ "kind": "exported", "export": e.json["digest"], "plan": e.json["plan_digest"] });
+        let event = json!({ "kind": "exported", "export": published["digest"], "plan": e.json["plan_digest"] });
         let prev = bmk_custody::sha256(lines[n - 1].as_bytes());
         assert_eq!(
             bmk_custody::log::line(n as u64, time(n), &prev, &policy.digest, &event),
