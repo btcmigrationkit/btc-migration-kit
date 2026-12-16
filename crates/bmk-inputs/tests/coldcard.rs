@@ -308,3 +308,68 @@ fn derived_the_fixture_is_the_bip_vectors_and_the_wallet_address_is_recomputed_b
     let script: ScriptBuf = b.push_int(3).push_opcode(bitcoin::opcodes::all::OP_CHECKMULTISIG).into_script();
     assert_eq!(first_address(&w.descriptor), Address::p2wsh(&script, Network::Bitcoin).to_string());
 }
+
+// ---- Audit BMK-PLAN of 2026-12-16 ---------------------------------------------------------------
+
+/// The export and a setup file that gives the "abandon" device another key at m/48'/0'/0'/2'.
+fn contradicting_files() -> Vec<bmk_inputs::descriptors::DescriptorFile> {
+    let mut keys = wallet_keys();
+    keys[0].1 = xpub_at(&master(&[0x33; 32]), "m/48h/0h/0h/2h");
+    let file = setup_file(&keys, "2 of 3", Some("P2WSH"), "m/48'/0'/0'/2'");
+    vec![
+        parse_descriptor_file_noting(&export().to_string(), Network::Bitcoin, "file 1").expect("export"),
+        parse_descriptor_file_noting(&file, Network::Bitcoin, "file 2").expect("setup"),
+    ]
+}
+
+/// BMK-PLAN-09 BREAKING. Fewer labels than files: the file without one is named by its position,
+/// where the reader indexed the labels and panicked.
+#[test]
+fn breaking_fewer_labels_than_files_does_not_panic() {
+    let error = resolve_cosigner_sections(&contradicting_files(), &["export.json".into()]).expect_err("contradiction");
+    assert!(error.input.contains("export.json") && error.input.contains("bip48_2"), "{error}");
+    assert!(error.message.contains("file 2") && error.message.contains("contradict"), "{error}");
+}
+
+/// BMK-PLAN-09 PASSING. One label per file: each file is named by its own.
+#[test]
+fn passing_one_label_per_file_names_each_file() {
+    let labels = ["export.json".to_string(), "vault.txt".to_string()];
+    let error = resolve_cosigner_sections(&contradicting_files(), &labels).expect_err("contradiction");
+    assert!(error.input.starts_with("export.json, section bip48_2"), "{error}");
+    assert!(error.message.starts_with("vault.txt lists this device"), "{error}");
+}
+
+/// BMK-PLAN-09 NEUTRAL. No label at all for consistent files: nothing to name, nothing refused.
+#[test]
+fn neutral_no_label_for_consistent_files_still_resolves() {
+    let keys = wallet_keys();
+    let file = setup_file(&keys, "2 of 3", Some("P2WSH"), "m/48'/0'/0'/2'");
+    let files = vec![
+        parse_descriptor_file_noting(&export().to_string(), Network::Bitcoin, "file 1").expect("export"),
+        parse_descriptor_file_noting(&file, Network::Bitcoin, "file 2").expect("setup"),
+    ];
+    let uncovered = resolve_cosigner_sections(&files, &[]).expect("consistent");
+    assert_eq!(uncovered, vec![vec!["bip45".to_string(), "bip48_1".to_string()], vec![]]);
+}
+
+/// BMK-PLAN-08 BREAKING, in the setup file reader. A key whose child number is not the last step of
+/// its Derivation line: the origin the file gives does not describe it.
+#[test]
+fn breaking_a_setup_file_key_whose_child_number_is_not_its_derivation_s_last_step_is_refused() {
+    let keys = wallet_keys();
+    let file = setup_file(&keys, "2 of 3", Some("P2WSH"), "m/48'/0'/0'/1'");
+    let error = parse_coldcard_multisig(&file, Network::Bitcoin, "setup").expect_err("contradiction");
+    assert!(error.message.contains("child number"), "{error}");
+    assert!(!error.to_string().contains("xpub6"), "{error}");
+}
+
+/// BMK-PLAN-08 INVERSE, in the export reader. A multisig section whose key's child number is not the
+/// last step of its path is refused like a descriptor's origin.
+#[test]
+fn inverse_an_export_section_whose_key_is_not_at_its_path_is_refused() {
+    let mut edited = export();
+    edited["bip45"]["xpub"] = json!(xpub_at(&abandon(), "m/46h").to_string());
+    let error = parse_coldcard_export(&edited.to_string(), Network::Bitcoin, "export").expect_err("refused");
+    assert!(error.message.contains("child number"), "{error}");
+}
