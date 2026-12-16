@@ -257,7 +257,10 @@ fn hold(n: u64, w: &Wallet, p: &Plan) {
         assert_eq!(sum_in, sum_out + tx.fee.to_sat(), "wallet {n}, transaction {t}: inputs = outputs + fee");
         assert!(tx.fee <= w.options.max_fee, "wallet {n}, transaction {t}: fee above the cap");
         let rate = w.options.fee_rate.to_sat_per_kwu();
-        assert_eq!(tx.fee.to_sat(), (rate * tx.weight.to_wu()).div_ceil(1_000), "wallet {n}, transaction {t}: the fee");
+        // BMK-PLAN-14: the rate on the weight's bound rounded up to whole virtual bytes, then to the sat.
+        let weight_of_virtual_size_max = 4 * tx.weight.to_wu().div_ceil(4);
+        let fee_expected = (rate * weight_of_virtual_size_max).div_ceil(1_000);
+        assert_eq!(tx.fee.to_sat(), fee_expected, "wallet {n}, transaction {t}: the fee");
         // Bitcoin Core's minimum relay fee at 100 sat/kvB, on the virtual size of the weight's bound.
         assert!(tx.fee.to_sat() >= (100 * tx.weight.to_wu().div_ceil(4)).div_ceil(1_000), "wallet {n}: below relay");
         assert!(tx.weight <= MAX_STANDARD_WEIGHT, "wallet {n}, transaction {t}: {} weight units", tx.weight.to_wu());

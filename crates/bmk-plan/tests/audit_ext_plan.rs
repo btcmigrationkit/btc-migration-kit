@@ -407,7 +407,12 @@ fn golden_candidates() -> Vec<Candidate> {
 
 #[test]
 fn neutral_the_plans_of_a_fixed_wallet_keep_the_digests_they_had_before_the_audit() {
-    // Digests computed at a76ab6f, before any change of this audit.
+    // Digests computed at a76ab6f, before any change of this audit, but for the one deliberate
+    // change of a plan's numbers: BMK-PLAN-14 (0a1f061) pays the rate on the virtual size rounded
+    // up. The plans of the last two cases were compared field by field with those of a493835, the
+    // commit before it: only each transaction's fee, the output that pays it, its txid and its
+    // unsigned transaction differ (18 and 125 sats more of fee); the first case, at a weight the
+    // rounding does not change, keeps its digest.
     let cases = [
         (Grouping::OneTransaction, false, None, 1, "3bbc7576eee4422d1f6bb271baafb8ceae3528dce8561a603f8079e2876af4c5"),
         (
@@ -415,14 +420,14 @@ fn neutral_the_plans_of_a_fixed_wallet_keep_the_digests_they_had_before_the_audi
             true,
             Some(800_000),
             37,
-            "163d8ab26d2ccd11ec722ddb807463a46cd3feedf7307bb4a159308206eccc2b",
+            "9267445b99a801f518efb398819c5cb44c6b2ac20b21f863c8df744fa681926f",
         ),
         (
             Grouping::OneTransaction,
             true,
             Some(1),
             250,
-            "ed3e726dc824c7fca59a5a0d4b617eb16505f31243480ed37d2da47efa1edd48",
+            "3053b4d853be050a09d6446ec0f2ae18b2b52b524d7b6acea91f5a5a86581709",
         ),
     ];
     let candidates = golden_candidates();
@@ -523,12 +528,15 @@ fn breaking_a_descriptor_whose_every_path_needs_an_absolute_lock_time_has_no_seq
 #[test]
 fn derived_the_fee_is_the_rate_times_the_weight_bound_rounded_up() {
     // A rate of 1,001 sat/kwu does not divide the weight bound: the fee is rounded up, never down.
+    // Since BMK-PLAN-14 the bound is the virtual size the plan states, the weight rounded up to
+    // whole virtual bytes (4 weight units each, BIP 141).
     let rate_sat_per_kwu = 1_001;
     let options = Options { fee_rate: FeeRate::from_sat_per_kwu(rate_sat_per_kwu), ..options_at(1) };
     let candidates = [candidate_on(0, 1, 50_000, Level::ExposedAtRest)];
     let planned = plan(&candidates, &destination_at(0), &options).expect("a plan");
     let transaction = &planned.transactions[0];
-    let exact_millisats = rate_sat_per_kwu * transaction.weight.to_wu();
+    let weight_of_virtual_size_max = 4 * transaction.weight.to_wu().div_ceil(4);
+    let exact_millisats = rate_sat_per_kwu * weight_of_virtual_size_max;
     let fee_millisats = transaction.fee.to_sat() * 1_000;
     assert!(fee_millisats >= exact_millisats, "rounded down");
     assert!(fee_millisats - exact_millisats < 1_000, "rounded up by more than one sat");
