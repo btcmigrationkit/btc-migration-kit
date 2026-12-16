@@ -3,15 +3,16 @@
 //! * The vectors written in `bip-0362.md` and the rows of its Appendix A are
 //!   copied in `vectors/bip362-0.8.1-text.json` (used under CC0-1.0) and always
 //!   run.
-//! * The reference implementation's `test_vectors.json` is not copied into this
-//!   repository, nor is `bip-0362.md`. The two tests that read them are marked
-//!   `#[ignore]` with the reason, so that a plain `cargo test` lists them as
-//!   ignored, never as passed. Run them with
-//!   `BIP362_REFERENCE_VECTORS=<test_vectors.json> BIP362_TEXT=<bip-0362.md>
-//!   cargo test -- --include-ignored`; run that way, a missing variable fails
-//!   the test. The reference vectors are those of the reference repository at
-//!   BIP 362 version 0.8.0, which 0.8.1 left unchanged ("no test vector
-//!   changes").
+//! * The reference implementation's `test_vectors.json` is copied unchanged in
+//!   `vectors/reference/test_vectors.json` (CC0 1.0, its README gives the
+//!   commit and the SHA-256) and always runs. Those are the vectors of the
+//!   reference repository at BIP 362 version 0.8.0, which 0.8.1 left unchanged
+//!   ("no test vector changes").
+//! * `bip-0362.md` itself is not copied. The test that compares the copy with
+//!   it is marked `#[ignore]` with the reason, so that a plain `cargo test`
+//!   lists it as ignored, never as passed. Run it with
+//!   `BIP362_TEXT=<bip-0362.md> cargo test -- --include-ignored`; run that way,
+//!   a missing variable fails the test.
 
 mod common;
 

@@ -30,6 +30,23 @@ const OP_EQUALVERIFY: u8 = 0x88;
 const OP_HASH160: u8 = 0xa9;
 const OP_CHECKSIG: u8 = 0xac;
 const OP_CHECKMULTISIG: u8 = 0xae;
+/// The direct push of 20 bytes, as in the P2PKH and P2SH templates.
+const PUSH_20: u8 = 0x14;
+/// Lengths of a pushed SEC public key: compressed, uncompressed or hybrid.
+const COMPRESSED_KEY_LEN: usize = 33;
+const UNCOMPRESSED_KEY_LEN: usize = 65;
+/// A witness program is 2 to 40 bytes (BIP 141), so its script is 4 to 42 bytes.
+const MIN_WITNESS_SCRIPT_LEN: usize = 4;
+const MAX_WITNESS_SCRIPT_LEN: usize = 42;
+/// Template lengths: P2PKH (`OP_DUP OP_HASH160 <20> OP_EQUALVERIFY OP_CHECKSIG`) and P2SH
+/// (`OP_HASH160 <20> OP_EQUAL`).
+const P2PKH_LEN: usize = 25;
+const P2SH_LEN: usize = 23;
+
+/// Whether `data` has the length of a pushed SEC public key.
+fn is_key_push(data: &[u8]) -> bool {
+    matches!(data.len(), COMPRESSED_KEY_LEN | UNCOMPRESSED_KEY_LEN)
+}
 
 /// One decoded script instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,51 +66,57 @@ pub struct Decoded<'a> {
     pub complete: bool,
 }
 
+/// The width of the length that follows a `OP_PUSHDATA` opcode, or `None` for a direct push.
+fn pushdata_length_width(opcode: u8) -> Option<usize> {
+    match opcode {
+        OP_PUSHDATA1 => Some(1),
+        OP_PUSHDATA2 => Some(2),
+        OP_PUSHDATA4 => Some(4),
+        _ => None,
+    }
+}
+
 /// Decodes `script` into instructions, stopping at the first incomplete push.
+#[must_use]
 pub fn decode(script: &[u8]) -> Decoded<'_> {
+    let incomplete = |instructions| Decoded { instructions, complete: false };
     let mut instructions = Vec::new();
-    let mut pos = 0usize;
-    while pos < script.len() {
-        let opcode = script[pos];
-        pos += 1;
+    let mut rest = script;
+    while let Some((&opcode, after_opcode)) = rest.split_first() {
+        rest = after_opcode;
         if opcode > OP_PUSHDATA4 {
             instructions.push(Instruction { opcode, data: None });
             continue;
         }
-        let size = match opcode {
-            OP_PUSHDATA1 | OP_PUSHDATA2 | OP_PUSHDATA4 => {
-                let width = match opcode {
-                    OP_PUSHDATA1 => 1,
-                    OP_PUSHDATA2 => 2,
-                    _ => 4,
+        let size = match pushdata_length_width(opcode) {
+            None => usize::from(opcode),
+            Some(width) => {
+                let Some((length_bytes, after_length)) = rest.split_at_checked(width) else {
+                    return incomplete(instructions);
                 };
-                if script.len() - pos < width {
-                    return Decoded { instructions, complete: false };
-                }
-                let mut le = [0u8; 8];
-                le[..width].copy_from_slice(&script[pos..pos + width]);
-                pos += width;
-                u64::from_le_bytes(le)
+                rest = after_length;
+                let mut little_endian = [0u8; 8];
+                little_endian[..width].copy_from_slice(length_bytes);
+                // A length that does not fit memory cannot fit the script either.
+                usize::try_from(u64::from_le_bytes(little_endian)).unwrap_or(usize::MAX)
             }
-            n => u64::from(n),
         };
-        let remaining = (script.len() - pos) as u64;
-        if size > remaining {
-            return Decoded { instructions, complete: false };
-        }
-        let size = size as usize;
-        instructions.push(Instruction { opcode, data: Some(&script[pos..pos + size]) });
-        pos += size;
+        let Some((data, after_data)) = rest.split_at_checked(size) else {
+            return incomplete(instructions);
+        };
+        instructions.push(Instruction { opcode, data: Some(data) });
+        rest = after_data;
     }
     Decoded { instructions, complete: true }
 }
 
 /// The data pushes of `script`, up to the first incomplete push.
 pub fn pushes(script: &[u8]) -> impl Iterator<Item = &[u8]> {
-    decode(script).instructions.into_iter().filter_map(|i| i.data)
+    decode(script).instructions.into_iter().filter_map(|instruction| instruction.data)
 }
 
 /// The value of a small-integer opcode (`OP_0` is 0, `OP_1` to `OP_16` are 1 to 16).
+#[must_use]
 pub fn small_int(opcode: u8) -> Option<u8> {
     match opcode {
         OP_0 => Some(0),
@@ -105,6 +128,7 @@ pub fn small_int(opcode: u8) -> Option<u8> {
 /// The item a `scriptSig` instruction contributes to the P2SH redeem script
 /// search of BIP 362: data pushes, `OP_0` (empty), `OP_1NEGATE` (`0x81`) and
 /// `OP_1` to `OP_16` (`0x01` to `0x10`). Other opcodes contribute nothing.
+#[must_use]
 pub fn pushed_item(instruction: &Instruction<'_>) -> Option<Vec<u8>> {
     match (instruction.data, instruction.opcode) {
         (Some(data), _) => Some(data.to_vec()),
@@ -172,24 +196,15 @@ pub enum ScriptType {
 }
 
 impl ScriptType {
-    /// Short name used in reports.
+    /// Short name used in reports: the name of its [`ScriptTypeName`], so that the two never differ.
+    #[must_use]
     pub fn name(&self) -> &'static str {
-        match self {
-            ScriptType::P2pk { .. } => "p2pk",
-            ScriptType::P2ms { .. } => "p2ms",
-            ScriptType::P2pkh { .. } => "p2pkh",
-            ScriptType::P2sh { .. } => "p2sh",
-            ScriptType::P2wpkh { .. } => "p2wpkh",
-            ScriptType::P2wsh { .. } => "p2wsh",
-            ScriptType::P2tr { .. } => "p2tr",
-            ScriptType::P2mr { .. } => "p2mr",
-            ScriptType::WitnessUnknown { .. } => "witness_unknown",
-            ScriptType::NonStandard => "nonstandard",
-        }
+        ScriptTypeName::from(self).as_str()
     }
 
     /// Whether the level of this type depends on which transactions have been
     /// confirmed (P2PKH, P2WPKH, P2SH, P2WSH and P2MR).
+    #[must_use]
     pub fn is_hash_committed(&self) -> bool {
         matches!(
             self,
@@ -202,9 +217,9 @@ impl ScriptType {
     }
 }
 
-/// Names of the script types, as they appear in reports.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// Names of the script types, as they appear in reports. They are written by [`ScriptTypeName::as_str`]
+/// alone, which serialization and [`ScriptType::name`] both read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ScriptTypeName {
     /// Pay to public key.
     P2pk,
@@ -228,9 +243,58 @@ pub enum ScriptTypeName {
     Nonstandard,
 }
 
+impl ScriptTypeName {
+    /// Every script type name, in declaration order.
+    pub const ALL: [ScriptTypeName; 10] = [
+        ScriptTypeName::P2pk,
+        ScriptTypeName::P2ms,
+        ScriptTypeName::P2pkh,
+        ScriptTypeName::P2sh,
+        ScriptTypeName::P2wpkh,
+        ScriptTypeName::P2wsh,
+        ScriptTypeName::P2tr,
+        ScriptTypeName::P2mr,
+        ScriptTypeName::WitnessUnknown,
+        ScriptTypeName::Nonstandard,
+    ];
+
+    /// The name as reports write it.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScriptTypeName::P2pk => "p2pk",
+            ScriptTypeName::P2ms => "p2ms",
+            ScriptTypeName::P2pkh => "p2pkh",
+            ScriptTypeName::P2sh => "p2sh",
+            ScriptTypeName::P2wpkh => "p2wpkh",
+            ScriptTypeName::P2wsh => "p2wsh",
+            ScriptTypeName::P2tr => "p2tr",
+            ScriptTypeName::P2mr => "p2mr",
+            ScriptTypeName::WitnessUnknown => "witness_unknown",
+            ScriptTypeName::Nonstandard => "nonstandard",
+        }
+    }
+}
+
+impl Serialize for ScriptTypeName {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ScriptTypeName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = std::borrow::Cow::<'de, str>::deserialize(deserializer)?;
+        ScriptTypeName::ALL
+            .into_iter()
+            .find(|script_type| script_type.as_str() == name)
+            .ok_or_else(|| serde::de::Error::custom("not a script type name"))
+    }
+}
+
 impl From<&ScriptType> for ScriptTypeName {
-    fn from(t: &ScriptType) -> Self {
-        match t {
+    fn from(script_type: &ScriptType) -> Self {
+        match script_type {
             ScriptType::P2pk { .. } => ScriptTypeName::P2pk,
             ScriptType::P2ms { .. } => ScriptTypeName::P2ms,
             ScriptType::P2pkh { .. } => ScriptTypeName::P2pkh,
@@ -246,30 +310,79 @@ impl From<&ScriptType> for ScriptTypeName {
 }
 
 /// The witness version and program of `script`, if it is a witness program.
+#[must_use]
 pub fn witness_program(script: &[u8]) -> Option<(u8, &[u8])> {
-    if !(4..=42).contains(&script.len()) {
+    if !(MIN_WITNESS_SCRIPT_LEN..=MAX_WITNESS_SCRIPT_LEN).contains(&script.len()) {
         return None;
     }
-    let version = small_int(script[0])?;
-    if usize::from(script[1]) != script.len() - 2 {
+    let [version_opcode, push_opcode, program @ ..] = script else {
+        return None;
+    };
+    let version = small_int(*version_opcode)?;
+    if usize::from(*push_opcode) != program.len() {
         return None;
     }
-    Some((version, &script[2..]))
+    Some((version, program))
 }
 
+/// The commitment of a template, whose length the caller has checked.
 fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
-    let mut out = [0u8; N];
-    out.copy_from_slice(bytes);
-    out
+    let mut commitment = [0u8; N];
+    commitment.copy_from_slice(bytes);
+    commitment
+}
+
+/// The key hash of a P2PKH script: `OP_DUP OP_HASH160 <20 bytes> OP_EQUALVERIFY OP_CHECKSIG`.
+fn p2pkh_key_hash(script: &[u8]) -> Option<[u8; 20]> {
+    let [OP_DUP, OP_HASH160, PUSH_20, key_hash @ .., OP_EQUALVERIFY, OP_CHECKSIG] = script else {
+        return None;
+    };
+    (script.len() == P2PKH_LEN).then(|| array(key_hash))
+}
+
+/// The script hash of a P2SH script: `OP_HASH160 <20 bytes> OP_EQUAL`.
+fn p2sh_script_hash(script: &[u8]) -> Option<[u8; 20]> {
+    let [OP_HASH160, PUSH_20, script_hash @ .., OP_EQUAL] = script else {
+        return None;
+    };
+    (script.len() == P2SH_LEN).then(|| array(script_hash))
+}
+
+/// A P2PK script: one key push of 33 or 65 bytes, by any push opcode, then `OP_CHECKSIG`.
+fn p2pk_key(instructions: &[Instruction<'_>]) -> Option<Vec<u8>> {
+    let [key_push, last] = instructions else {
+        return None;
+    };
+    let key = key_push.data.filter(|data| is_key_push(data))?;
+    (last.opcode == OP_CHECKSIG).then(|| key.to_vec())
+}
+
+/// A bare multisig script: a small integer `m`, exactly `n` key pushes of 33 or 65 bytes, a small
+/// integer `n` and `OP_CHECKMULTISIG`, with `m <= n <= 16`.
+fn bare_multisig(instructions: &[Instruction<'_>]) -> Option<ScriptType> {
+    let [required_opcode, key_pushes @ .., count_opcode, last] = instructions else {
+        return None;
+    };
+    if last.opcode != OP_CHECKMULTISIG {
+        return None;
+    }
+    let required = small_int(required_opcode.opcode)?;
+    let key_count = small_int(count_opcode.opcode)?;
+    let mut keys = Vec::with_capacity(key_pushes.len());
+    for key_push in key_pushes {
+        keys.push(key_push.data.filter(|data| is_key_push(data))?.to_vec());
+    }
+    let counts_agree = required <= key_count && usize::from(key_count) == keys.len();
+    counts_agree.then_some(ScriptType::P2ms { required, keys })
 }
 
 /// Recognizes the output type of `script_pubkey`.
+#[must_use]
 pub fn recognize(script_pubkey: &[u8]) -> ScriptType {
-    let s = script_pubkey;
-    if s.first() == Some(&OP_RETURN) {
+    if script_pubkey.first() == Some(&OP_RETURN) {
         return ScriptType::NonStandard;
     }
-    if let Some((version, program)) = witness_program(s) {
+    if let Some((version, program)) = witness_program(script_pubkey) {
         return match (version, program.len()) {
             (0, 20) => ScriptType::P2wpkh { key_hash: array(program) },
             (0, 32) => ScriptType::P2wsh { script_sha256: array(program) },
@@ -278,45 +391,18 @@ pub fn recognize(script_pubkey: &[u8]) -> ScriptType {
             (version, program_len) => ScriptType::WitnessUnknown { version, program_len },
         };
     }
-    if s.len() == 25
-        && s[0] == OP_DUP
-        && s[1] == OP_HASH160
-        && s[2] == 0x14
-        && s[23] == OP_EQUALVERIFY
-        && s[24] == OP_CHECKSIG
-    {
-        return ScriptType::P2pkh { key_hash: array(&s[3..23]) };
+    if let Some(key_hash) = p2pkh_key_hash(script_pubkey) {
+        return ScriptType::P2pkh { key_hash };
     }
-    if s.len() == 23 && s[0] == OP_HASH160 && s[1] == 0x14 && s[22] == OP_EQUAL {
-        return ScriptType::P2sh { script_hash: array(&s[2..22]) };
+    if let Some(script_hash) = p2sh_script_hash(script_pubkey) {
+        return ScriptType::P2sh { script_hash };
     }
-    let decoded = decode(s);
+    let decoded = decode(script_pubkey);
     if !decoded.complete {
         return ScriptType::NonStandard;
     }
-    let ins = &decoded.instructions;
-    if ins.len() == 2 && ins[1].opcode == OP_CHECKSIG {
-        if let Some(key) = ins[0].data {
-            if key.len() == 33 || key.len() == 65 {
-                return ScriptType::P2pk { key: key.to_vec() };
-            }
-        }
+    if let Some(key) = p2pk_key(&decoded.instructions) {
+        return ScriptType::P2pk { key };
     }
-    if ins.len() >= 3 && ins[ins.len() - 1].opcode == OP_CHECKMULTISIG {
-        let m = small_int(ins[0].opcode);
-        let n = small_int(ins[ins.len() - 2].opcode);
-        let key_items = &ins[1..ins.len() - 2];
-        if let (Some(m), Some(n)) = (m, n) {
-            let keys: Option<Vec<Vec<u8>>> = key_items
-                .iter()
-                .map(|i| i.data.filter(|d| d.len() == 33 || d.len() == 65).map(<[u8]>::to_vec))
-                .collect();
-            if let Some(keys) = keys {
-                if m <= n && usize::from(n) == keys.len() {
-                    return ScriptType::P2ms { required: m, keys };
-                }
-            }
-        }
-    }
-    ScriptType::NonStandard
+    bare_multisig(&decoded.instructions).unwrap_or(ScriptType::NonStandard)
 }

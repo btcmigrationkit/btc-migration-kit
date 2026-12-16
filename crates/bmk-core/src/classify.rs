@@ -47,6 +47,7 @@ pub enum DerivedVia {
 
 impl DerivedVia {
     /// Name used in reports.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             DerivedVia::PublishedKeyHash => "published_key_hash",
@@ -115,12 +116,14 @@ pub struct Classification {
 
 impl Classification {
     /// The Appendix A action key of the level.
+    #[must_use]
     pub fn action(&self) -> Action {
         self.level.action()
     }
 }
 
 /// The derived-condition questions to ask about a hash-committed output.
+#[must_use]
 pub fn derived_lookups(script_type: &ScriptType) -> Vec<(DerivedVia, Lookup)> {
     match script_type {
         ScriptType::P2pkh { key_hash } | ScriptType::P2wpkh { key_hash } => {
@@ -137,13 +140,30 @@ pub fn derived_lookups(script_type: &ScriptType) -> Vec<(DerivedVia, Lookup)> {
         ScriptType::P2mr { merkle_root } => {
             vec![(DerivedVia::RevealedLeafPath, Lookup::TapNode(*merkle_root))]
         }
-        _ => Vec::new(),
+        // Classified from the scriptPubKey alone, or not recognized: no derived question.
+        ScriptType::P2pk { .. }
+        | ScriptType::P2ms { .. }
+        | ScriptType::P2tr { .. }
+        | ScriptType::WitnessUnknown { .. }
+        | ScriptType::NonStandard => Vec::new(),
     }
 }
 
-fn structural(keys: &[&[u8]], xonly: bool) -> (Level, Vec<Evidence>) {
-    let valid_keys =
-        keys.iter().filter(|k| if xonly { xonly_key_x(k).is_some() } else { sec_key_x(k).is_some() }).count();
+/// How the keys of a structural output are encoded.
+#[derive(Clone, Copy)]
+enum KeyForm {
+    /// SEC encodings (P2PK, bare multisig).
+    Sec,
+    /// An x-only key (the P2TR output key).
+    XOnly,
+}
+
+fn structural(keys: &[&[u8]], form: KeyForm) -> (Level, Vec<Evidence>) {
+    let is_valid = |key: &[u8]| match form {
+        KeyForm::Sec => sec_key_x(key).is_some(),
+        KeyForm::XOnly => xonly_key_x(key).is_some(),
+    };
+    let valid_keys = keys.iter().filter(|key| is_valid(key)).count();
     if valid_keys > 0 {
         (Level::ExposedAtRest, vec![Evidence::StructuralPublicKey { valid_keys }])
     } else {
@@ -157,7 +177,7 @@ fn hash_committed(script_type: &ScriptType, script_pubkey: &Script, facts: &dyn 
     // A positive count establishes EXPOSED_AT_REST for P2PKH, P2WPKH, P2SH and
     // P2WSH, never for P2MR (BIP 362, "Classification Under Partial History").
     let count_suffices = !matches!(script_type, ScriptType::P2mr { .. });
-    if let Some(count) = spend_count.filter(|c| count_suffices && c.count > 0) {
+    if let Some(count) = spend_count.filter(|spends| count_suffices && spends.count > 0) {
         evidence.push(Evidence::OwnSpendCount { count: count.count, first_spend: count.first_spend });
     }
     for (via, query) in derived_lookups(script_type) {
@@ -171,7 +191,7 @@ fn hash_committed(script_type: &ScriptType, script_pubkey: &Script, facts: &dyn 
     if facts.history_complete(script_pubkey) {
         (Level::ExposedOnSpend, vec![Evidence::DerivedConditionNotMet { tip_height: facts.tip().height }])
     } else {
-        (Level::Undetermined, vec![Evidence::PartialHistory { spend_count: spend_count.map(|c| c.count) }])
+        (Level::Undetermined, vec![Evidence::PartialHistory { spend_count: spend_count.map(|spends| spends.count) }])
     }
 }
 
@@ -180,21 +200,25 @@ pub fn classify(script_pubkey: &Script, facts: &dyn ChainFacts) -> Classificatio
     let script_type = recognize(script_pubkey.as_bytes());
     let p2mr_pre_activation = matches!(script_type, ScriptType::P2mr { .. }) && !facts.bip360_active();
     let (level, evidence) = match &script_type {
-        ScriptType::P2pk { key } => structural(&[key.as_slice()], false),
+        ScriptType::P2pk { key } => structural(&[key.as_slice()], KeyForm::Sec),
         ScriptType::P2ms { keys, .. } => {
             let keys: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
-            structural(&keys, false)
+            structural(&keys, KeyForm::Sec)
         }
-        ScriptType::P2tr { output_key } => structural(&[output_key.as_slice()], true),
+        ScriptType::P2tr { output_key } => structural(&[output_key.as_slice()], KeyForm::XOnly),
         ScriptType::WitnessUnknown { .. } | ScriptType::NonStandard => {
             (Level::Undetermined, vec![Evidence::UnrecognizedScript])
         }
-        _ => hash_committed(&script_type, script_pubkey, facts),
+        ScriptType::P2pkh { .. }
+        | ScriptType::P2sh { .. }
+        | ScriptType::P2wpkh { .. }
+        | ScriptType::P2wsh { .. }
+        | ScriptType::P2mr { .. } => hash_committed(&script_type, script_pubkey, facts),
     };
     Classification { script_type, level, evidence, p2mr_pre_activation }
 }
 
-/// Whether `script_pubkey` commits to the public key with x-coordinate `x` in a
+/// Whether `script_pubkey` commits to the public key with x-coordinate `x_coordinate` in a
 /// way its bytes show: the key itself (P2PK, bare multisig, P2TR output key),
 /// or the hash of one of its six encodings (P2PKH, P2WPKH, P2SH-P2WPKH).
 ///
@@ -202,17 +226,22 @@ pub fn classify(script_pubkey: &Script, facts: &dyn ChainFacts) -> Classificatio
 /// levels. A key inside an unrevealed script cannot be seen from the
 /// `scriptPubKey`; callers that know the script's keys (from a descriptor)
 /// check them directly.
-pub fn script_commits_to_key(script_pubkey: &Script, x: &XCoord) -> bool {
-    let Some(encodings) = six_encodings(x) else {
+#[must_use]
+pub fn script_commits_to_key(script_pubkey: &Script, x_coordinate: &XCoord) -> bool {
+    let Some(encodings) = six_encodings(x_coordinate) else {
         return false;
     };
     let key_hashes: Vec<[u8; 20]> = encodings.iter().map(|(_, bytes)| hash160(bytes)).collect();
     match recognize(script_pubkey.as_bytes()) {
-        ScriptType::P2pk { key } => sec_key_x(&key).as_ref() == Some(x),
-        ScriptType::P2ms { keys, .. } => keys.iter().any(|k| sec_key_x(k).as_ref() == Some(x)),
-        ScriptType::P2tr { output_key } => &output_key == x,
+        ScriptType::P2pk { key } => sec_key_x(&key).as_ref() == Some(x_coordinate),
+        ScriptType::P2ms { keys, .. } => keys.iter().any(|key| sec_key_x(key).as_ref() == Some(x_coordinate)),
+        ScriptType::P2tr { output_key } => &output_key == x_coordinate,
         ScriptType::P2pkh { key_hash } | ScriptType::P2wpkh { key_hash } => key_hashes.contains(&key_hash),
-        ScriptType::P2sh { script_hash } => key_hashes.iter().any(|kh| p2sh_p2wpkh_hash(kh) == script_hash),
-        _ => false,
+        ScriptType::P2sh { script_hash } => key_hashes.iter().any(|key_hash| p2sh_p2wpkh_hash(key_hash) == script_hash),
+        // A script behind a hash, a tree root or an unrecognized script shows no key.
+        ScriptType::P2wsh { .. }
+        | ScriptType::P2mr { .. }
+        | ScriptType::WitnessUnknown { .. }
+        | ScriptType::NonStandard => false,
     }
 }

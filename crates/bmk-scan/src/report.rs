@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use bmk_core::facts_json::Provenance;
 use bmk_core::script::ScriptTypeName;
 use bmk_core::{Action, Level};
 use serde::Serialize;
@@ -102,12 +103,11 @@ pub struct FactsReport {
     pub provenance: Option<ProvenanceReport>,
 }
 
-/// One scan input.
 /// The facts' `provenance` member, copied.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ProvenanceReport {
-    /// `light`, `full` or `tables`.
+    /// `light`, `full`, `utxo-set` or `tables` (`bmk_core::facts_json::PROVENANCE_MODES`).
     pub mode: String,
     /// The kind of server asked.
     pub server_kind: String,
@@ -126,6 +126,23 @@ pub struct ProvenanceReport {
     /// History entries left out because they were not confirmed.
     pub unconfirmed_ignored: u64,
 }
+
+impl From<&Provenance> for ProvenanceReport {
+    fn from(provenance: &Provenance) -> Self {
+        ProvenanceReport {
+            mode: provenance.mode.clone(),
+            server_kind: provenance.server_kind.clone(),
+            server: provenance.server.clone(),
+            software: provenance.software.clone(),
+            remote: provenance.remote,
+            scripts_asked: provenance.scripts_asked,
+            neighbour_scripts_asked: provenance.neighbour_scripts_asked,
+            merkle_proofs_checked: provenance.merkle_proofs_checked,
+            unconfirmed_ignored: provenance.unconfirmed_ignored,
+        }
+    }
+}
+
 /// One input of the scan, as the report states it: its kind, its label and what identifies it.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[non_exhaustive]
@@ -383,19 +400,33 @@ pub struct Report {
 
 impl Report {
     /// The report as a JSON value, digest included.
+    ///
+    /// # Panics
+    ///
+    /// Never: `serde_json` fails only on a map whose keys are not strings or on a `Serialize`
+    /// implementation that reports an error, and a report holds neither (its only map is keyed by
+    /// level names, every other member is a derived `Serialize` of strings, integers, booleans and
+    /// lists). The scan tests serialize reports holding every member and variant.
+    #[must_use]
     pub fn to_value(&self) -> serde_json::Value {
-        serde_json::to_value(self).expect("a report always serializes")
+        serde_json::to_value(self).expect("a report holds no map with non-string keys")
     }
 
     /// The report as indented JSON, with a final newline.
+    ///
+    /// # Panics
+    ///
+    /// Never, for the reason given at [`Report::to_value`].
+    #[must_use]
     pub fn to_json_pretty(&self) -> String {
-        let mut s = serde_json::to_string_pretty(self).expect("a report always serializes");
-        s.push('\n');
-        s
+        let mut json = serde_json::to_string_pretty(self).expect("a report holds no map with non-string keys");
+        json.push('\n');
+        json
     }
 }
 
 /// The name a level has as a key of `summary.by_level`.
+#[must_use]
 pub fn level_key(level: Level) -> String {
     level.as_str().to_string()
 }
