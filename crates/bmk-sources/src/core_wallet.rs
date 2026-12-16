@@ -25,7 +25,7 @@ use bitcoin::consensus::encode::deserialize;
 use bitcoin::hex::FromHex;
 use bitcoin::{BlockHash, MerkleBlock, Network, OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_core::facts::ChainTip;
-use bmk_core::facts_json::network_name;
+use bmk_core::facts_json::{network_name, MAX_PROVENANCE_TEXT};
 use bmk_inputs::descriptors::ParsedDescriptor;
 use miniscript::descriptor::checksum::Engine;
 use serde_json::{json, Value};
@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use crate::patience::Progress;
 use crate::rpc::{valid_wallet_name, Rpc};
 use crate::script_scan::{scan, History, ScriptIndex};
-use crate::{counted, network_of_chain, Provenance};
+use crate::{counted, network_of_chain, server_text, Provenance, MAX_SERVER_WORDS};
 
 /// The wallet's name when none is given.
 pub const DEFAULT_WALLET: &str = "bmk-facts-watch";
@@ -308,7 +308,8 @@ impl CoreWallet {
     /// What the node says it runs (`getnetworkinfo`'s `subversion`).
     pub fn software(&mut self) -> Result<String, String> {
         let v = self.rpc.call("getnetworkinfo", json!([]))?;
-        Ok(v.get("subversion").and_then(Value::as_str).unwrap_or("unknown").chars().take(200).collect())
+        let named = v.get("subversion").and_then(Value::as_str).unwrap_or("unknown");
+        Ok(server_text(named, MAX_PROVENANCE_TEXT))
     }
 
     /// The node's tip now.
@@ -423,7 +424,7 @@ impl CoreWallet {
                 return Err(format!(
                     "importdescriptors refused raw({}): {}",
                     s.to_hex_string(),
-                    msg.chars().take(200).collect::<String>()
+                    server_text(msg, MAX_SERVER_WORDS)
                 ));
             }
             self.imported.insert((*s).clone(), self.birthday);
@@ -503,8 +504,10 @@ impl ScriptIndex for CoreWallet {
                 }
             })
             .collect();
-        if from_wallet.iter().all(Option::is_some) {
-            return Ok(Some(from_wallet.into_iter().map(|s| s.expect("checked")).collect()));
+        // Every spent output found among the wallet's transactions: no question to the node.
+        let all_in_wallet: Option<Vec<Option<ScriptBuf>>> = from_wallet.into_iter().collect();
+        if let Some(scripts) = all_in_wallet {
+            return Ok(Some(scripts));
         }
         // Inputs from outside the wallet: the node's undo data of the block.
         let txid = tx.compute_txid();

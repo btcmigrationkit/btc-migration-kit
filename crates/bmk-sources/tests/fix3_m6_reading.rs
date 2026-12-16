@@ -15,7 +15,10 @@ use bmk_sources::counted;
 use bmk_sources::esplora::{facts_from, CALM_ANSWERS};
 use fix3_common::*;
 
-const PACE: Duration = Duration::from_millis(100);
+/// The spacing a refusal brings. Half of it must stay well above the kit's own work between two
+/// requests of a reading without a refusal (the derivation of a batch of scripts, some 55 ms in a debug
+/// build on a loaded machine), or a request that was never spaced looks spaced (BMK-SRC-10).
+const PACE: Duration = Duration::from_millis(250);
 
 /// Regtest's genesis block alone, and a wallet of one ranged chain read to a gap of 40: about fifty
 /// requests, enough for the spacing to start, end and start again.

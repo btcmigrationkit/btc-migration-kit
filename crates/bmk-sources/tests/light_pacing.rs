@@ -17,11 +17,10 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bitcoin::consensus::encode::serialize_hex;
 use bitcoin::{Amount, Network, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid, Witness};
 use bmk_core::facts_json::parse_facts;
 use bmk_core::{classify, Level};
-use bmk_sources::electrum::{scripthash, Pace, BATCH, REMOTE_BATCH, REMOTE_REQUEST_INTERVAL};
+use bmk_sources::electrum::{Pace, BATCH, REMOTE_BATCH, REMOTE_REQUEST_INTERVAL};
 use bmk_sources::esplora::{facts_from, Esplora};
 use bmk_sources::light::{bounds, facts_with, LightOptions, REMOTE_MAX_PREVOUT_FETCHES};
 use bmk_sources::patience::{Progress, Waits};
@@ -117,53 +116,6 @@ impl Server {
     }
 }
 
-/// The answer to one call over `c`, `None` for one the chain cannot answer.
-fn answer(
-    c: &Chain,
-    headers: &[(bitcoin::BlockHash, bitcoin::block::Header)],
-    method: &str,
-    p: &Value,
-) -> Option<Value> {
-    let tip = headers.len() - 1;
-    let txs: Vec<(usize, &Transaction)> =
-        c.blocks.iter().enumerate().flat_map(|(h, b)| b.iter().map(move |t| (h, t))).collect();
-    let find = |txid: &str| txs.iter().find(|(_, t)| t.compute_txid().to_string() == txid).copied();
-    Some(match method {
-        "server.version" => json!(["Fulcrum 2.1.3", "1.4"]),
-        "blockchain.headers.subscribe" => json!({ "height": tip, "hex": serialize_hex(&headers[tip].1) }),
-        "blockchain.block.header" => json!(serialize_hex(&headers.get(p[0].as_u64()? as usize)?.1)),
-        "blockchain.scripthash.get_history" => {
-            let sh = p[0].as_str()?;
-            let pays = |t: &Transaction| t.output.iter().any(|o| scripthash(&o.script_pubkey) == sh);
-            let spends = |t: &Transaction| {
-                t.input.iter().any(|i| {
-                    find(&i.previous_output.txid.to_string()).is_some_and(|(_, parent)| {
-                        parent
-                            .output
-                            .get(i.previous_output.vout as usize)
-                            .is_some_and(|o| scripthash(&o.script_pubkey) == sh)
-                    })
-                })
-            };
-            let list: Vec<Value> = txs
-                .iter()
-                .filter(|(_, t)| pays(t) || spends(t))
-                .map(|(h, t)| json!({ "tx_hash": t.compute_txid().to_string(), "height": h }))
-                .collect();
-            json!(list)
-        }
-        "blockchain.transaction.get" => json!(serialize_hex(find(p[0].as_str()?)?.1)),
-        "blockchain.transaction.get_merkle" => {
-            let (status, body) = c.route(&format!("/tx/{}/merkle-proof", p[0].as_str()?));
-            if status != 200 {
-                return None;
-            }
-            serde_json::from_slice(&body).ok()?
-        }
-        _ => return None,
-    })
-}
-
 /// An Electrum server over `c` on this machine, noting every request.
 fn electrum(c: Chain) -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -194,7 +146,7 @@ fn electrum(c: Chain) -> Server {
                         .iter()
                         .map(|x| {
                             let mut r = json!({ "jsonrpc": "2.0", "id": x["id"] });
-                            match answer(&c, &headers, x["method"].as_str().unwrap_or(""), &x["params"]) {
+                            match electrum_answer(&c, &headers, x["method"].as_str().unwrap_or(""), &x["params"]) {
                                 Some(result) => r["result"] = result,
                                 None => r["error"] = json!({ "code": -1, "message": "unknown" }),
                             }

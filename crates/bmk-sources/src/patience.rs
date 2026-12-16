@@ -22,6 +22,11 @@ pub const MAX_FAILURE_RETRIES: u32 = 4;
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// The longest a reading from a server by script (Esplora, Electrum) lasts, unless set otherwise.
 pub const TIME_LIMIT: Duration = Duration::from_secs(4 * 3600);
+/// The longest wait for a connection to a server of this machine's own choosing (Electrum, Bitcoin
+/// Core's REST and RPC interfaces).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest a request may take to be written to a server.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a long reading says where it is.
 pub const PROGRESS_EVERY: Duration = Duration::from_secs(15);
 

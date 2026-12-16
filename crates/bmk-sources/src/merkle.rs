@@ -3,7 +3,9 @@
 //! block's Merkle root, which the block header commits to.
 
 use bitcoin::hashes::{sha256d, Hash};
+use bitcoin::hex::FromHex;
 use bitcoin::{TxMerkleNode, Txid};
+use serde_json::Value;
 
 /// Longest branch accepted: a block of 2^32 transactions has a branch of 32 hashes.
 pub const MAX_BRANCH: usize = 32;
@@ -11,24 +13,26 @@ pub const MAX_BRANCH: usize = 32;
 /// The Merkle root that `txid` at `position` and `branch` lead to, or `None` if the branch is
 /// longer than [`MAX_BRANCH`] or the position does not fit it.
 pub fn root_from_branch(txid: &Txid, position: u64, branch: &[[u8; 32]]) -> Option<TxMerkleNode> {
-    if branch.len() > MAX_BRANCH || (branch.len() < 64 && position >> branch.len() != 0) {
+    // The branch is at most 32 hashes long, so the shift below stays within the 64 bits of `position`.
+    if branch.len() > MAX_BRANCH || position >> branch.len() != 0 {
         return None;
     }
-    let mut current = txid.to_byte_array();
-    let mut pos = position;
+    let mut node = txid.to_byte_array();
+    let mut position_at_level = position;
     for sibling in branch {
-        let mut data = [0u8; 64];
-        if pos & 1 == 0 {
-            data[..32].copy_from_slice(&current);
-            data[32..].copy_from_slice(sibling);
+        let mut pair = [0u8; 64];
+        let is_left_child = position_at_level & 1 == 0;
+        if is_left_child {
+            pair[..32].copy_from_slice(&node);
+            pair[32..].copy_from_slice(sibling);
         } else {
-            data[..32].copy_from_slice(sibling);
-            data[32..].copy_from_slice(&current);
+            pair[..32].copy_from_slice(sibling);
+            pair[32..].copy_from_slice(&node);
         }
-        current = sha256d::Hash::hash(&data).to_byte_array();
-        pos >>= 1;
+        node = sha256d::Hash::hash(&pair).to_byte_array();
+        position_at_level >>= 1;
     }
-    Some(TxMerkleNode::from_byte_array(current))
+    Some(TxMerkleNode::from_byte_array(node))
 }
 
 /// Whether `txid` is in the block whose header has `merkle_root`.
@@ -37,11 +41,26 @@ pub fn root_from_branch(txid: &Txid, position: u64, branch: &[[u8; 32]]) -> Opti
 /// is 64 bytes long (the concatenation of two child hashes): callers refuse transactions whose
 /// serialization without witness is 64 bytes ([`is_64_byte_transaction`]).
 pub fn proves_inclusion(txid: &Txid, position: u64, branch: &[[u8; 32]], merkle_root: &TxMerkleNode) -> bool {
-    root_from_branch(txid, position, branch).is_some_and(|r| r == *merkle_root)
+    root_from_branch(txid, position, branch).is_some_and(|root| root == *merkle_root)
 }
 
 /// Whether `tx`, serialized without its witness, is 64 bytes: such a transaction could pose as an
 /// inner node of a Merkle tree, so a Merkle proof cannot vouch for it.
 pub fn is_64_byte_transaction(tx: &bitcoin::Transaction) -> bool {
     tx.base_size() == 64
+}
+
+/// The Merkle branch of a server's answer (its `merkle` member: hashes in hex, in display order), in
+/// internal byte order; `what` names the answer in the errors. Every entry must be a hash.
+pub fn branch_of_answer(answer: &Value, what: &str) -> Result<Vec<[u8; 32]>, String> {
+    let entries = answer.get("merkle").and_then(Value::as_array).ok_or_else(|| format!("{what}: no merkle"))?;
+    let mut branch = Vec::with_capacity(entries.len().min(MAX_BRANCH + 1));
+    for entry in entries {
+        let hex = entry.as_str().ok_or_else(|| format!("{what}: bad hash"))?;
+        let mut hash = <[u8; 32]>::from_hex(hex).map_err(|_| format!("{what}: bad hash"))?;
+        // The hex is in display order, the reverse of the bytes hashed.
+        hash.reverse();
+        branch.push(hash);
+    }
+    Ok(branch)
 }

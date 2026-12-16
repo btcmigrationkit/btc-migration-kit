@@ -19,9 +19,10 @@ use std::time::Duration;
 use bitcoin::base64::engine::general_purpose::STANDARD;
 use bitcoin::base64::Engine as _;
 use serde_json::{json, Value};
+use zeroize::Zeroizing;
 
-use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES};
-use crate::{connect_any, resolve_all, Reach};
+use crate::patience::{backoff, gave_up, Bounded, Progress, CONNECT_TIMEOUT, MAX_FAILURE_RETRIES, WRITE_TIMEOUT};
+use crate::{connect_any, resolve_all, server_text, Reach, MAX_SERVER_WORDS};
 
 /// The calls made again after a failure in passing: each only reads.
 pub const READS: [&str; 12] = [
@@ -48,7 +49,8 @@ pub struct Rpc {
     addr: String,
     /// Every address of `addr`, tried in turn at each call.
     socks: Vec<SocketAddr>,
-    auth: String,
+    /// `user:password` in base64, for the `Authorization` header.
+    auth: Zeroizing<String>,
     /// Calls made.
     pub calls: u64,
     /// Whether any address of the node is not a loopback address.
@@ -72,11 +74,12 @@ impl Rpc {
             return Err("the RPC URL must be http://host:port".to_string());
         }
         let socks = resolve_all(addr, reach)?;
-        let mut bytes = Vec::new();
+        // The cookie grants every call of the node: each copy of it is wiped when dropped.
+        let mut bytes = Zeroizing::new(Vec::new());
         std::fs::File::open(cookie)
             .and_then(|f| f.take(MAX_COOKIE + 1).read_to_end(&mut bytes))
             .map_err(|e| format!("cannot read the RPC cookie file: {}", e.kind()))?;
-        let text = String::from_utf8(bytes).map_err(|_| "the RPC cookie file is not text".to_string())?;
+        let text = std::str::from_utf8(&bytes).map_err(|_| "the RPC cookie file is not text".to_string())?;
         let line = text.lines().next().unwrap_or_default().trim();
         if text.len() as u64 > MAX_COOKIE || !line.contains(':') {
             return Err("the RPC cookie file does not hold user:password".to_string());
@@ -85,7 +88,7 @@ impl Rpc {
             addr: addr.to_string(),
             remote: socks.iter().any(|sock| !sock.ip().is_loopback()),
             socks,
-            auth: STANDARD.encode(line),
+            auth: Zeroizing::new(STANDARD.encode(line)),
             calls: 0,
             timeout: Duration::from_secs(600),
             retry_delay: Duration::from_secs(1),
@@ -138,14 +141,14 @@ impl Rpc {
     fn try_call(&mut self, path: &str, method: &str, params: &Value) -> Result<Value, (String, bool)> {
         let body = json!({"jsonrpc": "1.0", "id": self.calls + 1, "method": method, "params": params}).to_string();
         let answered = self.calls > 0;
-        let (_, mut s) = connect_any(&self.addr, &self.socks, Duration::from_secs(5)).map_err(|e| (e, answered))?;
+        let (_, mut s) = connect_any(&self.addr, &self.socks, CONNECT_TIMEOUT).map_err(|e| (e, answered))?;
         let failed = |e: std::io::Error| (format!("{method}: {e}"), true);
-        s.set_write_timeout(Some(Duration::from_secs(60))).map_err(failed)?;
+        s.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(failed)?;
         write!(
             s,
             "POST {path} HTTP/1.0\r\nHost: {}\r\nAuthorization: Basic {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             self.addr,
-            self.auth,
+            self.auth.as_str(),
             body.len()
         )
         .map_err(failed)?;
@@ -175,7 +178,7 @@ impl Rpc {
         self.progress.answered(1);
         if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
             let code = e.get("code").and_then(Value::as_i64).unwrap_or(0);
-            let message = e.get("message").and_then(Value::as_str).unwrap_or("").chars().take(200).collect::<String>();
+            let message = server_text(e.get("message").and_then(Value::as_str).unwrap_or(""), MAX_SERVER_WORDS);
             return Err((format!("{method}: error {code}: {message}"), false));
         }
         if status != 200 {
@@ -189,4 +192,20 @@ impl Rpc {
 /// goes into a URL path as it is.
 pub fn valid_wallet_name(name: &str) -> bool {
     (1..=64).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The cookie grants every RPC call of the node: it is held where it is wiped when dropped.
+    #[test]
+    fn derived_src08_the_cookie_is_held_in_memory_that_is_wiped_when_dropped() {
+        let path = std::env::temp_dir().join(format!("bmk-src10-cookie-{}", std::process::id()));
+        std::fs::write(&path, "__cookie__:secret\n").expect("cookie");
+        let rpc = Rpc::new("http://127.0.0.1:1", &path, Reach::LocalOnly).expect("rpc");
+        let held: &zeroize::Zeroizing<String> = &rpc.auth;
+        assert_eq!(held.as_str(), STANDARD.encode("__cookie__:secret"));
+        let _ = std::fs::remove_file(&path);
+    }
 }

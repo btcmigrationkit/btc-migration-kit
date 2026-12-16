@@ -61,9 +61,10 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
+use crate::merkle::branch_of_answer;
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
-use crate::script_scan::{branch_proves, check_past_block, check_tip, scan_bounded, History, ScriptIndex};
-use crate::{counted, first_reached, resolve_all, work, Attempt, Provenance, Reach};
+use crate::script_scan::{branch_proves, check_past_block, check_tip, holds_block, scan_bounded, History, ScriptIndex};
+use crate::{counted, first_reached, resolve_all, server_text, work, Attempt, Provenance, Reach, MAX_SERVER_WORDS};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -808,11 +809,8 @@ impl Esplora {
 /// The error of an answer other than 200: its status and the start of its body (400 bytes, room for
 /// the 300 characters of a server's words the window keeps), control characters blanked.
 fn refusal(path: &str, status: u16, body: &[u8]) -> String {
-    let text: String = String::from_utf8_lossy(&body[..body.len().min(400)])
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    format!("GET {path}: HTTP {status}: {}", text.trim())
+    let start = String::from_utf8_lossy(&body[..body.len().min(MAX_SERVER_WORDS)]);
+    format!("GET {path}: HTTP {status}: {}", server_text(&start, MAX_SERVER_WORDS))
 }
 
 /// The wait a `Retry-After` value asks for, in seconds from now: a number of seconds, or an HTTP date
@@ -867,22 +865,30 @@ pub fn curl_unreached(code: i32, err: &str) -> bool {
     code == 7 || (code == 28 && err.contains("Failed to connect"))
 }
 
-/// Decodes a body sent with `Transfer-Encoding: chunked`.
-fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
+/// The end of a chunk's size line and of its data (RFC 9112, section 7.1).
+const CRLF: &[u8; 2] = b"\r\n";
+
+/// Decodes a body sent with `Transfer-Encoding: chunked`; `None` when it does not parse. Every size
+/// is the server's: none is added to before it is checked against the bytes received.
+fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
+    let mut body = Vec::new();
     loop {
-        let line_end = b.windows(2).position(|w| w == b"\r\n")?;
-        let size_text = std::str::from_utf8(&b[..line_end]).ok()?;
-        let size = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
-        b = &b[line_end + 2..];
-        if size == 0 {
-            return Some(out);
+        let size_line_end = rest.windows(CRLF.len()).position(|pair| pair == CRLF)?;
+        let size_line = std::str::from_utf8(rest.get(..size_line_end)?).ok()?;
+        // A chunk extension (";name=value") follows the size and is ignored.
+        let size_hex = size_line.split(';').next()?.trim();
+        let chunk_bytes = usize::from_str_radix(size_hex, 16).ok()?;
+        rest = rest.get(size_line_end + CRLF.len()..)?;
+        if chunk_bytes == 0 {
+            return Some(body);
         }
-        if b.len() < size + 2 || &b[size..size + 2] != b"\r\n" {
+        let chunk = rest.get(..chunk_bytes)?;
+        let chunk_end = chunk_bytes.checked_add(CRLF.len())?;
+        if rest.get(chunk_bytes..chunk_end)? != CRLF {
             return None;
         }
-        out.extend_from_slice(&b[..size]);
-        b = &b[size + 2..];
+        body.extend_from_slice(chunk);
+        rest = rest.get(chunk_end..)?;
     }
 }
 
@@ -968,18 +974,7 @@ impl Esplora {
         let v = self.get_json(&format!("/tx/{txid}/merkle-proof"))?;
         let at = v.get("block_height").and_then(Value::as_u64).ok_or("merkle-proof: no block_height")?;
         let pos = v.get("pos").and_then(Value::as_u64).ok_or("merkle-proof: no pos")?;
-        let branch = v
-            .get("merkle")
-            .and_then(Value::as_array)
-            .ok_or("merkle-proof: no merkle")?
-            .iter()
-            .map(|h| {
-                let mut b =
-                    <[u8; 32]>::from_hex(h.as_str().unwrap_or_default()).map_err(|_| "merkle-proof: bad hash")?;
-                b.reverse(); // hex is in display order
-                Ok(b)
-            })
-            .collect::<Result<Vec<_>, String>>()?;
+        let branch = branch_of_answer(&v, "merkle-proof")?;
         Ok((at, pos, branch))
     }
 }
@@ -1056,7 +1051,8 @@ fn read_facts(
     // Pages read at several moments. A block added on top shifts nothing: every entry above the
     // first tip was left out, and pages follow the last txid seen. A chain that changed at or below
     // the first tip (a reorganisation) may have, and fails the reading.
-    if es.tip()? != tip && es.hash_at(tip.height).ok() != Some(tip.hash) {
+    let tip_now = es.tip()?;
+    if tip_now != tip && !holds_block(&tip_now, &tip, |height| es.hash_at(height))? {
         return Err(format!(
             "the Esplora server's chain changed at or below block {} while it was read (a reorganisation); run again",
             tip.height

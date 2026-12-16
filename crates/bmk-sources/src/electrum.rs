@@ -21,10 +21,16 @@ use bitcoin::hashes::{sha256, Hash};
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::{BlockHash, Script};
 use bmk_core::facts::ChainTip;
+use bmk_core::facts_json::MAX_PROVENANCE_TEXT;
 use serde_json::{json, Value};
 
-use crate::patience::{backoff, gave_up, Bounded, Progress, Waits, MAX_FAILURE_RETRIES};
-use crate::{connect_any, resolve_all, Reach};
+use crate::patience::{
+    backoff, gave_up, Bounded, Progress, Waits, CONNECT_TIMEOUT, MAX_FAILURE_RETRIES, WRITE_TIMEOUT,
+};
+use crate::{connect_any, resolve_all, server_text, Reach, MAX_SERVER_WORDS};
+
+/// How often [`wait_tip`] asks the server's tip again while it waits for another one.
+const TIP_POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 /// The first call of every connection.
 const VERSION: &str = "server.version";
@@ -113,8 +119,8 @@ impl Trouble {
 /// A connection: its two ends, and whether the address reached is not a loopback address.
 fn dial(addr: &str, reach: Reach, waits: &Waits) -> Result<(TcpStream, BufReader<Bounded>, bool), String> {
     let socks = resolve_all(addr, reach)?;
-    let (sock, stream) = connect_any(addr, &socks, Duration::from_secs(5))?;
-    stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
+    let (sock, stream) = connect_any(addr, &socks, CONNECT_TIMEOUT)?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(|e| e.to_string())?;
     // Requests are small and answered one batch at a time: send each as soon as it is written.
     stream.set_nodelay(true).map_err(|e| e.to_string())?;
     let reader = BufReader::new(Bounded::new(stream.try_clone().map_err(|e| e.to_string())?, waits.idle, waits.reply));
@@ -186,7 +192,9 @@ impl Electrum {
             software: String::new(),
         };
         let version = client.call(VERSION, version_params())?;
-        client.software = version.get(0).and_then(Value::as_str).unwrap_or("unknown").to_string();
+        let named = version.get(0).and_then(Value::as_str).unwrap_or("unknown");
+        // The server's own words go into the facts, whose provenance holds at most so many bytes.
+        client.software = server_text(named, MAX_PROVENANCE_TEXT);
         Ok(client)
     }
 
@@ -331,8 +339,9 @@ impl Electrum {
         let mut out = Vec::with_capacity(chunk.len());
         for i in 0..chunk.len() as u64 {
             let r = by_id.remove(&(first + i)).ok_or_else(|| Trouble::lasting("electrum batch reply misses a call"))?;
-            if let Some(err) = r.get("error").filter(|e| !e.is_null()) {
-                return Err(Trouble::lasting(format!("electrum error for {}: {err}", chunk[i as usize].0)));
+            if let Some(error) = r.get("error").filter(|error| !error.is_null()) {
+                let words = server_text(&error.to_string(), MAX_SERVER_WORDS);
+                return Err(Trouble::lasting(format!("electrum error for {}: {words}", chunk[i as usize].0)));
             }
             out.push(r.get("result").cloned().unwrap_or(Value::Null));
         }
@@ -343,11 +352,12 @@ impl Electrum {
     pub fn tip(&mut self) -> Result<ChainTip, String> {
         let v = self.call("blockchain.headers.subscribe", json!([]))?;
         let height = v.get("height").and_then(Value::as_u64).ok_or("headers.subscribe: no height")?;
+        let height = u32::try_from(height).map_err(|_| "headers.subscribe: height out of range")?;
         let hex = v.get("hex").and_then(Value::as_str).ok_or("headers.subscribe: no header")?;
         let bytes = Vec::<u8>::from_hex(hex).map_err(|_| "headers.subscribe: header is not hex")?;
         let header: bitcoin::block::Header =
             bitcoin::consensus::deserialize(&bytes).map_err(|_| "headers.subscribe: not a block header")?;
-        Ok(ChainTip { height: height as u32, hash: header.block_hash() })
+        Ok(ChainTip { height, hash: header.block_hash() })
     }
 }
 
@@ -399,7 +409,7 @@ pub(crate) fn poll_tip(
                         timeout.as_secs()
                     ));
                 }
-                std::thread::sleep(Duration::from_millis(500));
+                std::thread::sleep(TIP_POLL_INTERVAL);
             }
         }
     }

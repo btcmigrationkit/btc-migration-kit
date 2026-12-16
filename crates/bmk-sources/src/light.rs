@@ -48,8 +48,9 @@ use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
 use crate::electrum::{poll_tip, scripthash, Electrum, Pace};
+use crate::merkle::branch_of_answer;
 use crate::patience::{Progress, Waits};
-use crate::script_scan::{branch_proves, check_tip, scan_bounded, History, ScriptIndex};
+use crate::script_scan::{branch_proves, check_tip, holds_block, scan_bounded, History, ScriptIndex};
 use crate::{counted, resolve_all, work, Provenance, Reach};
 
 /// The most previous transactions a reading from a server that is not on this machine fetches by
@@ -161,7 +162,7 @@ impl ScriptIndex for Electrum {
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
         let v = self.call("blockchain.transaction.get_merkle", json!([txid.to_string(), height]))?;
         let pos = v.get("pos").and_then(Value::as_u64).ok_or("get_merkle: no pos")?;
-        Ok(branch_proves(txid, pos, &merkle_branch(&v, "get_merkle")?, header))
+        Ok(branch_proves(txid, pos, &branch_of_answer(&v, "get_merkle")?, header))
     }
 
     fn coinbase(&mut self, height: u32, header: &bitcoin::block::Header) -> Result<bitcoin::Transaction, String> {
@@ -171,7 +172,7 @@ impl ScriptIndex for Electrum {
             .and_then(Value::as_str)
             .and_then(|t| Txid::from_str(t).ok())
             .ok_or("id_from_pos: no tx_hash")?;
-        if !branch_proves(&txid, 0, &merkle_branch(&v, "id_from_pos")?, header) {
+        if !branch_proves(&txid, 0, &branch_of_answer(&v, "id_from_pos")?, header) {
             return Err(format!("the server's Merkle proof does not put {txid} first in the block at height {height}"));
         }
         let raw = self.raw_transactions(&[&txid])?.pop().ok_or("transaction.get: no answer")?;
@@ -192,28 +193,19 @@ fn said(el: &mut Electrum, step: &'static str, calls: &[(String, Value)]) -> Res
     Ok(out)
 }
 
-/// The Merkle branch of an answer (`merkle`, hex in display order), in internal byte order.
-fn merkle_branch(v: &Value, what: &str) -> Result<Vec<[u8; 32]>, String> {
-    v.get("merkle")
-        .and_then(Value::as_array)
-        .ok_or_else(|| format!("{what}: no merkle"))?
-        .iter()
-        .map(|h| {
-            let mut b =
-                <[u8; 32]>::from_hex(h.as_str().unwrap_or_default()).map_err(|_| format!("{what}: bad hash"))?;
-            b.reverse(); // hex is in display order
-            Ok(b)
-        })
-        .collect()
-}
-
 /// Refuses a reading if the server's chain no longer holds the tip read first. A block added on top
 /// changes nothing: every history entry above the first tip is left out as unconfirmed.
-fn still_at(el: &mut Electrum, tip: &ChainTip) -> Result<(), String> {
-    if el.tip()? != *tip && el.header(tip.height).map(|h| h.block_hash()).ok() != Some(tip.hash) {
+fn still_at(electrum: &mut Electrum, first_tip: &ChainTip) -> Result<(), String> {
+    let tip_now = electrum.tip()?;
+    if tip_now == *first_tip {
+        return Ok(());
+    }
+    let holds_first_tip =
+        holds_block(&tip_now, first_tip, |height| electrum.header(height).map(|header| header.block_hash()))?;
+    if !holds_first_tip {
         return Err(format!(
             "the electrum server's chain changed at or below block {} while it was read (a reorganisation); run again",
-            tip.height
+            first_tip.height
         ));
     }
     Ok(())
