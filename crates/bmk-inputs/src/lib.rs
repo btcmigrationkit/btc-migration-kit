@@ -4,7 +4,8 @@
 //! export) or as NGRAVE's `ur:detailed-account` and `ur:portfolio` codes, and two kinds of off-chain disclosure the user declares (an extended
 //! public key given to a third party, a published BIP 137 signed message).
 //!
-//! Everything here works on text the caller has already read. Nothing here
+//! Everything here but [`files`] works on text the caller has already read;
+//! [`files`] writes a file whole, for every program of the kit. Nothing here
 //! accepts secrets: input that carries private key material, what looks like
 //! a recovery phrase where public data is expected, or 64 hexadecimal digits
 //! where an address or an extended key is expected, is refused before parsing
@@ -20,6 +21,7 @@ pub mod coldcard;
 pub mod coldcard_multisig;
 pub mod descriptors;
 pub mod disclosure;
+pub mod files;
 pub mod secrets;
 pub mod ur_account;
 pub mod xpub;

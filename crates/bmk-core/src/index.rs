@@ -14,7 +14,7 @@ use bitcoin::{Network, Script, ScriptBuf, Transaction};
 use crate::extract::{extract, keys_in_revealed_leaf, keys_in_revealed_script, ExtractError, Extracted};
 use crate::facts::{ChainFacts, ChainTip, Disclosure, History, IndexTable, Lookup, Sighting, SpendCount, TxRef, Utxo};
 use crate::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
-use crate::keys::{key_x, six_encodings, XCoord};
+use crate::keys::{key_x, six_encodings, KeyForms, XCoord};
 use crate::leaf::RevealedLeaf;
 
 /// In-memory chain facts. Implements [`ChainFacts`].
@@ -33,6 +33,7 @@ pub struct EvidenceIndex {
 
 impl EvidenceIndex {
     /// An empty index for `network` at `tip`.
+    #[must_use]
     pub fn new(network: Network, tip: ChainTip, history: History, bip360_active: bool) -> Self {
         EvidenceIndex {
             network,
@@ -61,30 +62,28 @@ impl EvidenceIndex {
     }
 
     /// Records a published key given by its x-coordinate. Returns `false` (and
-    /// records nothing) if `x` is not the x-coordinate of a point on the curve.
-    pub fn publish_x(&mut self, x: &XCoord, at: Option<TxRef>) -> bool {
-        let Some(encodings) = six_encodings(x) else {
+    /// records nothing) if `x_coordinate` is not the x-coordinate of a point on the curve.
+    pub fn publish_x(&mut self, x_coordinate: &XCoord, at: Option<TxRef>) -> bool {
+        let Some(encodings) = six_encodings(x_coordinate) else {
             return false;
         };
         for (encoding, bytes) in encodings {
             let key_hash = hash160(&bytes);
-            let disclosure = Disclosure::PublishedKey { x: *x, encoding };
+            let disclosure = Disclosure::PublishedKey { x_coordinate: *x_coordinate, encoding };
             self.insert(Lookup::KeyHash(key_hash), Sighting { disclosure: disclosure.clone(), at });
             self.insert(Lookup::WrappedKeyHash(p2sh_p2wpkh_hash(&key_hash)), Sighting { disclosure, at });
         }
         true
     }
 
-    /// Records a published key in any encoding (SEC, or x-only when
-    /// `allow_xonly` is set). An invalid key is ignored and counted.
-    pub fn publish_key(&mut self, bytes: &[u8], allow_xonly: bool, at: Option<TxRef>) -> bool {
-        match key_x(bytes, allow_xonly) {
-            Some(x) => self.publish_x(&x, at),
-            None => {
-                self.ignored_keys += 1;
-                false
-            }
-        }
+    /// Records a published key in any encoding `forms` allows (SEC, or x-only too with
+    /// [`KeyForms::SecOrXOnly`]). An invalid key is ignored and counted.
+    pub fn publish_key(&mut self, bytes: &[u8], forms: KeyForms, at: Option<TxRef>) -> bool {
+        let Some(x_coordinate) = key_x(bytes, forms) else {
+            self.ignored_keys += 1;
+            return false;
+        };
+        self.publish_x(&x_coordinate, at)
     }
 
     /// Records a revealed redeem script or witness script, and the keys it publishes.
@@ -97,26 +96,22 @@ impl EvidenceIndex {
             Sighting { disclosure: disclosure.clone(), at },
         );
         self.insert(Lookup::ScriptSha256(script_sha256), Sighting { disclosure, at });
-        for x in keys_in_revealed_script(script) {
-            self.publish_x(&x, at);
+        for x_coordinate in keys_in_revealed_script(script) {
+            self.publish_x(&x_coordinate, at);
         }
     }
 
     /// Records a revealed leaf (its leaf hash and every branch hash along its
     /// path), and the keys it publishes.
     pub fn reveal_leaf(&mut self, leaf: &RevealedLeaf, at: Option<TxRef>) {
-        let nodes = leaf.node_hashes();
-        let leaf_hash = nodes[0];
-        for (depth, node) in nodes.into_iter().enumerate() {
-            let disclosure = Disclosure::RevealedLeaf {
-                leaf_hash,
-                leaf_version: leaf.version(),
-                depth: u8::try_from(depth).unwrap_or(u8::MAX),
-            };
+        let leaf_hash = leaf.leaf_hash();
+        // A path has at most 128 hashes (`RevealedLeaf::new`), so every depth, 0 to 128, fits a u8.
+        for (depth, node) in (0..=u8::MAX).zip(leaf.node_hashes()) {
+            let disclosure = Disclosure::RevealedLeaf { leaf_hash, leaf_version: leaf.version(), depth };
             self.insert(Lookup::TapNode(node), Sighting { disclosure, at });
         }
-        for x in keys_in_revealed_leaf(leaf) {
-            self.publish_x(&x, at);
+        for x_coordinate in keys_in_revealed_leaf(leaf) {
+            self.publish_x(&x_coordinate, at);
         }
     }
 
@@ -133,8 +128,8 @@ impl EvidenceIndex {
 
     /// Records everything one transaction contributes.
     pub fn add_extracted(&mut self, extracted: &Extracted, at: Option<TxRef>) {
-        for x in &extracted.direct_keys {
-            self.publish_x(x, at);
+        for x_coordinate in &extracted.direct_keys {
+            self.publish_x(x_coordinate, at);
         }
         for script in &extracted.revealed_scripts {
             self.reveal_script(script, at);
@@ -145,6 +140,10 @@ impl EvidenceIndex {
     }
 
     /// Extracts and records the evidence of one confirmed transaction.
+    ///
+    /// # Errors
+    ///
+    /// The [`ExtractError`] of [`extract`]; nothing is recorded then.
     pub fn add_transaction(
         &mut self,
         tx: &Transaction,
@@ -172,11 +171,13 @@ impl EvidenceIndex {
     }
 
     /// Number of published key entries ignored because they are not valid points.
+    #[must_use]
     pub fn ignored_keys(&self) -> usize {
         self.ignored_keys
     }
 
     /// Number of distinct commitments the index can answer.
+    #[must_use]
     pub fn lookup_count(&self) -> usize {
         self.lookups.len()
     }
@@ -187,6 +188,7 @@ impl EvidenceIndex {
     }
 
     /// The history coverage.
+    #[must_use]
     pub fn history(&self) -> History {
         self.history
     }
@@ -230,12 +232,16 @@ impl ChainFacts for EvidenceIndex {
     }
 
     fn unspent_outputs(&self, script_pubkey: &Script) -> Vec<Utxo> {
-        self.utxos.get(script_pubkey).cloned().unwrap_or_default()
+        match self.utxos.get(script_pubkey) {
+            Some(utxos) => utxos.clone(),
+            None => Vec::new(),
+        }
     }
 
     fn script_used(&self, script_pubkey: &Script) -> bool {
-        self.utxos.contains_key(script_pubkey)
-            || self.tx_counts.get(script_pubkey).is_some_and(|n| *n > 0)
-            || self.spend_counts.get(script_pubkey).is_some_and(|c| c.count > 0)
+        let holds_outputs = self.utxos.contains_key(script_pubkey);
+        let has_transactions = self.tx_counts.get(script_pubkey).is_some_and(|tx_count| *tx_count > 0);
+        let has_spends = self.spend_counts.get(script_pubkey).is_some_and(|spends| spends.count > 0);
+        holds_outputs || has_transactions || has_spends
     }
 }

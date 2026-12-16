@@ -2,7 +2,118 @@
 
 ## Unreleased
 
+### Changed (breaking for the library crates: the next release is 0.2.0)
+
+* **`bmk-core`: a key's accepted encodings are a type, not a boolean** (external audit of
+  2026-12-16, BMK-CORE-11). `keys::key_x(bytes, forms)` and `EvidenceIndex::publish_key(bytes,
+  forms, at)` take `keys::KeyForms::{Sec, SecOrXOnly}` where they took `allow_xonly: bool`: write
+  `KeyForms::Sec` for `false` and `KeyForms::SecOrXOnly` for `true`. No level changes.
+* **`bmk-core`: `Disclosure::PublishedKey { x, encoding }` is `{ x_coordinate, encoding }`**
+  (BMK-CORE-12). The report's JSON is unchanged (`public_key_x`).
+* **`bmk-scan`: `derivation_reach` returns `ReachError<E>`** (BMK-CORE-17): `Callback(E)` carries the
+  callback's own error unchanged, and `WrongAnswerCount` refuses a callback that answers another
+  number of scripts than it was asked for, where the rule panicked. Map `Callback` back to your
+  error type; the reach itself is unchanged.
+* **`bmk-psbt`: `write`, `convert` and `for_signer` take `Degradation::{Refuse, Allow}`** where they took
+  `allow_degraded: bool` (BMK-PSBT-20): `Refuse` for `false`, `Allow` for `true`.
+* **`bmk-plan`: the check after carries its kind, transaction and outpoint, and holds the versions of
+  a plan itself** (BMK-BCAST-01 to 05, 12, 13). `AfterCheck` gains `kind` (`CheckKind`),
+  `transaction` (`TransactionRef`) and `outpoint`; `After` gains `spent_elsewhere`, `families` and
+  `notes`, and `ok()` is false on an alert (`alert()`); `transactions_after` takes the version and
+  `CheckOptions` (the confirmations and the finalized transactions); `verify_versions` and
+  `check_reports` are new, and `bmk_ops::migrate::after_versions` and the custodian's export read
+  them. New plan warnings `FeeLargeShare` and `ShowsKeyOfKept` (the enum is `#[non_exhaustive]`).
+* **`bmk-ops`: `PlanFile` carries its `network`, typed** (BMK-BCAST-10), and `read_earlier` takes a
+  `bitcoin::Network`; `after_with` and `AfterRequest` are new; `finalize` makes the kit's own PSBT
+  again from the plan (BMK-PSBT-21).
+* **`bmk-inputs`: `files::write_whole`, the one whole write of every program of the kit**
+  (BMK-SURF-16), and `account::{key_path, written_path, account_path, is_account_purpose}` are public
+  (BMK-PLAN-19).
+
+### Changed (formats and outputs)
+
+* **Plan fingerprints change** (BMK-PLAN-10, 11, 14). The fee of a planned transaction is the rate
+  times its virtual size rounded up, never under the rate the plan states per virtual byte: a
+  transaction whose weight is no multiple of four pays one sat or so more, and the regtest migration
+  vectors (`vectors/migration/migration-vectors-1.json`) are made again (every plan, PSBT, answer
+  and transaction of their cases). `bmk-custody` checks the rate paid the same way. A plan names in
+  its `warnings` a fee above half of what a transaction moves (`fee_large_share`) and a small output
+  kept on an address the transaction spends from (`shows_key_of_kept`, which `bmk` said before
+  outside the plan's file); the window says both. The plans recorded on the main network are
+  unchanged: their weights are multiples of four, and none of them fires a new warning.
+* **`bmk after` exits 8 on an alert** (BMK-BCAST-06): a payment to a migrated script, or planned
+  inputs spent by a transaction no version of the plan made (`ALERT:`, BMK-BCAST-05); 7 now means
+  "not complete yet, run it again later". Each line names its transaction (`tx-N`), `--json` writes
+  the API's object, `--finalized` fixes the txid of a transaction with a legacy input
+  (BMK-BCAST-03), and `--facts-after` says whether the server knows a transaction that waits
+  (BMK-BCAST-11). A report after read from a partial history adds a `note:` line (BMK-BCAST-14).
+  The vector `deposit-after-migration` exits 8.
+* **The local API's `after` answers `alert`, `spent_elsewhere`, `transactions` and `notes`, each
+  check with its `kind`, `transaction` and `outpoint`**, and takes `finalized` and `facts_after`;
+  `custody_export` takes `earlier_plans` (schema/bmk-api-1.json, docs/API.md). `bmk-custody export`
+  takes `--earlier-plan`, repeatable (BMK-BCAST-12).
+* **`bmk finalize`'s broadcast advice names the file `--out` wrote**, quoted for the shell, and the
+  transaction when the plan has several (BMK-BCAST-08); it says that the server's answer must be the
+  txid printed, and posts with `curl -sS` (BMK-BCAST-09).
+
 ### Fixed
+
+* **The limits of the reading found by the cross-check with pq-exposure** (external audit of
+  2026-12-16, BMK-PQX-01 to 04). `bmk-facts esplora` no longer refuses a script of more than 100,000
+  transactions read at the tip: the server's counts of it go into the facts (`scripts[].spend_count`,
+  which shows the key of a P2PKH, P2WPKH, P2SH or P2WSH script that was ever spent), its unspent
+  outputs are listed and proven, and the facts say its history was not read; at a past block
+  (`--height`) it is refused, saying why. `--height` below block 227,931 on the main network (BIP 34)
+  is refused with the reason and what to do. A script given as `raw()` or `addr()` has the other
+  forms of its key hash or script hash asked as neighbours, so a key published through a sibling
+  script is found (pq-exposure's tv07). When a wallet script commits to the genesis coinbase's key,
+  which no index by script lists, the facts carry it as published at height 0 (tv10).
+* **The check after is tied to the wallet and the network of the plan** (BMK-BCAST-01, Medium; 02):
+  `bmk after`, the API's `after` and the custodian's export refuse a report after that does not scan
+  every input the report before scanned, or of another network than the plan's. A report of the new
+  wallet alone made "a spent output is gone" hold for nothing and hid a deposit on a migrated address.
+* **Legacy outputs arrive only from one transaction at their planned places** (BMK-BCAST-03), or at
+  the txid of the finalized transaction given.
+* **A plan made again checks what its newest version keeps as kept** (BMK-BCAST-04): an output an
+  earlier version spent and the newest keeps is no longer required gone once a version arrived, and
+  the migration can complete. The rule lives in `bmk-plan` alone: the window asks the kit once, with
+  the earlier plans, and reads its answer (BMK-BCAST-13); the custodian's export counts arrivals by
+  it (BMK-BCAST-12).
+* **The confirmations asked are from 1 to 10,000** in `bmk after`, the API, `bmk-custody export` and
+  the window (BMK-BCAST-07).
+* **A destination under the other network's coin type is refused by `bmk plan`** (BMK-PLAN-04), and
+  the destination's chain is read by the inputs' own path rule (BMK-PLAN-19).
+* **`bmk finalize` makes the kit's own PSBT again from the plan** (BMK-PSBT-21): a signed answer given
+  with `--psbt` lends it no signature.
+* **One clock, one whole write, one log limit** (BMK-SURF-11, BMK-CUST-15, BMK-SURF-16, BMK-CUST-14):
+  `bmk` and the window refuse a clock before 1970 instead of reading time 0; `bmk`, `bmk-custody`,
+  `bmk-facts` (its facts too, which it wrote in place) and the window write through one function;
+  `bmk` reads the audit log up to 64 MiB, as the other writers do. The window's refusals repeat a
+  server's words by `bmk_sources::server_text`.
+* **The custodian window asks for the policy before the kit refuses** (BMK-CUST-11): with an audit log
+  open, writing the PSBTs and finalizing wait for the policy, as the API now requires.
+
+* **External audit of 2026-12-16, outer surfaces and supply chain (BMK-SURF).** The window saves a
+  plan, a PSBT, a transaction, an export or a PDF whole or not at all, as `bmk` writes them: a full
+  disk or a window stopped mid-write leaves the file that was there. The address-check pages stop
+  using the WebAssembly module after a trap (a panic aborts it) and say it failed, until the page is
+  reloaded, instead of calling an instance in no known state or calling the trap "not an address".
+  The module is rebuilt (`wasm/pkg`, `wasm/pkg-page`): its source names its steps and values, and
+  its refusals are unchanged. The workflows' scripts expand no expression (the matrix and the
+  version reach them as variables), and the desktop CI installs its browser test modules by
+  `npm ci` from a committed lock file.
+
+* **External audit of 2026-12-16, custodian mode and local API (BMK-CUST).** No writer of the audit
+  log (`bmk`, `bmk-custody`, `bmk-api`, the window) appends to a log whose last line lost its line
+  break, which merged two entries and broke the chain for good. `bmk-custody` refuses an option its
+  subcommand does not take, named by its position (a misspelt `--log` ran the check unlogged and
+  exited 0), and `export` writes its files only once its log line can be appended. An approver's
+  name holds 1 to 64 characters, counted as characters, and no control character. `bmk-api` refuses
+  with 403 a request that names an `Origin`, or on the loopback address a `Host` that is no loopback
+  name, even with the cookie; it binds its address or socket before it writes the cookie, so that a
+  second server cannot lock out the clients of a running one; and, where it reads a cookie the user
+  made, it holds the secret, not the whole line, to 32 characters. A refusal no longer repeats a
+  plan's network, or a report's facts digest, that is not one.
 
 * **`bmk-api --socket` refuses a path too long for a Unix socket, plainly and before the cookie is
   written.** A socket's path takes at most 103 bytes on macOS and 107 on Linux; a longer one made
@@ -13,6 +124,29 @@
 * **The API's tests bind their sockets in a short directory under `/tmp`**, removed after them,
   rather than under the target directory: with a long `CARGO_TARGET_DIR` the socket's path went
   over the limit (111 bytes seen) and the tests failed for their environment, not for the code.
+* **Found by the single test pass after the audit's fixes.** The least rate a fee bump must pay,
+  which the plan's mempool warning names, is searched by halving, at most 64 steps: the walk one
+  tenth of a sat/vB at a time never ended for a fee near the largest 64 bits hold (no fee the facts
+  allow, the supply bounding them). `bmk-custody` names the rate a plan pays over its virtual size
+  rounded up, as the planner pays it (a plan made at 2 sat/vB read 2.005). The outputs a
+  `shows_key_of_kept` warning names follow the order of their outpoints, not the order the wallet's
+  outputs were given in, which changed the plan's digest. `bmk finalize` given a transaction, or a
+  signer's answer, where the kit's PSBT goes refuses it as the wrong file (exit 7), where it asked
+  for `--prev-txs`, an option it does not take (exit 3). The window's check after of several
+  versions of a plan names no one plan when a transaction is counted in several, and its development
+  server opens the audit log only when `--log` names one, as the person's window does.
+* **Recorded files.** The example `crates/bmk-ops/examples/data/wpkh-at-rest.json` and the PSBT of
+  `crates/bmk-transport/examples/qr_parts.rs` are copied again from the migration vectors made again
+  (BMK-PLAN-14, BMK-BCAST-06). The test of the published vectors holds the new sum of the vectors
+  with the version and digests set aside (`bd90c199...71727134`, it was `777d6739...521db9ec` from
+  v0.1.2 to 0.1.5). The files of the main network's matrix (`examples/mainnet-matrix-2026-12/`) are
+  unchanged: every plan, PSBT and transaction is made again to the byte; the local API's finalize
+  answers hold one check more per transaction and per input, its check after answers carry the new
+  members, and its first plan checked alone alerts on the inputs its second plan spent (exit 8, not
+  complete with the plans after it); the custodian's export adds an empty `spent_elsewhere` and is
+  the recorded one to the byte without it. The no-network inventory names the two library files the
+  audit gave some I/O: `bmk-inputs/src/files.rs` (the file system alone, BMK-SURF-16) and
+  `bmk-custody/src/log.rs` (the `Read` trait alone, BMK-CUST-14).
 
 ## 0.1.5 (2026-12-16)
 

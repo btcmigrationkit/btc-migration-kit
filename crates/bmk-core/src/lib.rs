@@ -23,6 +23,9 @@
 //! has already read into memory.
 
 #![forbid(unsafe_code)]
+// `ScriptType` is exhaustive so that a new output type is handled on purpose (docs/API-STABILITY.md):
+// a `_` arm would route it to a default rule without a compile error. The tests may use `_`.
+#![warn(clippy::wildcard_enum_match_arm)]
 
 pub mod classify;
 pub mod extract;

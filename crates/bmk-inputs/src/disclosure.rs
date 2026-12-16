@@ -40,8 +40,8 @@ pub fn parse_disclosed_xpub(text: &str, network: Network, label: &str) -> Result
     Ok(DisclosedXpub { key: parse_extended_key(text, network, label)? })
 }
 
-fn same_key(a: &Xpub, b: &Xpub) -> bool {
-    a.public_key == b.public_key && a.chain_code == b.chain_code
+fn same_key(one: &Xpub, other: &Xpub) -> bool {
+    one.public_key == other.public_key && one.chain_code == other.chain_code
 }
 
 /// Whether every key a descriptor derives from `xkey` (an extended key and the
@@ -54,10 +54,10 @@ pub fn xkey_derivable_from<C: Verification>(
     declared: &ExtendedKey,
     secp: &Secp256k1<C>,
 ) -> bool {
-    let d = &declared.xpub;
-    let x = &xkey.xkey;
-    let mut current = *x;
-    if same_key(&current, d) {
+    let declared_key = &declared.xpub;
+    let descriptor_key = &xkey.xkey;
+    let mut current = *descriptor_key;
+    if same_key(&current, declared_key) {
         return true;
     }
     for step in &xkey.derivation_path {
@@ -68,34 +68,45 @@ pub fn xkey_derivable_from<C: Verification>(
             Ok(next) => current = next,
             Err(_) => return false,
         }
-        if same_key(&current, d) {
+        if same_key(&current, declared_key) {
             return true;
         }
     }
-    if x.depth == d.depth.wrapping_add(1) && x.parent_fingerprint == d.fingerprint() && x.child_number.is_normal() {
-        if let Ok(child) = d.ckd_pub(secp, x.child_number) {
-            if same_key(&child, x) {
+    let is_child_of_declared = descriptor_key.depth == declared_key.depth.wrapping_add(1)
+        && descriptor_key.parent_fingerprint == declared_key.fingerprint()
+        && descriptor_key.child_number.is_normal();
+    if is_child_of_declared {
+        if let Ok(child) = declared_key.ckd_pub(secp, descriptor_key.child_number) {
+            if same_key(&child, descriptor_key) {
                 return true;
             }
         }
     }
-    if let (Some((x_fp, x_path)), Some((d_fp, d_path))) = (&xkey.origin, &declared.origin) {
-        let x_steps: &[ChildNumber] = x_path.as_ref();
-        let d_steps: &[ChildNumber] = d_path.as_ref();
-        if x_fp == d_fp && x_steps.len() > d_steps.len() && x_steps[..d_steps.len()] == *d_steps {
-            let rest = &x_steps[d_steps.len()..];
+    if let (Some((descriptor_fingerprint, descriptor_path)), Some((declared_fingerprint, declared_path))) =
+        (&xkey.origin, &declared.origin)
+    {
+        let descriptor_steps: &[ChildNumber] = descriptor_path.as_ref();
+        let declared_steps: &[ChildNumber] = declared_path.as_ref();
+        let below_declared = descriptor_fingerprint == declared_fingerprint
+            && descriptor_steps.len() > declared_steps.len()
+            && descriptor_steps[..declared_steps.len()] == *declared_steps;
+        if below_declared {
+            let rest = &descriptor_steps[declared_steps.len()..];
             if rest.iter().all(ChildNumber::is_normal) {
-                if let Ok(derived) = d.derive_pub(secp, &rest) {
-                    return same_key(&derived, x);
+                if let Ok(derived) = declared_key.derive_pub(secp, &rest) {
+                    return same_key(&derived, descriptor_key);
                 }
             }
         }
     }
-    if let Some((x_fp, x_path)) = &xkey.origin {
-        let x_steps: &[ChildNumber] = x_path.as_ref();
-        if d.depth == 0 && *x_fp == d.fingerprint() && x_steps.iter().all(ChildNumber::is_normal) {
-            if let Ok(derived) = d.derive_pub(secp, &x_steps) {
-                return same_key(&derived, x);
+    if let Some((descriptor_fingerprint, descriptor_path)) = &xkey.origin {
+        let descriptor_steps: &[ChildNumber] = descriptor_path.as_ref();
+        let declared_is_its_master = declared_key.depth == 0
+            && *descriptor_fingerprint == declared_key.fingerprint()
+            && descriptor_steps.iter().all(ChildNumber::is_normal);
+        if declared_is_its_master {
+            if let Ok(derived) = declared_key.derive_pub(secp, &descriptor_steps) {
+                return same_key(&derived, descriptor_key);
             }
         }
     }
@@ -123,11 +134,12 @@ const END_MARKERS: [&str; 2] = ["-----END BITCOIN SIGNED MESSAGE-----", "-----EN
 fn split_armor(text: &str) -> Option<(String, String, String, String)> {
     let text = text.replace("\r\n", "\n");
     let lines: Vec<&str> = text.split('\n').collect();
-    let begin = lines.iter().position(|l| l.trim() == BEGIN_MESSAGE)?;
-    let sig_header = begin + 1 + lines[begin + 1..].iter().position(|l| BEGIN_SIGNATURE.contains(&l.trim()))?;
+    let begin = lines.iter().position(|line| line.trim() == BEGIN_MESSAGE)?;
+    let after_begin = lines.get(begin + 1..)?;
+    let sig_header = begin + 1 + after_begin.iter().position(|line| BEGIN_SIGNATURE.contains(&line.trim()))?;
     let message = lines[begin + 1..sig_header].join("\n");
     let tail = lines[sig_header + 1..].join("\n");
-    let mut rest = lines[sig_header + 1..].iter().map(|l| l.trim()).filter(|l| !l.is_empty());
+    let mut rest = lines[sig_header + 1..].iter().map(|line| line.trim()).filter(|line| !line.is_empty());
     let address = rest.next()?.to_string();
     let mut signature = String::new();
     for line in rest {
@@ -139,15 +151,27 @@ fn split_armor(text: &str) -> Option<(String, String, String, String)> {
     None
 }
 
+/// Bytes of a BIP 137 signature: a header, then the compact signature (r and s).
+const BIP137_SIGNATURE_BYTES: usize = 65;
+
+/// The headers BIP 137 defines: 27 to 30 (P2PKH, uncompressed), 31 to 34 (P2PKH, compressed), 35 to
+/// 38 (P2SH-P2WPKH) and 39 to 42 (P2WPKH).
+const BIP137_HEADERS: core::ops::RangeInclusive<u8> = 27..=42;
+
+/// The bits of a BIP 137 header, past 27, that hold the recovery id.
+const RECOVERY_ID_MASK: u8 = 3;
+
 /// Recovers the public key of a BIP 137 signature over `message`.
 pub fn recover_bip137_key(message: &str, signature: &[u8]) -> Option<bitcoin::secp256k1::PublicKey> {
-    if signature.len() != 65 || !(27..=42).contains(&signature[0]) {
+    let (&header, compact) = signature.split_first()?;
+    if signature.len() != BIP137_SIGNATURE_BYTES || !BIP137_HEADERS.contains(&header) {
         return None;
     }
-    let recid = RecoveryId::from_i32(i32::from((signature[0] - 27) & 3)).ok()?;
-    let sig = RecoverableSignature::from_compact(&signature[1..], recid).ok()?;
+    // BIP 137: the header is 27 plus the recovery id, plus 4, 8 or 12 for the address type.
+    let recovery_id = RecoveryId::from_i32(i32::from((header - BIP137_HEADERS.start()) & RECOVERY_ID_MASK)).ok()?;
+    let recoverable = RecoverableSignature::from_compact(compact, recovery_id).ok()?;
     let digest = Message::from_digest(signed_msg_hash(message).to_byte_array());
-    Secp256k1::verification_only().recover_ecdsa(&digest, &sig).ok()
+    Secp256k1::verification_only().recover_ecdsa(&digest, &recoverable).ok()
 }
 
 /// Parses an armored signed message (`-----BEGIN BITCOIN SIGNED MESSAGE-----`,

@@ -77,7 +77,7 @@ fn raw(s: &Served, request: &[u8]) -> (u16, Vec<u8>) {
 fn post(s: &Served, body: &str, auth: Option<&str>) -> (u16, Vec<u8>) {
     let auth = auth.map(|a| format!("Authorization: Basic {}\r\n", STANDARD.encode(a))).unwrap_or_default();
     let req = format!(
-        "POST / HTTP/1.1\r\nHost: x\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n{auth}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     raw(s, req.as_bytes())
@@ -176,10 +176,10 @@ fn breaking_no_cookie_a_wrong_one_and_malformed_requests_are_refused_before_any_
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "getinfo" }).to_string();
     assert_eq!(post(&s, &body, None).0, 401);
     assert_eq!(post(&s, &body, Some("__cookie__:00")).0, 401);
-    assert_eq!(raw(&s, b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").0, 405);
-    assert_eq!(raw(&s, b"POST /other HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n").0, 404);
-    assert_eq!(raw(&s, b"POST / HTTP/1.1\r\nHost: x\r\n\r\n").0, 411);
-    assert_eq!(raw(&s, b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999999\r\n\r\n").0, 413);
+    assert_eq!(raw(&s, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").0, 405);
+    assert_eq!(raw(&s, b"POST /other HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\n\r\n").0, 404);
+    assert_eq!(raw(&s, b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").0, 411);
+    assert_eq!(raw(&s, b"POST / HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 999999999999\r\n\r\n").0, 413);
     let code = |v: Value| v["error"]["code"].as_i64().expect("an error");
     let (_, out) = post(&s, "{not json", Some(&s.credential));
     assert_eq!(code(serde_json::from_slice(&out).expect("json")), bmk_api::PARSE_ERROR);

@@ -529,7 +529,14 @@ fn derived_an_extended_key_splits_into_its_paths_the_report_pdf_is_the_kit_s_and
     assert!(native(&w, "report_pdf", json!({ "report": changed.to_string() })).is_err(), "a report whose digest fails");
     // The window's sources: only broadcast.rs runs a program, and only curl; none opens a socket itself.
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    for file in ["src/lib.rs", "src/main.rs", "src/personal.rs", "src/broadcast.rs", "src/bin/bmk-window-native.rs"] {
+    for file in [
+        "src/lib.rs",
+        "src/main.rs",
+        "src/personal.rs",
+        "src/broadcast.rs",
+        "../../crates/bmk-inputs/src/files.rs",
+        "src/bin/bmk-window-native.rs",
+    ] {
         let text = std::fs::read_to_string(here.join(file)).expect("source");
         for banned in ["TcpStream", "TcpListener", "UdpSocket", "reqwest", "unsafe "] {
             assert!(!text.contains(banned), "{file} uses {banned}");

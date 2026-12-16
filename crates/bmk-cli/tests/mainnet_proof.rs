@@ -387,7 +387,7 @@ fn breaking_an_altered_signature_facts_that_are_not_the_reports_or_a_rewritten_p
 }
 
 #[test]
-fn neutral_the_published_vectors_are_those_of_the_tag_but_for_the_version_and_the_digests_over_it() {
+fn neutral_the_published_vectors_are_those_the_audit_made_again_but_for_the_version_and_the_digests_over_it() {
     // No version enters these two: the tag's files, byte for byte.
     for (file, sum) in [
         ("vectors/bip362-0.8.1-text.json", "9700c17deb0d856b7f5ae4b8192dbb035a7aac519196fc5c9d62a1230f18982c"),
@@ -396,15 +396,20 @@ fn neutral_the_published_vectors_are_those_of_the_tag_but_for_the_version_and_th
         let bytes = std::fs::read(Path::new(ROOT).join(file)).unwrap();
         assert_eq!(sha256::Hash::hash(&bytes).to_string(), sum, "{file}");
     }
-    // The migration vectors of the tag v0.1.2 (SHA-256 62641fec...19e16a8d0) with the version and the
-    // digests set aside by version_set_aside have the SHA-256 below; so do this version's, every report
-    // naming this version, every digest the one of its content and every plan the digest of its report.
+    // The migration vectors with the version and the digests set aside by version_set_aside have the
+    // SHA-256 below; so do this version's, every report naming this version, every digest the one of
+    // its content and every plan the digest of its report. From the tag v0.1.2 (SHA-256
+    // 62641fec...19e16a8d0) to 0.1.5 the sum was 777d6739...521db9ec; the external audit of
+    // 2026-12-16 made them again in 0a1f061, on purpose: fees on the virtual size rounded up
+    // (BMK-PLAN-14), so other PSBTs, answers and txids; each line of the check after naming its
+    // transaction and an alert exiting 8 (BMK-BCAST-05/06); the broadcast advice naming the file
+    // written (BMK-BCAST-08); more checks counted by finalize (BMK-PSBT-21). Nothing else moved.
     let text = read(&Path::new(ROOT).join("vectors/migration/migration-vectors-1.json"));
     let set_aside = version_set_aside(&text);
     assert_eq!(
         sha256::Hash::hash(set_aside.as_bytes()).to_string(),
-        "777d6739c6bce74fac94871248ba97a4c104663199a29da0cd99feeb521db9ec",
-        "the vectors are not those of the tag, the version and its digests set aside"
+        "bd90c199690fd0a2cec01961d6ba09dcb0545c75667d12f23bb39f8b71727134",
+        "the vectors are not those the audit made again, the version and its digests set aside"
     );
     let mut inner = Vec::new();
     embedded(&serde_json::from_str(&text).unwrap(), &mut inner);

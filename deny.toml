@@ -8,6 +8,10 @@ all-features = true
 # The RustSec advisory database (fetched by cargo-deny). Every advisory that applies fails the check.
 version = 2
 yanked = "deny"
+# Every unmaintained or unsound crate of the graph fails the check, not only the kit's direct
+# dependencies (cargo-deny's default is "workspace"): none is met today (BMK-SURF-09).
+unmaintained = "all"
+unsound = "all"
 
 [licenses]
 version = 2

@@ -10,7 +10,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chrome, fakeEsplora, idle, openFile, personalState, readFromServer, startWindow, textOf, toFinalized, toPlan, toReport, toSign, toWallet, vcase } from './audit3-bench.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { KIT, chrome, fakeEsplora, idle, openFile, personalState, readFromServer, startWindow, textOf, toFinalized, toPlan, toReport, toSign, toWallet, vcase } from './audit3-bench.mjs';
 
 const c = vcase('wpkh-at-rest');
 const two = vcase('wpkh-per-cluster');
@@ -341,7 +343,10 @@ test('BREAKING: a number of confirmations that is no whole number is refused, an
   const shown = await said(page);
   const min = await personalState(page, (p) => p.after.min);
   await page.close();
-  assert.match(refusal, /Give the confirmations needed as a whole number, at least 1\./);
+  // The kit's range of confirmations (bmk-plan MIN_CONFIRMATIONS, BMK-BCAST-07), read from its source.
+  const [, least, most] = /pub const MIN_CONFIRMATIONS: RangeInclusive<u64> = (\d+)\.\.=([\d_]+);/.exec(readFileSync(join(KIT, 'crates/bmk-plan/src/after.rs'), 'utf8'));
+  const mostWritten = Number(most.replaceAll('_', '')).toLocaleString('en-US');
+  assert.ok(refusal.includes(`Give the confirmations needed as a whole number, from ${least} to ${mostWritten}.`), refusal);
   assert.equal(min, 1);
   assert.match(shown, /The migration is complete Every planned output arrived with at least 1 confirmation;/);
 });

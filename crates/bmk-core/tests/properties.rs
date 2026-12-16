@@ -7,6 +7,7 @@ use bitcoin::secp256k1::{PublicKey, Secp256k1, SecretKey};
 use bmk_core::facts::{History, TxRef};
 use bmk_core::facts_json::parse_facts;
 use bmk_core::hashes::hash160;
+use bmk_core::keys::KeyForms;
 use bmk_core::script::decode;
 use bmk_core::{classify, recognize, Level};
 use common::*;
@@ -23,7 +24,7 @@ proptest! {
     fn passing_a_published_key_exposes_its_p2pkh_and_p2wpkh_outputs(seed in any::<[u8; 32]>()) {
         if let Some(pk) = key_of(seed) {
             let mut facts = complete();
-            facts.publish_key(&pk.serialize(), false, Some(TxRef { txid: bitcoin::Txid::from_raw_hash(bitcoin::hashes::Hash::all_zeros()), height: 1 }));
+            facts.publish_key(&pk.serialize(), KeyForms::Sec, Some(TxRef { txid: bitcoin::Txid::from_raw_hash(bitcoin::hashes::Hash::all_zeros()), height: 1 }));
             prop_assert_eq!(classify(&p2pkh(&pk.serialize()), &facts).level, Level::ExposedAtRest);
             prop_assert_eq!(classify(&p2wpkh(&pk.serialize()), &facts).level, Level::ExposedAtRest);
             // And under its uncompressed encoding too (one of the six).

@@ -5,7 +5,9 @@ use bitcoin::hashes::Hash as _;
 use bitcoin::psbt::raw::{Key, ProprietaryKey};
 use bitcoin::transaction::Version;
 use bitcoin::{Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid};
-use bmk_psbt::{convert, for_signer, read, write, PsbtError, PsbtVersion, QrPreference, Signer, SignerSource};
+use bmk_psbt::{
+    convert, for_signer, read, write, Degradation, PsbtError, PsbtVersion, QrPreference, Signer, SignerSource,
+};
 use psbt_v2::{InputBuilder, RequiredHeightLockTime};
 
 fn tx(outputs: usize) -> Transaction {
@@ -60,16 +62,16 @@ fn passing_a_version_0_psbt_reads_as_such_and_writes_back_byte_for_byte() {
     let bytes = v0(3);
     let read = read(&bytes).unwrap();
     assert_eq!(read.version, PsbtVersion::V0);
-    let written = write(read.psbt, PsbtVersion::V0, false).unwrap();
+    let written = write(read.psbt, PsbtVersion::V0, Degradation::Refuse).unwrap();
     assert_eq!(written.bytes, bytes);
     assert!(written.degraded.unwrap().is_empty());
 }
 
 #[test]
 fn passing_a_version_2_psbt_converts_to_version_0_with_the_same_transaction() {
-    let v2 = convert(&v0(3), PsbtVersion::V2, false).unwrap().bytes;
+    let v2 = convert(&v0(3), PsbtVersion::V2, Degradation::Refuse).unwrap().bytes;
     assert_eq!(read(&v2).unwrap().version, PsbtVersion::V2);
-    let back = convert(&v2, PsbtVersion::V0, false).unwrap();
+    let back = convert(&v2, PsbtVersion::V0, Degradation::Refuse).unwrap();
     assert_eq!(unsigned_tx_of_v0(&back.bytes), tx(3));
     assert_eq!(back.bytes, v0(3));
 }
@@ -95,9 +97,9 @@ fn breaking_a_version_2_lock_time_is_never_dropped_silently() {
     psbt.inputs[0] = InputBuilder::new(&outpoint)
         .minimum_required_height_based_lock_time(RequiredHeightLockTime::from_consensus(800_000).unwrap())
         .build();
-    let refused = write(psbt.clone(), PsbtVersion::V0, false);
+    let refused = write(psbt.clone(), PsbtVersion::V0, Degradation::Refuse);
     assert!(matches!(&refused, Err(PsbtError::WouldDegrade(what)) if what.contains("1 input")), "{refused:?}");
-    let allowed = write(psbt, PsbtVersion::V0, true).unwrap();
+    let allowed = write(psbt, PsbtVersion::V0, Degradation::Allow).unwrap();
     assert_eq!(allowed.degraded.unwrap().lock_time_inputs, 1);
     assert_eq!(unsigned_tx_of_v0(&allowed.bytes).lock_time, LockTime::from_height(800_000).unwrap());
 }
@@ -105,9 +107,10 @@ fn breaking_a_version_2_lock_time_is_never_dropped_silently() {
 #[test]
 fn neutral_unknown_and_proprietary_fields_are_kept_through_both_versions() {
     let bytes = v0_with_unknowns();
-    assert_eq!(convert(&bytes, PsbtVersion::V0, false).unwrap().bytes, bytes);
-    let v2 = convert(&bytes, PsbtVersion::V2, false).unwrap().bytes;
-    let back = bitcoin::psbt::Psbt::deserialize(&convert(&v2, PsbtVersion::V0, false).unwrap().bytes).unwrap();
+    assert_eq!(convert(&bytes, PsbtVersion::V0, Degradation::Refuse).unwrap().bytes, bytes);
+    let v2 = convert(&bytes, PsbtVersion::V2, Degradation::Refuse).unwrap().bytes;
+    let back =
+        bitcoin::psbt::Psbt::deserialize(&convert(&v2, PsbtVersion::V0, Degradation::Refuse).unwrap().bytes).unwrap();
     assert_eq!(back.unknown.get(&Key { type_value: 0x60, key: vec![1, 2] }), Some(&vec![0xaa, 0xbb]));
     assert_eq!(back.proprietary.len(), 1);
 }
@@ -116,10 +119,10 @@ fn neutral_unknown_and_proprietary_fields_are_kept_through_both_versions() {
 fn inverse_version_0_to_2_to_0_is_the_identity_and_2_to_0_to_2_too() {
     for outputs in [1, 4, 30] {
         let bytes = v0(outputs);
-        let v2 = convert(&bytes, PsbtVersion::V2, false).unwrap().bytes;
-        assert_eq!(convert(&v2, PsbtVersion::V0, false).unwrap().bytes, bytes);
-        let v0_again = convert(&v2, PsbtVersion::V0, false).unwrap().bytes;
-        assert_eq!(convert(&v0_again, PsbtVersion::V2, false).unwrap().bytes, v2);
+        let v2 = convert(&bytes, PsbtVersion::V2, Degradation::Refuse).unwrap().bytes;
+        assert_eq!(convert(&v2, PsbtVersion::V0, Degradation::Refuse).unwrap().bytes, bytes);
+        let v0_again = convert(&v2, PsbtVersion::V0, Degradation::Refuse).unwrap().bytes;
+        assert_eq!(convert(&v0_again, PsbtVersion::V2, Degradation::Refuse).unwrap().bytes, v2);
     }
 }
 
@@ -127,7 +130,12 @@ fn inverse_version_0_to_2_to_0_is_the_identity_and_2_to_0_to_2_too() {
 fn derived_every_signer_gets_version_0_and_a_named_transport() {
     for signer in Signer::ALL {
         assert_eq!(Signer::from_name(signer.name()), Some(signer));
-        let written = for_signer(&convert(&v0(2), PsbtVersion::V2, false).unwrap().bytes, signer, false).unwrap();
+        let written = for_signer(
+            &convert(&v0(2), PsbtVersion::V2, Degradation::Refuse).unwrap().bytes,
+            signer,
+            Degradation::Refuse,
+        )
+        .unwrap();
         assert_eq!(read(&written.bytes).unwrap().version, PsbtVersion::V0, "{}", signer.name());
         // A row without a verified source keeps the safe default.
         if signer.source() == SignerSource::Unverified {
@@ -168,8 +176,8 @@ mod properties {
         #[test]
         fn inverse_any_plan_size_round_trips(outputs in 1usize..200) {
             let bytes = v0(outputs);
-            let v2 = convert(&bytes, PsbtVersion::V2, false).unwrap().bytes;
-            prop_assert_eq!(convert(&v2, PsbtVersion::V0, false).unwrap().bytes, bytes);
+            let v2 = convert(&bytes, PsbtVersion::V2, Degradation::Refuse).unwrap().bytes;
+            prop_assert_eq!(convert(&v2, PsbtVersion::V0, Degradation::Refuse).unwrap().bytes, bytes);
         }
     }
 }

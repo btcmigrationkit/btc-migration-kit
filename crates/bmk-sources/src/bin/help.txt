@@ -25,7 +25,11 @@ bmk-facts: writes the chain facts that `bmk scan` reads, from the source you cho
       instance needs --allow-remote: it sees every script asked and can link them.
       --request-interval MS starts each request at least MS milliseconds after the one before
       (1000 keeps to one request a second, as a public server may ask). --height H reads the
-      chain as it stood at block H of the server's best chain: entries above it are left out.
+      chain as it stood at block H of the server's best chain: entries above it are left out; on
+      the main network H is 227931 or later (BIP 34: an older block does not state its height).
+      A script with more than 100000 transactions is counted by the server at its tip (its spends,
+      which show its key) and its unspent outputs listed, its history not read; with --height,
+      refused.
       --max-prevout-fetches N bounds the previous transactions fetched as for light (2000 by
       default for a server not on this machine, no bound on this one).
   bmk-facts wallet --rpc http://HOST:PORT --rpc-cookie FILE --network N INPUTS --birthday DATE

@@ -8,3 +8,4 @@ __pycache__/
 /desktop/src-tauri/target
 /desktop/src-tauri/gen
 /scripts/ngrave-reference/node_modules
+/desktop/dev/browser-modules/node_modules

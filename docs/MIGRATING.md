@@ -283,10 +283,14 @@ refuses it, and nothing is written.
 
 ## 5. Broadcast
 
-Send the transaction through the same server: it answers with the transaction's id.
+Send the transaction through the same server: it answers with the transaction's id, which must be
+the txid `bmk finalize` printed; any other answer, or none, means it was not sent. `bmk finalize`
+prints this command with the file it wrote (`--out`), quoted for the shell, and names the transaction
+when the plan has several; `-sS` keeps curl quiet but for its own errors, so that a failed connection
+is not read as an empty answer.
 
 ```
-curl -s --data "$(cat tx.hex)" https://mempool.space/api/tx
+curl -sS --data "$(cat tx.hex)" https://mempool.space/api/tx
 ```
 
 The page [mempool.space/tx/push](https://mempool.space/tx/push) takes the same hex, pasted. From a
@@ -300,11 +304,29 @@ bitcoin-cli sendrawtransaction "$(cat tx.hex)"
 ## 6. Check after the migration
 
 Once the transactions have confirmations, read the facts again from the same source, scan the same
-wallet, and compare:
+wallet (every descriptor, key and address list scanned before, and the destination), and compare:
 
 ```
-bmk after --plan plan.json --before report.json --after report-after.json --min-confirmations 6
+bmk after --plan plan.json --before report.json --after report-after.json --min-confirmations 6 \
+  --finalized tx.hex --facts-after facts-after.json
 ```
+
+A report after of another network than the plan's, or one that does not scan every input the report
+before scanned, is refused (exit 3): a report that never looked at the migrated scripts would show
+them empty and hide a deposit. `--min-confirmations` takes 1 to 10,000. `--finalized` (repeatable)
+gives the transactions `bmk finalize` wrote: for a transaction with a legacy input, whose txid is
+known only once signed, it fixes where its outputs must arrive; without it, they must be paid by one
+transaction at their planned places. `--facts-after` gives the facts the report after was read
+from: for a transaction still waiting, the check says whether the server knows it in its mempool,
+or knows none (broadcast it again, or through another server). `--json` writes the check as the
+local API answers it.
+
+The exit code tells what to do: 0 complete; 7 not complete yet (a transaction waits for a block or
+for more confirmations: run the check again later); 8 an alert, to act on now (a payment to a
+migrated script, or planned inputs spent by a transaction no version of the plan made, which the
+check names with `ALERT:`). Each line names its transaction (`tx-N`). A report after read from a
+partial history adds a `note:` line: no deposit, and each output gone, hold only as far as its
+server knows.
 
 It checks that each planned output arrived with its script and amount and enough confirmations,
 that each spent output is gone, that each kept output did not move and kept its level, gives the
@@ -323,9 +345,10 @@ bmk after --plan plan-3.json --earlier-plan plan-2.json --earlier-plan plan-1.js
   --before report-3.json --after report-after.json
 ```
 
-Each transaction counts in whichever of its versions arrived, every output any version spends must
-be gone, and the migration is complete when each transaction arrived in one of its versions, with
-enough confirmations, and nothing else moved. A version replaced by one that arrived is named, output
+Each transaction counts in whichever of its versions arrived; the outputs that version spends must
+be gone, and those another version spends unless the newest plan keeps them; and the migration is
+complete when each transaction arrived in one of its versions, with enough confirmations, and nothing
+else moved. A version replaced by one that arrived is named, output
 by output, with the transaction that spent its inputs.
 
 ## Trying it on test data

@@ -100,116 +100,184 @@ pub struct Policy {
 
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-fn err(at: &str, what: impl Into<String>) -> String {
+/// The most characters an approver's name takes.
+pub const MAX_NAME_CHARS: usize = 64;
+
+/// Whether `name` can name an approver in the log, the reports and a terminal: 1 to
+/// [`MAX_NAME_CHARS`] characters, not only white space, and no control character (`bmk-custody
+/// check` prints the names to a terminal, which would act on an escape sequence or a line break).
+fn is_approver_name(name: &str) -> bool {
+    let has_text = !name.trim().is_empty();
+    let fits = name.chars().count() <= MAX_NAME_CHARS;
+    let has_control_character = name.chars().any(char::is_control);
+    has_text && fits && !has_control_character
+}
+
+/// A refusal of the policy at the member `at`.
+fn refusal(at: &str, what: impl Into<String>) -> String {
     format!("policy refused: {at}: {}", what.into())
 }
 
-/// The members of `v` at `at`, refusing any member not in `allowed` and requiring every one of them.
-fn object<'a>(v: &'a Value, at: &str, allowed: &[&str]) -> Result<&'a Map<String, Value>, String> {
-    let o = v.as_object().ok_or_else(|| err(at, "not an object"))?;
-    for k in o.keys() {
-        if !allowed.contains(&k.as_str()) {
-            return Err(err(&format!("{at}.{k}"), "unknown member"));
+/// The members of `value` at `at`, refusing any member not in `allowed` and requiring every one of them.
+fn object<'a>(value: &'a Value, at: &str, allowed: &[&str]) -> Result<&'a Map<String, Value>, String> {
+    let members = value.as_object().ok_or_else(|| refusal(at, "not an object"))?;
+    for name in members.keys() {
+        if !allowed.contains(&name.as_str()) {
+            return Err(refusal(&format!("{at}.{name}"), "unknown member"));
         }
     }
-    for k in allowed {
-        if !o.contains_key(*k) {
-            return Err(err(&format!("{at}.{k}"), "missing"));
+    for name in allowed {
+        if !members.contains_key(*name) {
+            return Err(refusal(&format!("{at}.{name}"), "missing"));
         }
     }
-    Ok(o)
+    Ok(members)
 }
 
-fn positive(o: &Map<String, Value>, at: &str, k: &str) -> Result<u64, String> {
-    o[k].as_u64().filter(|n| *n > 0).ok_or_else(|| err(&format!("{at}.{k}"), "not a positive integer"))
+fn positive(members: &Map<String, Value>, at: &str, name: &str) -> Result<u64, String> {
+    members[name]
+        .as_u64()
+        .filter(|number| *number > 0)
+        .ok_or_else(|| refusal(&format!("{at}.{name}"), "not a positive integer"))
 }
+
+/// The hours or the minutes of a window's time: exactly two ASCII digits. `u16::from_str` would also
+/// take a sign (`+8`), which a person reading the file does not read as a time.
+const TIME_FIELD_DIGITS: usize = 2;
+const MINUTES_PER_HOUR: u16 = 60;
+const HOURS_PER_DAY: u16 = 24;
 
 /// Parses `Mon-Fri 08:00-18:00`, `Sat 10:00-12:00`, `Mon,Wed 09:00-10:30`.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn parse_window(text: &str) -> Result<Window, String> {
-    let bad = || format!("window {text:?}: expected days and hours, such as Mon-Fri 08:00-18:00");
-    let (days_text, hours) = text.trim().split_once(' ').ok_or_else(bad)?;
-    let mut days = [false; 7];
-    for part in days_text.split(',') {
-        let index = |d: &str| DAYS.iter().position(|x| *x == d).ok_or_else(bad);
-        match part.split_once('-') {
-            Some((a, b)) => {
-                let (a, b) = (index(a)?, index(b)?);
-                if a > b {
-                    return Err(bad());
-                }
-                for d in &mut days[a..=b] {
-                    *d = true;
-                }
-            }
-            None => days[index(part)?] = true,
-        }
-    }
-    let minutes = |t: &str| -> Result<u16, String> {
-        let (h, m) = t.split_once(':').ok_or_else(bad)?;
-        if h.len() != 2 || m.len() != 2 {
-            return Err(bad());
-        }
-        let (h, m): (u16, u16) = (h.parse().map_err(|_| bad())?, m.parse().map_err(|_| bad())?);
-        if h > 24 || m > 59 || (h == 24 && m != 0) {
-            return Err(bad());
-        }
-        Ok(h * 60 + m)
-    };
-    let (s, e) = hours.trim().split_once('-').ok_or_else(bad)?;
-    let (start, end) = (minutes(s)?, minutes(e)?);
+    let malformed = || format!("window {text:?}: expected days and hours, such as Mon-Fri 08:00-18:00");
+    let (days_text, hours) = text.trim().split_once(' ').ok_or_else(malformed)?;
+    let days = parse_days(days_text).ok_or_else(malformed)?;
+    let (start_text, end_text) = hours.trim().split_once('-').ok_or_else(malformed)?;
+    let start = minutes_after_midnight(start_text).ok_or_else(malformed)?;
+    let end = minutes_after_midnight(end_text).ok_or_else(malformed)?;
     if start >= end {
         return Err(format!("window {text:?}: the start must come before the end (a window does not cross midnight)"));
     }
     Ok(Window { days, start, end })
 }
 
-/// A window as text, the form [`parse_window`] reads: runs of days as ranges (`Mon-Fri`), others
-/// listed (`Mon,Wed`), then the hours.
-pub fn window_text(w: &Window) -> String {
-    let mut parts = Vec::new();
-    let mut d = 0;
-    while d < 7 {
-        if !w.days[d] {
-            d += 1;
-            continue;
+/// The days of `Mon-Fri`, `Sat` or `Mon,Wed` (Monday first), or `None` when it names no day or a
+/// range that runs backwards.
+fn parse_days(days_text: &str) -> Option<[bool; 7]> {
+    let index_of = |name: &str| DAYS.iter().position(|day| *day == name);
+    let mut days = [false; 7];
+    for part in days_text.split(',') {
+        match part.split_once('-') {
+            Some((first_name, last_name)) => {
+                let first = index_of(first_name)?;
+                let last = index_of(last_name)?;
+                if first > last {
+                    return None;
+                }
+                for day in &mut days[first..=last] {
+                    *day = true;
+                }
+            }
+            None => days[index_of(part)?] = true,
         }
-        let start = d;
-        while d + 1 < 7 && w.days[d + 1] {
-            d += 1;
-        }
-        parts.push(if d > start { format!("{}-{}", DAYS[start], DAYS[d]) } else { DAYS[start].to_string() });
-        d += 1;
     }
-    let hm = |m: u16| format!("{:02}:{:02}", m / 60, m % 60);
-    format!("{} {}-{}", parts.join(","), hm(w.start), hm(w.end))
+    Some(days)
 }
 
-/// Whether the Unix time `t` falls in `w`.
-pub fn in_window(w: &Window, t: u64) -> bool {
-    let day = ((t / 86_400 + 3) % 7) as usize; // 1970-01-01 was a Thursday: Monday is 0
-    let minute = ((t % 86_400) / 60) as u16;
-    w.days[day] && minute >= w.start && minute < w.end
+/// The minutes after midnight of `HH:MM` (`24:00` is the end of the day), or `None` when it is not
+/// two digits, a colon and two digits, or not a time of the day.
+fn minutes_after_midnight(time_text: &str) -> Option<u16> {
+    let (hours_text, minutes_text) = time_text.split_once(':')?;
+    let is_two_digits =
+        |field: &str| field.len() == TIME_FIELD_DIGITS && field.bytes().all(|byte| byte.is_ascii_digit());
+    if !is_two_digits(hours_text) || !is_two_digits(minutes_text) {
+        return None;
+    }
+    let hours: u16 = hours_text.parse().ok()?;
+    let minutes: u16 = minutes_text.parse().ok()?;
+    let is_end_of_day = hours == HOURS_PER_DAY && minutes == 0;
+    let is_time_of_day = hours < HOURS_PER_DAY && minutes < MINUTES_PER_HOUR;
+    if !is_time_of_day && !is_end_of_day {
+        return None;
+    }
+    Some(hours * MINUTES_PER_HOUR + minutes)
+}
+
+/// A window as text, the form [`parse_window`] reads: runs of days as ranges (`Mon-Fri`), others
+/// listed (`Mon,Wed`), then the hours.
+#[must_use]
+pub fn window_text(window: &Window) -> String {
+    let mut parts = Vec::new();
+    let mut day = 0;
+    while day < DAYS.len() {
+        if !window.days[day] {
+            day += 1;
+            continue;
+        }
+        let first = day;
+        while day + 1 < DAYS.len() && window.days[day + 1] {
+            day += 1;
+        }
+        if day > first {
+            parts.push(format!("{}-{}", DAYS[first], DAYS[day]));
+        } else {
+            parts.push(DAYS[first].to_string());
+        }
+        day += 1;
+    }
+    let clock_time = |minutes: u16| format!("{:02}:{:02}", minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR);
+    format!("{} {}-{}", parts.join(","), clock_time(window.start), clock_time(window.end))
+}
+
+/// Seconds in a day of Unix time (which counts no leap second).
+const SECONDS_PER_DAY: u64 = 86_400;
+const SECONDS_PER_MINUTE: u64 = 60;
+/// The weekday of day 0 of Unix time, 1970-01-01, a Thursday, counted from Monday as 0.
+const WEEKDAY_OF_UNIX_DAY_ZERO: u64 = 3;
+const DAYS_PER_WEEK: u64 = 7;
+
+/// Whether the Unix time `unix_time` falls in `window`.
+#[must_use]
+pub fn in_window(window: &Window, unix_time: u64) -> bool {
+    let days_since_epoch = unix_time / SECONDS_PER_DAY;
+    let weekday = (days_since_epoch + WEEKDAY_OF_UNIX_DAY_ZERO) % DAYS_PER_WEEK;
+    let minute_of_day = (unix_time % SECONDS_PER_DAY) / SECONDS_PER_MINUTE;
+    // Both fit: a weekday is below 7, a minute of the day below 1,440.
+    let (Ok(weekday), Ok(minute_of_day)) = (usize::try_from(weekday), u16::try_from(minute_of_day)) else {
+        return false;
+    };
+    window.days[weekday] && minute_of_day >= window.start && minute_of_day < window.end
 }
 
 /// A descriptor as miniscript writes it back (with its checksum).
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn normalize_descriptor(text: &str, network: Network) -> Result<String, String> {
-    let d = Descriptor::<DescriptorPublicKey>::from_str(text).map_err(|e| format!("not a descriptor: {e}"))?;
-    let mut wrong_network = false;
-    d.for_each_key(|k| {
-        let test = match k {
-            DescriptorPublicKey::XPub(x) => Some(x.xkey.network == bitcoin::NetworkKind::Test),
-            DescriptorPublicKey::MultiXPub(x) => Some(x.xkey.network == bitcoin::NetworkKind::Test),
+    let descriptor =
+        Descriptor::<DescriptorPublicKey>::from_str(text).map_err(|error| format!("not a descriptor: {error}"))?;
+    let is_policy_on_test_network = network != Network::Bitcoin;
+    let mut has_key_of_other_network = false;
+    descriptor.for_each_key(|key| {
+        let is_test_key = match key {
+            DescriptorPublicKey::XPub(extended) => Some(extended.xkey.network == bitcoin::NetworkKind::Test),
+            DescriptorPublicKey::MultiXPub(extended) => Some(extended.xkey.network == bitcoin::NetworkKind::Test),
             DescriptorPublicKey::Single(_) => None,
         };
-        if let Some(test) = test {
-            wrong_network |= test != (network != Network::Bitcoin);
+        if let Some(is_test_key) = is_test_key {
+            has_key_of_other_network |= is_test_key != is_policy_on_test_network;
         }
         true
     });
-    if wrong_network {
+    if has_key_of_other_network {
         return Err("its extended keys are not of the policy's network".to_string());
     }
-    Ok(d.to_string())
+    Ok(descriptor.to_string())
 }
 
 /// Refuses a JSON text, already read as JSON, any object of which names a member twice: the reader
@@ -218,115 +286,141 @@ pub fn normalize_descriptor(text: &str, network: Network) -> Result<String, Stri
 fn members_once(text: &str) -> Result<(), String> {
     match crate::member_written_twice(text) {
         Some((name, line)) => {
-            Err(err("policy", format!("the member {name:?} is written twice in one object (line {line})")))
+            Err(refusal("policy", format!("the member {name:?} is written twice in one object (line {line})")))
         }
         None => Ok(()),
     }
 }
 
 /// Parses a policy file; its digest is the SHA-256 of `bytes`.
+///
+/// # Errors
+///
+/// The refusal, in words: what was refused and why, never the secret or the path it was given.
 pub fn parse(bytes: &[u8]) -> Result<Policy, String> {
     if bytes.len() > MAX_POLICY_BYTES {
         return Err(format!("policy refused: larger than {MAX_POLICY_BYTES} bytes"));
     }
-    let v: Value = serde_json::from_slice(bytes)
-        .map_err(|e| format!("policy refused: not JSON (line {}, column {})", e.line(), e.column()))?;
-    members_once(std::str::from_utf8(bytes).map_err(|_| err("policy", "not UTF-8 text"))?)?;
-    let top = object(&v, "policy", &["format", "network", "limits", "destinations", "approvals"])?;
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|error| format!("policy refused: not JSON (line {}, column {})", error.line(), error.column()))?;
+    members_once(std::str::from_utf8(bytes).map_err(|_| refusal("policy", "not UTF-8 text"))?)?;
+    let top = object(&value, "policy", &["format", "network", "limits", "destinations", "approvals"])?;
     if top["format"] != FORMAT {
-        return Err(err("policy.format", format!("expected {FORMAT}")));
+        return Err(refusal("policy.format", format!("expected {FORMAT}")));
     }
-    let network = match top["network"].as_str() {
-        Some("bitcoin") => Network::Bitcoin,
-        Some("testnet") => Network::Testnet,
-        Some("testnet4") => Network::Testnet4,
-        Some("signet") => Network::Signet,
-        Some("regtest") => Network::Regtest,
-        _ => return Err(err("policy.network", "expected bitcoin, testnet, testnet4, signet or regtest")),
-    };
-
-    let l = object(
-        &top["limits"],
-        "policy.limits",
-        &["max_sats_per_tx", "max_sats_per_batch", "max_feerate_sat_vb", "max_fee_sats_per_tx", "windows_utc"],
-    )?;
-    let windows = l["windows_utc"]
-        .as_array()
-        .ok_or_else(|| err("policy.limits.windows_utc", "not a list"))?
-        .iter()
-        .enumerate()
-        .map(|(i, w)| {
-            let text = w.as_str().ok_or_else(|| err(&format!("policy.limits.windows_utc[{i}]"), "not text"))?;
-            parse_window(text).map_err(|e| err(&format!("policy.limits.windows_utc[{i}]"), e))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let limits = Limits {
-        max_sats_per_tx: positive(l, "policy.limits", "max_sats_per_tx")?,
-        max_sats_per_batch: positive(l, "policy.limits", "max_sats_per_batch")?,
-        max_feerate_sat_vb: positive(l, "policy.limits", "max_feerate_sat_vb")?,
-        max_fee_sats_per_tx: positive(l, "policy.limits", "max_fee_sats_per_tx")?,
-        windows,
-    };
-    if limits.max_sats_per_tx > limits.max_sats_per_batch {
-        return Err(err("policy.limits", "max_sats_per_tx is above max_sats_per_batch"));
-    }
-
-    let d = object(&top["destinations"], "policy.destinations", &["allowed_descriptors"])?;
-    let list = d["allowed_descriptors"]
-        .as_array()
-        .ok_or_else(|| err("policy.destinations.allowed_descriptors", "not a list"))?;
-    if list.is_empty() {
-        return Err(err("policy.destinations.allowed_descriptors", "empty: no plan could pass"));
-    }
-    let mut allowed_destinations = Vec::new();
-    for (i, x) in list.iter().enumerate() {
-        let at = format!("policy.destinations.allowed_descriptors[{i}]");
-        let text = x.as_str().ok_or_else(|| err(&at, "not text"))?;
-        let normal = normalize_descriptor(text, network).map_err(|e| err(&at, e))?;
-        if allowed_destinations.contains(&normal) {
-            return Err(err(&at, "listed twice"));
-        }
-        allowed_destinations.push(normal);
-    }
-
-    let a = object(&top["approvals"], "policy.approvals", &["policy_quorum", "plan_quorum", "approvers"])?;
-    let mut approvers = Vec::new();
-    let (mut names, mut keys) = (BTreeSet::new(), BTreeSet::new());
-    for (i, x) in
-        a["approvers"].as_array().ok_or_else(|| err("policy.approvals.approvers", "not a list"))?.iter().enumerate()
-    {
-        let at = format!("policy.approvals.approvers[{i}]");
-        let o = object(x, &at, &["name", "key"])?;
-        let name = o["name"]
-            .as_str()
-            .filter(|n| !n.trim().is_empty() && n.len() <= 64)
-            .ok_or_else(|| err(&format!("{at}.name"), "not a name of 1 to 64 characters"))?;
-        let raw = <[u8; 32]>::from_hex(o["key"].as_str().unwrap_or_default())
-            .map_err(|_| err(&format!("{at}.key"), "not 32 bytes of hex"))?;
-        let key =
-            XOnlyPublicKey::from_slice(&raw).map_err(|_| err(&format!("{at}.key"), "not an x-only public key"))?;
-        if !names.insert(name.to_string()) {
-            return Err(err(&format!("{at}.name"), "listed twice"));
-        }
-        if !keys.insert(raw) {
-            return Err(err(&format!("{at}.key"), "listed twice: one key is one approver"));
-        }
-        approvers.push(Approver { name: name.to_string(), key });
-    }
-    let quorum = |k: &str| -> Result<usize, String> {
-        let q = positive(a, "policy.approvals", k)? as usize;
-        if q > approvers.len() {
-            return Err(err(&format!("policy.approvals.{k}"), format!("{q}, above the {} approvers", approvers.len())));
-        }
-        Ok(q)
-    };
+    let network = parse_network(&top["network"])?;
+    let limits = parse_limits(&top["limits"])?;
+    let allowed_destinations = parse_destinations(&top["destinations"], network)?;
+    let approvals = object(&top["approvals"], "policy.approvals", &["policy_quorum", "plan_quorum", "approvers"])?;
+    let approvers = parse_approvers(&approvals["approvers"])?;
     Ok(Policy {
         network,
         limits,
         allowed_destinations,
-        policy_quorum: quorum("policy_quorum")?,
-        plan_quorum: quorum("plan_quorum")?,
+        policy_quorum: parse_quorum(approvals, "policy_quorum", approvers.len())?,
+        plan_quorum: parse_quorum(approvals, "plan_quorum", approvers.len())?,
         approvers,
         digest: sha256(bytes),
     })
+}
+
+fn parse_network(value: &Value) -> Result<Network, String> {
+    match value.as_str() {
+        Some("bitcoin") => Ok(Network::Bitcoin),
+        Some("testnet") => Ok(Network::Testnet),
+        Some("testnet4") => Ok(Network::Testnet4),
+        Some("signet") => Ok(Network::Signet),
+        Some("regtest") => Ok(Network::Regtest),
+        _ => Err(refusal("policy.network", "expected bitcoin, testnet, testnet4, signet or regtest")),
+    }
+}
+
+fn parse_limits(value: &Value) -> Result<Limits, String> {
+    let members = object(
+        value,
+        "policy.limits",
+        &["max_sats_per_tx", "max_sats_per_batch", "max_feerate_sat_vb", "max_fee_sats_per_tx", "windows_utc"],
+    )?;
+    let window_texts =
+        members["windows_utc"].as_array().ok_or_else(|| refusal("policy.limits.windows_utc", "not a list"))?;
+    let mut windows = Vec::with_capacity(window_texts.len());
+    for (index, window_value) in window_texts.iter().enumerate() {
+        let at = format!("policy.limits.windows_utc[{index}]");
+        let text = window_value.as_str().ok_or_else(|| refusal(&at, "not text"))?;
+        windows.push(parse_window(text).map_err(|problem| refusal(&at, problem))?);
+    }
+    let limits = Limits {
+        max_sats_per_tx: positive(members, "policy.limits", "max_sats_per_tx")?,
+        max_sats_per_batch: positive(members, "policy.limits", "max_sats_per_batch")?,
+        max_feerate_sat_vb: positive(members, "policy.limits", "max_feerate_sat_vb")?,
+        max_fee_sats_per_tx: positive(members, "policy.limits", "max_fee_sats_per_tx")?,
+        windows,
+    };
+    if limits.max_sats_per_tx > limits.max_sats_per_batch {
+        return Err(refusal("policy.limits", "max_sats_per_tx is above max_sats_per_batch"));
+    }
+    Ok(limits)
+}
+
+fn parse_destinations(value: &Value, network: Network) -> Result<Vec<String>, String> {
+    let members = object(value, "policy.destinations", &["allowed_descriptors"])?;
+    let listed = members["allowed_descriptors"]
+        .as_array()
+        .ok_or_else(|| refusal("policy.destinations.allowed_descriptors", "not a list"))?;
+    if listed.is_empty() {
+        return Err(refusal("policy.destinations.allowed_descriptors", "empty: no plan could pass"));
+    }
+    let mut allowed_destinations = Vec::new();
+    for (index, descriptor_value) in listed.iter().enumerate() {
+        let at = format!("policy.destinations.allowed_descriptors[{index}]");
+        let text = descriptor_value.as_str().ok_or_else(|| refusal(&at, "not text"))?;
+        let normal = normalize_descriptor(text, network).map_err(|problem| refusal(&at, problem))?;
+        if allowed_destinations.contains(&normal) {
+            return Err(refusal(&at, "listed twice"));
+        }
+        allowed_destinations.push(normal);
+    }
+    Ok(allowed_destinations)
+}
+
+fn parse_approvers(value: &Value) -> Result<Vec<Approver>, String> {
+    let listed = value.as_array().ok_or_else(|| refusal("policy.approvals.approvers", "not a list"))?;
+    let mut approvers = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    for (index, approver_value) in listed.iter().enumerate() {
+        let at = format!("policy.approvals.approvers[{index}]");
+        let members = object(approver_value, &at, &["name", "key"])?;
+        let name = members["name"].as_str().filter(|name| is_approver_name(name)).ok_or_else(|| {
+            refusal(
+                &format!("{at}.name"),
+                format!("not a name of 1 to {MAX_NAME_CHARS} characters without a control character"),
+            )
+        })?;
+        let key_bytes = <[u8; 32]>::from_hex(members["key"].as_str().unwrap_or_default())
+            .map_err(|_| refusal(&format!("{at}.key"), "not 32 bytes of hex"))?;
+        let key = XOnlyPublicKey::from_slice(&key_bytes)
+            .map_err(|_| refusal(&format!("{at}.key"), "not an x-only public key"))?;
+        if !names.insert(name.to_string()) {
+            return Err(refusal(&format!("{at}.name"), "listed twice"));
+        }
+        if !keys.insert(key_bytes) {
+            return Err(refusal(&format!("{at}.key"), "listed twice: one key is one approver"));
+        }
+        approvers.push(Approver { name: name.to_string(), key });
+    }
+    Ok(approvers)
+}
+
+/// The quorum `name` of the approvals' members, at most the `approver_count` approvers listed.
+fn parse_quorum(approvals: &Map<String, Value>, name: &str, approver_count: usize) -> Result<usize, String> {
+    // A count past what this machine's `usize` holds is above any list of approvers: never cut.
+    let quorum = usize::try_from(positive(approvals, "policy.approvals", name)?).unwrap_or(usize::MAX);
+    if quorum > approver_count {
+        return Err(refusal(
+            &format!("policy.approvals.{name}"),
+            format!("{quorum}, above the {approver_count} approvers"),
+        ));
+    }
+    Ok(quorum)
 }

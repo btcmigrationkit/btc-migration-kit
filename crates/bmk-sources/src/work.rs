@@ -32,7 +32,7 @@ use crate::merkle::is_64_byte_transaction;
 /// The first block of the retarget period whose target the kit pins (period 486).
 pub const CHECKPOINT_HEIGHT: u32 = 979_776;
 /// The target of that period, in the header's compact form: the bits of every block of it, as
-/// mempool.space, blockstream.info, Fulcrum and ElectrumX served them on 2026-12-14 (block 980,032,
+/// mempool.space, blockstream.info, Fulcrum and `ElectrumX` served them on 2026-12-14 (block 980,032,
 /// 00000000000000000001ff143102d2a902de4e2cdb7259d467b7a51ae44b443d, among others).
 pub const CHECKPOINT_BITS: u32 = 0x1702_1709;
 /// Blocks per retarget period.
@@ -44,13 +44,16 @@ pub const FLOOR_PERIODS: u32 = 2;
 pub const LINKED: u32 = 6;
 
 /// The easiest target a main-network header at `height` may have.
+#[must_use]
 pub fn easiest_target(height: u32) -> Target {
-    let (period, pinned) = (height / RETARGET_PERIOD, CHECKPOINT_HEIGHT / RETARGET_PERIOD);
+    let period = height / RETARGET_PERIOD;
+    let pinned_period = CHECKPOINT_HEIGHT / RETARGET_PERIOD;
     // After the checkpoint, fourfold per retarget, two at most. Before it, fourfold per retarget
     // back, and once more: Core rounds each new target down to its compact form (by less than one
     // part in 2^15), so k periods back the target may have been a little more than 4^k times the
     // checkpoint's, but less than twice that while k stays under 22,000.
-    let rises = if period >= pinned { (period - pinned).min(FLOOR_PERIODS) } else { pinned - period + 1 };
+    let rises =
+        if period >= pinned_period { (period - pinned_period).min(FLOOR_PERIODS) } else { pinned_period - period + 1 };
     let mut target = Target::from_compact(CompactTarget::from_consensus(CHECKPOINT_BITS));
     for _ in 0..rises {
         let next = target.max_transition_threshold(Network::Bitcoin);
@@ -64,8 +67,13 @@ pub fn easiest_target(height: u32) -> Target {
 
 /// Refuses a main-network header that asks less work than the floor at `height`, or whose hash does
 /// not meet its own target.
+///
+/// # Errors
+///
+/// When the header asks less work than the floor, or its hash does not meet its target.
 pub fn check_header(height: u32, header: &Header) -> Result<(), String> {
-    let (target, floor) = (header.target(), easiest_target(height));
+    let target = header.target();
+    let floor = easiest_target(height);
     if target > floor {
         return Err(format!(
             "block {height}: its header asks less work than the main network can at that height (difficulty {:.0}, \
@@ -82,38 +90,69 @@ pub fn check_header(height: u32, header: &Header) -> Result<(), String> {
 
 /// The first transaction of block `height`, as the server gives it for `txid`: a coinbase whose
 /// txid is `txid` (64 bytes without its witness refused, as for any listed transaction).
+///
+/// # Errors
+///
+/// When `raw` is not a transaction, is another one, is not a coinbase, or is 64 bytes without its
+/// witness.
 pub fn first_transaction(raw: &[u8], txid: &Txid, height: u32) -> Result<Transaction, String> {
-    let tx: Transaction = bitcoin::consensus::deserialize(raw)
+    let transaction: Transaction = bitcoin::consensus::deserialize(raw)
         .map_err(|_| format!("the first transaction of block {height} the server gives is not a transaction"))?;
-    if tx.compute_txid() != *txid {
+    if transaction.compute_txid() != *txid {
         return Err(format!("the server returned another transaction for {txid}, the first of block {height}"));
     }
-    if !tx.is_coinbase() {
+    if !transaction.is_coinbase() {
         return Err(format!(
             "{txid}, which the server gives as the first transaction of block {height}, is not a coinbase"
         ));
     }
-    if is_64_byte_transaction(&tx) {
+    if is_64_byte_transaction(&transaction) {
         return Err(format!("{txid} is 64 bytes without its witness; a Merkle proof cannot vouch for it"));
     }
-    Ok(tx)
+    Ok(transaction)
+}
+
+/// Refuses, on the main network, a block below the first whose coinbase states its height (BIP 34,
+/// block 227,931, Bitcoin Core's `BIP34Height`): the kit holds a server to the height it names by
+/// that statement, and before it nothing in the block does (BMK-PQX-02). The refusal says what to
+/// do instead: read at that block or later, or from a node of one's own, which no server can lie to.
+///
+/// # Errors
+///
+/// When `height` is below the main network's BIP 34 height.
+pub fn check_height_stated(height: u32) -> Result<(), String> {
+    let first_stated = bitcoin::params::Params::MAINNET.bip34_height;
+    if height >= first_stated {
+        return Ok(());
+    }
+    Err(format!(
+        "block {height} is older than block {first_stated}, the first whose first transaction states its height \
+         (BIP 34): a server could name any block of the chain as block {height}, and nothing in it would say \
+         otherwise. Read at block {first_stated} or later, or from your own node (bmk-facts full, or wallet with a \
+         birthday), whose blocks no server chooses"
+    ))
 }
 
 /// Refuses a block whose first transaction does not start its `scriptSig` with `height`, as BIP 34
 /// asks and Bitcoin Core checks (`CScript() << nHeight`, then a prefix comparison).
+///
+/// # Errors
+///
+/// When the first push of the coinbase's `scriptSig` is not `height`.
 pub fn check_coinbase_height(coinbase: &Transaction, height: u32) -> Result<(), String> {
     let expected = bitcoin::script::Builder::new().push_int(i64::from(height)).into_script();
-    let script_sig = coinbase.input.first().map(|i| i.script_sig.clone()).unwrap_or_default();
+    let script_sig = coinbase.input.first().map(|input| input.script_sig.clone()).unwrap_or_default();
     if script_sig.as_bytes().starts_with(expected.as_bytes()) {
         return Ok(());
     }
-    let stated = match script_sig.instructions().next() {
-        Some(Ok(Instruction::PushBytes(b))) => bitcoin::script::read_scriptint_non_minimal(b.as_bytes()).ok(),
+    // A height the first push states otherwise, to name it in the error.
+    let stated_height = match script_sig.instructions().next() {
+        Some(Ok(Instruction::PushBytes(push))) => bitcoin::script::read_scriptint_non_minimal(push.as_bytes()).ok(),
         _ => None,
     };
-    Err(match stated {
-        Some(h) => format!(
-            "the server names its tip block {height}, and that block's first transaction says block {h} (BIP 34): \
+    Err(match stated_height {
+        Some(stated_height) => format!(
+            "the server names its tip block {height}, and that block's first transaction says block {stated_height} (BIP 34): \
              the height is the server's word, refused"
         ),
         None => format!(

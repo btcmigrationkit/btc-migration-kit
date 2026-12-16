@@ -93,7 +93,7 @@ pub enum Disclosure {
     /// A published public key, in the encoding whose hash matched.
     PublishedKey {
         /// x-coordinate of the key.
-        x: XCoord,
+        x_coordinate: XCoord,
         /// Encoding whose hash matched.
         encoding: KeyEncoding,
     },
@@ -134,8 +134,12 @@ pub enum IndexTable {
 }
 
 impl IndexTable {
+    /// Every table, in declaration order.
+    pub const ALL: [IndexTable; 3] = [IndexTable::PubkeyHash, IndexTable::ScriptHash20, IndexTable::ScriptHash32];
+
     /// The file name of the table.
-    pub fn file_name(self) -> &'static str {
+    #[must_use]
+    pub const fn file_name(self) -> &'static str {
         match self {
             IndexTable::PubkeyHash => "pubkey_hash_index.bin",
             IndexTable::ScriptHash20 => "script_hash_index_20.bin",
@@ -144,13 +148,13 @@ impl IndexTable {
     }
 
     /// The table a file name names.
+    #[must_use]
     pub fn from_file_name(name: &str) -> Option<IndexTable> {
-        [IndexTable::PubkeyHash, IndexTable::ScriptHash20, IndexTable::ScriptHash32]
-            .into_iter()
-            .find(|t| t.file_name() == name)
+        IndexTable::ALL.into_iter().find(|table| table.file_name() == name)
     }
 
     /// Whether the table can hold the answer to `lookup` (the table of each kind of commitment).
+    #[must_use]
     pub fn answers(self, lookup: &Lookup) -> bool {
         matches!(
             (self, lookup),
@@ -175,6 +179,7 @@ impl Sighting {
     /// Ordering used to keep one sighting per commitment: the earliest known
     /// transaction first, then the transaction id, then the disclosure itself.
     /// The choice depends only on the facts, never on the order they were read.
+    #[must_use]
     pub fn precedence(&self) -> (u32, [u8; 32], &Disclosure) {
         match &self.at {
             Some(at) => (at.height, at.txid.to_byte_array(), &self.disclosure),

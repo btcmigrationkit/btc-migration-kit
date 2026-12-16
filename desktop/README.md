@@ -58,13 +58,14 @@ server can leave a transaction out: the address is new as far as that server kno
   runtime and a web view that the kit's workspace refuses. The kit's crates come in by path,
   unchanged, at the versions of the kit's lock. Its commands: `rpc` (a call of the API, with the
   audit log chosen), `choose_log` (open an audit log or start one), `save_text` and `save_bytes`
-  (save what the kit wrote, where the person says), and for a person's migration (`src/personal.rs`)
+  (save what the kit wrote, where the person says, whole or not at all: `src/saving.rs`), and for a person's migration (`src/personal.rs`)
   `wallet`, `facts`, `fees` (the fee estimates of the server the facts came from, and of no other),
   `addresses`, `report_pdf` and `broadcast` (`src/broadcast.rs`, the one file that runs a program:
   `curl`).
 * `dev/`: the page in a browser, for development and for its proofs. `serve.mjs` serves `ui/` on
-  a loopback address, passes the API's calls to a `bmk-api` it starts (with a cookie and an audit
-  log) and the window's own commands to `bmk-window-native` (the same functions, built only with
+  a loopback address, passes the API's calls to a `bmk-api` it starts (with a cookie, and the
+  custodian's audit log when `--log` names one: the kit then writes PSBTs and finalizes only under a
+  policy; without it, no log, as the person's own window) and the window's own commands to `bmk-window-native` (the same functions, built only with
   the `dev-native` feature, never bundled); `demo.mjs` writes a demo's files from the migration
   vectors, with test keys.
 

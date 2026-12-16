@@ -69,7 +69,8 @@ fn written(plan: &bmk_ops::migrate::PlanFile, prev: &str, signer_name: &str) -> 
     Some(
         out.iter()
             .map(|w| {
-                let v0 = bmk_psbt::convert(&w.bytes, bmk_psbt::PsbtVersion::V0, true).expect("version 0");
+                let v0 = bmk_psbt::convert(&w.bytes, bmk_psbt::PsbtVersion::V0, bmk_psbt::Degradation::Allow)
+                    .expect("version 0");
                 bitcoin::psbt::Psbt::deserialize(&v0.bytes).expect("PSBT").unsigned_tx
             })
             .collect(),

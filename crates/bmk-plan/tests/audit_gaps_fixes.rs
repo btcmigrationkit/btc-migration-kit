@@ -115,7 +115,9 @@ fn keeps_its_sats(t: &PlannedTransaction, rate: u64) {
     let inputs: u64 = t.inputs.iter().map(|i| i.candidate.value.to_sat()).sum();
     let outputs: u64 = t.outputs.iter().map(|o| o.value.to_sat()).sum();
     assert_eq!(inputs, outputs + t.fee.to_sat(), "every sat goes to an output or to the fee");
-    assert_eq!(Some(t.fee), FeeRate::from_sat_per_vb(rate).expect("rate").fee_wu(t.weight));
+    // BMK-PLAN-14: the rate in sat/vB times the weight's bound rounded up to whole virtual bytes.
+    let virtual_size_max = t.weight.to_wu().div_ceil(4);
+    assert_eq!(t.fee.to_sat(), rate * virtual_size_max, "the rate on the virtual size the plan states");
     for o in &t.outputs {
         assert!(o.value >= o.script_pubkey.minimal_non_dust(), "{} sats is dust", o.value.to_sat());
     }

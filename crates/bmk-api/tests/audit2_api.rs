@@ -149,6 +149,10 @@ fn passing_the_cookie_opens_the_api_and_any_other_header_does_not() {
     let credential = "__cookie__:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     let good = basic(credential);
     assert!(bmk_api::authorized(Some(&good), credential));
+    // The scheme is read in any case (RFC 7617, BMK-CUST-20 of the external audit of 2026-12-16).
+    for scheme_in_another_case in [good.replace("Basic", "basic"), good.replace("Basic", "BASIC")] {
+        assert!(bmk_api::authorized(Some(&scheme_in_another_case), credential), "{scheme_in_another_case}");
+    }
     let mut first = good.clone().into_bytes();
     first[6] ^= 0x01;
     let mut last = good.clone().into_bytes();
@@ -159,7 +163,8 @@ fn passing_the_cookie_opens_the_api_and_any_other_header_does_not() {
         Some(String::from_utf8(first).expect("text")),
         Some(String::from_utf8(last).expect("text")),
         Some(format!("{good}=")),
-        Some(good.replace("Basic", "basic")),
+        Some(good.replace("Basic ", "Basic")),
+        Some(good.replace("Basic", "Basics")),
         Some(good.replace("Basic", "Bearer")),
         Some(format!("Basic {}", STANDARD.encode("__cookie__:00"))),
     ] {
@@ -186,7 +191,12 @@ fn derived_the_cookie_is_compared_in_time_that_does_not_depend_on_where_it_diffe
     assert!(server.contains("authorized(headers.get(\"authorization\")"), "the server does not call authorized");
     let lib = include_str!("../src/lib.rs");
     let body = lib.split("pub fn authorized(").nth(1).expect("authorized").split("\n}\n").next().expect("its body");
-    assert!(body.contains(".fold(0u8, |d, (a, b)| d | (a ^ b))"), "authorized does not fold over every byte");
+    assert!(
+        body.contains(
+            ".fold(0u8, |differing_bits, (given_byte, expected_byte)| differing_bits | (given_byte ^ expected_byte))"
+        ),
+        "authorized does not fold over every byte"
+    );
     assert!(!body.contains("given == expected") && !body.contains("== expected"), "authorized compares with ==");
 }
 

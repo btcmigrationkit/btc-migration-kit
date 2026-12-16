@@ -2,11 +2,13 @@
 
 Moving a PSBT between a wallet and a signer: a file or a pasted text (binary, base64 or hex), an
 animated UR QR code (`ur:psbt`, and the deprecated `ur:crypto-psbt` many signers still use), or an
-animated BBQr QR code. Every decoder is bounded before it allocates: a UR frame that announces more
-than 10,000 fragments is refused, the mixed UR frames a decoder keeps are bounded (four times the
-message they announce, 4 MiB at least, each combining at most 1,024 fragments not yet known), BBQr
-decompression is capped, and a PSBT is held to 4 MB. The transport checks a PSBT's magic and size only; reading it is the job of
-[`bmk-psbt`](https://crates.io/crates/bmk-psbt). No I/O. Part of
+animated BBQr QR code. Every decoder is bounded before it allocates: a UR frame longer than the
+largest message is refused before it is decoded, a UR frame that announces more than 10,000
+fragments is refused, the mixed UR frames a decoder keeps are bounded (four times the message they
+announce, 4 MiB at least, each combining at most 1,024 fragments not yet known), BBQr decompression
+is capped, and a PSBT is held to 4 MB. A decoder that has read a message refuses a frame of another
+one, and a frame it refuses changes nothing. The transport checks a PSBT's magic and size only;
+reading it is the job of [`bmk-psbt`](https://crates.io/crates/bmk-psbt). No I/O. Part of
 [btc-migration-kit](https://github.com/btcmigrationkit/btc-migration-kit).
 
 A signer's answer comes back the same ways, as a PSBT or as the transaction the signer finalized once

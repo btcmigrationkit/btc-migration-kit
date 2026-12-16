@@ -57,7 +57,7 @@ test('PASSING: every checkout of release.yml names the tag in full, refs/tags/${
 });
 
 test('BREAKING: a checkout by a bare name, by no name, of a branch or of the event\'s ref is refused, its job named', () => {
-    const release = '          persist-credentials: false\n          ref: refs/tags/${{ env.TAG }}\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with:\n          node-version: 22\n      - id: version';
+    const release = '          persist-credentials: false\n          ref: refs/tags/${{ env.TAG }}\n      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6\n        with:\n          node-version: 22\n          # No cache: nothing another run wrote is read here (BMK-SURF-04).\n          package-manager-cache: false\n      - id: version';
     const cases = {
         bare: ['${{ env.TAG }}', /^checkout: release: "actions\/checkout@[0-9a-f]{40}" checks out \$\{\{ env\.TAG \}\}, not a tag named in full/],
         branch: ['refs/heads/main', /^checkout: release: .* checks out refs\/heads\/main,/],

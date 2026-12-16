@@ -33,6 +33,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       # The page for custodians links its proof on the main chain only once that page exists: checked
       # here, against the network, before the site is built (web/custody.mjs).
       - run: node web/custody.mjs --check-links

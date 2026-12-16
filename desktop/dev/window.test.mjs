@@ -70,9 +70,13 @@ const work = mkdtempSync(join(tmpdir(), 'bmk-window-test-'));
 const demo = writeDemo(join(BIN, 'bmk-custody'), join(work, 'demo'));
 const file = (name) => readFileSync(join(demo.out, name), 'utf8');
 
-/** Starts the development server; resolves with its origin and the process. */
-function serve() {
-  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', join(work, 'audit.log'), '--native', NATIVE], { stdio: ['ignore', 'pipe', 'pipe'] });
+/**
+ * Starts the development server, with the custodian's audit log when `logFile` names one, without a
+ * log otherwise (the person's own window); resolves with its origin and the process.
+ */
+function serve(logFile) {
+  const logArguments = logFile ? ['--log', logFile] : [];
+  const child = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), ...logArguments, '--native', NATIVE], { stdio: ['ignore', 'pipe', 'pipe'] });
   return new Promise((ok, ko) => {
     let out = '';
     child.on('exit', (code) => ko(new Error(`serve.mjs stopped (${code})`)));
@@ -102,9 +106,13 @@ const call = async (origin, method, params) => JSON.parse((await http(origin, 'P
 const native = async (origin, command, params) => JSON.parse((await http(origin, 'POST', '/native', JSON.stringify({ command, params }))).body);
 const vector = JSON.parse(readFileSync(join(KIT, 'vectors/migration/migration-vectors-1.json'), 'utf8')).cases.find((c) => c.id === 'wpkh-at-rest');
 
-const server = await serve();
+const server = await serve(join(work, 'audit.log'));
+// The person's own window keeps no audit log: its finalize asks for no policy (BMK-CUST-11 holds a
+// server that keeps a log to one).
+const personalServer = await serve(null);
 test.after(() => {
   server.child.kill();
+  personalServer.child.kill();
   rmSync(work, { recursive: true, force: true });
 });
 
@@ -135,9 +143,12 @@ test('BREAKING: a path out of ui/, an unknown type, an encoded NUL, a POST elsew
   assert.equal(fileOf('/app.json'), null, 'a type the window has not');
   assert.equal((await http(server.origin, 'POST', '/', '{}')).status, 404);
   assert.equal((await http(server.origin, 'DELETE', '/index.html')).status, 404);
-  assert.throws(() => args(['--api', 'x']), /usage/);
+  assert.throws(() => args([]), /usage/);
+  assert.throws(() => args(['--log', 'y']), /usage/, 'the API is the one argument it needs');
+  assert.throws(() => args(['--api', 'x', '--log']), /usage/, 'an option without its value');
   assert.throws(() => args(['--api', 'x', '--log', 'y', '--other', 'z']), /usage/);
-  const r = spawnSync(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api')], { encoding: 'utf8' });
+  assert.equal(args(['--api', 'x']).log, undefined, 'without --log, no audit log: the person\'s own window');
+  const r = spawnSync(process.execPath, [join(HERE, 'serve.mjs'), '--log', join(work, 'unused.log')], { encoding: 'utf8' });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /usage/);
 });
@@ -208,12 +219,15 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
   // Corrected in 0.1.3: bmk-plan writes a fourth kind since the funds lot of the third audit,
   // cut_by_signature_operations (crates/bmk-plan/src/lib.rs, to_value_with), which the window draws
   // (app.js planWarning; its sentence held by fix3-funds.test.mjs).
-  assert.deepEqual(kinds, ['cut_by_signature_operations', 'cut_by_weight', 'first_sat_to_fee', 'links_clusters']);
+  // The external audit of 2026-12-16 (BMK-PLAN-10, BMK-PLAN-11) added fee_large_share and shows_key_of_kept.
+  assert.deepEqual(kinds, ['cut_by_signature_operations', 'cut_by_weight', 'fee_large_share', 'first_sat_to_fee', 'links_clusters', 'shows_key_of_kept']);
   const samples = {
     links_clusters: { transaction: 0, clusters: ['salary', 'savings'] },
     cut_by_weight: { transactions: [0, 1, 2], max_weight: 400000 },
     cut_by_signature_operations: { transactions: [0, 1], max_sigops: 2500 },
     first_sat_to_fee: { transaction: 1, outpoints: ['aa:0'] },
+    fee_large_share: { transaction: 0, fee_sats: 20000, moved_sats: 21000 },
+    shows_key_of_kept: { transaction: 0, outpoints: ['bb:1'] },
   };
   assert.deepEqual(planWarning({ cut_by_weight: samples.cut_by_weight }), ['Several transactions', 'Transactions 1 to 3: one transaction for these outputs would weigh more than the 400,000 weight units a node relays, so the plan makes 3, each signed and broadcast on its own.']);
   assert.deepEqual(planWarning({ first_sat_to_fee: samples.first_sat_to_fee }), ['A first sat goes to the fee', 'Transaction 2: the fee is large enough that the first sat of aa:0 goes to it; an inscription or a rune on that sat would be lost.']);
@@ -223,6 +237,17 @@ test('INVERSE: every kind of warning a plan carries reads in the custodian windo
     assert.ok(title && /\.$/.test(text) && !/undefined|\[object/.test(text), k);
   }
   assert.match(planWarning({ something_new: {} })[1], /something_new/, 'a kind the window does not know is named, not dropped');
+});
+
+test('DERIVED: the two plan warnings of the external audit (BMK-PLAN-10, 11) read as sentences, and the kit\'s text of them is not said twice', async () => {
+  const { planNote } = await import('../ui/plain.js');
+  assert.deepEqual(planWarning({ fee_large_share: { transaction: 0, fee_sats: 20000, moved_sats: 21000 } }),
+    ['A large share goes to the fee', 'Transaction 1: its fee of 20,000 sats is more than half of the 21,000 sats it moves. Check the fee rate before signing.']);
+  assert.match(planWarning({ shows_key_of_kept: { transaction: 1, outpoints: ['bb:1'] } })[1], /^Transaction 2 shows the key of the address that still holds bb:1,/);
+  // The plan's warnings also reach the window as the kit's text (bmk-ops lists them): planWarning says them, planNote does not.
+  assert.equal(planNote('transaction 0: its fee of 20,000 sats is more than half of the 21,000 sats it moves; check the fee rate before signing'), null);
+  assert.equal(planNote('transaction 0 shows the key of the address that still holds bb:1, kept for being small'), null);
+  assert.ok(planNote('transaction 0 spends aa:0 and something the window does not know'), 'another text keeps the kit\'s words');
 });
 
 // ---- Migrate a wallet: the window's own commands -------------------------------------------------
@@ -402,9 +427,11 @@ test('DERIVED: the gap limit set on the Chain data step is what the facts and th
 
 // ---- The signer's answer as the transaction it finalized (Coldcard, Passport, Sparrow) -----------
 
-const finalizeWith = (answers) => call(server.origin, 'finalize', { plan: vector.plan.text, transaction: 0, psbt: vector.psbts[0].base64, answers });
+const finalizeOn = (origin, answers) => call(origin, 'finalize', { plan: vector.plan.text, transaction: 0, psbt: vector.psbts[0].base64, answers });
+const finalizeWith = (answers) => finalizeOn(personalServer.origin, answers);
 
 test('PASSING: a Coldcard\'s -final.txn given to the window\'s finalize gives the plan\'s transaction', async () => {
+  assert.equal((await call(personalServer.origin, 'getinfo', {})).result.writes_log, false, 'the person\'s own window keeps no log');
   const r = await finalizeWith([`${vector.finalized[0].hex}\r\n`]);
   assert.equal(r.result?.hex, vector.finalized[0].hex, JSON.stringify(r.error));
   assert.equal(r.result.txid, vector.finalized[0].txid);
@@ -417,6 +444,10 @@ test('BREAKING: another plan\'s transaction given as the answer is refused, sayi
   const r = await finalizeWith([`${other}\r\n`]);
   assert.equal(r.result, undefined);
   assert.match(r.error.message, /answer 0 is not the plan's transaction: the signer returned another transaction/);
+  // The custodian's window, which keeps a log, finalizes nothing without the policy (BMK-CUST-11).
+  const held = await finalizeOn(server.origin, [`${vector.finalized[0].hex}\r\n`]);
+  assert.equal(held.error?.code, -32002, JSON.stringify(held));
+  assert.match(held.error.message, /finalize is held to a policy/);
 });
 
 test('NEUTRAL: an answer file in UTF-8 reaches the kit as it is, and the published PSBT answer still finalizes', async () => {

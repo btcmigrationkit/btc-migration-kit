@@ -21,11 +21,14 @@ pub struct ApproverKey {
     secret: SecretKey,
 }
 
-fn hex_digit(c: u8) -> Option<u8> {
-    match c {
-        b'0'..=b'9' => Some(c - b'0'),
-        b'a'..=b'f' => Some(c - b'a' + 10),
-        b'A'..=b'F' => Some(c - b'A' + 10),
+/// The value of one hexadecimal digit, written in either case.
+fn hex_digit(character: u8) -> Option<u8> {
+    /// The value of the digit `a`.
+    const TEN: u8 = 10;
+    match character {
+        b'0'..=b'9' => Some(character - b'0'),
+        b'a'..=b'f' => Some(character - b'a' + TEN),
+        b'A'..=b'F' => Some(character - b'A' + TEN),
         _ => None,
     }
 }
@@ -33,15 +36,19 @@ fn hex_digit(c: u8) -> Option<u8> {
 impl ApproverKey {
     /// The key of a key file's text: 64 hex characters, white space around them allowed. The
     /// 32 bytes are decoded into a buffer that is wiped; the error never repeats the text.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, in words: what was refused and why, never the secret or the path it was given.
     pub fn from_hex(text: &[u8]) -> Result<ApproverKey, String> {
         let trimmed = text.trim_ascii();
         if trimmed.len() != 64 {
             return Err("not 32 bytes of hex".to_string());
         }
         let mut bytes = Zeroizing::new([0u8; 32]);
-        for (i, pair) in trimmed.chunks_exact(2).enumerate() {
+        for (index, pair) in trimmed.chunks_exact(2).enumerate() {
             match (hex_digit(pair[0]), hex_digit(pair[1])) {
-                (Some(hi), Some(lo)) => bytes[i] = (hi << 4) | lo,
+                (Some(high), Some(low)) => bytes[index] = (high << 4) | low,
                 _ => return Err("not 32 bytes of hex".to_string()),
             }
         }
@@ -50,6 +57,7 @@ impl ApproverKey {
     }
 
     /// The approver's x-only public key, as the policy lists it.
+    #[must_use]
     pub fn public_key(&self) -> XOnlyPublicKey {
         let mut keypair = Keypair::from_secret_key(&Secp256k1::signing_only(), &self.secret);
         let key = keypair.x_only_public_key().0;
@@ -58,11 +66,13 @@ impl ApproverKey {
     }
 
     /// The approval of `subject` by this approver ([`Approval::sign`]).
+    #[must_use]
     pub fn approve(&self, subject: Subject) -> Approval {
         Approval::sign(subject, &self.secret)
     }
 
     /// The event of a checkpoint of the log whose head is `prev` ([`crate::log::checkpoint_event`]).
+    #[must_use]
     pub fn checkpoint(&self, prev: &[u8; 32]) -> Value {
         crate::log::checkpoint_event(prev, &self.secret)
     }

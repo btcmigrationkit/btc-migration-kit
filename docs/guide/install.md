@@ -6,8 +6,9 @@ server of your own: the chain is read through a public server, unless you choose
 
 The files of each version are attached to its release on GitHub:
 [releases/latest](https://github.com/btcmigrationkit/btc-migration-kit/releases/latest). This
-version is **not signed yet**: check the SHA-256 sum of what you download against the release's
-`SHA256SUMS` file before you open it, as shown below.
+version carries no certificate of Apple or Microsoft yet: before you open what you download, check
+its SHA-256 sum against the release's `SHA256SUMS` file, and that file's signature by the
+maintainer, as shown below.
 
 ## 1. Download
 
@@ -70,8 +71,39 @@ Select-String btc-migration-kit_0.1.5_windows_x64-setup.exe .\SHA256SUMS
 The two sums must be equal (PowerShell writes it in capitals, the file in small letters: the
 letters are the same).
 
-A sum checked this way shows that the file is the one the release page lists; it does not show who
-built it. The signed, reproducible release, which will show that, is not there yet.
+A sum checked this way shows that the file is the one `SHA256SUMS` lists; it does not show who
+wrote `SHA256SUMS`. Its signature does.
+
+### Who wrote the sums: the maintainer's signature
+
+The maintainer signs each release's `SHA256SUMS` with two keys kept off GitHub, and the release
+carries both signatures: `SHA256SUMS.minisig` (Ed25519, key `9B21A5EE7AD201FF`) and
+`SHA256SUMS.minisig2` (SLH-DSA, hash-based, key `3122616FB16070E1`). The public keys are in the
+repository's [keys/](https://github.com/btcmigrationkit/btc-migration-kit/tree/main/keys) folder.
+Download `SHA256SUMS.minisig` and `keys/minisign.pub` into the same folder, then, with
+[minisign](https://jedisct1.github.io/minisign/):
+
+```
+minisign -Vm SHA256SUMS -p minisign.pub
+```
+
+It prints `Signature and comment signature verified` and the trusted comment
+`btc-migration-kit 0.1.5 SHA256SUMS, signed by the maintainer`. With minisign 2.0 or later, the
+SLH-DSA signature is checked the same way:
+
+```
+minisign -Vm SHA256SUMS -x SHA256SUMS.minisig2 -p minisign2.pub
+```
+
+Either one verified is enough. Anything else means `SHA256SUMS` is not the one the maintainer
+signed: use none of the files.
+
+GitHub also attests where each file was built: the GitHub CLI says whether it comes from this
+repository's release workflow, and from which commit:
+
+```
+gh attestation verify btc-migration-kit_0.1.5_macos_universal.dmg --repo btcmigrationkit/btc-migration-kit
+```
 
 ## 3. First launch of the window
 

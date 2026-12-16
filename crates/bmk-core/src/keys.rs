@@ -42,6 +42,7 @@ impl KeyEncoding {
     ];
 
     /// Name used in reports.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             KeyEncoding::CompressedEvenY => "compressed_even_y",
@@ -57,6 +58,7 @@ impl KeyEncoding {
 /// Returns the x-coordinate of a valid SEC encoding (33 bytes with prefix `02`
 /// or `03`, or 65 bytes with prefix `04`, `06` or `07`). Hybrid encodings must
 /// carry the parity of y in their prefix. Any other input returns `None`.
+#[must_use]
 pub fn sec_key_x(bytes: &[u8]) -> Option<XCoord> {
     let well_formed = match bytes.len() {
         33 => matches!(bytes[0], 0x02 | 0x03),
@@ -74,6 +76,7 @@ pub fn sec_key_x(bytes: &[u8]) -> Option<XCoord> {
 
 /// Returns the x-coordinate if `bytes` is 32 bytes and a valid x-only key
 /// (an x below the field size for which `x^3 + 7` is a square).
+#[must_use]
 pub fn xonly_key_x(bytes: &[u8]) -> Option<XCoord> {
     if bytes.len() != 32 {
         return None;
@@ -82,10 +85,22 @@ pub fn xonly_key_x(bytes: &[u8]) -> Option<XCoord> {
     Some(key.serialize())
 }
 
+/// The encodings a key given as bytes may be read in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyForms {
+    /// An SEC encoding only (33 or 65 bytes): a push of a legacy or segwit v0 script.
+    Sec,
+    /// An SEC encoding, or an x-only key (32 bytes, BIP 340): a Taproot output key, a key of a
+    /// tapscript, a key the facts list (BIP 362, "Terminology").
+    SecOrXOnly,
+}
+
 /// Returns the x-coordinate of `bytes` read as an SEC key, or also as an x-only
-/// key when `allow_xonly` is set.
-pub fn key_x(bytes: &[u8], allow_xonly: bool) -> Option<XCoord> {
-    if allow_xonly && bytes.len() == 32 {
+/// key when `forms` is [`KeyForms::SecOrXOnly`].
+#[must_use]
+pub fn key_x(bytes: &[u8], forms: KeyForms) -> Option<XCoord> {
+    let reads_x_only = forms == KeyForms::SecOrXOnly && bytes.len() == 32;
+    if reads_x_only {
         xonly_key_x(bytes)
     } else {
         sec_key_x(bytes)
@@ -93,17 +108,19 @@ pub fn key_x(bytes: &[u8], allow_xonly: bool) -> Option<XCoord> {
 }
 
 /// The x-coordinate of a parsed public key.
+#[must_use]
 pub fn x_of(key: &PublicKey) -> XCoord {
     let compressed = key.serialize();
-    let mut x = [0u8; 32];
-    x.copy_from_slice(&compressed[1..33]);
-    x
+    let mut x_coordinate = [0u8; 32];
+    x_coordinate.copy_from_slice(&compressed[1..33]);
+    x_coordinate
 }
 
-/// The six SEC encodings of the two points with x-coordinate `x`, or `None` if
-/// `x` is not the x-coordinate of a point on the curve.
-pub fn six_encodings(x: &XCoord) -> Option<[(KeyEncoding, Vec<u8>); 6]> {
-    let xonly = XOnlyPublicKey::from_slice(x).ok()?;
+/// The six SEC encodings of the two points with x-coordinate `x_coordinate`, or `None` if
+/// it is not the x-coordinate of a point on the curve.
+#[must_use]
+pub fn six_encodings(x_coordinate: &XCoord) -> Option<[(KeyEncoding, Vec<u8>); 6]> {
+    let xonly = XOnlyPublicKey::from_slice(x_coordinate).ok()?;
     let even = xonly.public_key(Parity::Even);
     let odd = xonly.public_key(Parity::Odd);
     let even_full = even.serialize_uncompressed();

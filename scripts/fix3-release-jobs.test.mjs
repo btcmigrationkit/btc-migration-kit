@@ -123,11 +123,12 @@ test('BREAKING: Tauri\'s command line runs beside the Apple secrets only under t
 
 test('BREAKING: the job cli takes from its artifact the eight files of the build and nothing else: a file more, a file less or a link stops it before anything is signed', () => {
     const step = stepOf('cli', 'Unpacked into dist');
-    const script = step.run.replaceAll('${{ matrix.archive }}', 'tar.gz');
+    // The job gives the matrix's archive kind to its scripts as a variable (BMK-SURF-05).
+    const script = step.run;
     const NAME = 'bmk-0.1.3-aarch64-apple-darwin';
     const eight = ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api', 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'THIRD-PARTY-LICENSES.txt'];
     const folder = (names) => Object.fromEntries(names.map((n) => [`${NAME}/${n}`, `${n}\n`]));
-    const run = (content) => runStep(script, { env: { BMK_NAME: NAME }, before: ({ work }) => makeTar(work, join(work, 'artifact', `${NAME}.tar`), content, [NAME]), look: (f) => f.exists(`dist/${NAME}/THIRD-PARTY-LICENSES.txt`) });
+    const run = (content) => runStep(script, { env: { BMK_NAME: NAME, MATRIX_ARCHIVE: 'tar.gz' }, before: ({ work }) => makeTar(work, join(work, 'artifact', `${NAME}.tar`), content, [NAME]), look: (f) => f.exists(`dist/${NAME}/THIRD-PARTY-LICENSES.txt`) });
     const good = run({ files: folder(eight) });
     assert.equal(good.status, 0, good.stderr);
     assert.equal(good.seen, true, 'the notices are in the folder to sign and archive');
@@ -143,22 +144,22 @@ test('BREAKING: the job cli takes from its artifact the eight files of the build
 });
 
 test('BREAKING: the job window attaches only the files of the convention its build made, each a plain file, and takes from the macOS artifact only the program and the notices, never a file of the tag\'s source', () => {
-    const check = stepOf('window', 'The files of the convention and nothing else').run.replaceAll('${{ needs.release.outputs.version }}', '0.1.3');
-    const macos = check.replaceAll('${{ matrix.name }}', 'macos');
-    const linux = check.replaceAll('${{ matrix.name }}', 'linux');
+    // The job gives the version and the matrix's system to its scripts as variables (BMK-SURF-05).
+    const check = stepOf('window', 'The files of the convention and nothing else').run;
+    const runCheck = (systemName, options) => runStep(check, { ...options, env: { KIT_VERSION: '0.1.3', MATRIX_NAME: systemName } });
     const dmg = 'btc-migration-kit_0.1.3_macos_universal.dmg';
     const withDist = (files, links = {}) => ({ work }) => {
         mkdirSync(join(work, 'dist'));
         for (const f of files) writeFileSync(join(work, 'dist', f), `${f}\n`);
         for (const [f, t] of Object.entries(links)) symlinkSync(t, join(work, 'dist', f));
     };
-    assert.equal(runStep(macos, { before: withDist([dmg]) }).status, 0);
-    assert.equal(runStep(linux, { before: withDist(['btc-migration-kit_0.1.3_linux_amd64.AppImage', 'btc-migration-kit_0.1.3_linux_amd64.deb']) }).status, 0);
-    const more = runStep(macos, { before: withDist([dmg, 'notes.txt']) });
+    assert.equal(runCheck('macos', { before: withDist([dmg]) }).status, 0);
+    assert.equal(runCheck('linux', { before: withDist(['btc-migration-kit_0.1.3_linux_amd64.AppImage', 'btc-migration-kit_0.1.3_linux_amd64.deb']) }).status, 0);
+    const more = runCheck('macos', { before: withDist([dmg, 'notes.txt']) });
     assert.notEqual(more.status, 0);
     assert.match(more.stderr, /dist holds more than the build's files/);
-    assert.notEqual(runStep(macos, { before: withDist([], { [dmg]: '/etc/hosts' }) }).status, 0, 'a link in place of the disk image');
-    assert.notEqual(runStep(linux, { before: withDist(['btc-migration-kit_0.1.3_linux_amd64.deb']) }).status, 0, 'the AppImage missing');
+    assert.notEqual(runCheck('macos', { before: withDist([], { [dmg]: '/etc/hosts' }) }).status, 0, 'a link in place of the disk image');
+    assert.notEqual(runCheck('linux', { before: withDist(['btc-migration-kit_0.1.3_linux_amd64.deb']) }).status, 0, 'the AppImage missing');
     // The macOS artifact: the two files, plain, put where Tauri's packaging reads them; anything else
     // the tar holds stays out of the tag's source.
     const place = stepOf('window', 'macOS, the two files where Tauri\'s packaging reads them').run;
@@ -198,11 +199,36 @@ test('NEUTRAL: the scripts that built, signed and attached before this correctio
         'Archive and attach': 'the repository named: the job checks out nothing (the first run of v0.1.3 stopped there)',
         'Attach': 'the repository named: the job checks out nothing but the macOS signing configuration, under a condition',
     };
+    // BMK-SURF-05 (69f58d2): no script expands ${{ }} any more; the matrix's fields and the release's
+    // version reach it as the job's variables. A script so changed, and in nothing else, still counts as
+    // there: the one before, each expression replaced by its variable, is a script of the workflow now.
+    const withVariables = (step) => step.run.replace(/\$\{\{ (?:matrix\.(\w+)|needs\.release\.outputs\.version) \}\}/g, (expression, field) => {
+        const variable = field ? `MATRIX_${field.toUpperCase()}` : 'KIT_VERSION';
+        if (step.shell === 'pwsh') {
+            return `$($env:${variable})`;
+        }
+        return `\${${variable}}`;
+    });
     const missing = [];
+    const madeVariables = [];
     for (const [id, job] of Object.entries(BEFORE.jobs)) {
-        for (const s of job.steps ?? []) if (s.run && !now.has(s.run) && !changed[s.name]) missing.push(`${id}: ${s.name ?? s.run.slice(0, 40)}`);
+        for (const s of job.steps ?? []) {
+            if (!s.run || now.has(s.run) || changed[s.name]) {
+                continue;
+            }
+            const scriptWithVariables = withVariables(s);
+            if (scriptWithVariables !== s.run && now.has(scriptWithVariables)) {
+                madeVariables.push(`${id}: ${s.name}`);
+                continue;
+            }
+            missing.push(`${id}: ${s.name ?? s.run.slice(0, 40)}`);
+        }
     }
     assert.deepEqual(missing, [], 'every other script is there, byte for byte');
+    assert.equal(madeVariables.length, 9, `the scripts BMK-SURF-05 gave variables: ${madeVariables.join('; ')}`);
+    for (const script of now) {
+        assert.ok(!script.includes('${{'), `no expression in a script: ${script.slice(0, 60)}`);
+    }
     for (const [name, why] of Object.entries(changed)) assert.ok(why && Object.values(BEFORE.jobs).some((j) => (j.steps ?? []).some((s) => s.name === name)), `${name}: a step of the workflow before`);
     for (const id of ['cli-build', 'window-build', 'tauri-cli']) {
         assert.ok(!DOC.jobs[id].steps.some((s) => /(^|[\s;&|(])gh /m.test(s.run ?? '') || Object.keys(s.env ?? {}).includes('GH_TOKEN')), `${id} runs no gh`);

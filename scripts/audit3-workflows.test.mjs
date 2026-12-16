@@ -64,7 +64,7 @@ test('BREAKING: no job that compiles holds a token that can write, nor a job whe
 /** The step of the job `sums` that downloads the release's files and writes SHA256SUMS, as a script. */
 function sumsScript() {
     const step = workflow('release').jobs.sums.steps.find((s) => /sha256sum/.test(s.run ?? ''));
-    return step.run.replaceAll('${{ needs.release.outputs.version }}', '0.1.2');
+    return step.run;
 }
 /**
  * That step run here in an empty folder, `gh` and `sha256sum` replaced by two small programs: the
@@ -98,7 +98,8 @@ esac
         const r = spawnSync('bash', ['-e', '-c', sumsScript()], {
             cwd: work,
             encoding: 'utf8',
-            env: { PATH: `${bin}:/usr/bin:/bin`, TAG: 'v0.1.2', GITHUB_REPOSITORY: 'btcmigrationkit/btc-migration-kit', GH_TOKEN: 'none', RELEASE: release, JOURNAL: join(dir, 'journal') },
+            // The job gives the version to its script as a variable (BMK-SURF-05).
+            env: { PATH: `${bin}:/usr/bin:/bin`, KIT_VERSION: '0.1.2', TAG: 'v0.1.2', GITHUB_REPOSITORY: 'btcmigrationkit/btc-migration-kit', GH_TOKEN: 'none', RELEASE: release, JOURNAL: join(dir, 'journal') },
         });
         return { status: r.status, stderr: r.stderr, journal: readFileSync(join(dir, 'journal'), 'utf8').trim().split('\n'), sums: readFileSync(join(release, 'SHA256SUMS'), 'utf8') };
     } finally {

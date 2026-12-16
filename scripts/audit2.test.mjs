@@ -127,10 +127,10 @@ export function chosenInScripts(doc) {
 
 test('NEUTRAL: no script of any workflow writes a branch, a tag, a title or an input into its text', () => {
     for (const { file, doc } of WORKFLOWS) assert.deepEqual(chosenInScripts(doc), [], file);
-    // The one value derived from the tag that scripts read in their text is the version, which the
-    // version step holds to Cargo.toml's (above).
-    const inScripts = new Set(steps(RELEASE).flatMap(({ step }) => [...(step.run ?? '').matchAll(/\$\{\{\s*([^}]+?)\s*\}\}/g)].map((m) => m[1])));
-    for (const e of inScripts) assert.match(e, /^(matrix\.[a-z]+|needs\.release\.outputs\.version)$/, e);
+    // No script reads an expression in its text: the version derived from the tag, which the version
+    // step holds to Cargo.toml's (above), and the matrix reach the scripts as variables (BMK-SURF-05).
+    const inScripts = steps(RELEASE).flatMap(({ step }) => [...(step.run ?? '').matchAll(/\$\{\{\s*([^}]+?)\s*\}\}/g)].map((match) => match[1]));
+    assert.deepEqual(inScripts, []);
     const trap = structuredClone(RELEASE);
     trap.jobs.release.steps[0].run = 'echo "${{ github.event.inputs.tag }}"';
     assert.equal(chosenInScripts(trap).length, 1);
@@ -150,7 +150,7 @@ test('INVERSE: the window asks for no right beyond the core defaults and its pag
     const csp = conf.app.security.csp;
     assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:\/\/(?!ipc\.localhost)|\*/, csp);
     const capability = JSON.parse(read('desktop/src-tauri/capabilities/default.json'));
-    assert.deepEqual(capability.permissions, ['core:default']);
+    assert.deepEqual(capability.permissions, []);
     assert.equal(capability.remote, undefined, 'no remote page is given the commands');
     for (const f of readdirSync(join(ROOT, 'desktop/ui')).filter((f) => f.endsWith('.js') || f.endsWith('.html'))) {
         const text = read(`desktop/ui/${f}`);

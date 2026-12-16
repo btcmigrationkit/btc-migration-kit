@@ -38,7 +38,14 @@ pub enum XpubKind {
     Multisig,
 }
 
-const VERSIONS: [([u8; 4], NetworkKind, XpubKind); 10] = [
+/// Bytes of a serialized extended key (BIP 32): version, depth, parent fingerprint, child number,
+/// chain code and key.
+pub(crate) const EXTENDED_KEY_BYTES: usize = 78;
+
+/// Bytes of an extended key's version, its first field.
+const VERSION_BYTES: usize = 4;
+
+const VERSIONS: [([u8; VERSION_BYTES], NetworkKind, XpubKind); 10] = [
     ([0x04, 0x88, 0xb2, 0x1e], NetworkKind::Main, XpubKind::AnySingleKey),
     ([0x04, 0x9d, 0x7c, 0xb2], NetworkKind::Main, XpubKind::NestedSegwit),
     ([0x04, 0xb2, 0x47, 0x46], NetworkKind::Main, XpubKind::NativeSegwit),
@@ -88,9 +95,10 @@ pub fn parse_extended_key(text: &str, network: Network, label: &str) -> Result<E
     let origin = if origin_text.is_empty() {
         None
     } else {
-        let inside = &origin_text[1..origin_text.len() - 1];
-        let (fp, path) = inside.split_once('/').unwrap_or((inside, ""));
-        let fingerprint = Fingerprint::from_str(fp)
+        let inside =
+            origin_text.strip_prefix('[').and_then(|bracketed| bracketed.strip_suffix(']')).unwrap_or_default();
+        let (fingerprint_text, path) = inside.split_once('/').unwrap_or((inside, ""));
+        let fingerprint = Fingerprint::from_str(fingerprint_text)
             .map_err(|_| InputError::new(label, "key origin fingerprint is not 8 hex digits"))?;
         let path = if path.is_empty() { "m".to_string() } else { format!("m/{path}") };
         let path = DerivationPath::from_str(&path)
@@ -105,14 +113,14 @@ pub fn parse_extended_key(text: &str, network: Network, label: &str) -> Result<E
     }
     let mut data =
         base58::decode_check(key).map_err(|_| InputError::new(label, "not a base58check extended public key"))?;
-    if data.len() != 78 {
+    if data.len() != EXTENDED_KEY_BYTES {
         return Err(InputError::new(label, "an extended key is 78 bytes"));
     }
-    let version: [u8; 4] = [data[0], data[1], data[2], data[3]];
+    let version: [u8; VERSION_BYTES] = [data[0], data[1], data[2], data[3]];
     let (kind_network, kind) = VERSIONS
         .iter()
-        .find(|(v, _, _)| *v == version)
-        .map(|(_, n, k)| (*n, *k))
+        .find(|(known, _, _)| *known == version)
+        .map(|(_, network_kind, key_kind)| (*network_kind, *key_kind))
         .ok_or_else(|| InputError::new(label, "unknown extended public key version"))?;
     if kind_network != NetworkKind::from(network) {
         return Err(InputError::new(label, "the key belongs to another network"));
@@ -121,9 +129,41 @@ pub fn parse_extended_key(text: &str, network: Network, label: &str) -> Result<E
         NetworkKind::Main => [0x04, 0x88, 0xb2, 0x1e],
         NetworkKind::Test => [0x04, 0x35, 0x87, 0xcf],
     };
-    data[..4].copy_from_slice(&standard);
+    data[..VERSION_BYTES].copy_from_slice(&standard);
     let xpub = Xpub::decode(&data).map_err(|_| InputError::new(label, "not a valid extended public key"))?;
+    if let Some((fingerprint, path)) = &origin {
+        if let Some(problem) = origin_contradiction(&xpub, *fingerprint, path) {
+            return Err(InputError::new(label, problem));
+        }
+    }
     Ok(ExtendedKey { xpub, kind, origin, origin_text })
+}
+
+/// What a key origin `[fingerprint/path]` says that the extended key `xpub` contradicts, if
+/// anything. BIP 380: the fingerprint is that of the key the derivation starts from, and the path
+/// its steps from that key to `xpub`. So the path cannot have more steps than the key's depth, its
+/// last step is the key's child number, and with no step at all the fingerprint is the key's own. A
+/// shorter path than the depth starts below the master, which BIP 380 allows. A signer finds its key
+/// in a PSBT by this origin: one that does not describe the key makes it sign nothing, at the last
+/// step of a migration.
+pub(crate) fn origin_contradiction(
+    xpub: &Xpub,
+    fingerprint: Fingerprint,
+    path: &DerivationPath,
+) -> Option<&'static str> {
+    if path.len() > usize::from(xpub.depth) {
+        return Some("its key origin path has more steps than the key's depth");
+    }
+    let Some(last_step) = path.into_iter().last() else {
+        if fingerprint != xpub.fingerprint() {
+            return Some("its key origin names no step and another fingerprint than the key's own");
+        }
+        return None;
+    };
+    if *last_step != xpub.child_number {
+        return Some("its key origin path does not end with the key's own child number");
+    }
+    None
 }
 
 /// The descriptors an extended public key stands for.

@@ -846,7 +846,7 @@ fn passing_the_partial_signatures_of_a_multisig_finalize_in_every_order_to_a_tra
 
     // NEUTRAL part: the same answer as a version 2 PSBT (BIP 370) finalizes to the same transaction.
     let v0 = answer(passed_on.as_bytes()).expect("answer").serialize();
-    let v2 = bmk_psbt::convert(&v0, bmk_psbt::PsbtVersion::V2, false).expect("version 2").bytes;
+    let v2 = bmk_psbt::convert(&v0, bmk_psbt::PsbtVersion::V2, bmk_psbt::Degradation::Refuse).expect("version 2").bytes;
     assert_ne!(v0, v2);
     let from_v2 = finalize(&file, 0, &own, &[answer(&v2).expect("a version 2 answer")]).expect("finalized").tx;
     assert_eq!(serialize(&from_v2), serialize(&tx), "a version 2 answer gives the same transaction");

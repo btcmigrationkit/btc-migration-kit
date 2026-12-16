@@ -14,6 +14,7 @@
 //!
 //! writes the committed answers again from the reference.
 
+use bmk_core::keys::KeyForms;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -225,7 +226,7 @@ impl ClassifyCase {
     fn kit(&self) -> String {
         let mut index = index(self.complete, self.active);
         for k in &self.keys {
-            index.publish_key(k, true, None);
+            index.publish_key(k, KeyForms::SecOrXOnly, None);
         }
         for s in &self.scripts {
             index.reveal_script(s, None);

@@ -18,10 +18,13 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// `bmk finalize` on the proof on the main network's raised transaction (network bitcoin).
+/// `bmk finalize` on the proof on the main network's raised transaction (network bitcoin), run in
+/// `dir` with `--out tx.hex`, as the matrix ran it: the advice names the file as it was given
+/// (BMK-BCAST-08).
 fn finalize_proof(dir: &Path) -> Output {
     let p = repo("examples/mainnet-proof-2026-12/2-raised");
     Command::new(BMK)
+        .current_dir(dir)
         .arg("finalize")
         .arg("--plan")
         .arg(p.join("plan.json"))
@@ -30,7 +33,7 @@ fn finalize_proof(dir: &Path) -> Output {
         .arg("--answer")
         .arg(p.join("tx-1.signed.psbt.txt"))
         .arg("--out")
-        .arg(dir.join("tx.hex"))
+        .arg("tx.hex")
         .output()
         .expect("run bmk")
 }
@@ -64,7 +67,9 @@ fn stderr(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-const COMMAND: &str = r#"curl -s --data "$(cat tx.hex)" https://mempool.space/api/tx"#;
+// Since the external audit's cross-crate step: `-sS` shows curl's own error (BMK-BCAST-09), and the
+// file named is the one --out wrote (BMK-BCAST-08), here `tx.hex`.
+const COMMAND: &str = r#"curl -sS --data "$(cat tx.hex)" https://mempool.space/api/tx"#;
 
 #[test]
 fn passing_on_the_main_network_the_advice_names_the_command_that_posts_the_hex_alone() {
@@ -104,6 +109,7 @@ fn inverse_on_regtest_there_is_no_public_server_and_the_node_is_named() {
     let e = stderr(&o);
     assert!(e.contains("regtest has no public server"), "{e}");
     assert!(!e.contains("curl"), "{e}");
+    assert!(e.contains("it answers the txid printed above"), "the answer to compare (BMK-BCAST-09): {e}");
 }
 
 #[test]

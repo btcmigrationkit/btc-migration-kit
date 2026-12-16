@@ -8,6 +8,7 @@ use bitcoin::hex::DisplayHex;
 use bitcoin::{BlockHash, Network};
 use bmk_core::facts::{ChainTip, History};
 use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash};
+use bmk_core::keys::KeyForms;
 use bmk_core::{EvidenceIndex, Lookup};
 use bmk_sources::index::Store;
 use bmk_sources::tables::{build_tables, write_tables, BuiltTables, Funded, IndexTables, Table};
@@ -17,7 +18,7 @@ fn evidence() -> EvidenceIndex {
     let tip = ChainTip { height: 9, hash: BlockHash::all_zeros() };
     let mut e = EvidenceIndex::new(Network::Regtest, tip, History::Complete, false);
     for i in [1, 2, 3] {
-        assert!(e.publish_key(&key(i), false, None));
+        assert!(e.publish_key(&key(i), KeyForms::Sec, None));
     }
     e.reveal_script(&script(), None);
     e

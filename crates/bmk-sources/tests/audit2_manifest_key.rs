@@ -51,7 +51,7 @@ fn breaking_the_publisher_s_key_and_its_copies_are_wiped_once_used() {
     let at = command.find("manifest::read_secret_key(").expect("the key is read");
     let signed = command[at..].find("manifest::sign(").expect("then it signs") + at;
     let wiped = command[signed..].find("secret.non_secure_erase()").expect("then the key is wiped") + signed;
-    assert!(command[..at].contains("doc.to_bytes()"), "the key is read once the manifest is made");
+    assert!(command[..at].contains("document.to_bytes()"), "the key is read once the manifest is made");
     assert!(!command[wiped..].contains("&secret"), "the key is used after it is wiped");
 }
 

@@ -87,7 +87,7 @@ fn breaking_the_command_and_the_signatures_keep_no_copy_of_the_key_unwiped() {
     let command = include_str!("../src/bin/bmk-custody.rs");
     assert!(!command.contains("SecretKey"), "the command holds a bare SecretKey");
     assert!(command.contains("fn secret_key(path: &str) -> Result<ApproverKey, Failure>"));
-    assert!(command.contains("Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE + 1))"));
+    assert!(command.contains("Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE_BYTES + 1))"));
     assert!(!command.contains("text(path, \"secret key file\")"), "the key file is read as a String");
     for (file, source) in
         [("approval.rs", include_str!("../src/approval.rs")), ("log.rs", include_str!("../src/log.rs"))]

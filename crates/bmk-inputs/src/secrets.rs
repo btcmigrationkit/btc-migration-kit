@@ -37,6 +37,8 @@
 use bitcoin::hashes::{sha256, Hash};
 use bitcoin::PrivateKey;
 
+use crate::xpub::EXTENDED_KEY_BYTES;
+
 /// Version prefixes of BIP 32 and SLIP-132 extended private keys.
 const XPRV_PREFIXES: [&str; 10] = ["xprv", "tprv", "yprv", "zprv", "uprv", "vprv", "Yprv", "Zprv", "Uprv", "Vprv"];
 
@@ -85,8 +87,8 @@ impl Secret {
     }
 }
 
-fn is_base58(c: char) -> bool {
-    c.is_ascii_alphanumeric() && !matches!(c, '0' | 'O' | 'I' | 'l')
+fn is_base58(character: char) -> bool {
+    character.is_ascii_alphanumeric() && !matches!(character, '0' | 'O' | 'I' | 'l')
 }
 
 /// Whether `token` is a Casascius mini private key: `S` and 21, 25 or 29 more
@@ -99,6 +101,13 @@ fn is_mini_key(token: &str) -> bool {
         && sha256::Hash::hash(format!("{token}?").as_bytes()).to_byte_array()[0] == 0
 }
 
+/// Fewest base58 characters an extended private key is looked for in: its 78 bytes and checksum
+/// take 111, and a shorter run is no key.
+const SHORTEST_EXTENDED_KEY_CHARS: usize = 100;
+
+/// Base58 characters of a WIF private key: 51 for an uncompressed key, 52 for a compressed one.
+const WIF_CHARS: core::ops::RangeInclusive<usize> = 51..=52;
+
 /// Whether `text` contains an extended private key, a WIF private key, a
 /// mini private key or a BIP 38 encrypted private key.
 ///
@@ -110,11 +119,15 @@ fn is_mini_key(token: &str) -> bool {
 /// and an extended private key written in pieces across white space, are
 /// found by [`holds_key_in_pieces`].
 pub fn contains_private_key(text: &str) -> bool {
-    text.split(|c: char| !is_base58(c)).any(|token| {
-        (token.len() >= 100 && XPRV_PREFIXES.iter().any(|p| token.starts_with(p)))
-            || ((51..=52).contains(&token.len()) && PrivateKey::from_wif(token).is_ok())
-    }) || text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '='))).any(is_mini_key)
-        || holds_key_in_pieces(text)
+    let is_extended_private_key = |token: &str| {
+        token.len() >= SHORTEST_EXTENDED_KEY_CHARS && XPRV_PREFIXES.iter().any(|prefix| token.starts_with(prefix))
+    };
+    let is_wif = |token: &str| WIF_CHARS.contains(&token.len()) && PrivateKey::from_wif(token).is_ok();
+    let base58_runs_hold_a_key = text
+        .split(|character: char| !is_base58(character))
+        .any(|token| is_extended_private_key(token) || is_wif(token));
+    let stands_apart = |character: char| !(character.is_ascii_alphanumeric() || matches!(character, '+' | '/' | '='));
+    base58_runs_hold_a_key || text.split(stands_apart).any(is_mini_key) || holds_key_in_pieces(text)
 }
 
 /// Characters of an extended key in base58check: 78 bytes and a checksum of
@@ -128,9 +141,9 @@ const BIP38_CHARS: usize = 58;
 /// The length in base58 characters of the key `start` begins, if it begins
 /// one: a BIP 38 key (`6P`) or an extended private key.
 fn key_chars(start: &str) -> Option<usize> {
-    if start.starts_with("6P") {
+    if start.starts_with(BIP38_START) {
         Some(BIP38_CHARS)
-    } else if XPRV_PREFIXES.iter().any(|p| start.starts_with(p)) {
+    } else if XPRV_PREFIXES.iter().any(|prefix| start.starts_with(prefix)) {
         Some(EXTENDED_KEY_CHARS)
     } else {
         None
@@ -139,19 +152,33 @@ fn key_chars(start: &str) -> Option<usize> {
 
 /// Whether more characters after `start` may still begin a key ([`key_chars`]).
 fn may_begin_key(start: &str) -> bool {
-    "6P".starts_with(start) || XPRV_PREFIXES.iter().any(|p| p.starts_with(start))
+    BIP38_START.starts_with(start) || XPRV_PREFIXES.iter().any(|prefix| prefix.starts_with(start))
 }
 
+/// The text every BIP 38 encrypted private key starts with.
+const BIP38_START: &str = "6P";
+
+/// Bytes of a BIP 38 encrypted private key once decoded, its checksum aside.
+const BIP38_BYTES: usize = 39;
+
+/// The first byte of every BIP 38 key.
+const BIP38_PREFIX: u8 = 0x01;
+
+/// The second byte of a BIP 38 key: 0x42 when it is not made by EC multiplication, 0x43 when it is.
+const BIP38_KINDS: [u8; 2] = [0x42, 0x43];
+
 /// Whether `candidate` is, in base58check, a key of its prefix whose checksum
-/// holds: a BIP 38 key (39 bytes, `0x01` then `0x42`, or `0x43` for one made
-/// by EC multiplication) or an extended key (78 bytes).
+/// holds: a BIP 38 key or an extended key.
 fn is_key_text(candidate: &str) -> bool {
-    match bitcoin::base58::decode_check(candidate) {
-        Ok(payload) if candidate.starts_with("6P") => {
-            payload.len() == 39 && payload[0] == 0x01 && matches!(payload[1], 0x42 | 0x43)
-        }
-        Ok(payload) => payload.len() == 78,
-        Err(_) => false,
+    let Ok(payload) = bitcoin::base58::decode_check(candidate) else {
+        return false;
+    };
+    if !candidate.starts_with(BIP38_START) {
+        return payload.len() == EXTENDED_KEY_BYTES;
+    }
+    match payload.as_slice() {
+        [prefix, kind, ..] => payload.len() == BIP38_BYTES && *prefix == BIP38_PREFIX && BIP38_KINDS.contains(kind),
+        _ => false,
     }
 }
 
@@ -161,9 +188,9 @@ fn is_key_text(candidate: &str) -> bool {
 fn key_at(text: &str, start: usize) -> bool {
     let mut key = String::new();
     let mut length = None;
-    for c in text[start..].chars() {
-        if is_base58(c) {
-            key.push(c);
+    for character in text[start..].chars() {
+        if is_base58(character) {
+            key.push(character);
             if length.is_none() {
                 if !may_begin_key(&key) {
                     return false;
@@ -173,7 +200,7 @@ fn key_at(text: &str, start: usize) -> bool {
             if length == Some(key.len()) {
                 return is_key_text(&key);
             }
-        } else if !c.is_whitespace() {
+        } else if !character.is_whitespace() {
             return false;
         }
     }
@@ -190,9 +217,9 @@ fn key_at(text: &str, start: usize) -> bool {
 /// public key out: none is named.
 pub fn holds_key_in_pieces(text: &str) -> bool {
     let mut after_base58 = false;
-    for (i, c) in text.char_indices() {
-        let base58 = is_base58(c);
-        if base58 && !after_base58 && key_at(text, i) {
+    for (at, character) in text.char_indices() {
+        let base58 = is_base58(character);
+        if base58 && !after_base58 && key_at(text, at) {
             return true;
         }
         after_base58 = base58;
@@ -206,11 +233,14 @@ pub fn holds_key_in_pieces(text: &str) -> bool {
 /// kit's programs make no file or folder of it. Each component is read alone,
 /// so that a deep path of plain words is no phrase.
 pub fn path_holds_secret(path: &std::path::Path) -> bool {
-    path.components().any(|c| match c {
+    path.components().any(|component| match component {
         std::path::Component::Normal(name) => find_secret(&name.to_string_lossy()).is_some(),
         _ => false,
     })
 }
+
+/// Hexadecimal digits of a private key (32 bytes).
+const PRIVATE_KEY_HEX_DIGITS: usize = 64;
 
 /// Whether `text`, white space around it aside, is 64 hexadecimal digits,
 /// with or without `0x`: the form of a private key written in hexadecimal.
@@ -218,18 +248,18 @@ pub fn path_holds_secret(path: &std::path::Path) -> bool {
 /// with [`HEX_KEY_REFUSAL`]; [`find_secret`] does not name it, since inside a
 /// descriptor the same digits are an x-only public key.
 pub fn is_hex_key(text: &str) -> bool {
-    let t = text.trim();
-    let digits = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")).unwrap_or(t);
-    digits.len() == 64 && digits.bytes().all(|b| b.is_ascii_hexdigit())
+    let trimmed = text.trim();
+    let digits = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")).unwrap_or(trimmed);
+    digits.len() == PRIVATE_KEY_HEX_DIGITS && digits.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// Whether `c` is a combining mark of a decomposed (NFKD) word: the combining
+/// Whether `character` is a combining mark of a decomposed (NFKD) word: the combining
 /// diacritical marks (the accents of the French and Spanish lists) and the
 /// voiced sound marks of kana (Japanese). A mark belongs to the letter before
 /// it and is not counted as a letter.
-fn is_mark(c: char) -> bool {
+fn is_mark(character: char) -> bool {
     matches!(
-        c,
+        character,
         '\u{0300}'..='\u{036F}'
             | '\u{1AB0}'..='\u{1AFF}'
             | '\u{1DC0}'..='\u{1DFF}'
@@ -239,11 +269,11 @@ fn is_mark(c: char) -> bool {
     )
 }
 
-/// Whether `c` is a Han character (CJK unified and compatibility ideographs):
+/// Whether `character` is a Han character (CJK unified and compatibility ideographs):
 /// each word of the two Chinese lists is one, and is a word alone.
-fn is_han(c: char) -> bool {
+fn is_han(character: char) -> bool {
     matches!(
-        c,
+        character,
         '\u{3400}'..='\u{4DBF}'
             | '\u{4E00}'..='\u{9FFF}'
             | '\u{F900}'..='\u{FAFF}'
@@ -252,9 +282,9 @@ fn is_han(c: char) -> bool {
     )
 }
 
-/// Whether `c` belongs to a token: a letter, a digit or a combining mark.
-fn in_token(c: char) -> bool {
-    c.is_alphanumeric() || is_mark(c)
+/// Whether `character` belongs to a token: a letter, a digit or a combining mark.
+fn in_token(character: char) -> bool {
+    character.is_alphanumeric() || is_mark(character)
 }
 
 /// What a text is cut into: its tokens, runs of letters, digits and marks (a
@@ -284,11 +314,11 @@ impl<'a> Iterator for Pieces<'a> {
             if in_token(first) {
                 let mut end = start + first.len_utf8();
                 if !is_han(first) {
-                    for c in self.text[end..].chars() {
-                        if !in_token(c) || is_han(c) {
+                    for character in self.text[end..].chars() {
+                        if !in_token(character) || is_han(character) {
                             break;
                         }
-                        end += c.len_utf8();
+                        end += character.len_utf8();
                     }
                 }
                 let token = &self.text[start..end];
@@ -339,17 +369,17 @@ pub fn is_phrase_word(token: &str) -> bool {
         return token.len() == first.len_utf8();
     }
     let (mut letters, mut lower, mut upper) = (0usize, 0usize, 0usize);
-    for c in token.chars() {
-        if is_mark(c) && letters > 0 {
+    for character in token.chars() {
+        if is_mark(character) && letters > 0 {
             continue;
         }
-        if !c.is_alphabetic() || is_han(c) {
+        if !character.is_alphabetic() || is_han(character) {
             return false;
         }
         letters += 1;
-        if c.is_lowercase() {
+        if character.is_lowercase() {
             lower += 1;
-        } else if c.is_uppercase() {
+        } else if character.is_uppercase() {
             upper += 1;
         }
     }
@@ -439,11 +469,11 @@ pub fn find_secret(text: &str) -> Option<Secret> {
 pub fn arguments_hold_secret<S: AsRef<str>>(arguments: &[S]) -> bool {
     let mut words = 0usize;
     for argument in arguments {
-        let a = argument.as_ref();
-        if find_secret(a).is_some() {
+        let text = argument.as_ref();
+        if find_secret(text).is_some() {
             return true;
         }
-        if is_phrase_word(a) {
+        if is_phrase_word(text) {
             words += 1;
             if words >= PHRASE_WORDS {
                 return true;

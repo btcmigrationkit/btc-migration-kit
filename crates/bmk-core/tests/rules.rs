@@ -16,6 +16,7 @@ use bitcoin::{Address, Network, ScriptBuf};
 use bmk_core::classify::{script_commits_to_key, DerivedVia};
 use bmk_core::extract::{extract, revealed_by_script_path, ScriptPath};
 use bmk_core::facts::{Disclosure, History, Lookup};
+use bmk_core::keys::KeyForms;
 use bmk_core::keys::{sec_key_x, six_encodings, xonly_key_x, KeyEncoding};
 use bmk_core::script::{decode, recognize, witness_program, ScriptType};
 use bmk_core::{classify, ChainFacts, Evidence, EvidenceIndex, Level};
@@ -92,7 +93,7 @@ mod p2pk {
         let key = key02(G_X);
         let mut f = partial();
         spends(&mut f, &p2pk(&key), 7);
-        f.publish_key(&key02(G3_X), false, None);
+        f.publish_key(&key02(G3_X), KeyForms::Sec, None);
         assert_eq!(level(&p2pk(&key), &f), rest());
         assert_eq!(level(&p2pk(&key), &complete()), rest());
         let mut non_minimal = vec![0x4c, 0x21];
@@ -230,7 +231,7 @@ mod p2pkh {
                 assert_eq!(sighting.at, Some(txref(9, 500)));
                 assert_eq!(
                     sighting.disclosure,
-                    Disclosure::PublishedKey { x: x32(G_X), encoding: KeyEncoding::CompressedEvenY }
+                    Disclosure::PublishedKey { x_coordinate: x32(G_X), encoding: KeyEncoding::CompressedEvenY }
                 );
             }
             other => panic!("unexpected evidence {other:?}"),
@@ -243,7 +244,7 @@ mod p2pkh {
         let mut f = complete();
         let mut bad = vec![0x02];
         bad.extend([0xff; 32]);
-        assert!(!f.publish_key(&bad, false, None));
+        assert!(!f.publish_key(&bad, KeyForms::Sec, None));
         assert_eq!(f.ignored_keys(), 1);
         assert_eq!(level(&p2pkh(&k), &f), on_spend());
         let mut longer = p2pkh(&k).into_bytes();
@@ -257,17 +258,17 @@ mod p2pkh {
     fn neutral_unrelated_evidence_and_insertion_order_do_not_matter() {
         let k = key02(G_X);
         let mut f = complete();
-        f.publish_key(&key02(G3_X), false, Some(txref(1, 1)));
+        f.publish_key(&key02(G3_X), KeyForms::Sec, Some(txref(1, 1)));
         f.reveal_script(&[0x51], Some(txref(1, 1)));
         assert_eq!(level(&p2pkh(&k), &f), on_spend());
         // The same key published in two transactions: the earliest is kept,
         // whatever the order of insertion.
         let mut a = complete();
-        a.publish_key(&k, false, Some(txref(5, 50)));
-        a.publish_key(&k, false, Some(txref(4, 40)));
+        a.publish_key(&k, KeyForms::Sec, Some(txref(5, 50)));
+        a.publish_key(&k, KeyForms::Sec, Some(txref(4, 40)));
         let mut b = complete();
-        b.publish_key(&k, false, Some(txref(4, 40)));
-        b.publish_key(&k, false, Some(txref(5, 50)));
+        b.publish_key(&k, KeyForms::Sec, Some(txref(4, 40)));
+        b.publish_key(&k, KeyForms::Sec, Some(txref(5, 50)));
         assert_eq!(classify(&p2pkh(&k), &a), classify(&p2pkh(&k), &b));
         let sighting = a.lookup(&Lookup::KeyHash(bmk_core::hashes::hash160(&k))).unwrap();
         assert_eq!(sighting.at, Some(txref(4, 40)));
@@ -336,7 +337,7 @@ mod p2sh {
         let c = classify(&p2sh(&p2wsh(&ms).into_bytes()), &f);
         assert_eq!(c.level, rest());
         assert!(c.evidence.iter().any(|e| matches!(e, Evidence::Derived { via: DerivedVia::P2shP2wsh, .. })));
-        f.publish_key(&k, false, Some(txref(2, 20)));
+        f.publish_key(&k, KeyForms::Sec, Some(txref(2, 20)));
         let c = classify(&p2sh(&p2wpkh(&k).into_bytes()), &f);
         assert_eq!(c.level, rest());
         assert!(c.evidence.iter().any(|e| matches!(e, Evidence::Derived { via: DerivedVia::P2shP2wpkh, .. })));
@@ -403,7 +404,7 @@ mod p2sh {
         assert_eq!(Address::p2shwsh(&ms, Network::Bitcoin).script_pubkey(), p2sh(&p2wsh(ms.as_bytes()).into_bytes()));
         let mut f = complete();
         f.reveal_script(ms.as_bytes(), None);
-        f.publish_key(&key02(G3_X), false, None);
+        f.publish_key(&key02(G3_X), KeyForms::Sec, None);
         assert_eq!(level(&Address::p2shwsh(&ms, Network::Bitcoin).script_pubkey(), &f), rest());
         assert_eq!(level(&Address::p2shwpkh(&cpk, Network::Bitcoin).script_pubkey(), &f), rest());
     }
@@ -416,7 +417,7 @@ mod p2wpkh {
     fn passing_published_key_xonly_key_or_own_spend_gives_exposed_at_rest() {
         let k = key02(G_X);
         let mut f = complete();
-        f.publish_key(&k, false, None);
+        f.publish_key(&k, KeyForms::Sec, None);
         assert_eq!(level(&p2wpkh(&k), &f), rest());
         // The x-coordinate published as a P2TR output key covers both points.
         let mut f = complete();
@@ -452,7 +453,7 @@ mod p2wpkh {
         let enc = six_encodings(&x32(G_X)).unwrap();
         for (_, published) in enc.iter() {
             let mut f = complete();
-            f.publish_key(published, false, None);
+            f.publish_key(published, KeyForms::Sec, None);
             for (_, target) in enc.iter() {
                 assert_eq!(level(&p2wpkh(target), &f), rest());
             }
@@ -463,7 +464,7 @@ mod p2wpkh {
     fn inverse_nothing_published_complete_history_is_exposed_on_spend() {
         assert_eq!(level(&p2wpkh(&key02(G_X)), &complete()), on_spend());
         let mut f = complete();
-        f.publish_key(&key02(G2_X), false, None);
+        f.publish_key(&key02(G2_X), KeyForms::Sec, None);
         assert_eq!(level(&p2wpkh(&key02(G_X)), &f), on_spend());
     }
 
@@ -518,8 +519,8 @@ mod p2wsh {
     fn neutral_published_keys_do_not_rebuild_a_hidden_script() {
         let ms = multisig(2, &[&key02(G_X), &key02(G2_X)]);
         let mut f = complete();
-        f.publish_key(&key02(G_X), false, None);
-        f.publish_key(&key02(G2_X), false, None);
+        f.publish_key(&key02(G_X), KeyForms::Sec, None);
+        f.publish_key(&key02(G2_X), KeyForms::Sec, None);
         assert_eq!(level(&p2wsh(&ms), &f), on_spend());
     }
 
@@ -563,7 +564,7 @@ mod p2tr_key_path {
         let out = p2tr(&x32(G_X));
         let mut f = complete();
         spends(&mut f, &out, 4);
-        f.publish_key(&key02(G_X), false, None);
+        f.publish_key(&key02(G_X), KeyForms::Sec, None);
         assert_eq!(level(&out, &f), rest());
         assert_eq!(level(&out, &partial()), rest());
     }
@@ -824,7 +825,7 @@ mod p2mr {
         let lf = leaf(checksig_leaf(&x32(G2_X)), vec![[0x09; 32]]);
         let root = *lf.node_hashes().last().unwrap();
         let mut f = complete();
-        f.publish_key(&key02(G2_X), false, None);
+        f.publish_key(&key02(G2_X), KeyForms::Sec, None);
         assert_eq!(level(&p2mr(&root), &f), on_spend());
         // Under the rules implemented, a leaf of an unknown version still discloses.
         let future = bmk_core::leaf::RevealedLeaf::new(0xc2, checksig_leaf(&x32(G2_X)), vec![[0x09; 32]]).unwrap();
@@ -914,7 +915,7 @@ mod other_witness_and_nonstandard {
         let unknown = spk(h("5210751e76e8199196d454941c45d1b3a323"));
         let mut f = complete();
         spends(&mut f, &unknown, 9);
-        f.publish_key(&key02(G_X), false, None);
+        f.publish_key(&key02(G_X), KeyForms::Sec, None);
         f.reveal_script(&[0x51], None);
         assert_eq!(level(&unknown, &f), undetermined());
         let mut op_return = vec![0x6a];
@@ -958,7 +959,7 @@ mod published_key_encodings {
     #[test]
     fn passing_an_xonly_key_opens_all_six_encodings_and_their_wrappers() {
         let mut f = complete();
-        assert!(f.publish_key(&h(G_X), true, None));
+        assert!(f.publish_key(&h(G_X), KeyForms::SecOrXOnly, None));
         for (_, e) in six_encodings(&x32(G_X)).unwrap().iter() {
             assert_eq!(level(&p2pkh(e), &f), rest());
             assert_eq!(level(&p2wpkh(e), &f), rest());
@@ -981,7 +982,7 @@ mod published_key_encodings {
         let mut non_residue = [0u8; 32];
         non_residue[31] = 5;
         for bad in [wrong_parity, off_curve, prefix_05, compressed_04, non_residue.to_vec(), vec![0x02; 20]] {
-            assert!(!f.publish_key(&bad, true, None), "{bad:02x?}");
+            assert!(!f.publish_key(&bad, KeyForms::SecOrXOnly, None), "{bad:02x?}");
         }
         assert_eq!(f.ignored_keys(), 6);
         assert_eq!(f.lookup_count(), 0);
@@ -992,12 +993,12 @@ mod published_key_encodings {
     fn neutral_every_encoding_of_a_point_gives_the_same_lookups() {
         let reference = {
             let mut f = complete();
-            f.publish_key(&h(G_X), true, None);
+            f.publish_key(&h(G_X), KeyForms::SecOrXOnly, None);
             f
         };
         for (_, e) in six_encodings(&x32(G_X)).unwrap().iter() {
             let mut f = complete();
-            f.publish_key(e, false, None);
+            f.publish_key(e, KeyForms::Sec, None);
             assert_eq!(f.lookup_count(), reference.lookup_count());
             for (_, target) in six_encodings(&x32(G_X)).unwrap().iter() {
                 let q = Lookup::KeyHash(bmk_core::hashes::hash160(target));
@@ -1009,7 +1010,7 @@ mod published_key_encodings {
     #[test]
     fn inverse_other_points_and_32_byte_script_sig_pushes_do_not_open_it() {
         let mut f = complete();
-        f.publish_key(&key02(G3_X), false, None);
+        f.publish_key(&key02(G3_X), KeyForms::Sec, None);
         assert_eq!(level(&p2pkh(&key02(G_X)), &f), on_spend());
         let spend = tx(vec![input(push(&h(G_X)), vec![])], vec![output(spk(push(&h(G_X))))]);
         let mut f = complete();
@@ -1116,7 +1117,7 @@ mod partial_history {
             for _ in 0..12 {
                 match rng.below(4) {
                     0 => {
-                        f.publish_key(&[h(G_X), h(G2_X), h(G3_X)][rng.below(3) as usize], true, None);
+                        f.publish_key(&[h(G_X), h(G2_X), h(G3_X)][rng.below(3) as usize], KeyForms::SecOrXOnly, None);
                     }
                     1 => f.reveal_script(&multisig(2, &[&key02(G_X), &key02(G2_X)]), None),
                     2 => f.reveal_leaf(&leaf(vec![0x51], vec![]), None),
@@ -1580,7 +1581,7 @@ mod levels_and_actions {
         let none: Vec<Level> = Level::ALL.into_iter().filter(|l| l.action() == Action::NoAction).collect();
         assert_eq!(none, vec![Level::NotExposed]);
         let mut evidence = complete();
-        evidence.publish_key(&h(G_X), true, None);
+        evidence.publish_key(&h(G_X), KeyForms::SecOrXOnly, None);
         evidence.reveal_script(&[0x51], None);
         evidence.reveal_leaf(&leaf(vec![0x51], vec![]), None);
         let all_facts = [complete(), partial(), evidence];

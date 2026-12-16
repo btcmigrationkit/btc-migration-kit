@@ -51,7 +51,8 @@
 #            asked of it (desktop/dev/fix-window.test.mjs), the third audit's fixes (desktop/dev/fix3-*.test.mjs),
 #            the window driven in a browser (desktop/dev/audit3-*.test.mjs, desktop/dev/fix3-window.test.mjs:
 #            CHROME_BIN names a Chrome or Chromium, AUDIT3_NODE_MODULES a node_modules holding
-#            playwright-core and @ngraveio/bc-ur; on macOS with swiftc, in a WKWebView too), then its native side, a
+#            playwright-core and @ngraveio/bc-ur, as `npm ci --ignore-scripts --prefix desktop/dev/browser-modules`
+#            installs them from their lock file; on macOS with swiftc, in a WKWebView too), then its native side, a
 #            Cargo workspace of its own, on Tauri's mock runtime (desktop/src-tauri, cargo test
 #            --locked); on Linux it needs the WebKitGTK and GTK development packages
 #   repo     the repository itself: its documents' links, no product name of its authors, no em dash
@@ -74,7 +75,10 @@
 #            (scripts/third-party.mjs --check, from cargo tree), the Windows installer's licence
 #            and privacy text as LICENSE-MIT and PRIVACY.md give it (scripts/installer-text.mjs
 #            --check) and the readiness for SignPath Foundation (scripts/signpath-readiness.test.mjs:
-#            the privacy policy against the code, the pipeline policy, the GitHub rulesets)
+#            the privacy policy against the code, the pipeline policy, the GitHub rulesets), the
+#            completeness audit of the window and its guide (scripts/audit-gaps.test.mjs) and the
+#            external audit's checks of the outer surfaces and the supply chain
+#            (scripts/surf-audit.test.mjs: every test file of the repository run by this script)
 set -u -o pipefail
 
 cd "$(dirname "$0")/.."
@@ -145,7 +149,8 @@ step_desktop() {
         node --test desktop/dev/window.test.mjs desktop/dev/audit-ux.test.mjs desktop/dev/fix-window.test.mjs \
         desktop/dev/fix3-rate.test.mjs desktop/dev/fix3-page.test.mjs desktop/dev/fix3-funds.test.mjs \
         desktop/dev/fix3-suite-page.test.mjs desktop/dev/fix3-vault.test.mjs desktop/dev/fix3-matrix-small.test.mjs \
-        desktop/dev/fix3-m2.test.mjs desktop/dev/fix3-m5.test.mjs desktop/dev/fix3-m6.test.mjs desktop/dev/fix4-window.test.mjs || return 1
+        desktop/dev/fix3-m2.test.mjs desktop/dev/fix3-m5.test.mjs desktop/dev/fix3-m6.test.mjs desktop/dev/fix4-window.test.mjs \
+        desktop/dev/audit-final-step.test.mjs || return 1
     if [ -z "${CHROME_BIN:-}" ] || [ -z "${AUDIT3_NODE_MODULES:-}" ]; then
         echo "desktop: CHROME_BIN and AUDIT3_NODE_MODULES are not set: the window's tests in a browser need a Chrome and a node_modules holding playwright-core and @ngraveio/bc-ur" >&2
         return 1
@@ -162,7 +167,8 @@ step_repo() {
         node --test scripts/third-party.test.mjs scripts/signpath-readiness.test.mjs &&
         node --test scripts/ci-split.test.mjs scripts/audit3-workflows.test.mjs scripts/fix3-release-jobs.test.mjs scripts/fix3-release-runs.test.mjs \
             scripts/fix3-notices.test.mjs scripts/fix3-texts.test.mjs scripts/fix3-vault.test.mjs scripts/fix3-release-repo.test.mjs &&
-        node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs
+        node --test scripts/audit3-claims.test.mjs scripts/audit3-published.test.mjs &&
+        node --test scripts/audit-gaps.test.mjs scripts/surf-audit.test.mjs
 }
 
 if [ "${1:-}" = "--list" ]; then

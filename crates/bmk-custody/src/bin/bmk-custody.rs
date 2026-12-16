@@ -5,18 +5,18 @@
 //!   bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
 //!   bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
 //!   bmk-custody log-verify --log FILE --policy FILE
-//!   bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
-//!                      --log FILE --out-json FILE --out-csv FILE
+//!   bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]]
+//!                      [--earlier-plan FILE ...] --policy FILE --log FILE --out-json FILE --out-csv FILE
 //!
 //! The key it reads is an approver's (32 bytes of hex in a file only its owner can read), never a
 //! wallet's: approving a plan moves nothing, it lets `bmk psbt` and `bmk finalize` go on. Exit
-//! codes: 0 done or held; 2 usage; 3 an input refused; 5 a file could not be written; 7 a check of
-//! the policy, a quorum or the log failed.
+//! codes: 0 done or held; 2 usage; 3 an input refused (a clock before 1970 among them); 5 a file
+//! or the standard output could not be written; 7 a check of the policy, a quorum or the log failed.
 
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -42,8 +42,8 @@ Usage:
   bmk-custody check --policy FILE --approvals FILE --plan FILE [--at UNIX] [--log FILE]
   bmk-custody log-checkpoint --log FILE --policy FILE --secret-key-file KEY
   bmk-custody log-verify --log FILE --policy FILE
-  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]] --policy FILE
-                     --log FILE --out-json FILE --out-csv FILE
+  bmk-custody export --plan FILE --before FILE [--after FILE [--min-confirmations N]]
+                     [--earlier-plan FILE ...] --policy FILE --log FILE --out-json FILE --out-csv FILE
 
 Subcommands:
   pubkey          print the x-only public key of an approver's secret key, for the policy
@@ -64,49 +64,138 @@ Options:
   --log FILE              the audit log, JSON lines appended only
   --before FILE           the report of the scan before the migration
   --after FILE            the report of the scan after it, to say where each output arrived
-  --min-confirmations N   the confirmations a planned output needs (default 6)
+  --min-confirmations N   the confirmations a planned output needs, 1 to 10,000 (default 6); only
+                          with --after
+  --earlier-plan FILE     a plan this one was made again from (repeatable, newest first), as bmk
+                          after takes it: each transaction counts in whichever version arrived
   --out-json FILE         where export writes its JSON (custody-export/1)
   --out-csv FILE          where export writes its CSV
 
-Exit codes: 0 done or held; 2 usage; 3 an input refused; 5 a file could not be written; 7 a check
-of the policy, a quorum or the log failed.
+Exit codes: 0 done or held; 2 usage; 3 an input refused (a clock before 1970 among them); 5 a file
+or the standard output could not be written; 7 a check of the policy, a quorum or the log failed.
 ";
-const MAX_FILE: u64 = 64 << 20;
+/// The largest file the command reads (a policy, a plan, a report, an approvals file), in bytes.
+const MAX_INPUT_FILE_BYTES: u64 = 64 << 20;
 /// A key file holds 64 hex characters and a line end: anything above this is no key.
-const MAX_KEY_FILE: usize = 1 << 10;
+const MAX_KEY_FILE_BYTES: usize = 1 << 10;
+/// The confirmations a planned output needs when `--min-confirmations` is not given (`bmk after`'s
+/// default).
+const DEFAULT_MIN_CONFIRMATIONS: u64 = 6;
 
+/// The exit codes, as the header of this file lists them.
+const EXIT_USAGE: u8 = 2;
+const EXIT_INPUT: u8 = 3;
+const EXIT_OUTPUT: u8 = 5;
+const EXIT_CHECKS: u8 = 7;
+
+/// A refusal: the exit code and what to print.
 struct Failure(u8, String);
 
-fn usage(m: impl Into<String>) -> Failure {
-    Failure(2, m.into())
-}
-fn input(m: impl Into<String>) -> Failure {
-    Failure(3, m.into())
+fn usage(message: impl Into<String>) -> Failure {
+    Failure(EXIT_USAGE, message.into())
 }
 
-fn args(items: &[String]) -> Result<BTreeMap<String, String>, Failure> {
-    let mut out = BTreeMap::new();
-    let mut i = 0;
-    while i < items.len() {
+fn input(message: impl Into<String>) -> Failure {
+    Failure(EXIT_INPUT, message.into())
+}
+
+fn output(message: impl Into<String>) -> Failure {
+    Failure(EXIT_OUTPUT, message.into())
+}
+
+/// The options each subcommand takes, as its usage line in this file's header names them; `None` for
+/// a subcommand there is not.
+fn options_of(subcommand: &str) -> Option<&'static [&'static str]> {
+    match subcommand {
+        "pubkey" => Some(&["secret-key-file"]),
+        "approve" => Some(&["policy", "plan", "secret-key-file", "approvals"]),
+        "check" => Some(&["policy", "approvals", "plan", "at", "log"]),
+        "log-checkpoint" => Some(&["log", "policy", "secret-key-file"]),
+        "log-verify" => Some(&["log", "policy"]),
+        "export" => Some(&[
+            "plan",
+            "before",
+            "after",
+            "min-confirmations",
+            "earlier-plan",
+            "policy",
+            "log",
+            "out-json",
+            "out-csv",
+        ]),
+        _ => None,
+    }
+}
+
+/// The options `allowed`, as a sentence lists them: "--a", "--a and --b", "--a, --b and --c".
+fn listed_options(allowed: &[&str]) -> String {
+    let named: Vec<String> = allowed.iter().map(|option| format!("--{option}")).collect();
+    match named.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        Some((last, first)) => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// The options a command line may give more than once, each time with a value of its own.
+const REPEATABLE_OPTIONS: [&str; 1] = ["earlier-plan"];
+
+/// The options of a command line, each with its values, in the order given.
+struct Options(BTreeMap<String, Vec<String>>);
+
+impl Options {
+    /// The value of `name`, which the subcommand requires.
+    fn required(&self, name: &str) -> Result<&str, Failure> {
+        self.optional(name).ok_or_else(|| usage(format!("--{name} is required")))
+    }
+
+    /// The value of `name`, when it is given.
+    fn optional(&self, name: &str) -> Option<&str> {
+        self.0.get(name).and_then(|values| values.first()).map(String::as_str)
+    }
+
+    /// Every value of a repeatable option `name`, in the order given; none when it is not given.
+    fn every(&self, name: &str) -> &[String] {
+        self.0.get(name).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// The options of `subcommand`'s command line `items`, each one of `allowed`: an option the
+/// subcommand does not take is refused, never ignored (a misspelt `--log` would run a check that logs
+/// nothing).
+fn parse_options(subcommand: &str, allowed: &[&str], items: &[String]) -> Result<Options, Failure> {
+    let mut options = BTreeMap::new();
+    let mut position = 0;
+    while position < items.len() {
         // An argument that cannot be used is named by its position on the command line (the
         // subcommand is argument 1), never repeated: it may be a secret typed in the wrong place
         // (an approver's key, a recovery phrase).
-        let at = format!("argument {} of the command line, not repeated here", i + 2);
-        let k = items[i].strip_prefix("--").ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
-        let v = items.get(i + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
-        if out.insert(k.to_string(), v.clone()).is_some() {
+        let at = format!("argument {} of the command line, not repeated here", position + 2);
+        let name = items[position]
+            .strip_prefix("--")
+            .ok_or_else(|| usage(format!("an argument must start with -- ({at})")))?;
+        if !allowed.contains(&name) {
+            return Err(usage(format!(
+                "unknown option ({at}): bmk-custody {subcommand} takes {}",
+                listed_options(allowed)
+            )));
+        }
+        let value = items.get(position + 1).ok_or_else(|| usage(format!("an option needs a value ({at})")))?;
+        let values: &mut Vec<String> = options.entry(name.to_string()).or_default();
+        if !values.is_empty() && !REPEATABLE_OPTIONS.contains(&name) {
             return Err(usage(format!("an option is given twice ({at})")));
         }
-        i += 2;
+        values.push(value.clone());
+        position += 2;
     }
-    Ok(out)
+    Ok(Options(options))
 }
 
 /// The options whose path a command writes, or makes when it is absent: the approvals `approve`
 /// appends to, the log `check`, `log-checkpoint` and `export` append to, the files of the export.
 /// The paths a command only reads are not among them.
-fn written_paths(cmd: &str) -> &'static [&'static str] {
-    match cmd {
+fn written_paths(subcommand: &str) -> &'static [&'static str] {
+    match subcommand {
         "approve" => &["approvals"],
         "check" | "log-checkpoint" => &["log"],
         "export" => &["log", "out-json", "out-csv"],
@@ -118,11 +207,12 @@ fn written_paths(cmd: &str) -> &'static [&'static str] {
 /// key material or a recovery phrase (`bmk_inputs::secrets::path_holds_secret`, the rule of `bmk`,
 /// `bmk-api` and `bmk-facts`): such a text was typed where a path is expected, and no file takes
 /// its name. Checked before anything is read; the option is named, the text never repeated.
-fn no_secret_paths(cmd: &str, a: &BTreeMap<String, String>) -> Result<(), Failure> {
-    for k in written_paths(cmd) {
-        if a.get(*k).is_some_and(|p| path_holds_secret(Path::new(p))) {
+fn no_secret_paths(subcommand: &str, options: &Options) -> Result<(), Failure> {
+    for name in written_paths(subcommand) {
+        let holds_secret = options.optional(name).is_some_and(|path| path_holds_secret(Path::new(path)));
+        if holds_secret {
             return Err(usage(format!(
-                "refused --{k}: its path looks like private key material or a recovery phrase; no file is made of \
+                "refused --{name}: its path looks like private key material or a recovery phrase; no file is made of \
                  that name, nothing was written, and the text is not repeated here"
             )));
         }
@@ -130,17 +220,15 @@ fn no_secret_paths(cmd: &str, a: &BTreeMap<String, String>) -> Result<(), Failur
     Ok(())
 }
 
-fn get<'a>(a: &'a BTreeMap<String, String>, k: &str) -> Result<&'a str, Failure> {
-    a.get(k).map(String::as_str).ok_or_else(|| usage(format!("--{k} is required")))
-}
-
 fn read(path: &str, what: &str) -> Result<Vec<u8>, Failure> {
-    use std::io::Read;
-    let f = std::fs::File::open(path).map_err(|e| input(format!("cannot read the {what}: {}", e.kind())))?;
+    let file = std::fs::File::open(path).map_err(|error| input(format!("cannot read the {what}: {}", error.kind())))?;
     let mut bytes = Vec::new();
-    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| input(format!("cannot read the {what}: {}", e.kind())))?;
-    if bytes.len() as u64 > MAX_FILE {
-        return Err(input(format!("the {what} is larger than {} MiB", MAX_FILE >> 20)));
+    file.take(MAX_INPUT_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| input(format!("cannot read the {what}: {}", error.kind())))?;
+    let is_too_large = u64::try_from(bytes.len()).map_or(true, |length| length > MAX_INPUT_FILE_BYTES);
+    if is_too_large {
+        return Err(input(format!("the {what} is larger than {} MiB", MAX_INPUT_FILE_BYTES >> 20)));
     }
     Ok(bytes)
 }
@@ -149,31 +237,36 @@ fn text(path: &str, what: &str) -> Result<String, Failure> {
     String::from_utf8(read(path, what)?).map_err(|_| input(format!("the {what} is not UTF-8 text")))
 }
 
+/// Refuses a key file others than its owner can read or write.
+#[cfg(unix)]
+fn key_file_is_owners_alone(path: &str) -> Result<(), Failure> {
+    use std::os::unix::fs::PermissionsExt;
+    /// The permission bits of the group and of the others.
+    const GROUP_AND_OTHERS: u32 = 0o077;
+    let metadata = std::fs::metadata(path).map_err(|error| input(format!("the secret key file: {}", error.kind())))?;
+    if metadata.permissions().mode() & GROUP_AND_OTHERS != 0 {
+        return Err(input("the secret key file is readable by others than its owner (chmod 600)"));
+    }
+    Ok(())
+}
+
 /// An approver's secret key: 64 hex characters in a file only its owner can read. Never shown; the
 /// file's bytes are read into a buffer sized once (no reallocation leaves a copy behind) and wiped,
 /// and the key itself is wiped when dropped ([`ApproverKey`]).
 fn secret_key(path: &str) -> Result<ApproverKey, Failure> {
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(path)
-            .map_err(|e| input(format!("the secret key file: {}", e.kind())))?
-            .permissions()
-            .mode();
-        if mode & 0o077 != 0 {
-            return Err(input("the secret key file is readable by others than its owner (chmod 600)"));
-        }
-    }
-    use std::io::Read;
-    let f = std::fs::File::open(path).map_err(|e| input(format!("cannot read the secret key file: {}", e.kind())))?;
-    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE + 1));
-    f.take(MAX_KEY_FILE as u64 + 1)
+    key_file_is_owners_alone(path)?;
+    let file = std::fs::File::open(path)
+        .map_err(|error| input(format!("cannot read the secret key file: {}", error.kind())))?;
+    let mut bytes = Zeroizing::new(Vec::with_capacity(MAX_KEY_FILE_BYTES + 1));
+    let most_read = u64::try_from(MAX_KEY_FILE_BYTES + 1).unwrap_or(u64::MAX);
+    file.take(most_read)
         .read_to_end(&mut bytes)
-        .map_err(|e| input(format!("cannot read the secret key file: {}", e.kind())))?;
-    if bytes.len() > MAX_KEY_FILE {
-        return Err(input(format!("the secret key file is larger than {MAX_KEY_FILE} bytes: not a key")));
+        .map_err(|error| input(format!("cannot read the secret key file: {}", error.kind())))?;
+    if bytes.len() > MAX_KEY_FILE_BYTES {
+        return Err(input(format!("the secret key file is larger than {MAX_KEY_FILE_BYTES} bytes: not a key")));
     }
-    ApproverKey::from_hex(&bytes).map_err(|e| input(format!("the secret key file: {e}")))
+    ApproverKey::from_hex(&bytes).map_err(|problem| input(format!("the secret key file: {problem}")))
 }
 
 fn load_policy(path: &str) -> Result<policy::Policy, Failure> {
@@ -195,31 +288,28 @@ fn json_value(bytes: &[u8], what: &str) -> Result<Value, Failure> {
     Ok(value)
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// The Unix time now; a clock before 1970 is refused, never read as time 0.
+fn unix_now() -> Result<u64, Failure> {
+    bmk_custody::unix_time_now().map_err(input)
 }
 
-/// The text of an open file, at most [`MAX_FILE`] bytes of UTF-8.
-fn text_of(f: &std::fs::File, what: &str) -> Result<String, Failure> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| input(format!("cannot read the {what}: {}", e.kind())))?;
-    if bytes.len() as u64 > MAX_FILE {
-        return Err(input(format!("the {what} is larger than {} MiB", MAX_FILE >> 20)));
-    }
-    String::from_utf8(bytes).map_err(|_| input(format!("the {what} is not UTF-8 text")))
+/// The text of an open log, at most [`log::MAX_LOG_BYTES`] bytes of UTF-8: the limit of every
+/// program of the kit that reads the log.
+fn log_text_of(file: &std::fs::File) -> Result<String, Failure> {
+    log::read_text_up_to(file, log::MAX_LOG_BYTES).map_err(input)
 }
 
 /// Appends `line` and a line break to the approvals file at `path`, in one write and under the
 /// file's lock: two approvers who append at once leave two whole lines.
 fn append_approval(path: &str, line: &str) -> Result<(), Failure> {
-    let mut f = std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .map_err(|e| Failure(5, format!("cannot open the approvals file: {e}")))?;
-    f.lock().map_err(|e| Failure(5, format!("cannot lock the approvals file: {e}")))?;
-    f.write_all(format!("{line}\n").as_bytes()).map_err(|e| Failure(5, format!("cannot write the approvals file: {e}")))
+        .map_err(|error| output(format!("cannot open the approvals file: {error}")))?;
+    file.lock().map_err(|error| output(format!("cannot lock the approvals file: {error}")))?;
+    file.write_all(format!("{line}\n").as_bytes())
+        .map_err(|error| output(format!("cannot write the approvals file: {error}")))
 }
 
 /// The audit log, held by one writer from its reading to its append: opened for both, made readable
@@ -240,9 +330,9 @@ impl HeldLog {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let file = options.open(path).map_err(|e| Failure(5, format!("cannot open the log: {e}")))?;
-        file.lock().map_err(|e| Failure(5, format!("cannot lock the log: {e}")))?;
-        let text = text_of(&file, "log")?;
+        let file = options.open(path).map_err(|error| output(format!("cannot open the log: {error}")))?;
+        file.lock().map_err(|error| output(format!("cannot lock the log: {error}")))?;
+        let text = log_text_of(&file)?;
         Ok(HeldLog { file, text })
     }
 
@@ -250,7 +340,7 @@ impl HeldLog {
     fn append(&mut self, line: &str) -> Result<(), Failure> {
         self.file
             .write_all(format!("{line}\n").as_bytes())
-            .map_err(|e| Failure(5, format!("cannot write the log: {e}")))
+            .map_err(|error| output(format!("cannot write the log: {error}")))
     }
 }
 
@@ -258,247 +348,240 @@ impl HeldLog {
 /// a log not made yet is empty.
 fn log_text(path: &str) -> Result<String, Failure> {
     let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
-        Err(e) => return Err(input(format!("cannot read the log: {}", e.kind()))),
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
+        Err(error) => return Err(input(format!("cannot read the log: {}", error.kind()))),
     };
-    file.lock_shared().map_err(|e| input(format!("cannot read the log: {}", e.kind())))?;
-    text_of(&file, "log")
+    file.lock_shared().map_err(|error| input(format!("cannot read the log: {}", error.kind())))?;
+    log_text_of(&file)
 }
 
-/// Writes `bytes` at `path` whole or not at all: into a file beside it first, renamed over it once
-/// written, so that a write cut short (a full disk, a size limit, the process stopped) leaves the
-/// file that was there. A file there that cannot be written is not replaced, and the new one keeps
-/// its permissions; a link is followed, and a device or a pipe is written to as before.
+/// The command's result on the standard output (a public key, an approval): a result that cannot
+/// be written is a failure of the command, never a success that printed nothing.
+fn print_result(line: &str) -> Result<(), Failure> {
+    let mut standard_output = std::io::stdout().lock();
+    writeln!(standard_output, "{line}")
+        .and_then(|()| standard_output.flush())
+        .map_err(|error| output(format!("cannot write to the standard output: {error}")))
+}
+
+/// The lines a subcommand prints for a person on the standard error: each check, the quorums, what
+/// was appended. A line that cannot be written (the standard error closed) is not a failure of the
+/// command: the exit code is the verdict and the audit log the record, both whatever the terminal
+/// shows, and a refusal still exits with its own code. This is the one place where such an error is
+/// left, on purpose.
+fn say(line: &str) {
+    let written = writeln!(std::io::stderr(), "{line}");
+    drop(written);
+}
+
+/// Writes `bytes` at `path` whole or not at all, by the writer every program of the kit shares
+/// (`bmk_inputs::files::write_whole`, BMK-SURF-16).
 fn write_whole(path: &str, bytes: &[u8]) -> std::io::Result<()> {
-    let path = std::path::Path::new(path);
-    // A link is followed, as a plain write follows it: the file it names is the one replaced.
-    let target = match std::fs::symlink_metadata(path) {
-        Ok(m) if m.file_type().is_symlink() => match std::fs::canonicalize(path) {
-            Ok(t) => t,
-            // A link to no file yet: written through, as before.
-            Err(_) => return std::fs::write(path, bytes),
-        },
-        _ => path.to_path_buf(),
-    };
-    let kept = match std::fs::metadata(&target) {
-        // A device or a pipe (`/dev/stdout`) is written to as before; a directory is refused by it.
-        Ok(m) if !m.is_file() => return std::fs::write(&target, bytes),
-        // A file there that cannot be written is not replaced; the new one keeps its permissions.
-        Ok(m) => {
-            std::fs::OpenOptions::new().write(true).open(&target)?;
-            Some(m.permissions())
-        }
-        Err(_) => None,
-    };
-    let name = target.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    // A name of its own beside the file (`.NAME.<time>.tmp`), made new: never a file or a link
-    // already there.
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-    let (mut tmp, mut file) = (target.clone(), Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists)));
-    for attempt in 0..8u32 {
-        let mut beside = std::ffi::OsString::from(".");
-        beside.push(name);
-        beside.push(format!(".{:x}.tmp", stamp.wrapping_add(u128::from(attempt))));
-        tmp = target.with_file_name(beside);
-        file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp);
-        if !matches!(&file, Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists) {
-            break;
-        }
-    }
-    let mut file = file?;
-    let written = file.write_all(bytes);
-    // Closed before it is renamed.
-    drop(file);
-    let written = written
-        .and_then(|()| kept.map_or(Ok(()), |p| std::fs::set_permissions(&tmp, p)))
-        .and_then(|()| std::fs::rename(&tmp, &target));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
+    bmk_inputs::files::write_whole(Path::new(path), bytes)
 }
 
 fn run(argv: &[String]) -> Result<(), Failure> {
     // Help, asked for the command or for one of its subcommands, on standard output.
-    if argv.iter().any(|x| matches!(x.as_str(), "--help" | "-h")) || argv.first().is_some_and(|x| x == "help") {
-        print!("{HELP}");
-        return Ok(());
+    let asks_help = argv.iter().any(|argument| matches!(argument.as_str(), "--help" | "-h"))
+        || argv.first().is_some_and(|argument| argument == "help");
+    if asks_help {
+        return print_result(HELP.trim_end_matches('\n'));
     }
-    let cmd = argv.first().ok_or_else(|| usage(USAGE))?;
-    let a = args(&argv[1..])?;
-    no_secret_paths(cmd, &a)?;
-    let mut err = std::io::stderr();
-    match cmd.as_str() {
-        "pubkey" => {
-            let sk = secret_key(get(&a, "secret-key-file")?)?;
-            println!("{}", sk.public_key().serialize().to_lower_hex_string());
-            Ok(())
-        }
-        "approve" => {
-            let subject = match (a.get("policy"), a.get("plan")) {
-                (Some(p), None) => Subject::Policy(load_policy(p)?.digest),
-                (None, Some(p)) => Subject::Plan(
-                    engine::plan_digest(&plan_value(p)?).map_err(|e| input(format!("plan refused: {e}")))?,
-                ),
-                _ => return Err(usage("give --policy FILE or --plan FILE")),
-            };
-            let sk = secret_key(get(&a, "secret-key-file")?)?;
-            let line = sk.approve(subject).to_line();
-            match a.get("approvals") {
-                Some(path) => append_approval(path, &line)?,
-                None => println!("{line}"),
-            }
-            Ok(())
-        }
-        "check" => {
-            let policy_path = get(&a, "policy")?;
-            let p = load_policy(policy_path)?;
-            let approvals = parse_file(&text(get(&a, "approvals")?, "approvals file")?).map_err(input)?;
-            let plan = plan_value(get(&a, "plan")?)?;
-            let at = match a.get("at") {
-                Some(t) => t.parse::<u64>().map_err(|_| usage("--at must be a Unix time"))?,
-                None => now(),
-            };
-            let e = engine::evaluate(&p, &approvals, &plan, at).map_err(input)?;
-            for c in &e.checks {
-                let _ = writeln!(err, "{} {}: {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);
-            }
-            for (what, q) in [("policy", &e.policy_quorum), ("plan", &e.plan_quorum)] {
-                let _ = writeln!(
-                    err,
-                    "{} {what} approved by {} of {} needed{}{}: {}",
-                    if q.met() { "ok  " } else { "FAIL" },
-                    q.approved_by.len(),
-                    q.needed,
-                    if q.invalid > 0 {
-                        format!(", {} signature(s) that do not hold", q.invalid)
-                    } else {
-                        String::new()
-                    },
-                    if q.unknown_keys > 0 {
-                        format!(", {} by keys the policy does not list", q.unknown_keys)
-                    } else {
-                        String::new()
-                    },
-                    q.approved_by.join(", ")
-                );
-            }
-            if let Some(path) = a.get("log") {
-                let mut event = engine::checked_event(&e, "check");
-                // A check at a time given by --at says so: the log line's own time is now.
-                if a.contains_key("at") {
-                    event["at"] = json!(at);
-                }
-                let mut held = HeldLog::open(path)?;
-                let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
-                held.append(&line)?;
-            }
-            if e.ok() {
-                let _ = writeln!(err, "plan {}: held to the policy {}", e.plan_digest, p.digest.to_lower_hex_string());
-                Ok(())
-            } else {
-                Err(Failure(7, format!("plan {}: not allowed by the policy", e.plan_digest)))
-            }
-        }
-        "log-checkpoint" => {
-            let path = get(&a, "log")?;
-            let p = load_policy(get(&a, "policy")?)?;
-            let sk = secret_key(get(&a, "secret-key-file")?)?;
-            let key = sk.public_key();
-            if !p.approvers.iter().any(|x| x.key == key) {
-                return Err(input("this key is no approver's in the policy: its checkpoint would not count"));
-            }
-            // The checkpoint vouches for the log as it is when appended: read and appended under one lock.
-            let mut held = HeldLog::open(path)?;
-            let report = log::verify(&held.text, &p.approvers);
-            if !report.ok() {
-                return Err(Failure(7, format!("the log does not hold, no checkpoint added: {}", report.problems[0])));
-            }
-            let event = sk.checkpoint(&report.head);
-            let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
-            held.append(&line)?;
-            let _ =
-                writeln!(err, "checkpoint over {} entries, head {}", report.entries, report.head.to_lower_hex_string());
-            Ok(())
-        }
-        "log-verify" => {
-            let p = load_policy(get(&a, "policy")?)?;
-            let report = log::verify(&log_text(get(&a, "log")?)?, &p.approvers);
-            let _ = writeln!(
-                err,
-                "{} entries, head {}, {} checkpoint(s) by approvers{}",
-                report.entries,
-                report.head.to_lower_hex_string(),
-                report.checkpoints.len(),
-                report.checkpoints.last().map(|(s, n)| format!(", the last at entry {s} by {n}")).unwrap_or_default()
-            );
-            for (seq, d) in &report.policies {
-                let _ = writeln!(err, "policy {d} in force from entry {seq}");
-            }
-            for problem in &report.problems {
-                let _ = writeln!(err, "FAIL {problem}");
-            }
-            if report.ok() {
-                Ok(())
-            } else {
-                Err(Failure(7, "the log does not hold".to_string()))
-            }
-        }
-        "export" => {
-            let p = load_policy(get(&a, "policy")?)?;
-            let log_path = get(&a, "log")?;
-            let plan = plan_value(get(&a, "plan")?)?;
-            let before = json_value(&read(get(&a, "before")?, "report before")?, "report before")?;
-            let after: Option<Value> = match a.get("after") {
-                Some(path) => Some(json_value(&read(path, "report after")?, "report after")?),
-                None => None,
-            };
-            let min = match a.get("min-confirmations") {
-                Some(n) => n.parse::<u64>().map_err(|_| usage("--min-confirmations must be a number"))?,
-                None => 6,
-            };
-            let (out_json, out_csv) = (get(&a, "out-json")?, get(&a, "out-csv")?);
-            // The export is tied to the log's head, and its event chained to it: one lock for both.
-            let mut held = HeldLog::open(log_path)?;
-            let e = export::export(&export::ExportInput {
-                plan: &plan,
-                before: &before,
-                after: after.as_ref().map(|v| (v, min)),
-                policy: &p,
-                log_text: &held.text,
-                at: now(),
-            })
-            .map_err(|e| Failure(7, e))?;
-            let mut text = serde_json::to_string_pretty(&e.json).expect("an export always serializes");
-            text.push('\n');
-            write_whole(out_json, text.as_bytes())
-                .map_err(|e| Failure(5, format!("cannot write the JSON export: {e}")))?;
-            write_whole(out_csv, e.csv.as_bytes())
-                .map_err(|e| Failure(5, format!("cannot write the CSV export: {e}")))?;
-            let digest = e.json["digest"].as_str().unwrap_or_default().to_string();
-            let event = json!({ "kind": "exported", "export": digest, "plan": e.json["plan_digest"] });
-            let line = log::next_line(&held.text, now(), &p.digest, &event).map_err(input)?;
-            held.append(&line)?;
-            let _ = writeln!(
-                err,
-                "export {digest}: {} transaction(s), {} kept, tied to the log's head {}",
-                e.json["transactions"].as_array().map_or(0, Vec::len),
-                e.json["kept"].as_array().map_or(0, Vec::len),
-                e.json["log"]["head"].as_str().unwrap_or_default()
-            );
-            Ok(())
-        }
+    let subcommand = argv.first().ok_or_else(|| usage(USAGE))?;
+    let allowed = options_of(subcommand).ok_or_else(|| usage(USAGE))?;
+    let options = parse_options(subcommand, allowed, &argv[1..])?;
+    no_secret_paths(subcommand, &options)?;
+    match subcommand.as_str() {
+        "pubkey" => run_pubkey(&options),
+        "approve" => run_approve(&options),
+        "check" => run_check(&options),
+        "log-checkpoint" => run_log_checkpoint(&options),
+        "log-verify" => run_log_verify(&options),
+        "export" => run_export(&options),
         _ => Err(usage(USAGE)),
     }
+}
+
+fn run_pubkey(options: &Options) -> Result<(), Failure> {
+    let key = secret_key(options.required("secret-key-file")?)?;
+    print_result(&key.public_key().serialize().to_lower_hex_string())
+}
+
+fn run_approve(options: &Options) -> Result<(), Failure> {
+    let subject = match (options.optional("policy"), options.optional("plan")) {
+        (Some(policy_path), None) => Subject::Policy(load_policy(policy_path)?.digest),
+        (None, Some(plan_path)) => {
+            let digest = engine::plan_digest(&plan_value(plan_path)?)
+                .map_err(|problem| input(format!("plan refused: {problem}")))?;
+            Subject::Plan(digest)
+        }
+        _ => return Err(usage("give --policy FILE or --plan FILE")),
+    };
+    let key = secret_key(options.required("secret-key-file")?)?;
+    let line = key.approve(subject).to_line();
+    match options.optional("approvals") {
+        Some(path) => append_approval(path, &line),
+        None => print_result(&line),
+    }
+}
+
+fn run_check(options: &Options) -> Result<(), Failure> {
+    let policy = load_policy(options.required("policy")?)?;
+    let approvals = parse_file(&text(options.required("approvals")?, "approvals file")?).map_err(input)?;
+    let plan = plan_value(options.required("plan")?)?;
+    let given_time = match options.optional("at") {
+        Some(time_text) => Some(time_text.parse::<u64>().map_err(|_| usage("--at must be a Unix time"))?),
+        None => None,
+    };
+    let at = match given_time {
+        Some(time) => time,
+        None => unix_now()?,
+    };
+    let evaluation = engine::evaluate(&policy, &approvals, &plan, at).map_err(input)?;
+    for line in engine::check_lines(&evaluation) {
+        say(&line);
+    }
+    if let Some(path) = options.optional("log") {
+        let mut event = engine::checked_event(&evaluation, "check");
+        // A check at a time given by --at says so: the log line's own time is now.
+        if given_time.is_some() {
+            event["at"] = json!(at);
+        }
+        let mut held = HeldLog::open(path)?;
+        let line = log::next_line(&held.text, unix_now()?, &policy.digest, &event).map_err(input)?;
+        held.append(&line)?;
+    }
+    if !evaluation.ok() {
+        return Err(Failure(EXIT_CHECKS, format!("plan {}: not allowed by the policy", evaluation.plan_digest)));
+    }
+    say(&format!("plan {}: held to the policy {}", evaluation.plan_digest, policy.digest.to_lower_hex_string()));
+    Ok(())
+}
+
+fn run_log_checkpoint(options: &Options) -> Result<(), Failure> {
+    let path = options.required("log")?;
+    let policy = load_policy(options.required("policy")?)?;
+    let key = secret_key(options.required("secret-key-file")?)?;
+    let public_key = key.public_key();
+    let is_approver = policy.approvers.iter().any(|approver| approver.key == public_key);
+    if !is_approver {
+        return Err(input("this key is no approver's in the policy: its checkpoint would not count"));
+    }
+    // The checkpoint vouches for the log as it is when appended: read and appended under one lock.
+    let mut held = HeldLog::open(path)?;
+    let report = log::verify(&held.text, &policy.approvers);
+    if let Some(first_problem) = report.problems.first() {
+        return Err(Failure(EXIT_CHECKS, format!("the log does not hold, no checkpoint added: {first_problem}")));
+    }
+    let event = key.checkpoint(&report.head);
+    let line = log::next_line(&held.text, unix_now()?, &policy.digest, &event).map_err(input)?;
+    held.append(&line)?;
+    say(&format!("checkpoint over {} entries, head {}", report.entries, report.head.to_lower_hex_string()));
+    Ok(())
+}
+
+fn run_log_verify(options: &Options) -> Result<(), Failure> {
+    let policy = load_policy(options.required("policy")?)?;
+    let report = log::verify(&log_text(options.required("log")?)?, &policy.approvers);
+    let last_checkpoint = match report.checkpoints.last() {
+        Some((seq, approver)) => format!(", the last at entry {seq} by {approver}"),
+        None => String::new(),
+    };
+    say(&format!(
+        "{} entries, head {}, {} checkpoint(s) by approvers{last_checkpoint}",
+        report.entries,
+        report.head.to_lower_hex_string(),
+        report.checkpoints.len(),
+    ));
+    for (seq, digest) in &report.policies {
+        say(&format!("policy {digest} in force from entry {seq}"));
+    }
+    for problem in &report.problems {
+        say(&format!("FAIL {problem}"));
+    }
+    if !report.ok() {
+        return Err(Failure(EXIT_CHECKS, "the log does not hold".to_string()));
+    }
+    Ok(())
+}
+
+/// The report after and the confirmations each planned output needs, when `--after` is given; the
+/// confirmations alone are refused, since only the report after is held to them.
+fn after_and_confirmations(options: &Options) -> Result<Option<(Value, u64)>, Failure> {
+    let range = bmk_plan::after::MIN_CONFIRMATIONS;
+    let min_confirmations = match options.optional("min-confirmations") {
+        Some(count) => {
+            let parsed = count.parse::<u64>().ok().filter(|asked| range.contains(asked));
+            let within_range = parsed.ok_or_else(|| {
+                usage(format!("--min-confirmations must be a number from {} to {}", range.start(), range.end()))
+            })?;
+            Some(within_range)
+        }
+        None => None,
+    };
+    let Some(after_path) = options.optional("after") else {
+        if min_confirmations.is_some() {
+            return Err(usage(
+                "--min-confirmations goes with --after: the confirmations are counted on the report after",
+            ));
+        }
+        return Ok(None);
+    };
+    let after = json_value(&read(after_path, "report after")?, "report after")?;
+    Ok(Some((after, min_confirmations.unwrap_or(DEFAULT_MIN_CONFIRMATIONS))))
+}
+
+fn run_export(options: &Options) -> Result<(), Failure> {
+    let policy = load_policy(options.required("policy")?)?;
+    let log_path = options.required("log")?;
+    let plan = plan_value(options.required("plan")?)?;
+    let before = json_value(&read(options.required("before")?, "report before")?, "report before")?;
+    let after = after_and_confirmations(options)?;
+    let out_json = options.required("out-json")?;
+    let out_csv = options.required("out-csv")?;
+    // The export is tied to the log's head, and its event chained to it: one lock for both.
+    let mut held = HeldLog::open(log_path)?;
+    let time = unix_now()?;
+    let earlier: Vec<Value> =
+        options.every("earlier-plan").iter().map(|path| plan_value(path)).collect::<Result<_, _>>()?;
+    let export_input = export::ExportInput {
+        plan: &plan,
+        before: &before,
+        after: after.as_ref().map(|(report, min_confirmations)| (report, *min_confirmations)),
+        policy: &policy,
+        log_text: &held.text,
+        at: time,
+    };
+    let exported = export::export_versions(&export_input, &earlier).map_err(|problem| Failure(EXIT_CHECKS, problem))?;
+    let digest = exported.json["digest"].as_str().unwrap_or_default().to_string();
+    // The log line is made before any file is written: a line the log refuses (a clock set
+    // back, a cut log) leaves no export that the log does not record.
+    let event = json!({ "kind": "exported", "export": digest, "plan": exported.json["plan_digest"] });
+    let line = log::next_line(&held.text, time, &policy.digest, &event).map_err(input)?;
+    let mut json_text = serde_json::to_string_pretty(&exported.json)
+        .map_err(|error| output(format!("cannot write the JSON export: {error}")))?;
+    json_text.push('\n');
+    write_whole(out_json, json_text.as_bytes())
+        .map_err(|error| output(format!("cannot write the JSON export: {error}")))?;
+    write_whole(out_csv, exported.csv.as_bytes())
+        .map_err(|error| output(format!("cannot write the CSV export: {error}")))?;
+    held.append(&line)?;
+    let transaction_count = exported.json["transactions"].as_array().map_or(0, Vec::len);
+    let kept_count = exported.json["kept"].as_array().map_or(0, Vec::len);
+    let log_head = exported.json["log"]["head"].as_str().unwrap_or_default();
+    say(&format!(
+        "export {digest}: {transaction_count} transaction(s), {kept_count} kept, tied to the log's head {log_head}"
+    ));
+    Ok(())
 }
 
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     match run(&argv) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(Failure(code, m)) => {
-            eprintln!("error: {m}");
+        Err(Failure(code, message)) => {
+            say(&format!("error: {message}"));
             ExitCode::from(code)
         }
     }

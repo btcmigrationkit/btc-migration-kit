@@ -47,24 +47,26 @@ impl Custody {
     /// Takes `path` as the audit log, once it reads: a log that cannot be read is refused.
     pub fn set_log(&self, path: &Path) -> Result<(), String> {
         bmk_api::local::read_log(path)?;
-        *self.log.lock().map_err(|_| "the window's state is poisoned".to_string())? = Some(path.to_path_buf());
+        let mut chosen = self.log.lock().map_err(|_| "the window's state is poisoned".to_string())?;
+        *chosen = Some(path.to_path_buf());
         Ok(())
     }
 
     /// The audit log chosen.
     pub fn log(&self) -> Option<PathBuf> {
-        self.log.lock().ok().and_then(|l| l.clone())
+        // A state poisoned by a panic holds no log: the next call is answered without one.
+        self.log.lock().ok().and_then(|chosen| chosen.clone())
     }
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
-/// A call of the kit's API, answered here: its result, or its error as `{ code, message }`.
+/// A call of the kit's API, answered here: its result, or its error as `{ code, message }`. The time
+/// is the clock every program of the kit reads (`bmk_custody::unix_time_now`, BMK-SURF-11): a clock
+/// before 1970 refuses the call (-32003), never reads as time 0.
 pub fn answer(custody: &Custody, method: &str, params: &Value) -> Result<Value, Value> {
-    bmk_api::local::call_at(method, params, custody.log().as_deref(), now)
-        .map_err(|e| json!({ "code": e.code, "message": e.message }))
+    let log = custody.log();
+    let setup = bmk_api::local::Setup { log: log.as_deref(), ..bmk_api::local::Setup::default() };
+    bmk_api::local::call_with(method, params, &setup, bmk_custody::unix_time_now)
+        .map_err(|refusal| json!({ "code": refusal.code, "message": refusal.message }))
 }
 
 #[tauri::command(async)]
@@ -87,17 +89,19 @@ fn choose_log<R: Runtime>(
         dialog.add_filter("Audit log", &["log", "jsonl", "txt"]).blocking_pick_file()
     };
     let Some(picked) = picked else { return Ok(None) };
-    let path = picked.into_path().map_err(|e| format!("not a file on this computer: {e}"))?;
+    let path = picked.into_path().map_err(|reason| format!("not a file on this computer: {reason}"))?;
     custody.set_log(&path)?;
     Ok(Some(path.display().to_string()))
 }
 
-/// Saves `bytes` under the name the person chooses (`name` proposed); returns the path, or nothing
-/// when the dialog is closed.
+/// Saves `bytes` under the name the person chooses (`name` proposed), whole or not at all, by the
+/// writer every program of the kit shares ([`bmk_inputs::files::write_whole`], BMK-SURF-16);
+/// returns the path, or nothing when the dialog is closed.
 fn save<R: Runtime>(app: &AppHandle<R>, name: &str, bytes: &[u8]) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().set_file_name(name).blocking_save_file() else { return Ok(None) };
-    let path = picked.into_path().map_err(|e| format!("not a file on this computer: {e}"))?;
-    std::fs::write(&path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let path = picked.into_path().map_err(|reason| format!("not a file on this computer: {reason}"))?;
+    bmk_inputs::files::write_whole(&path, bytes)
+        .map_err(|reason| format!("cannot write {}: {reason}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 

@@ -7,15 +7,17 @@
 //!   key), copied into this repository under the BIP's licence as
 //!   `vectors/bip362-0.8.1-text.json`;
 //! * the reference implementation's `test_vectors.json` (schema version 1: 14
-//!   script, 20 history, 75 classification and 36 extraction vectors), which is
-//!   not copied here and is read from a path the user gives. At the commit
-//!   checked (`148e96180470a113fe326ba62279c3f39c648874`) the reference
+//!   script, 20 history, 75 classification and 36 extraction vectors), copied
+//!   unchanged under CC0 1.0 as `vectors/reference/test_vectors.json` (its
+//!   README gives the commit and the SHA-256). At the commit copied
+//!   (`148e96180470a113fe326ba62279c3f39c648874`) the reference
 //!   implementation's `bip-0362.md` says "Version: 0.8.0"; its author moved it
 //!   to 0.8.1 (commit `735bb6f`) without changing a rule or a vector, as the
-//!   0.8.1 changelog reads "no test vector changes". Both implementations apply
-//!   the spend-count rule: a positive count of confirmed spends establishes
-//!   `EXPOSED_AT_REST` for P2PKH, P2WPKH, P2SH and P2WSH, whether or not the
-//!   spend published a key.
+//!   0.8.1 changelog reads "no test vector changes" (only one line of its
+//!   `extraction_notes` changed). Both implementations apply the spend-count
+//!   rule: a positive count of confirmed spends establishes `EXPOSED_AT_REST`
+//!   for P2PKH, P2WPKH, P2SH and P2WSH, whether or not the spend published a
+//!   key.
 //!
 //! The runners perform no I/O.
 
@@ -32,6 +34,7 @@ use crate::classify::classify;
 use crate::extract::extract;
 use crate::facts::{ChainFacts, ChainTip, History, Lookup, Sighting, SpendCount, Utxo};
 use crate::index::EvidenceIndex;
+use crate::keys::KeyForms;
 use crate::leaf::RevealedLeaf;
 use crate::level::Level;
 
@@ -101,83 +104,102 @@ pub struct VectorRun {
 
 impl VectorRun {
     /// Total number of vectors run.
+    #[must_use]
     pub fn total(&self) -> usize {
         self.script + self.history + self.classification + self.extraction
     }
 }
 
-fn field<'a>(v: &'a Value, name: &str, id: &str) -> Result<&'a Value, String> {
-    v.get(name).ok_or_else(|| format!("{id}: missing field {name}"))
+fn field<'a>(object: &'a Value, name: &str, id: &str) -> Result<&'a Value, String> {
+    object.get(name).ok_or_else(|| format!("{id}: missing field {name}"))
 }
 
-fn str_field<'a>(v: &'a Value, name: &str, id: &str) -> Result<&'a str, String> {
-    field(v, name, id)?.as_str().ok_or_else(|| format!("{id}: field {name} is not a string"))
+fn str_field<'a>(object: &'a Value, name: &str, id: &str) -> Result<&'a str, String> {
+    field(object, name, id)?.as_str().ok_or_else(|| format!("{id}: field {name} is not a string"))
 }
 
-fn hex_field(v: &Value, name: &str, id: &str) -> Result<Vec<u8>, String> {
-    Vec::<u8>::from_hex(str_field(v, name, id)?).map_err(|_| format!("{id}: field {name} is not hex"))
+fn hex_field(object: &Value, name: &str, id: &str) -> Result<Vec<u8>, String> {
+    Vec::<u8>::from_hex(str_field(object, name, id)?).map_err(|_| format!("{id}: field {name} is not hex"))
 }
 
-fn level_field(v: &Value, name: &str, id: &str) -> Result<Level, String> {
-    Level::from_str(str_field(v, name, id)?).map_err(|_| format!("{id}: field {name} is not a level"))
+fn level_field(object: &Value, name: &str, id: &str) -> Result<Level, String> {
+    Level::from_str(str_field(object, name, id)?).map_err(|_| format!("{id}: field {name} is not a level"))
 }
 
-fn array<'a>(v: &'a Value, name: &str, id: &str) -> Result<&'a Vec<Value>, String> {
-    field(v, name, id)?.as_array().ok_or_else(|| format!("{id}: field {name} is not an array"))
+fn array<'a>(object: &'a Value, name: &str, id: &str) -> Result<&'a Vec<Value>, String> {
+    field(object, name, id)?.as_array().ok_or_else(|| format!("{id}: field {name} is not an array"))
 }
 
-fn leaf_from(v: &Value, id: &str) -> Result<RevealedLeaf, String> {
-    let version = field(v, "version", id)?
+/// The strings of the array `name`, as a set; an entry that is not a string is refused.
+fn hex_text_set(object: &Value, name: &str, id: &str) -> Result<BTreeSet<String>, String> {
+    let mut texts = BTreeSet::new();
+    for entry in array(object, name, id)? {
+        let text = entry.as_str().ok_or_else(|| format!("{id}: an entry of {name} is not a string"))?;
+        texts.insert(text.to_string());
+    }
+    Ok(texts)
+}
+
+/// One entry of a list of hexadecimal strings; `what` names the entry in the error.
+fn hex_entry(entry: &Value, what: &str, id: &str) -> Result<Vec<u8>, String> {
+    let text = entry.as_str().ok_or_else(|| format!("{id}: {what} is not a string"))?;
+    Vec::<u8>::from_hex(text).map_err(|_| format!("{id}: {what} is not hex"))
+}
+
+fn leaf_from(object: &Value, id: &str) -> Result<RevealedLeaf, String> {
+    let version = field(object, "version", id)?
         .as_u64()
-        .and_then(|n| u8::try_from(n).ok())
+        .and_then(|number| u8::try_from(number).ok())
         .ok_or_else(|| format!("{id}: leaf version"))?;
-    let script = hex_field(v, "script", id)?;
-    let path = array(v, "path", id)?
-        .iter()
-        .map(|h| h.as_str().and_then(|s| <[u8; 32]>::from_hex(s).ok()).ok_or_else(|| format!("{id}: Merkle path hash")))
-        .collect::<Result<Vec<_>, _>>()?;
-    RevealedLeaf::new(version, script, path).map_err(|e| format!("{id}: {e}"))
+    let script = hex_field(object, "script", id)?;
+    let mut path = Vec::new();
+    for hash in array(object, "path", id)? {
+        let step = hash.as_str().and_then(|text| <[u8; 32]>::from_hex(text).ok());
+        path.push(step.ok_or_else(|| format!("{id}: Merkle path hash"))?);
+    }
+    RevealedLeaf::new(version, script, path).map_err(|leaf_error| format!("{id}: {leaf_error}"))
 }
 
-fn facts_from_evidence(e: &Value, id: &str) -> Result<VectorFacts, String> {
-    let complete = field(e, "complete", id)?.as_bool().ok_or_else(|| format!("{id}: complete"))?;
-    let bip360_active = field(e, "bip360_active", id)?.as_bool().ok_or_else(|| format!("{id}: bip360_active"))?;
-    let own_spend_count = match field(e, "own_spend_count", id)? {
-        Value::Null => None,
-        n => Some(n.as_u64().ok_or_else(|| format!("{id}: own_spend_count"))?),
+fn facts_from_evidence(evidence: &Value, id: &str) -> Result<VectorFacts, String> {
+    let complete = field(evidence, "complete", id)?.as_bool().ok_or_else(|| format!("{id}: complete"))?;
+    let bip360_active =
+        field(evidence, "bip360_active", id)?.as_bool().ok_or_else(|| format!("{id}: bip360_active"))?;
+    let own_spend_count_value = field(evidence, "own_spend_count", id)?;
+    let own_spend_count = if own_spend_count_value.is_null() {
+        None
+    } else {
+        Some(own_spend_count_value.as_u64().ok_or_else(|| format!("{id}: own_spend_count"))?)
     };
     let history = if complete { History::Complete } else { History::Partial };
     let mut index = empty_index(history, bip360_active);
-    for k in array(e, "published_keys", id)? {
-        let bytes = Vec::<u8>::from_hex(k.as_str().unwrap_or("")).map_err(|_| format!("{id}: published key"))?;
-        index.publish_key(&bytes, true, None);
+    for key in array(evidence, "published_keys", id)? {
+        // A key that is not a point is ignored, as the reference implementation ignores it.
+        index.publish_key(&hex_entry(key, "published key", id)?, KeyForms::SecOrXOnly, None);
     }
-    for s in array(e, "revealed_scripts", id)? {
-        let bytes = Vec::<u8>::from_hex(s.as_str().unwrap_or("")).map_err(|_| format!("{id}: revealed script"))?;
-        index.reveal_script(&bytes, None);
+    for script in array(evidence, "revealed_scripts", id)? {
+        index.reveal_script(&hex_entry(script, "revealed script", id)?, None);
     }
-    for l in array(e, "revealed_leaves", id)? {
-        index.reveal_leaf(&leaf_from(l, id)?, None);
+    for leaf in array(evidence, "revealed_leaves", id)? {
+        index.reveal_leaf(&leaf_from(leaf, id)?, None);
     }
     Ok(VectorFacts { index, own_spend_count, complete, bip360_active })
 }
 
-fn check_level(run: &mut VectorRun, id: &str, script: &[u8], facts: &VectorFacts, expected: Level) -> Level {
+fn check_level(run: &mut VectorRun, id: &str, script: &[u8], facts: &VectorFacts, expected: Level) {
     let got = classify(Script::from_bytes(script), facts).level;
     if got != expected {
         run.failures.push(format!("{id}: script {} expected {expected}, got {got}", script.to_lower_hex_string()));
     }
-    got
 }
 
-fn run_targets(run: &mut VectorRun, id: &str, v: &Value, facts: &VectorFacts) -> Result<(), String> {
-    if let Some(targets) = v.get("classifications") {
+fn run_targets(run: &mut VectorRun, id: &str, vector: &Value, facts: &VectorFacts) -> Result<(), String> {
+    if let Some(targets) = vector.get("classifications") {
         let targets = targets.as_array().ok_or_else(|| format!("{id}: classifications"))?;
-        for t in targets {
-            let script = hex_field(t, "script_pubkey", id)?;
-            let expected = level_field(t, "expected", id)?;
+        for target in targets {
+            let script = hex_field(target, "script_pubkey", id)?;
+            let expected = level_field(target, "expected", id)?;
             check_level(run, &format!("{id} target"), &script, facts, expected);
-            if let Some(bip) = t.get("bip").and_then(Value::as_str) {
+            if let Some(bip) = target.get("bip").and_then(Value::as_str) {
                 run.document_ids.insert(bip.to_string());
             }
             run.targets += 1;
@@ -186,98 +208,115 @@ fn run_targets(run: &mut VectorRun, id: &str, v: &Value, facts: &VectorFacts) ->
     Ok(())
 }
 
-fn run_evidence_vector(run: &mut VectorRun, v: &Value) -> Result<(), String> {
-    let id = str_field(v, "id", "vector")?.to_string();
-    let script = hex_field(v, "script_pubkey", &id)?;
-    let expected = level_field(v, "expected", &id)?;
-    let facts = facts_from_evidence(field(v, "evidence", &id)?, &id)?;
+fn run_evidence_vector(run: &mut VectorRun, vector: &Value) -> Result<(), String> {
+    let id = str_field(vector, "id", "vector")?.to_string();
+    let script = hex_field(vector, "script_pubkey", &id)?;
+    let expected = level_field(vector, "expected", &id)?;
+    let facts = facts_from_evidence(field(vector, "evidence", &id)?, &id)?;
     check_level(run, &id, &script, &facts, expected);
-    if let Some(flag) = v.get("expected_p2mr_pre_activation") {
+    if let Some(flag) = vector.get("expected_p2mr_pre_activation") {
         let flag = flag.as_bool().ok_or_else(|| format!("{id}: expected_p2mr_pre_activation"))?;
         let got = classify(Script::from_bytes(&script), &facts).p2mr_pre_activation;
         if got != flag {
             run.failures.push(format!("{id}: pre-activation flag expected {flag}, got {got}"));
         }
     }
-    if let Some(bip) = v.get("bip").and_then(Value::as_str) {
+    if let Some(bip) = vector.get("bip").and_then(Value::as_str) {
         run.document_ids.insert(bip.to_string());
     }
-    run_targets(run, &id, v, &facts)
+    run_targets(run, &id, vector, &facts)
 }
 
-fn run_extraction_vector(run: &mut VectorRun, v: &Value) -> Result<(), String> {
-    let id = str_field(v, "id", "extraction vector")?.to_string();
-    let tx_bytes = hex_field(v, "tx", &id)?;
-    let tx: Transaction = deserialize(&tx_bytes).map_err(|e| format!("{id}: transaction: {e}"))?;
-    let prevouts = array(v, "prevout_scripts", &id)?
-        .iter()
-        .map(|p| match p {
-            Value::Null => Ok(None),
-            Value::String(s) => Vec::<u8>::from_hex(s).map(|b| Some(ScriptBuf::from_bytes(b))).map_err(|_| ()),
-            _ => Err(()),
-        })
-        .collect::<Result<Vec<_>, ()>>()
-        .map_err(|_| format!("{id}: prevout_scripts"))?;
-    let refs: Vec<Option<&Script>> = prevouts.iter().map(|p| p.as_deref()).collect();
-    let bip360_active = field(v, "bip360_active", &id)?.as_bool().ok_or_else(|| format!("{id}: bip360_active"))?;
+fn run_extraction_vector(run: &mut VectorRun, vector: &Value) -> Result<(), String> {
+    let id = str_field(vector, "id", "extraction vector")?.to_string();
+    let tx_bytes = hex_field(vector, "tx", &id)?;
+    let tx: Transaction =
+        deserialize(&tx_bytes).map_err(|decode_error| format!("{id}: transaction: {decode_error}"))?;
+    // One script per input, hexadecimal, or null for a coinbase input.
+    let mut prevouts = Vec::new();
+    for prevout in array(vector, "prevout_scripts", &id)? {
+        if prevout.is_null() {
+            prevouts.push(None);
+            continue;
+        }
+        let bytes = prevout.as_str().and_then(|hex| Vec::<u8>::from_hex(hex).ok());
+        let bytes = bytes.ok_or_else(|| format!("{id}: prevout_scripts"))?;
+        prevouts.push(Some(ScriptBuf::from_bytes(bytes)));
+    }
+    let refs: Vec<Option<&Script>> = prevouts.iter().map(Option::as_deref).collect();
+    let bip360_active = field(vector, "bip360_active", &id)?.as_bool().ok_or_else(|| format!("{id}: bip360_active"))?;
     let extracted = match extract(&tx, &refs) {
-        Ok(e) => e,
-        Err(e) => {
-            run.failures.push(format!("{id}: extraction failed: {e}"));
+        Ok(extracted) => extracted,
+        Err(extract_error) => {
+            run.failures.push(format!("{id}: extraction failed: {extract_error}"));
             return Ok(());
         }
     };
-    let expected = field(v, "expected_evidence", &id)?;
-    let expected_keys: BTreeSet<String> =
-        array(expected, "published_keys", &id)?.iter().filter_map(|k| k.as_str().map(str::to_string)).collect();
-    let got_keys: BTreeSet<String> = extracted.all_published_keys().iter().map(|x| x.to_lower_hex_string()).collect();
+    let expected = field(vector, "expected_evidence", &id)?;
+    let expected_keys = hex_text_set(expected, "published_keys", &id)?;
+    let got_keys: BTreeSet<String> =
+        extracted.all_published_keys().iter().map(DisplayHex::to_lower_hex_string).collect();
     if got_keys != expected_keys {
         run.failures.push(format!("{id}: published keys differ: expected {expected_keys:?}, got {got_keys:?}"));
     }
-    let expected_scripts: BTreeSet<String> =
-        array(expected, "revealed_scripts", &id)?.iter().filter_map(|s| s.as_str().map(str::to_string)).collect();
-    let got_scripts: BTreeSet<String> = extracted.revealed_scripts.iter().map(|s| s.to_lower_hex_string()).collect();
+    let expected_scripts = hex_text_set(expected, "revealed_scripts", &id)?;
+    let got_scripts: BTreeSet<String> =
+        extracted.revealed_scripts.iter().map(DisplayHex::to_lower_hex_string).collect();
     if got_scripts != expected_scripts {
         run.failures.push(format!("{id}: revealed scripts differ"));
     }
-    let expected_leaves =
-        array(expected, "revealed_leaves", &id)?.iter().map(|l| leaf_from(l, &id)).collect::<Result<Vec<_>, _>>()?;
+    let mut expected_leaves = Vec::new();
+    for leaf in array(expected, "revealed_leaves", &id)? {
+        expected_leaves.push(leaf_from(leaf, &id)?);
+    }
     if extracted.revealed_leaves != expected_leaves {
         run.failures.push(format!("{id}: revealed leaves differ"));
     }
-    let complete = v.get("classification_complete").and_then(Value::as_bool).unwrap_or(false);
+    // Absent, the classification targets of an extraction vector are read with partial history.
+    let complete = match vector.get("classification_complete") {
+        None => false,
+        Some(flag) => flag.as_bool().ok_or_else(|| format!("{id}: classification_complete"))?,
+    };
     let mut index = empty_index(if complete { History::Complete } else { History::Partial }, bip360_active);
     index.add_extracted(&extracted, None);
     let facts = VectorFacts { index, own_spend_count: None, complete, bip360_active };
-    run_targets(run, &id, v, &facts)
+    run_targets(run, &id, vector, &facts)
 }
 
 /// Runs the reference implementation's `test_vectors.json` (schema version 1).
+///
+/// # Errors
+///
+/// A message naming the vector when the file is not JSON, not of schema version 1, or holds an
+/// entry of the wrong shape. A level that differs is not an error: it is listed in
+/// [`VectorRun::failures`].
 pub fn run_reference_vectors(json: &str) -> Result<VectorRun, String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    let root: Value = serde_json::from_str(json).map_err(|parse_error| format!("not JSON: {parse_error}"))?;
     if root.get("schema_version").and_then(Value::as_u64) != Some(1) {
         return Err("expected schema_version 1".to_string());
     }
     let mut run = VectorRun::default();
-    for v in array(&root, "script_vectors", "root")? {
-        run_evidence_vector(&mut run, v)?;
+    for vector in array(&root, "script_vectors", "root")? {
+        run_evidence_vector(&mut run, vector)?;
         run.script += 1;
     }
-    for v in array(&root, "history_vectors", "root")? {
-        run_evidence_vector(&mut run, v)?;
+    for vector in array(&root, "history_vectors", "root")? {
+        run_evidence_vector(&mut run, vector)?;
         run.history += 1;
     }
-    for v in array(&root, "classification_vectors", "root")? {
-        run_evidence_vector(&mut run, v)?;
+    for vector in array(&root, "classification_vectors", "root")? {
+        run_evidence_vector(&mut run, vector)?;
         run.classification += 1;
     }
-    for v in array(&root, "extraction_vectors", "root")? {
-        run_extraction_vector(&mut run, v)?;
+    for vector in array(&root, "extraction_vectors", "root")? {
+        run_extraction_vector(&mut run, vector)?;
         run.extraction += 1;
     }
     if let Some(actions) = root.get("appendix_a_actions").and_then(Value::as_object) {
         for (level, action) in actions {
-            check_appendix_row(&mut run, level, action.as_str().unwrap_or(""));
+            let action =
+                action.as_str().ok_or_else(|| format!("appendix_a_actions: the action of {level} is not a string"))?;
+            check_appendix_row(&mut run, level, action);
         }
         if actions.len() != Level::ALL.len() {
             run.failures.push(format!("appendix_a_actions has {} rows, not {}", actions.len(), Level::ALL.len()));
@@ -290,8 +329,8 @@ pub fn run_reference_vectors(json: &str) -> Result<VectorRun, String> {
 
 /// Checks one row of BIP 362 Appendix A against [`Level::action`].
 fn check_appendix_row(run: &mut VectorRun, level: &str, action: &str) {
-    let ok = Level::from_str(level).map(|l| l.action().as_str() == action).unwrap_or(false);
-    if !ok {
+    let matches_the_bip = Level::from_str(level).is_ok_and(|named| named.action().as_str() == action);
+    if !matches_the_bip {
         run.failures.push(format!("appendix A: the action key for {level} differs"));
     }
     run.appendix_a += 1;
@@ -314,8 +353,12 @@ pub struct HistoryCondition {
 /// which the caller realizes as scenarios. Each script vector is classified
 /// with no derived disclosure and complete history, as the BIP states. The
 /// file must name the BIP 362 version this crate implements.
+///
+/// # Errors
+///
+/// A message naming the entry when the file is not JSON or holds an entry of the wrong shape.
 pub fn run_text_vectors(json: &str) -> Result<(VectorRun, Vec<HistoryCondition>), String> {
-    let root: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    let root: Value = serde_json::from_str(json).map_err(|parse_error| format!("not JSON: {parse_error}"))?;
     let mut run = VectorRun::default();
     let version = str_field(&root, "bip362_version", "root")?;
     if version != crate::BIP362_VERSION {
@@ -326,14 +369,15 @@ pub fn run_text_vectors(json: &str) -> Result<(VectorRun, Vec<HistoryCondition>)
     for row in rows {
         check_appendix_row(&mut run, str_field(row, "level", "appendix_a")?, str_field(row, "action", "appendix_a")?);
     }
-    let named: BTreeSet<&str> = rows.iter().filter_map(|r| r.get("level").and_then(Value::as_str)).collect();
-    if rows.len() != Level::ALL.len() || Level::ALL.iter().any(|l| !named.contains(l.as_str())) {
+    let named: BTreeSet<&str> = rows.iter().filter_map(|row| row.get("level").and_then(Value::as_str)).collect();
+    let misses_a_level = Level::ALL.iter().any(|level| !named.contains(level.as_str()));
+    if rows.len() != Level::ALL.len() || misses_a_level {
         run.failures.push("appendix_a does not give exactly one row per level".to_string());
     }
-    for v in array(&root, "script_vectors", "root")? {
-        let id = str_field(v, "id", "script vector")?.to_string();
-        let script = hex_field(v, "script_pubkey", &id)?;
-        let expected = level_field(v, "expected", &id)?;
+    for vector in array(&root, "script_vectors", "root")? {
+        let id = str_field(vector, "id", "script vector")?.to_string();
+        let script = hex_field(vector, "script_pubkey", &id)?;
+        let expected = level_field(vector, "expected", &id)?;
         let facts = VectorFacts {
             index: empty_index(History::Complete, false),
             own_spend_count: Some(0),
@@ -345,11 +389,11 @@ pub fn run_text_vectors(json: &str) -> Result<(VectorRun, Vec<HistoryCondition>)
         run.script += 1;
     }
     let mut conditions = Vec::new();
-    for v in array(&root, "history_vectors", "root")? {
-        let id = str_field(v, "id", "history vector")?.to_string();
+    for vector in array(&root, "history_vectors", "root")? {
+        let id = str_field(vector, "id", "history vector")?.to_string();
         conditions.push(HistoryCondition {
-            condition: str_field(v, "condition", &id)?.to_string(),
-            expected: level_field(v, "expected", &id)?,
+            condition: str_field(vector, "condition", &id)?.to_string(),
+            expected: level_field(vector, "expected", &id)?,
             id,
         });
     }

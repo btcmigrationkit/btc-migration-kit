@@ -9,8 +9,8 @@
 //!   NEUTRAL   without `--log` the server writes no file, whatever is called; request bodies of
 //!             arbitrary JSON are answered, never a panic; a descriptor nested as deep as its
 //!             parser allows does not bring the server down
-//!   INVERSE   with the cookie, a request that names another origin is answered without any grant a
-//!             browser would need to read it
+//!   INVERSE   with the cookie, a request that names another origin is refused (403 since the external
+//!             audit of 2026-12-16, BMK-CUST-05), without any grant a browser would need to read it
 //!   DERIVED   the log two writers broke stays broken: what the kit appends next does not mend it,
 //!             and no export is made from it (the consequence of the two writers, fixed with them)
 
@@ -287,10 +287,12 @@ fn neutral_without_a_log_the_server_writes_no_file_whatever_is_called() {
 }
 
 #[test]
-fn inverse_with_the_cookie_a_request_naming_another_origin_is_answered_without_any_grant_to_read_it() {
-    // The cookie is the one barrier: the server reads neither Host nor Origin (a page of another
-    // origin, or a name rebound to 127.0.0.1, does not hold the cookie: audit 2, verdict 17). What a
-    // browser would need to hand the answer to such a page is never sent.
+fn inverse_with_the_cookie_a_request_naming_another_origin_is_refused_without_any_grant_to_read_it() {
+    // Audit 2 (verdict 17) left the cookie as the one barrier, and this test held that a request that
+    // names another origin was answered. The external audit of 2026-12-16 (BMK-CUST-05) added a second
+    // one: a request that names an origin, or over TCP a Host that is no loopback name, is refused with
+    // 403 even with the cookie (crates/bmk-api/tests/extaudit_api.rs). What a browser would need to
+    // hand an answer to such a page is still never sent.
     let d = dir("origin");
     let s = start(&d, &d.join("cookie"), "022", &["--listen", "127.0.0.1:0"]);
     let body = json!({ "jsonrpc": "2.0", "id": 7, "method": "getinfo" }).to_string();
@@ -299,8 +301,8 @@ fn inverse_with_the_cookie_a_request_naming_another_origin_is_answered_without_a
         let host = origin.split("//").last().expect("host");
         let head = format!("Host: {host}\r\nOrigin: {origin}\r\nAuthorization: Basic {auth}\r\n");
         let (answer_head, answer) = exchange(&s.addr, &head, &body);
-        assert!(answer_head.starts_with("HTTP/1.1 200"), "{answer_head}");
-        assert!(answer.contains("\"id\":7") && answer.contains("btc-migration-kit"), "{answer}");
+        assert!(answer_head.starts_with("HTTP/1.1 403"), "{answer_head}");
+        assert!(answer.is_empty(), "{answer}");
         let lower = answer_head.to_ascii_lowercase();
         assert!(!lower.contains("access-control-") && !lower.contains("www-authenticate"), "{answer_head}");
         assert!(lower.contains("content-type: application/json"), "{answer_head}");
@@ -607,7 +609,9 @@ fn neutral_request_bodies_of_arbitrary_json_are_answered_never_a_panic() {
             bmk_api::handle(&body, |method, params| bmk_api::call(method, params, &server).result)
         });
         match outcome {
-            Ok(v) if v["result"].is_null() => errors += 1,
+            // A body whose `id` the mutation took away is a notification: answered with nothing.
+            Ok(None) => errors += 1,
+            Ok(Some(v)) if v["result"].is_null() => errors += 1,
             Ok(_) => results += 1,
             Err(_) => panic!(
                 "round {round}: {method} panics when {changed} is changed: {:.600}",

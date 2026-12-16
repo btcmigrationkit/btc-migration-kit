@@ -22,7 +22,8 @@ implementation can replay the inputs and compare its outputs; the kit replays th
 | `after` | The facts after the migration (exact bytes), the report scanned from them, the confirmations asked, and the exit and messages of `bmk after`. |
 
 Exit codes are the `bmk` command's: 0 done, 3 an input refused, 4 the facts refused, 7 a check before or
-after the broadcast failed. Messages never name a path (`<dir>` stands for the case's directory).
+after the broadcast failed (after it: not complete yet), 8 an alert of the check after (a payment to a
+migrated script, or planned inputs spent by a transaction the plan did not make). Messages never name a path (`<dir>` stands for the case's directory).
 
 ## The cases
 
@@ -39,7 +40,7 @@ after the broadcast failed. Messages never name a path (`<dir>` stands for the c
 | `destination-key-published` | BREAKING | The key of the first fresh destination index is published: the plan refuses it. |
 | `answer-wrong-key` | BREAKING | An answer signed by another key: nothing finalized. |
 | `answer-other-transaction` | BREAKING | An answer that signs another transaction: refused. |
-| `deposit-after-migration` | BREAKING | A deposit on a migrated script after the migration: the check after fails and names it. |
+| `deposit-after-migration` | BREAKING | A deposit on a migrated script after the migration: the check after raises an alert (exit 8) and names it. |
 | `after-too-few-confirmations` | INVERSE | One confirmation more asked than the chain shows: the check after fails. |
 
 ## Keys and signatures

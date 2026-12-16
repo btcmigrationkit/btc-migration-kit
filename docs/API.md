@@ -22,12 +22,24 @@ bmk-api --socket ~/.bmk/api.sock --cookie-file ~/.bmk/api.cookie --log audit.log
   exist and hold `user:secret`.
 * `--log`: the custodian's audit log. Without it the server writes nothing; with it, it appends the
   custodian's events (checks, refusals included, PSBTs written, transactions finalized, exports) to
-  that file and to no other. A log it makes is readable by its owner only, and a call holds an
-  exclusive lock on the file from its reading to its append, as `bmk` and `bmk-custody` do: two
-  programs that log at once chain their lines.
+  that file and to no other, and `psbt` and `finalize` go only with a `policy` and its approvals:
+  a call without one is refused (-32002) and writes nothing, as `bmk psbt --log` without `--policy`
+  is. A log it makes is readable by its owner only, and a call that writes to it holds an exclusive
+  lock on the file from its reading to its append, as `bmk` and `bmk-custody` do: two programs that
+  log at once chain their lines. A call that does not log (`getinfo`, `scan`, `plan`, `after`) does
+  not wait for that lock. The log is read up to 64 MiB, as every program of the kit reads it.
+* `--policy FILE`: the custodian's policy (custody-policy/1), read and checked at start (exit 2
+  otherwise). Every call is then held to it: a call without `policy` is held to the server's, and one
+  that gives another policy is refused (-32002).
+* The cookie file is left in place when the server stops (no signal is caught: that would take
+  `unsafe` code or one more dependency in an audited tool). It opens nothing once the server is
+  gone, and the next start writes a new one.
 
 One request per connection, `POST /`, headers of 16 KiB and bodies of 300 MiB at most. The server
-connects nowhere and runs no program.
+connects nowhere and runs no program. A request that names an `Origin` is refused with 403 (no page in
+a browser is a client of this API), and so, on the loopback address, is one whose `Host` is not
+`localhost`, `127.0.0.1` or `[::1]`, with or without a port: the name a page rebound to 127.0.0.1
+would give. `curl` and the usual HTTP libraries send `Host: 127.0.0.1:PORT` and no `Origin`.
 
 ```
 curl -s --user "$(cat ~/.bmk/api.cookie)" -H 'Content-Type: application/json' \
@@ -40,13 +52,17 @@ A refusal of the kit has the code `-32000` minus the exit code `bmk` would give,
 
 | Code | Meaning |
 | --- | --- |
-| -32002 | usage error |
+| -32002 | usage error; with `--log`, `psbt` or `finalize` without a policy, or a policy other than the server's (`--policy`) |
 | -32003 | an input refused |
 | -32004 | the facts refused, or of another network |
 | -32005 | the audit log could not be read or written: the call returns nothing |
 | -32007 | a check before or after the broadcast failed, or the custodian's policy refused the plan |
 | -32700, -32600, -32601, -32602 | not JSON, not a JSON-RPC 2.0 request, no such method, a parameter missing, unknown or of another type |
 | -32603 | the call stopped on a defect of the kit: nothing written, the server goes on |
+
+A request without an `id` is a notification (JSON-RPC 2.0): it is done, and answered `204 No
+Content` without a body. An `id` that is an object, a list or a boolean is an invalid request
+(-32600, id null) and the call is not made; a text, a number or null is echoed.
 
 A method or a parameter the API does not have is answered with the ones it has, never with the name
 sent: a program may have filled it with any text, a secret typed in the wrong place included. A
@@ -126,7 +142,7 @@ bmk finalize: the signers' answers verified and the finalized transaction held t
 | --- | --- | --- | --- |
 | `plan` | yes | text |  |
 | `transaction` | no | integer | Default 0. |
-| `psbt` | yes | text | The PSBT bmk psbt wrote for it, base64. |
+| `psbt` | yes | text | The PSBT bmk psbt wrote for it, base64: made again from the plan, it lends only the previous transactions it carries; its signatures and final fields are never read. |
 | `answers` | yes | list of texts | The signers' answers: a PSBT in base64 or hex, the transaction a signer finalized in hex, or UR or BBQr parts one per line. |
 | `policy` | no | text | A custodian's policy (custody-policy/1), its file's exact text: the call returns nothing unless the plan holds to it and both quorums are met. |
 | `approvals` | no | text | The approvals file's text (lines of bmk-custody approve); required with policy. |
@@ -141,11 +157,13 @@ bmk after: the check after the migration, from the reports before and after it.
 | --- | --- | --- | --- |
 | `plan` | yes | text |  |
 | `before` | yes | text |  |
-| `after` | yes | text |  |
-| `min_confirmations` | no | integer | Default 6. |
-| `earlier_plans` | no | list of texts | The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; every output any version spends must be gone; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced). |
+| `after` | yes | text | The report after, of the same wallet: of the plan's network, scanning every input the report before scanned (else refused, -32003). |
+| `min_confirmations` | no | integer | Default 6; from 1 to 10,000 (another number is an invalid parameter, -32602). |
+| `earlier_plans` | no | list of texts | The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; the outputs it spends must be gone, and those another version spends unless the newest plan keeps them; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced). |
+| `finalized` | no | list of texts | The transactions bmk finalize wrote, in hex: each fixes the txid of the planned transaction whose inputs it spends (a transaction with a legacy input has none before signing). |
+| `facts_after` | no | text | The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool. |
 
-Result: an object with `ok`, `checks`, `levels`, `deposits_on_migrated_scripts`.
+Result: an object with `ok`, `alert`, `checks`, `levels`, `deposits_on_migrated_scripts`, `spent_elsewhere`, `transactions`, `notes`.
 
 ### `custody_policy`
 
@@ -189,8 +207,9 @@ bmk-custody export: one batch for reporting, as JSON (custody-export/1) and CSV,
 | --- | --- | --- | --- |
 | `plan` | yes | text |  |
 | `before` | yes | text | The report the plan was made from. |
-| `after` | no | text | The report after the migration. |
-| `min_confirmations` | no | integer | Default 6. |
+| `after` | no | text | The report after the migration, held to the plan and the report before as by after. |
+| `min_confirmations` | no | integer | Default 6; from 1 to 10,000. |
+| `earlier_plans` | no | list of texts | The texts of the plans this one was made again from, newest first, as after takes them: each transaction counts in whichever of its versions arrived. |
 | `policy` | yes | text | The policy whose approvers sign the log's checkpoints. |
 
 Result: an object with `json`, `csv`, `digest`.

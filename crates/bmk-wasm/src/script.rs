@@ -6,10 +6,11 @@
 
 use bitcoin::hex::{DisplayHex, FromHex};
 use bitcoin::{Address, ScriptBuf};
-use bmk_core::facts_json::{network_name, parse_facts, parse_network};
 use bmk_core::{Evidence, TxRef};
 use bmk_inputs::secrets::{contains_private_key, contains_recovery_phrase, is_hex_key, Secret, HEX_KEY_REFUSAL};
 use wasm_bindgen::prelude::*;
+
+use crate::api::{facts_for, network};
 
 /// The largest script read, in bytes: the consensus limit of a script.
 pub const MAX_SCRIPT_BYTES: usize = 10_000;
@@ -19,14 +20,14 @@ pub const NOT_A_SCRIPT: &str = "input refused: not a scriptPubKey in hexadecimal
 
 /// The script a text writes, secrets refused first by their form; white space is read as nothing.
 fn script_of(text: &str) -> Result<ScriptBuf, String> {
-    let refused = |what: &str| format!("input refused: {what}");
+    let refused = |reason: &str| format!("input refused: {reason}");
     if contains_private_key(text) {
         return Err(refused(Secret::PrivateKey.refusal()));
     }
     if contains_recovery_phrase(text) {
         return Err(refused(Secret::RecoveryPhrase.refusal()));
     }
-    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact: String = text.chars().filter(|character| !character.is_whitespace()).collect();
     if is_hex_key(&compact) {
         return Err(refused(HEX_KEY_REFUSAL));
     }
@@ -38,7 +39,7 @@ fn script_of(text: &str) -> Result<ScriptBuf, String> {
 
 /// What set a level, as one JSON object named by its `kind`.
 fn evidence_json(evidence: &Evidence) -> serde_json::Value {
-    let height = |at: &Option<TxRef>| at.map(|t| t.height);
+    let height = |at: &Option<TxRef>| at.map(|transaction| transaction.height);
     match evidence {
         Evidence::StructuralPublicKey { valid_keys } => {
             serde_json::json!({ "kind": "structural", "valid_keys": valid_keys })
@@ -65,26 +66,21 @@ fn evidence_json(evidence: &Evidence) -> serde_json::Value {
 /// script in lowercase, its address on the network (null for a script that has none) and what set
 /// the level. A refusal is a fixed text that never repeats the input.
 pub fn classify_script(facts_json: &str, script_pubkey: &str, network_name_in: &str) -> Result<String, String> {
-    let net = parse_network(network_name_in)
-        .ok_or_else(|| "the network must be bitcoin, testnet, testnet4, signet or regtest".to_string())?;
+    let scan_network = network(network_name_in)?;
     let script = script_of(script_pubkey)?;
-    let parsed = parse_facts(facts_json).map_err(|e| format!("facts refused: {e}"))?;
-    if parsed.meta.network != net {
-        return Err(format!(
-            "facts refused: the facts describe {}, but the scan is for {}",
-            network_name(parsed.meta.network),
-            network_name(net)
-        ));
-    }
-    let c = bmk_core::classify(&script, &parsed.index);
+    let parsed = facts_for(facts_json, scan_network)?;
+    let classification = bmk_core::classify(&script, &parsed.index);
+    // A script with no address form (pay-to-public-key, bare multisig) has none: null, not a refusal.
+    let address = Address::from_script(&script, scan_network).ok().map(|address| address.to_string());
+    let evidence: Vec<serde_json::Value> = classification.evidence.iter().map(evidence_json).collect();
     Ok(serde_json::json!({
-      "level": c.level.as_str(),
-      "action": c.action().as_str(),
-      "script_type": c.script_type.name(),
-      "p2mr_pre_activation": c.p2mr_pre_activation,
+      "level": classification.level.as_str(),
+      "action": classification.action().as_str(),
+      "script_type": classification.script_type.name(),
+      "p2mr_pre_activation": classification.p2mr_pre_activation,
       "script_pubkey": script.as_bytes().to_lower_hex_string(),
-      "address": Address::from_script(&script, net).ok().map(|a| a.to_string()),
-      "evidence": c.evidence.iter().map(evidence_json).collect::<Vec<_>>(),
+      "address": address,
+      "evidence": evidence,
     })
     .to_string())
 }

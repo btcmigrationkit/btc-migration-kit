@@ -9,20 +9,16 @@ use clap::Args;
 use serde_json::{json, Value};
 
 use crate::{
-    fail, no_secret_path, read_limited, read_text, shown, Failure, EXIT_FACTS, EXIT_INPUT, EXIT_OUTPUT, EXIT_USAGE,
-    MAX_FACTS_BYTES, MAX_LIST_BYTES,
+    fail, failure_of, no_secret_path, read_limited, read_text, shown, Failure, EXIT_FACTS, EXIT_INPUT, EXIT_OUTPUT,
+    EXIT_USAGE, MAX_FACTS_BYTES, MAX_LIST_BYTES,
 };
 
 /// A check before broadcast (`bmk finalize`) or after it (`bmk after`) failed.
 pub(crate) const EXIT_CHECKS: u8 = bmk_ops::EXIT_CHECKS;
 
-fn ops(f: bmk_ops::Failure) -> Failure {
-    fail(f.code, f.message)
-}
-
 fn json_of(path: &std::path::Path, limit: u64, what: &str, code: u8) -> Result<Value, Failure> {
     let (text, _) = read_text(path, limit, what, code)?;
-    bmk_ops::json_text(&text, what, code).map_err(ops)
+    bmk_ops::json_text(&text, what, code).map_err(failure_of)
 }
 
 #[derive(Args)]
@@ -97,8 +93,8 @@ pub(crate) struct PlanArgs {
 
 pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
     no_secret_path(&args.out)?;
-    let fee_rate = bmk_ops::migrate::fee_rate(&args.fee_rate).map_err(ops)?;
-    let network = bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(ops)?;
+    let fee_rate = bmk_ops::migrate::fee_rate(&args.fee_rate).map_err(failure_of)?;
+    let network = bmk_ops::migrate::precheck_plan(&args.network, fee_rate).map_err(failure_of)?;
     let report = json_of(&args.report, MAX_FACTS_BYTES, "report", EXIT_INPUT)?;
     let descriptors = plan_descriptors(&args, network, &report)?;
     // The facts' exact text: the plan holds it to the SHA-256 the report records.
@@ -125,23 +121,23 @@ pub(crate) fn run_plan(args: PlanArgs) -> Result<(), Failure> {
         },
         args.keep_undetermined,
     )
-    .map_err(ops)?;
+    .map_err(failure_of)?;
     let mut text = serde_json::to_string_pretty(&result.value).expect("a plan always serializes");
     text.push('\n');
-    crate::files::write_whole(&args.out, text.as_bytes())
-        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the plan to {}: {e}", shown(&args.out))))?;
-    let mut err = std::io::stderr();
+    bmk_inputs::files::write_whole(&args.out, text.as_bytes())
+        .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the plan to {}: {error}", shown(&args.out))))?;
+    let mut stderr = std::io::stderr();
     let _ = writeln!(
-        err,
+        stderr,
         "plan: {} transaction(s), {} output(s) moving, {} kept; digest {}",
         result.transactions,
         result.moving,
         result.kept,
         result.value["digest"].as_str().unwrap_or_default()
     );
-    let _ = writeln!(err, "plan: the destination is fresh by the facts' {}", result.freshness);
-    for w in &result.warnings {
-        let _ = writeln!(err, "warning: {w}");
+    let _ = writeln!(stderr, "plan: the destination is fresh by the facts' {}", result.freshness);
+    for warning in &result.warnings {
+        let _ = writeln!(stderr, "warning: {warning}");
     }
     Ok(())
 }
@@ -163,52 +159,56 @@ fn plan_descriptors(args: &PlanArgs, network: bitcoin::Network, report: &Value) 
         .filter_map(Value::as_str)
         .collect();
     let mut descriptors = args.descriptors.clone();
-    for (k, path) in args.descriptor_files.iter().enumerate() {
+    for (file_index, path) in args.descriptor_files.iter().enumerate() {
         let (text, _) = read_text(path, MAX_LIST_BYTES, "descriptor file", EXIT_INPUT)?;
-        let label = format!("descriptor file {}", k + 1);
+        let label = format!("descriptor file {}", file_index + 1);
         let file = bmk_inputs::descriptors::parse_descriptor_file_noting(&text, network, &label)
-            .map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
-        for (i, d) in file.descriptors.into_iter().enumerate() {
-            if !scanned.contains(d.checksum.as_str()) {
+            .map_err(|refusal| fail(EXIT_INPUT, refusal.to_string()))?;
+        for (i, descriptor) in file.descriptors.into_iter().enumerate() {
+            if !scanned.contains(descriptor.checksum.as_str()) {
                 return Err(fail(
                     EXIT_INPUT,
                     format!(
                         "{label}: its descriptor {} (checksum {}) is not one the report's scan derived: give bmk plan \
                          the descriptors and the files given to bmk scan",
                         i + 1,
-                        d.checksum
+                        descriptor.checksum
                     ),
                 ));
             }
-            descriptors.push(d.text);
+            descriptors.push(descriptor.text);
         }
     }
-    for (k, key) in args.xpubs.iter().enumerate() {
-        let label = format!("extended public key {}", k + 1);
-        let read = bmk_inputs::xpub::parse_xpub(key, network, &label).map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
-        for (name, d) in &read.descriptors {
-            if !scanned.contains(d.checksum.as_str()) {
+    for (key_index, key) in args.xpubs.iter().enumerate() {
+        let label = format!("extended public key {}", key_index + 1);
+        let read = bmk_inputs::xpub::parse_xpub(key, network, &label)
+            .map_err(|refusal| fail(EXIT_INPUT, refusal.to_string()))?;
+        for (name, descriptor) in &read.descriptors {
+            if !scanned.contains(descriptor.checksum.as_str()) {
                 return Err(fail(
                     EXIT_INPUT,
                     format!(
                         "{label}: its {name} descriptor (checksum {}) is not one the report's scan derived: give bmk \
                          plan the descriptors, the files and the keys given to bmk scan",
-                        d.checksum
+                        descriptor.checksum
                     ),
                 ));
             }
         }
         let every = bmk_inputs::xpub::parse_xpub_every_type(key, network, &label)
-            .map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
-        descriptors.extend(
-            every.descriptors.into_iter().filter(|(_, d)| scanned.contains(d.checksum.as_str())).map(|(_, d)| d.text),
-        );
+            .map_err(|refusal| fail(EXIT_INPUT, refusal.to_string()))?;
+        let scanned_descriptors = every
+            .descriptors
+            .into_iter()
+            .filter(|(_, descriptor)| scanned.contains(descriptor.checksum.as_str()))
+            .map(|(_, descriptor)| descriptor.text);
+        descriptors.extend(scanned_descriptors);
     }
     Ok(descriptors)
 }
 
 fn read_plan(path: &std::path::Path) -> Result<PlanFile, Failure> {
-    bmk_ops::migrate::read_plan(json_of(path, MAX_FACTS_BYTES, "plan", EXIT_INPUT)?).map_err(ops)
+    bmk_ops::migrate::read_plan(json_of(path, MAX_FACTS_BYTES, "plan", EXIT_INPUT)?).map_err(failure_of)
 }
 
 /// The custodian mode (lot M4): a policy the plan must hold to, approved by its quorum, before
@@ -227,50 +227,57 @@ pub(crate) struct CustodyArgs {
     log: Option<PathBuf>,
 }
 
-fn now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// The Unix time in seconds, by the clock every program of the kit reads (`bmk_custody::unix_time_now`,
+/// BMK-SURF-11 and BMK-CUST-15): a clock before 1970 is refused, never read as time 0, and nothing
+/// is checked or written.
+fn now() -> Result<u64, Failure> {
+    bmk_custody::unix_time_now().map_err(|refusal| fail(EXIT_INPUT, refusal))
 }
 
 /// Refuses a log path that looks like a secret ([`no_secret_path`]): the log is made when absent.
-fn no_secret_log(c: &CustodyArgs) -> Result<(), Failure> {
-    c.log.as_deref().map_or(Ok(()), no_secret_path)
+fn no_secret_log(custody: &CustodyArgs) -> Result<(), Failure> {
+    custody.log.as_deref().map_or(Ok(()), no_secret_path)
 }
 
 /// Appends an event to the custodian's log, if one was given: read and appended under the log's
 /// lock (`crate::files::HeldLog`), the log made readable by its owner only when it is new.
-fn custody_log(c: &CustodyArgs, policy: &bmk_custody::policy::Policy, event: Value) -> Result<(), Failure> {
-    let Some(path) = &c.log else { return Ok(()) };
-    let mut held = crate::files::HeldLog::open(path, MAX_FACTS_BYTES).map_err(|e| {
+fn custody_log(custody: &CustodyArgs, policy: &bmk_custody::policy::Policy, event: Value) -> Result<(), Failure> {
+    let Some(path) = &custody.log else { return Ok(()) };
+    let mut held = crate::files::HeldLog::open(path).map_err(|error| {
         // A log too large or not text is an input refused, as before; one that cannot be opened is not
         // written.
-        let code = if e.kind() == std::io::ErrorKind::InvalidData { EXIT_INPUT } else { EXIT_OUTPUT };
-        fail(code, format!("cannot open the log {}: {e}", shown(path)))
+        let code = if error.kind() == std::io::ErrorKind::InvalidData { EXIT_INPUT } else { EXIT_OUTPUT };
+        fail(code, format!("cannot open the log {}: {error}", shown(path)))
     })?;
-    let line =
-        bmk_custody::log::next_line(&held.text, now(), &policy.digest, &event).map_err(|e| fail(EXIT_INPUT, e))?;
-    held.append(&line).map_err(|e| fail(EXIT_OUTPUT, format!("cannot write the log {}: {e}", shown(path))))
+    let line = bmk_custody::log::next_line(&held.text, now()?, &policy.digest, &event)
+        .map_err(|refusal| fail(EXIT_INPUT, refusal))?;
+    held.append(&line).map_err(|error| fail(EXIT_OUTPUT, format!("cannot write the log {}: {error}", shown(path))))
 }
 
 /// Holds the plan to the custodian's policy, when one is given: every check, the policy's quorum
 /// and the plan's. Refused, nothing is written (the refusal is logged).
-fn custody_gate(c: &CustodyArgs, plan: &Value, step: &str) -> Result<Option<bmk_custody::policy::Policy>, Failure> {
-    let Some(policy_path) = &c.policy else {
-        if c.approvals.is_some() || c.log.is_some() {
+fn custody_gate(
+    custody: &CustodyArgs,
+    plan: &Value,
+    step: &str,
+) -> Result<Option<bmk_custody::policy::Policy>, Failure> {
+    let Some(policy_path) = &custody.policy else {
+        if custody.approvals.is_some() || custody.log.is_some() {
             return Err(fail(EXIT_USAGE, "--approvals and --log go with --policy"));
         }
         return Ok(None);
     };
-    let approvals_path = c.approvals.as_ref().ok_or_else(|| fail(EXIT_USAGE, "--policy needs --approvals"))?;
+    let approvals_path = custody.approvals.as_ref().ok_or_else(|| fail(EXIT_USAGE, "--policy needs --approvals"))?;
     let bytes = read_limited(policy_path, MAX_LIST_BYTES, "policy", EXIT_INPUT)?;
     let approvals = read_text(approvals_path, MAX_LIST_BYTES, "approvals file", EXIT_INPUT)?.0;
-    let (policy, e) = bmk_ops::custody::check(&bytes, &approvals, plan, now()).map_err(ops)?;
-    let mut err = std::io::stderr();
+    let (policy, evaluation) = bmk_ops::custody::check(&bytes, &approvals, plan, now()?).map_err(failure_of)?;
+    let mut stderr = std::io::stderr();
     // Every check, held or not, as `bmk-custody check` prints them (THREAT-MODEL.md).
-    for line in bmk_ops::custody::check_lines(&e) {
-        let _ = writeln!(err, "{line}");
+    for line in bmk_ops::custody::check_lines(&evaluation) {
+        let _ = writeln!(stderr, "{line}");
     }
-    custody_log(c, &policy, bmk_ops::custody::checked_event(&e, step))?;
-    if !e.ok() {
+    custody_log(custody, &policy, bmk_ops::custody::checked_event(&evaluation, step))?;
+    if !evaluation.ok() {
         return Err(fail(
             EXIT_CHECKS,
             format!("the plan is not allowed by the custodian's policy: nothing written ({step})"),
@@ -312,7 +319,7 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
     no_secret_log(&args.custody)?;
     let plan = read_plan(&args.plan)?;
     let custody = custody_gate(&args.custody, &plan.value, "psbt")?;
-    let signer = bmk_ops::migrate::signer(&args.signer).map_err(ops)?;
+    let signer = bmk_ops::migrate::signer(&args.signer).map_err(failure_of)?;
     let file = match &args.prev_txs {
         Some(path) => Some(read_text(path, MAX_FACTS_BYTES, "previous transactions file", EXIT_INPUT)?.0),
         None => None,
@@ -321,38 +328,41 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
         Some(path) => Some(read_text(path, MAX_FACTS_BYTES, "facts file", EXIT_FACTS)?.0),
         None => None,
     };
-    let prevs = bmk_ops::migrate::previous_transactions(file.as_deref(), facts.as_deref()).map_err(ops)?;
-    let written = bmk_ops::migrate::psbts(&plan, prevs.as_deref(), signer).map_err(ops)?;
+    let prevs = bmk_ops::migrate::previous_transactions(file.as_deref(), facts.as_deref()).map_err(failure_of)?;
+    let written = bmk_ops::migrate::psbts(&plan, prevs.as_deref(), signer).map_err(failure_of)?;
     std::fs::create_dir_all(&args.out_dir)
-        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot create {}: {e}", shown(&args.out_dir))))?;
+        .map_err(|error| fail(EXIT_OUTPUT, format!("cannot create {}: {error}", shown(&args.out_dir))))?;
     let write = |name: String, bytes: &[u8]| {
         let path = args.out_dir.join(&name);
-        crate::files::write_whole(&path, bytes)
-            .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&path))))
+        bmk_inputs::files::write_whole(&path, bytes)
+            .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write {}: {error}", shown(&path))))
     };
-    for (n, w) in written.iter().enumerate() {
-        write(format!("tx-{n}.psbt"), &w.bytes)?;
-        write(format!("tx-{n}.psbt.txt"), format!("{}\n", bmk_transport::to_base64(&w.bytes)).as_bytes())?;
-        if let Some((kind, parts)) = &w.qr {
-            write(format!("tx-{n}.{kind}.txt"), format!("{}\n", parts.join("\n")).as_bytes())?;
+    for (transaction_index, psbt) in written.iter().enumerate() {
+        write(format!("tx-{transaction_index}.psbt"), &psbt.bytes)?;
+        let base64_text = format!("{}\n", bmk_transport::to_base64(&psbt.bytes));
+        write(format!("tx-{transaction_index}.psbt.txt"), base64_text.as_bytes())?;
+        if let Some((kind, parts)) = &psbt.qr {
+            write(format!("tx-{transaction_index}.{kind}.txt"), format!("{}\n", parts.join("\n")).as_bytes())?;
         }
-        if let Some(note) = &w.qr_note {
-            let _ = writeln!(std::io::stderr(), "warning: tx-{n}: {note}");
+        if let Some(note) = &psbt.qr_note {
+            let _ = writeln!(std::io::stderr(), "warning: tx-{transaction_index}: {note}");
         }
         let _ = writeln!(
             std::io::stderr(),
-            "tx-{n}: {} input(s), PSBT version 0 for {}, {} bytes",
-            w.inputs,
+            "tx-{transaction_index}: {} input(s), PSBT version 0 for {}, {} bytes",
+            psbt.inputs,
             signer.name(),
-            w.bytes.len()
+            psbt.bytes.len()
         );
     }
     if let Some(policy) = &custody {
-        custody_log(
-            &args.custody,
-            policy,
-            json!({ "kind": "psbts-written", "plan": plan.value["digest"], "signer": signer.name(), "transactions": plan.txs.len() }),
-        )?;
+        let event = json!({
+            "kind": "psbts-written",
+            "plan": plan.value["digest"],
+            "signer": signer.name(),
+            "transactions": plan.txs.len(),
+        });
+        custody_log(&args.custody, policy, event)?;
     }
     Ok(())
 }
@@ -363,7 +373,8 @@ pub(crate) fn run_psbt(args: PsbtArgs) -> Result<(), Failure> {
 /// --psbt, "the answer" for --answer (0.1.2 called both the answer).
 fn read_answer(path: &std::path::Path, what: &str) -> Result<bitcoin::psbt::Psbt, Failure> {
     let bytes = crate::read_limited(path, MAX_FACTS_BYTES, what, EXIT_INPUT)?;
-    bmk_ops::migrate::answer(&bytes).map_err(|e| fail(EXIT_INPUT, format!("{what} {} refused: {e}", shown(path))))
+    bmk_ops::migrate::answer(&bytes)
+        .map_err(|refusal| fail(EXIT_INPUT, format!("{what} {} refused: {refusal}", shown(path))))
 }
 
 #[derive(Args)]
@@ -402,14 +413,15 @@ pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
     }
     let custody = custody_gate(&args.custody, &plan.value, "finalize")?;
     let ours = read_answer(&args.psbt, "PSBT")?;
-    let answers = args.answers.iter().map(|a| read_answer(a, "answer")).collect::<Result<Vec<_>, _>>()?;
-    let mut err = std::io::stderr();
-    let done = bmk_ops::migrate::finalize(&plan, args.transaction, &ours, &answers).map_err(ops)?;
+    let answers =
+        args.answers.iter().map(|answer_path| read_answer(answer_path, "answer")).collect::<Result<Vec<_>, _>>()?;
+    let mut stderr = std::io::stderr();
+    let done = bmk_ops::migrate::finalize(&plan, args.transaction, &ours, &answers).map_err(failure_of)?;
     let hex = format!("{}\n", bitcoin::consensus::encode::serialize_hex(&done.tx));
-    crate::files::write_whole(&args.out, hex.as_bytes())
-        .map_err(|e| fail(EXIT_OUTPUT, format!("cannot write {}: {e}", shown(&args.out))))?;
+    bmk_inputs::files::write_whole(&args.out, hex.as_bytes())
+        .map_err(|error| fail(EXIT_OUTPUT, format!("cannot write {}: {error}", shown(&args.out))))?;
     let _ = writeln!(
-        err,
+        stderr,
         "finalized: txid {}, {} checks held, {} signature(s) kept",
         done.tx.compute_txid(),
         done.checks.len(),
@@ -428,33 +440,76 @@ pub(crate) fn run_finalize(args: FinalizeArgs) -> Result<(), Failure> {
         )?;
     }
     for note in &done.ignored {
-        let _ = writeln!(err, "ignored: {note}");
+        let _ = writeln!(stderr, "ignored: {note}");
     }
-    let network = plan.value["context"]["network"].as_str().unwrap_or_default();
-    let _ = writeln!(err, "{}", next_broadcast(network));
+    let written = Written { path: &args.out, transaction: args.transaction, transactions: plan.txs.len() };
+    let _ = writeln!(stderr, "{}", next_broadcast(plan.network, &written));
     Ok(())
 }
 
+/// The file `bmk finalize` wrote, and which transaction of the plan it holds.
+struct Written<'a> {
+    /// The path given with `--out`, as given.
+    path: &'a std::path::Path,
+    /// The transaction's place in the plan (`tx-N`).
+    transaction: usize,
+    /// How many transactions the plan has.
+    transactions: usize,
+}
+
+/// `text` as one word of a POSIX shell: as it is when it holds only characters no shell reads
+/// apart, else between single quotes, each quote in it written `'\''`.
+fn shell_word(text: &str) -> String {
+    let is_plain = !text.is_empty()
+        && text.chars().all(|character| character.is_ascii_alphanumeric() || "._/@%+=:,-".contains(character));
+    if is_plain {
+        return text.to_string();
+    }
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
+
+/// The command that reads the file written, for a shell: `$(cat <path>)` with the path quoted; the
+/// path is the one given with `--out`. A path that is no text is named by its option.
+fn cat_command(path: &std::path::Path) -> String {
+    match path.to_str() {
+        Some(text) => format!("\"$(cat {})\"", shell_word(text)),
+        None => "the hex of the file written with --out".to_string(),
+    }
+}
+
 /// Where the finalized transaction goes, for the plan's network: a public server first, the normal
-/// path, as for the facts (nobody is asked to run a node); a node of one's own is an option.
-fn next_broadcast(network: &str) -> String {
+/// path, as for the facts (nobody is asked to run a node); a node of one's own is an option. The
+/// command names the file written (BMK-BCAST-08) and the transaction when the plan has several, and
+/// says that the answer must be the txid printed above (BMK-BCAST-09); every network is one the plan
+/// was read with (BMK-BCAST-10).
+fn next_broadcast(network: bitcoin::Network, written: &Written) -> String {
+    let which = if written.transactions > 1 {
+        format!("next (tx-{} of {} transactions)", written.transaction, written.transactions)
+    } else {
+        "next".to_string()
+    };
+    let compare = "it answers the txid printed above; any other answer, or none, means it was not sent";
     let server = match network {
-        "bitcoin" => "https://mempool.space",
-        "testnet" => "https://mempool.space/testnet",
-        "testnet4" => "https://mempool.space/testnet4",
-        "signet" => "https://mempool.space/signet",
-        _ => {
-            return "next: regtest has no public server: broadcast it from your regtest node, \
-                    bitcoin-cli testmempoolaccept, then sendrawtransaction"
-                .to_string()
+        bitcoin::Network::Bitcoin => "https://mempool.space",
+        bitcoin::Network::Testnet => "https://mempool.space/testnet",
+        bitcoin::Network::Testnet4 => "https://mempool.space/testnet4",
+        bitcoin::Network::Signet => "https://mempool.space/signet",
+        bitcoin::Network::Regtest => {
+            return format!(
+                "{which}: regtest has no public server: broadcast it from your regtest node, bitcoin-cli \
+                 testmempoolaccept, then sendrawtransaction {}; {compare}",
+                cat_command(written.path)
+            )
         }
     };
     // The file ends with a line break, which the server's decoder refuses ("TX decode failed"): the
-    // hex is posted alone, as "$(cat ...)" gives it (found by the matrix on the main network).
+    // hex is posted alone, as "$(cat ...)" gives it (found by the matrix on the main network). `-sS`
+    // keeps curl quiet but for an error, so that a failed connection is not read as an empty answer.
     format!(
-        "next: broadcast it through a public server: paste the hex on {server}/tx/push, or POST the hex \
-         alone, without the file's line break: curl -s --data \"$(cat tx.hex)\" {server}/api/tx; or, \
-         from a node of your own, bitcoin-cli testmempoolaccept, then sendrawtransaction"
+        "{which}: broadcast it through a public server: paste the hex on {server}/tx/push, or POST the hex \
+         alone, without the file's line break: curl -sS --data {} {server}/api/tx; {compare}; or, from a node of \
+         your own, bitcoin-cli testmempoolaccept, then sendrawtransaction",
+        cat_command(written.path)
     )
 }
 
@@ -466,16 +521,33 @@ pub(crate) struct AfterArgs {
     /// The report `bmk scan` wrote before the migration (the one the plan was made from).
     #[arg(long, value_name = "PATH")]
     before: PathBuf,
-    /// A report `bmk scan` wrote after the migration's transactions confirmed.
+    /// A report `bmk scan` wrote after the migration's transactions confirmed, of the same wallet:
+    /// every descriptor, key and address list scanned before, and the destination.
     #[arg(long, value_name = "PATH")]
     after: PathBuf,
-    /// The confirmations each planned output needs.
-    #[arg(long = "min-confirmations", value_name = "N", default_value_t = 6)]
+    /// The confirmations each planned output needs, from 1 to 10,000.
+    #[arg(
+        long = "min-confirmations",
+        value_name = "N",
+        default_value_t = 6,
+        value_parser = clap::value_parser!(u64).range(1..=10_000)
+    )]
     min_confirmations: u64,
     /// A plan this one was made again from (repeatable, newest first): the migration is then checked
     /// across its versions, each transaction counted in whichever version of it arrived.
     #[arg(long = "earlier-plan", value_name = "PATH")]
     earlier_plans: Vec<PathBuf>,
+    /// A transaction `bmk finalize` wrote (repeatable): it fixes the txid of the planned transaction
+    /// whose inputs it spends, which a transaction with a legacy input has no other way to know.
+    #[arg(long = "finalized", value_name = "PATH")]
+    finalized: Vec<PathBuf>,
+    /// The chain facts the report after was computed from: the check then says, for a transaction
+    /// still waiting, whether their server knows it in its mempool.
+    #[arg(long = "facts-after", value_name = "PATH")]
+    facts_after: Option<PathBuf>,
+    /// Write the check as JSON on the standard output, as the local API answers it.
+    #[arg(long)]
+    json: bool,
 }
 
 /// The texts of the earlier plans given, each read whole.
@@ -483,30 +555,99 @@ fn earlier_texts(paths: &[PathBuf]) -> Result<Vec<String>, Failure> {
     paths.iter().map(|path| Ok(read_text(path, MAX_FACTS_BYTES, "earlier plan", EXIT_INPUT)?.0)).collect()
 }
 
+/// The finalized transactions given, each the hex `bmk finalize` wrote.
+fn finalized_transactions(paths: &[PathBuf]) -> Result<Vec<bitcoin::Transaction>, Failure> {
+    let mut finalized = Vec::new();
+    for path in paths {
+        let (text, _) = read_text(path, MAX_FACTS_BYTES, "finalized transaction", EXIT_INPUT)?;
+        let transaction = bitcoin::consensus::encode::deserialize_hex(text.trim()).map_err(|_| {
+            fail(EXIT_INPUT, format!("{} refused: not a transaction in hex, as bmk finalize writes it", shown(path)))
+        })?;
+        finalized.push(transaction);
+    }
+    Ok(finalized)
+}
+
+/// The mark of a line of the check: held, or failed.
+fn mark_of(ok: bool) -> &'static str {
+    if ok {
+        "ok  "
+    } else {
+        "FAIL"
+    }
+}
+
 pub(crate) fn run_after(args: AfterArgs) -> Result<(), Failure> {
     let plan = read_plan(&args.plan)?;
-    let network = plan.value["context"]["network"].as_str().unwrap_or_default().to_string();
-    let earlier = bmk_ops::migrate::read_earlier(&earlier_texts(&args.earlier_plans)?, &network).map_err(ops)?;
+    let earlier =
+        bmk_ops::migrate::read_earlier(&earlier_texts(&args.earlier_plans)?, plan.network).map_err(failure_of)?;
     let before = json_of(&args.before, MAX_FACTS_BYTES, "report before", EXIT_INPUT)?;
     let after = json_of(&args.after, MAX_FACTS_BYTES, "report after", EXIT_INPUT)?;
-    let v = bmk_ops::migrate::after_versions(&plan, &earlier, &before, &after, args.min_confirmations).map_err(ops)?;
-    let mut err = std::io::stderr();
-    for c in &v.checks {
-        let _ = writeln!(err, "{} {}: {}", if c.ok { "ok  " } else { "FAIL" }, c.name, c.detail);
+    let finalized = finalized_transactions(&args.finalized)?;
+    let facts_after = match &args.facts_after {
+        Some(path) => Some(read_text(path, MAX_FACTS_BYTES, "facts after", EXIT_FACTS)?.0),
+        None => None,
+    };
+    let verdict = bmk_ops::migrate::after_with(&bmk_ops::migrate::AfterRequest {
+        plan: &plan,
+        earlier: &earlier,
+        before: &before,
+        after: &after,
+        min_confirmations: args.min_confirmations,
+        finalized: &finalized,
+        facts_after: facts_after.as_deref(),
+    })
+    .map_err(failure_of)?;
+    if args.json {
+        let text = serde_json::to_string_pretty(&bmk_ops::migrate::after_json(&verdict))
+            .map_err(|error| fail(crate::EXIT_INTERNAL, format!("the check could not be written as JSON: {error}")))?;
+        let _ = writeln!(std::io::stdout(), "{text}");
     }
-    for l in &v.levels {
+    print_after(&verdict);
+    if verdict.ok() {
+        return Ok(());
+    }
+    if verdict.alert() {
+        return Err(fail(
+            bmk_ops::EXIT_ALERT,
+            "ALERT: coins reached a migrated address, or left one by a transaction the plan did not make: act now",
+        ));
+    }
+    Err(fail(EXIT_CHECKS, "the migration is not complete yet: run the check again later (a transaction waits)"))
+}
+
+/// The check, line by line, on the standard error: each check with its transaction (`tx-N`), the
+/// levels, the alerts and the notes.
+fn print_after(verdict: &bmk_plan::after::After) {
+    let mut stderr = std::io::stderr();
+    for check in &verdict.checks {
+        let mark = mark_of(check.ok);
+        match &check.transaction {
+            Some(transaction) => {
+                let _ = writeln!(stderr, "{mark} {transaction}: {}: {}", check.name, check.detail);
+            }
+            None => {
+                let _ = writeln!(stderr, "{mark} {}: {}", check.name, check.detail);
+            }
+        }
+    }
+    for level in &verdict.levels {
         let _ = writeln!(
-            err,
+            stderr,
             "{}: {} output(s), {} sats before; {} output(s), {} sats after",
-            l.level, l.before.0, l.before.1, l.after.0, l.after.1
+            level.level, level.before.0, level.before.1, level.after.0, level.after.1
         );
     }
-    for d in &v.deposits_on_migrated_scripts {
-        let _ = writeln!(err, "ALERT: {d} was paid to a script the plan migrated: its key is exposed, move it too");
+    for deposit in &verdict.deposits_on_migrated_scripts {
+        let _ = writeln!(
+            stderr,
+            "ALERT: {deposit} was paid to a script the plan migrated: its key is exposed, move it too"
+        );
     }
-    if v.ok() {
-        Ok(())
-    } else {
-        Err(fail(EXIT_CHECKS, "the migration is not complete or a migrated script received coins"))
+    for spent in &verdict.spent_elsewhere {
+        let _ = writeln!(stderr, "ALERT: {spent}");
+    }
+    for note in &verdict.notes {
+        let _ = writeln!(stderr, "note: {note}");
     }
 }

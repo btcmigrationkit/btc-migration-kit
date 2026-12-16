@@ -91,8 +91,8 @@ fn passing_an_unknown_method_or_parameter_is_answered_with_the_names_the_api_has
     let e = error("after", &json!({ "plan": "{}", "colour": 1 }));
     assert_eq!(
         e.message,
-        "unknown parameter: this method takes plan, before, after, min_confirmations and earlier_plans; the name sent is not \
-         repeated here"
+        "unknown parameter: this method takes plan, before, after, min_confirmations, earlier_plans, finalized and \
+         facts_after; the name sent is not repeated here"
     );
 }
 
@@ -109,7 +109,8 @@ fn breaking_a_secret_sent_as_a_name_is_repeated_nowhere_in_the_answer() {
             json!({ "jsonrpc": "2.0", "id": 1, "method": secret, "params": {} }),
             json!({ "jsonrpc": "2.0", "id": 2, "method": "getinfo", "params": { secret.clone(): 1 } }),
         ] {
-            let answer = bmk_api::handle(body.to_string().as_bytes(), |m, p| bmk_api::call(m, p, &server()).result);
+            let answer = bmk_api::handle(body.to_string().as_bytes(), |m, p| bmk_api::call(m, p, &server()).result)
+                .expect("a request with an id is answered");
             assert!(answer["error"].is_object(), "{answer}");
             assert_eq!(repeated(&answer.to_string(), &secret), None, "{answer}");
         }
@@ -126,7 +127,8 @@ fn neutral_the_methods_and_parameters_the_api_has_answer_as_before() {
     assert!(!e.message.contains("unknown parameter"), "{}", e.message);
     // The codes of the envelope stay the standard ones.
     let answer =
-        bmk_api::handle(br#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#, |m, p| bmk_api::call(m, p, &server()).result);
+        bmk_api::handle(br#"{"jsonrpc":"2.0","id":3,"method":"nope"}"#, |m, p| bmk_api::call(m, p, &server()).result)
+            .expect("a request with an id is answered");
     assert_eq!(answer["error"]["code"], bmk_api::METHOD_NOT_FOUND);
     assert_eq!(answer["id"], 3);
 }

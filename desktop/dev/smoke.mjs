@@ -78,22 +78,28 @@ writeFileSync(at('answer-other-plan.psbt.txt'), `${other.answers[0][0]}\n`);
 const downloads = join(work, 'downloads');
 mkdirSync(downloads);
 
-// The development server, in front of the real bmk-api.
+// The development servers, in front of the real bmk-api: the person's own window keeps no audit log;
+// the custodian's keeps one, and then writes PSBTs and finalizes only under the policy (BMK-CUST-11).
 const log = join(work, 'audit.log');
-const srv = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), '--log', log, '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
-const origin = await new Promise((ok) => {
-  let out = '';
-  srv.stdout.on('data', (b) => {
-    out += b;
-    const m = out.match(/window (http:\/\/127\.0\.0\.1:\d+)\//);
-    if (m) ok(m[1]);
+/** Starts a development server, with `logArguments` (none, or --log and its path); resolves with it and its origin. */
+function startServer(logArguments) {
+  const server = spawn(process.execPath, [join(HERE, 'serve.mjs'), '--api', join(BIN, 'bmk-api'), ...logArguments, '--native', NATIVE], { stdio: ['ignore', 'pipe', 'inherit'] });
+  return new Promise((ok) => {
+    let out = '';
+    server.stdout.on('data', (b) => {
+      out += b;
+      const m = out.match(/window (http:\/\/127\.0\.0\.1:\d+)\//);
+      if (m) ok({ server, origin: m[1] });
+    });
   });
-});
+}
+const personalWindow = await startServer([]);
+const custodianWindow = await startServer(['--log', log]);
 
 // --use-mock-keychain and --password-store=basic: a fresh profile never asks the system keychain.
 const profile = join(work, 'profile');
 const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--use-mock-keychain',
-  '--password-store=basic', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore'] });
+  '--password-store=basic', '--mute-audio', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore'] });
 const stop = (code) => {
   try {
     chrome.kill('SIGKILL');
@@ -101,7 +107,8 @@ const stop = (code) => {
     /* already gone */
   }
   spawnSync('pkill', ['-9', '-f', profile]);
-  srv.kill();
+  personalWindow.server.kill();
+  custodianWindow.server.kill();
   rmSync(work, { recursive: true, force: true });
   process.exit(code);
 };
@@ -237,7 +244,7 @@ await send('Log.enable');
 await send('DOM.enable');
 await send('Page.setInterceptFileChooserDialog', { enabled: true });
 await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-await send('Page.navigate', { url: `${origin}/` });
+await send('Page.navigate', { url: `${personalWindow.origin}/` });
 await waitFor(`globalThis.kitWindow !== undefined && document.querySelector('[data-page="start"]') !== null`);
 await shoot('migrate-00-start');
 
@@ -405,6 +412,9 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, dev
 
 await click('[data-action="change-mode"]');
 await waitFor(`document.querySelector('[data-page="start"]') !== null`);
+// The custodian opens the audit log: the window in front of the server that keeps it.
+await send('Page.navigate', { url: `${custodianWindow.origin}/` });
+await waitFor(`globalThis.kitWindow !== undefined && document.querySelector('[data-page="start"]') !== null`);
 await click('[data-mode="custody"]');
 await waitFor(`document.querySelector('[data-page="policy"]') !== null`);
 await shoot('01-policy-empty');
@@ -562,7 +572,7 @@ await shoot('16-plan-made');
 
 // NEUTRAL: the window asked nothing but its own origin. DERIVED: the console stayed empty.
 const origins = new Set(events.filter((e) => e.method === 'Network.requestWillBeSent').map((e) => new URL(e.params.request.url).origin).filter((o) => o !== 'null'));
-check('NEUTRAL: the window asks nothing but its own origin', [...origins].every((o) => o === origin || o === 'blob:' || o.startsWith('blob')), [...origins].join(' '));
+check('NEUTRAL: the window asks nothing but its own origin', [...origins].every((o) => o === personalWindow.origin || o === custodianWindow.origin || o === 'blob:' || o.startsWith('blob')), [...origins].join(' '));
 const noise = events.filter((e) => e.method === 'Runtime.exceptionThrown' || (e.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(e.params.type)) || (e.method === 'Log.entryAdded' && ['error', 'warning'].includes(e.params.entry.level)));
 check('DERIVED: the console stays empty: no error, no warning, no CSP refusal', noise.length === 0, noise.map((e) => JSON.stringify(e.params).slice(0, 200)).join(' | '));
 

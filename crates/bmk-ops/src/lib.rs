@@ -23,8 +23,12 @@ pub const EXIT_INPUT: u8 = 3;
 pub const EXIT_FACTS: u8 = 4;
 /// An output that cannot be written (used by the command line, which writes files).
 pub const EXIT_OUTPUT: u8 = 5;
-/// A check before or after the broadcast failed.
+/// A check before or after the broadcast failed; after it, the migration is not complete yet (a
+/// transaction waits for a block, or for more confirmations): run the check again later.
 pub const EXIT_CHECKS: u8 = 7;
+/// The check after found what calls for action now (BMK-BCAST-06): a deposit on a migrated script,
+/// or planned inputs spent by a transaction no version of the plan made.
+pub const EXIT_ALERT: u8 = 8;
 
 /// A refusal: the exit code of `bmk` and the message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,17 +53,23 @@ pub fn fail(code: u8, message: impl Into<String>) -> Failure {
 }
 
 /// An input refused (`EXIT_INPUT`), with the reason the parser gave.
-pub fn input_error(e: impl std::fmt::Display) -> Failure {
-    fail(EXIT_INPUT, format!("input refused: {e}"))
+pub fn input_error(reason: impl std::fmt::Display) -> Failure {
+    fail(EXIT_INPUT, format!("input refused: {reason}"))
 }
 
 /// A JSON text read as a value; the error names the line and column, never the content. A text an
 /// object of which names a member twice is refused ([`bmk_custody::member_written_twice`]): a
 /// reader keeps the last of the two, where a person reading the plan, the report or the facts sees
 /// the first, and their digest covers what is read, not the bytes.
+///
+/// # Errors
+///
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
+/// and repeats no input.
 pub fn json_text(text: &str, what: &str, code: u8) -> Result<serde_json::Value, Failure> {
-    let value = serde_json::from_str(text)
-        .map_err(|e| fail(code, format!("the {what} is not JSON (line {}, column {})", e.line(), e.column())))?;
+    let value = serde_json::from_str(text).map_err(|error| {
+        fail(code, format!("the {what} is not JSON (line {}, column {})", error.line(), error.column()))
+    })?;
     if let Some((_, line)) = bmk_custody::member_written_twice(text) {
         return Err(fail(
             code,
@@ -75,6 +85,7 @@ pub fn json_text(text: &str, what: &str, code: u8) -> Result<serde_json::Value, 
 /// Whether a path holds a secret in one of its components (the rule of
 /// [`bmk_inputs::secrets::path_holds_secret`]), for the programs of the kit that reach the inputs'
 /// rules through this crate: none makes a file or a folder of such a name.
+#[must_use]
 pub fn path_holds_secret(path: &std::path::Path) -> bool {
     bmk_inputs::secrets::path_holds_secret(path)
 }

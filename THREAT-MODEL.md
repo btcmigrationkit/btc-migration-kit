@@ -176,8 +176,9 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   error output every 15 seconds. A reading from an Esplora or Electrum server stops after 4 hours
   (`bmk-facts --time-limit`), writing nothing: a server that answers slowly cannot hold it for ever.
 * **Bounds.** A reply longer than 64 MiB (Electrum line, REST, RPC or Esplora answer) is refused; a
-  script with more than 100,000 transactions in its history fails an Esplora reading (full mode
-  reads it).
+  script with more than 100,000 transactions in its history is not read whole by an Esplora reading:
+  at the tip the server's counts of it and its unspent outputs, each proven, are taken, and the
+  facts say so; at a past block the reading fails (full mode reads it).
 
 ## The migration (`bmk plan`, `bmk psbt`, `bmk finalize`, `bmk after`)
 
@@ -231,9 +232,13 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   four times that message (4 MiB at least), each combining at most 1,024 fragments not yet known,
   and the message is assembled once;
   a PSBT too large for its signer's QR
-  codes is still written as a file, with a warning. `bmk after`
-  checks that the planned outputs arrived and are confirmed, that the spent ones are gone and the
-  kept ones did not move, and alerts on any later payment to a migrated script. With BIP 329 labels,
+  codes is still written as a file, with a warning. `bmk finalize` makes the kit's own PSBT again
+  from the plan, reading only the previous transactions of the file given. `bmk after`
+  holds its two reports to the plan (both of its network, the report after scanning every input the
+  report before scanned, so that no migrated script goes unread), checks that the planned outputs
+  arrived and are confirmed, that the spent ones are gone and the kept ones did not move, alerts on
+  any later payment to a migrated script, and alerts when the planned inputs left by a transaction
+  no version of the plan made while nothing pays the new addresses (exit 8, act now; 7 means wait). With BIP 329 labels,
   a transaction that links several is reported, and `--per-cluster` makes one transaction per label.
 * **What it does not.** It does not sign: the signer does. `bmk` does not broadcast: the user's
   node does, or, in the window, the server the person chose for the facts. It cannot know that the destination descriptor is the user's: the signer's display of its
@@ -251,7 +256,13 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   Passport, Jade, SeedSigner and the NGRAVE ZERO follow the vendors' documentation (NGRAVE's: its
   published signing protocol), and Locker Vault's its code (not published); none has been tried on
   the devices themselves. A legacy input's scriptSig holds its signature, so no txid is fixed before
-  signing; `bmk after` then finds the outputs by script and amount.
+  signing; `bmk after` then finds the outputs at the txid of the finalized transaction given
+  (`--finalized`), else by script and amount, all paid by one transaction at their planned places.
+  A server can acknowledge a broadcast (it answers the txid, which anyone can compute, or "already
+  in block chain") and relay nothing: the check after then reads a transaction that waits, and says,
+  given the facts after (`--facts-after`), whether that server knows it in its mempool; broadcast it
+  again, or through another server. A report after read from a partial history sees a deposit, and
+  an output gone, only as far as its server does: the check says so in a note.
 
 ## Custodian mode (`bmk-custody`)
 
@@ -275,7 +286,11 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   `bmk-custody log-verify` names the first line that breaks the chain. No writer appends a line
   whose time is before the last line's (a clock set back, or a line written by a clock set ahead):
   it writes nothing and says so, since such a line would break the log for good, and the time is
-  never changed to hide it. The log is made readable by
+  never changed to hide it. No writer appends to a log whose last line lost its line break either:
+  the line would merge with it. `bmk-custody` refuses an option its subcommand does not take (a
+  misspelt `--log` would run a check that logs nothing), and `export` writes its files only once its
+  log line can be appended. An approver's name holds 1 to 64 characters and no control character,
+  since `check` prints it to a terminal. The log is made readable by
   its owner only, and each program of the kit that appends to it (`bmk`, `bmk-custody`, `bmk-api`,
   the window) holds an exclusive lock on the file from its reading to its append, so that two of them
   logging at once chain their lines. An export's JSON carries its own digest, every CSV row the
@@ -320,7 +335,12 @@ log and the exports. They are the user's files: the tool does not encrypt them a
   request however slowly it comes. A larger body is refused from its headers, before it is read;
   the cookie is checked from the headers too, compared in time that does not depend on where it
   differs, and the body of a client without it is never kept: up to 64 KiB is read and dropped, so
-  that the client reads its 401, and a larger one is not read at all. Each connection is read in a thread
+  that the client reads its 401, and a larger one is not read at all. With the cookie, a request that
+  names an `Origin` (only a page in a browser sends one), or on the loopback address a `Host` other
+  than `localhost`, `127.0.0.1` or `[::1]` (a page rebound to 127.0.0.1 gives its own name), is
+  refused with 403 in the same way: the cookie is not the one barrier against a page. The address or
+  the socket is bound before the cookie is written, so a second server started on those of a running
+  one stops without replacing its cookie. Each connection is read in a thread
   of its own, at most 32 at once: a connection that sends nothing, or slowly, holds no other, and a
   thread gives its place back when it ends, by a panic too; the calls are answered one at a time,
   and one that stops on a defect of the kit answers -32603 and writes nothing.

@@ -36,43 +36,35 @@ const all = (nodes) => nodes.flat(Infinity).filter(Boolean).flatMap((n) => [n, .
 const textOf = (nodes) => nodes.flat(Infinity).filter(Boolean).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ');
 
 // ---- The kit's check after, as it answers it ---------------------------------------------------------
-const TIP = 'the second report was read at a later tip';
-const GONE = 'a spent output is gone';
-const ARRIVED = 'a planned output arrived, script and amount, confirmed enough';
-const KEPT = 'a kept output did not move and kept its level';
-const check = (name, ok, detail) => ({ name, ok, detail });
+// Since the external audit's cross-crate step (BMK-BCAST-13) the kit holds the versions of a plan
+// itself (bmk-plan verify_versions) and the window reads its answer: `transactions` names each
+// transaction across the versions and the version that counts for it.
 const tx = (outpoint, script, sats) => ({ inputs: [{ outpoint }], outputs: [{ script_pubkey: script, value_sats: sats }] });
-/** The kit's answer for a plan of transactions `t`, each [its input's outcome, its output's outcome]. */
-const answer = (t, outcomes, levels) => ({
-  checks: [check(TIP, true, '300 then 310'), ...t.flatMap((x, n) => [check(GONE, outcomes[n][0], x.inputs[0].outpoint), check(ARRIVED, outcomes[n][1], `${x.outputs[0].script_pubkey}: ${x.outputs[0].value_sats} sats`)]), check(KEPT, true, 'k:0: EXPOSED_ON_SPEND')],
-  levels,
-  deposits_on_migrated_scripts: [],
-});
+const ref = (version, index) => ({ version, index, name: version ? `tx-${index} of earlier plan ${version}` : `tx-${index}` });
+const family = (members, counted, arrived, found) => ({ members, counted, arrived, found });
 
-test('DERIVED: the check held to the versions of a plan keeps the kit\'s rules: every coin once, complete only when every check holds, each transaction once, the levels from the report before the first plan', () => {
+test('DERIVED: the window reads the kit\'s check of the versions of a plan as it is: each transaction once, in the version that counts, its sendings named while none arrived', () => {
   // The first plan, and the plan its fee was raised to: the same two coins each.
   const first = { value: { transactions: [tx('a:0', 's1', 950), tx('b:0', 's4', 850)] }, addresses: { s1: 'one', s4: 'four' }, sent: { 0: { txid: 'f0' }, 1: { txid: 'f1' } } };
   const raised = { value: { transactions: [tx('a:0', 's2', 900), tx('b:0', 's3', 800)] }, addresses: { s2: 'two', s3: 'three' }, sent: { 0: { txid: 'r0' }, 1: { txid: 'r1' } } };
-  const before = [{ level: 'EXPOSED_AT_REST', before: { outputs: 3, sats: 2000 }, after: { outputs: 1, sats: 200 } }];
+  const levels = [{ level: 'EXPOSED_AT_REST', before: { outputs: 3, sats: 2000 }, after: { outputs: 1, sats: 200 } }];
   // The first plan's first transaction arrived as it was, the second's replacement too.
-  const outputs = [{ script_pubkey: 's1', value_sats: 950 }, { script_pubkey: 's3', value_sats: 800 }];
-  const held = holdVersions([raised, first], [answer(raised.value.transactions, [[true, false], [true, true]], []), answer(first.value.transactions, [[true, true], [true, false]], before)], outputs);
-  const gone = held.result.checks.filter((c) => c.name === GONE).map((c) => c.detail);
-  assert.deepEqual(gone, ['a:0', 'b:0'], 'every coin once');
-  assert.equal(held.result.ok, held.result.checks.every((c) => c.ok) && held.result.deposits_on_migrated_scripts.length === 0);
-  assert.equal(held.result.ok, true);
+  const answer = { ok: true, alert: false, checks: [], levels, deposits_on_migrated_scripts: [], spent_elsewhere: [], notes: [], transactions: [
+    family([ref(0, 0), ref(1, 0)], ref(1, 0), true, true),
+    family([ref(0, 1), ref(1, 1)], ref(0, 1), true, true),
+  ] };
+  const held = holdVersions([raised, first], answer);
+  assert.equal(held.result, answer, 'the kit\'s answer, as it is');
   assert.deepEqual(held.rows.map((r) => [r.o.script_pubkey, r.addresses[r.o.script_pubkey]]), [['s1', 'one'], ['s3', 'three']], 'each transaction once, in the version that arrived');
-  assert.deepEqual({ replaced: held.replaced, waiting: held.waiting, plan: held.plan, levels: held.result.levels }, { replaced: 1, waiting: [], plan: null, levels: before });
+  assert.deepEqual({ replaced: held.replaced, waiting: held.waiting, plan: held.plan }, { replaced: 1, waiting: [], plan: null });
   // Neither version of the second transaction arrived: not complete, and its sendings are named.
-  const late = holdVersions([raised, first], [answer(raised.value.transactions, [[true, false], [false, false]], []), answer(first.value.transactions, [[true, true], [false, false]], before)], outputs.slice(0, 1));
-  assert.equal(late.result.ok, false);
+  const late = holdVersions([raised, first], { ...answer, ok: false, transactions: [answer.transactions[0], family([ref(0, 1), ref(1, 1)], ref(0, 1), false, false)] });
   // Each sending with the rate its plan was made at (none here: these plans carry no context).
   assert.deepEqual(late.waiting, [{ txids: ['r1', 'f1'], rates: [] }]);
-  // One plan: the kit's own check, check for check.
-  const one = answer(first.value.transactions, [[true, true], [true, true]], before);
-  const alone = holdVersions([first], [one], [{ script_pubkey: 's1', value_sats: 950 }, { script_pubkey: 's4', value_sats: 850 }]);
-  assert.deepEqual(alone.result, { ...one, ok: true });
+  // One plan: the kit's own check, and its plan.
+  const alone = holdVersions([first], { ...answer, transactions: [family([ref(0, 0)], ref(0, 0), true, true), family([ref(0, 1)], ref(0, 1), true, true)] });
   assert.equal(alone.plan, first);
+  assert.equal(alone.replaced, 0);
 });
 
 /** The window at its step 6, its one transaction finalized and the question "Send it now?" asked. */
@@ -116,7 +108,7 @@ function checkedWith(min) {
       report: { text: '{}', value: { facts: { tip: { height: 110 }, history: 'complete' }, outputs: [{ script_pubkey: 's1', value_sats: 900, height: 108, level: 'EXPOSED_ON_SPEND' }] } },
       facts: '{}',
       min,
-      result: { ok: true, checks: [check(ARRIVED, true, 's1: 900 sats, 3 confirmation(s)')], levels: [], deposits_on_migrated_scripts: [] },
+      result: { ok: true, checks: [{ name: 'a planned output arrived, script and amount, confirmed enough', ok: true, detail: 's1: 900 sats, 3 confirmation(s)' }], levels: [], deposits_on_migrated_scripts: [] },
       plan: null,
       rows: [{ o: { script_pubkey: 's1', value_sats: 900 }, addresses: { s1: 'bcrt1qnew' } }],
       replaced: 0,

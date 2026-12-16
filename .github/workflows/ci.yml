@@ -22,6 +22,9 @@ jobs:
   rust:
     name: ${{ matrix.step }}
     runs-on: ubuntu-24.04
+    # The matrix reaches the script as a variable, never as text of the script (BMK-SURF-05).
+    env:
+      MATRIX_STEP: ${{ matrix.step }}
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +37,7 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_TOOLCHAIN"
-      - run: scripts/ci.sh ${{ matrix.step }}
+      - run: scripts/ci.sh "${MATRIX_STEP}"
 
   deny:
     runs-on: ubuntu-24.04
@@ -72,6 +75,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh vectors
         env:
           KIT_REFERENCE_DIR: ${{ github.workspace }}/reference
@@ -107,6 +112,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh wasm
 
   web:
@@ -118,6 +125,8 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh web
 
   repo:
@@ -137,4 +146,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
+          # No cache: nothing another run wrote is read here (BMK-SURF-04).
+          package-manager-cache: false
       - run: scripts/ci.sh repo

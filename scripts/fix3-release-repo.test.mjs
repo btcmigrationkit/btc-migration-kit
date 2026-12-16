@@ -39,7 +39,7 @@ export function ghWithoutRepo(text) {
 }
 
 // The two attach commands as the first tag of v0.1.3 had them (the job sums named the repository already).
-const WITHOUT = TEXT.replace('"$BMK_NAME.${{ matrix.archive }}" --repo "$GITHUB_REPOSITORY" --clobber', '"$BMK_NAME.${{ matrix.archive }}" --clobber')
+const WITHOUT = TEXT.replace('"$BMK_NAME.${MATRIX_ARCHIVE}" --repo "$GITHUB_REPOSITORY" --clobber', '"$BMK_NAME.${MATRIX_ARCHIVE}" --clobber')
     .replace('dist/* --repo "$GITHUB_REPOSITORY" --clobber', 'dist/* --clobber');
 
 test('PASSING: every gh call of the release workflow names its repository or follows a checkout that always runs', () => {

@@ -142,13 +142,14 @@ fn breaking_a_page_of_another_origin_is_refused_every_command_and_no_capability_
             assert!(refused.to_string().contains("not allowed"), "{cmd} from {origin}: {refused}");
         }
     }
-    // The capability of the real window: its own page only, the core's defaults only.
+    // The capability of the real window: its own page only, no plugin's right, the core's included
+    // (BMK-SURF-01).
     let capability: Value =
         serde_json::from_str(&std::fs::read_to_string(root().join("capabilities/default.json")).expect("capability"))
             .expect("JSON");
     assert!(capability.get("remote").is_none(), "no other origin is given the window's rights");
     assert_eq!(capability["windows"], json!(["main"]));
-    assert_eq!(capability["permissions"], json!(["core:default"]));
+    assert_eq!(capability["permissions"], json!([]));
     let capabilities: Vec<_> = std::fs::read_dir(root().join("capabilities")).expect("dir").flatten().collect();
     assert_eq!(capabilities.len(), 1, "one capability file");
 }
@@ -232,7 +233,10 @@ fn derived_no_command_takes_a_path_from_the_page_and_a_migration_s_commands_open
         assert!(!kind.contains("Path"), "{name}: {kind}");
     }
     // The files of the window: written by `save` and read by `set_log`, each after the system's dialog.
-    assert_eq!(lib.matches("std::fs::").count(), 1, "one write, in save()");
+    // `save` writes whole through the kit's shared writer, bmk_inputs::files::write_whole (BMK-SURF-16),
+    // which writes only the path it is given and the hidden file beside it.
+    assert_eq!(lib.matches("std::fs::").count(), 0, "lib.rs writes no file itself");
+    assert_eq!(lib.matches("files::write_whole(").count(), 1, "one write, in save()");
     assert_eq!(lib.matches("blocking_save_file()").count() + lib.matches("blocking_pick_file()").count(), 3);
     for file in ["src/personal.rs", "src/broadcast.rs"] {
         let text = std::fs::read_to_string(root().join(file)).expect(file);

@@ -1,0 +1,3 @@
+# BBQr is the name of the format (Coinkite) and SeedSigner the name of a signer, written so by their
+# authors: words, not code.
+doc-valid-idents = ["BBQr", "SeedSigner", ".."]

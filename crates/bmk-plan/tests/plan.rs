@@ -89,7 +89,11 @@ fn passing_the_fee_is_the_rate_times_an_upper_bound_of_the_signed_weight() {
     let t = &p.transactions[0];
     let satisfactions: u64 = t.inputs.iter().map(|i| i.satisfaction_weight.to_wu()).sum();
     assert_eq!(t.weight.to_wu(), t.unsigned_tx.weight().to_wu() + satisfactions + 2 + 4);
-    assert_eq!(Some(t.fee), options().fee_rate.fee_wu(t.weight));
+    // BMK-PLAN-14: the rate is paid on the virtual size the plan states, the weight's bound rounded
+    // up to whole virtual bytes (BIP 141), then the fee rounded up to the sat.
+    let virtual_size_max = t.weight.to_wu().div_ceil(4);
+    let fee_expected = (options().fee_rate.to_sat_per_kwu() * 4 * virtual_size_max).div_ceil(1_000);
+    assert_eq!(t.fee.to_sat(), fee_expected);
     // A P2WPKH input signed with the largest DER signature weighs at most 41 * 4 + 109 + 1.
     for i in &t.inputs {
         assert!(i.satisfaction_weight.to_wu() <= 110, "{}", i.satisfaction_weight.to_wu());

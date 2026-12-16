@@ -29,8 +29,10 @@ pub struct AddressEntry {
 /// The part of a line before its `# comment`, if any (a `#` at the start of
 /// the line or after a space or tab).
 fn before_comment(line: &str) -> &str {
-    match line.char_indices().find(|&(i, c)| c == '#' && (i == 0 || line[..i].ends_with([' ', '\t']))) {
-        Some((i, _)) => &line[..i],
+    let starts_a_comment =
+        |&(at, character): &(usize, char)| character == '#' && (at == 0 || line[..at].ends_with([' ', '\t']));
+    match line.char_indices().find(starts_a_comment) {
+        Some((comment_start, _)) => &line[..comment_start],
         None => line,
     }
 }
@@ -39,7 +41,7 @@ fn before_comment(line: &str) -> &str {
 /// which a text saved as "UTF-8 with BOM" starts with, and which a list made
 /// of several such files holds at the start of a line.
 fn trimmed(line: &str) -> &str {
-    line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    line.trim_matches(|character: char| character.is_whitespace() || character == '\u{feff}')
 }
 
 /// Parses an address list for `network`. Duplicates are kept once, at their
@@ -56,21 +58,21 @@ fn trimmed(line: &str) -> &str {
 /// across lines (an extended private key or a BIP 38 key cut by a line break)
 /// is named too: at its line when one line holds it.
 pub fn parse_address_list(text: &str, network: Network, label: &str) -> Result<Vec<AddressEntry>, InputError> {
-    let content = text.lines().map(trimmed).filter(|l| !l.starts_with('#')).map(before_comment);
+    let content = text.lines().map(trimmed).filter(|line| !line.starts_with('#')).map(before_comment);
     if lines_hold_recovery_phrase(content) {
         return Err(InputError::new(label, Secret::RecoveryPhrase.refusal()));
     }
     if contains_private_key(text) {
-        let input = match text.lines().position(|l| contains_private_key(trimmed(l))) {
-            Some(i) => format!("{label}, line {}", i + 1),
+        let input = match text.lines().position(|line| contains_private_key(trimmed(line))) {
+            Some(line_index) => format!("{label}, line {}", line_index + 1),
             None => label.to_string(),
         };
         return Err(InputError::new(input, Secret::PrivateKey.refusal()));
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    for (i, raw) in text.lines().enumerate() {
-        let line_no = i + 1;
+    for (line_index, raw) in text.lines().enumerate() {
+        let line_no = line_index + 1;
         let at = || format!("{label}, line {line_no}");
         let line = trimmed(raw);
         if contains_private_key(line) {

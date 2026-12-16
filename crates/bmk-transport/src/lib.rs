@@ -13,18 +13,23 @@
 //! transaction. Reading and checking a PSBT is the job of the PSBT crate, and holding an answer to
 //! the plan the job of the finalization.
 //!
-//! Every decoder is bounded before it allocates. A UR frame announces how many fragments the
-//! message has, and the fountain decoder sizes its tables by that number: a single frame that
-//! announces millions of fragments made a JavaScript decoder allocate 144 MB. Each frame is read
-//! here first, and refused above [`UR_MAX_PARTS`]; its fountain part is held to a message within
-//! [`MAX_PSBT_BYTES`] and to fragments that split that message as an encoder does, before anything
-//! of it is kept; the mixed frames kept weigh at most four times the message they announce (4 MiB
-//! at least), each combining at most 1,024 fragments not yet known (a frame past a bound is set
-//! aside as a lost one); and the message is assembled once, in time linear in its size. BBQr numbers its parts on two base-36 digits
-//! (at most 1,295) and caps its decompression at 16 MiB; the result is then held to
-//! [`MAX_PSBT_BYTES`] like any other.
+//! Every decoder is bounded before it allocates. A text is held to twice the limit before it is
+//! decoded, and a UR frame to the length of the largest message in bytewords. A UR frame announces
+//! how many fragments the message has, and the fountain decoder sizes its tables by that number: a
+//! single frame that announces millions of fragments made a JavaScript decoder allocate 144 MB.
+//! Each frame is read here first, and refused above [`UR_MAX_PARTS`]; its fountain part is held to
+//! a message within [`MAX_PSBT_BYTES`] and to fragments that split that message as an encoder does,
+//! before anything of it is kept; the mixed frames kept weigh at most four times the message they
+//! announce (4 MiB at least), each combining at most 1,024 fragments not yet known (a frame past a
+//! bound is set aside as a lost one); and the message is assembled once, in time linear in its
+//! size. BBQr numbers its parts on two base-36 digits (at most 1,295) and caps its decompression at
+//! 16 MiB; the result is then held to [`MAX_PSBT_BYTES`] like any other.
+//!
+//! A decoder changes nothing for a frame it refuses, and refuses a frame of another message than
+//! the one it has read, once that one is complete as well as before.
 
 mod bbqr_qr;
+mod cbor;
 mod error;
 mod text;
 mod ur_qr;
@@ -59,12 +64,23 @@ pub enum Answer {
     Transaction(Vec<u8>),
 }
 
+/// What a decoder reads: a PSBT only, or a signer's answer, a PSBT or the transaction the signer
+/// finalized.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// A PSBT only.
+    #[default]
+    Psbt,
+    /// A signer's answer.
+    SignerAnswer,
+}
+
 /// Where a decoder stands after a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
     /// More frames are needed.
     InProgress {
-        /// Frames received so far, duplicates included.
+        /// Frames accepted so far, duplicates included; a frame refused is not counted.
         received: usize,
         /// Fragments (UR) or parts (BBQr) the message has.
         expected: usize,

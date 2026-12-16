@@ -891,7 +891,8 @@ fn inverse_passing_cases_reach_the_check_after_and_breaking_ones_stop_at_their_s
                 assert!(c["finalized"].as_array().expect("finalized").iter().all(|t| t["exit"] == 7), "{id}")
             }
             "deposit-after-migration" => {
-                assert_eq!(c["after"]["exit"], 7);
+                // An alert to act on now has its own code since the external audit (BMK-BCAST-06).
+                assert_eq!(c["after"]["exit"], 8);
                 assert!(c["after"]["stderr"].as_str().expect("stderr").contains("ALERT"), "{id}");
             }
             "after-too-few-confirmations" => assert_eq!(c["after"]["exit"], 7),

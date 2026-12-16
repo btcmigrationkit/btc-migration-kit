@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // The kit's window in a browser, for development and for its proofs: serves desktop/ui on a
-// loopback address, passes POST /rpc to a bmk-api it starts (with its cookie and an audit log), and
+// loopback address, passes POST /rpc to a bmk-api it starts (with its cookie, and the audit log --log
+// names: none without it, as the person's own window keeps none), and
 // POST /native to the window's own commands (the bmk-window-native program of src-tauri, built with
 // --features dev-native: the functions the desktop window calls). The calls reach the real kit;
 // nothing here computes an answer.
 //
-//   node desktop/dev/serve.mjs --api target/debug/bmk-api --log audit.log
+//   node desktop/dev/serve.mjs --api target/debug/bmk-api [--log audit.log]
 //                              [--native desktop/src-tauri/target/debug/bmk-window-native] [--port 0]
 //
 // Prints `window http://127.0.0.1:PORT/` once both servers listen. Stops the API when stopped.
@@ -30,14 +31,25 @@ const TYPES = {
 };
 const MAX_BODY = 300 << 20;
 
+const USAGE = 'usage: serve.mjs --api PATH [--log PATH] [--native PATH] [--port N]';
+
+/**
+ * The server's arguments. `--log` is the custodian's audit log: with one, the kit writes PSBTs and
+ * finalizes only under a policy (bmk-api's gate, BMK-CUST-11); without one, the API keeps no log, as
+ * the person's own window keeps none.
+ */
 export function args(argv) {
   const out = { port: '0' };
   for (let i = 0; i < argv.length; i += 2) {
-    const k = argv[i]?.replace(/^--/, '');
-    if (!['api', 'log', 'port', 'native'].includes(k) || argv[i + 1] == null) throw new Error(`usage: serve.mjs --api PATH --log PATH [--native PATH] [--port N] (at ${argv[i]})`);
-    out[k] = argv[i + 1];
+    const name = argv[i]?.replace(/^--/, '');
+    if (!['api', 'log', 'port', 'native'].includes(name) || argv[i + 1] == null) {
+      throw new Error(`${USAGE} (at ${argv[i]})`);
+    }
+    out[name] = argv[i + 1];
   }
-  if (!out.api || !out.log) throw new Error('usage: serve.mjs --api PATH --log PATH [--native PATH] [--port N]');
+  if (!out.api) {
+    throw new Error(USAGE);
+  }
   return out;
 }
 
@@ -84,7 +96,8 @@ export function fileOf(urlPath) {
 
 function startApi(bin, log, dir) {
   const cookie = join(dir, 'api.cookie');
-  const child = spawn(bin, ['--listen', '127.0.0.1:0', '--cookie-file', cookie, '--log', log], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const logArguments = log ? ['--log', log] : [];
+  const child = spawn(bin, ['--listen', '127.0.0.1:0', '--cookie-file', cookie, ...logArguments], { stdio: ['ignore', 'pipe', 'inherit'] });
   return new Promise((ok, ko) => {
     let out = '';
     child.on('exit', (code) => ko(new Error(`bmk-api stopped (exit ${code})`)));
@@ -114,7 +127,7 @@ function forward(api, body) {
 async function main() {
   const a = args(process.argv.slice(2));
   const dir = mkdtempSync(join(tmpdir(), 'bmk-window-'));
-  const api = await startApi(resolve(a.api), resolve(a.log), dir);
+  const api = await startApi(resolve(a.api), a.log ? resolve(a.log) : null, dir);
   const native = a.native ? startNative(resolve(a.native)) : null;
   const csp = readFileSync(join(UI, 'index.html'), 'utf8').match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] ?? "default-src 'self'";
   const server = createServer((req, res) => {
