@@ -1,0 +1,763 @@
+
+  
+ (read through curl)
+ *
+ {}.
+, 
+, and it is not on this machine: its operator can link them
+, and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history
+, no neighbour scripts
+, {} tried again after a failure
+, {} tried again after a refusal for load
+-
+--
+--batch-size is a whole number of calls, from 1 to {}
+--connect-timeout
+--file NAME, once per file of the set, base first
+--fp-bits is 8 or 16
+--from must be a block height
+--from {} is past the last block, {}
+--gap-limit must be a number
+--gap-limit must be from 1 to {}
+--globoff
+--height must be a block height
+--help
+--max-filesize
+--max-prevout-fetches is a whole number of transactions, from 1 to {}
+--max-redirs
+--max-time
+--network must be bitcoin, testnet, testnet4, signet or regtest
+--proto
+--request-interval is a whole number of milliseconds, from 1 to {}
+--resolve
+--time-limit is a whole number of minutes, from 1 to {}
+--timeout must be a number
+--wait-hash: not a block hash
+--wait-tip: not a block hash
+--wallet: letters, digits, - and _ only (1 to 64)
+--{} is required
+-._~/
+-A
+-h
+-o
+-q
+-sS
+-w
+.
+..
+.tmp
+.{:x}.{}.tmp
+/
+//
+/block-height/{}
+/block/{}
+/block/{}/header
+/block/{}/txid/0
+/blocks/tip/hash
+/error/message
+/fee-estimates
+/prevout/scriptPubKey/hex
+/rest/block/{}.bin
+/rest/blockhashbyheight/{}.hex
+/rest/chaininfo.json
+/rest/spenttxouts/{}.bin
+/scripthash/{}/txs/chain
+/scripthash/{}/txs/chain/{}
+/scripthash/{}/txs/mempool
+/tx/{}/merkle-proof
+/tx/{}/raw
+/wallet/{}
+0
+1.0
+1.4
+10
+16
+2.0
+20
+32 bytes
+8
+8 bytes
+90
+: 
+: {} of {} {}, {} left
+; 
+; {} (--max-prevout-fetches)
+; {} unspent outputs already spent by a transaction waiting in the mempool, as the server says (mempool_spends: named to the person, never counted)
+=http
+=https
+Apr
+Aug
+BMKBF\x00\x01\x00
+Dec
+Failed to connect
+Feb
+GET /fee-estimates: not an object of targets
+GET {} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n\r\n
+GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: btc-migration-kit\r\nAccept: */*\r\nConnection: close\r\n\r\n
+GET {}: HTTP {}: {}
+GET {}: a chunked answer that does not parse
+GET {}: bad Content-Length
+GET {}: curl failed ({}): {}
+GET {}: curl gave no status
+GET {}: no HTTP header
+GET {}: no HTTP status
+GET {}: not JSON
+GET {}: not text
+GET {}: reading curl's output: {}
+GET {}: the answer is longer than {} bytes; refused
+GET {}: {}
+GET {}: {} bytes received, {} announced
+GMT
+HTTP {}
+Jan
+Jul
+Jun
+Mar
+May
+Merkle proofs
+Nov
+Oct
+POST {} HTTP/1.0\r\nHost: {}\r\nAuthorization: Basic {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}
+REST request
+SHA256SUMS
+SHA256SUMS does not list {}
+SHA256SUMS line {}: not a sum line
+SHA256SUMS line {}: {} listed twice
+Sep
+[{}]
+\n
+\n%header{retry-after}\n%{}
+\r\n
+\r\n\r\n
+__cookie__:secret
+__cookie__:secret\n
+a JSON value serializes
+a base file has no anchor, an update has one
+a filter file covers at least one block
+a filter set needs a base file
+a lookup in {} takes {} bytes
+a request every {} ms at most
+a value needs more than {} bits
+a wallet name may hold only letters, digits, - and _ (1 to 64)
+active
+addr({})
+address list
+address list {}
+address {} is not on this machine: a remote server would see every script asked; pass --allow-remote to accept that, and the facts will say so
+address {}: nothing to connect to
+address {}: {}
+addresses
+all
+allow-remote
+amount
+an argument must start with -- ({})
+an electrum reply is longer than {} bytes; refused
+an electrum reply is not UTF-8
+an https:// address is read through curl, which could not be run: {}; install curl or use a local http:// Esplora
+an option needs a value ({})
+an update starts after block 0
+an update starts at block {}, the file before it ends at {}
+argument {} of the command line, not repeated here
+as its tip, then did not find it
+as many values as keys are needed
+batch-size
+bestblock
+bestblockhash
+bip360_active
+birthday
+bitcoin-core-rest
+bitcoin-core-rpc
+bitcoin-core-wallet
+block {} is above the Esplora server's tip, block {}
+block {}, tx {}: spent outputs do not match its inputs
+block {}: bad Merkle root
+block {}: bad witness commitment
+block {}: its first txid is not a txid
+block {}: its header asks less work than the main network can at that height (difficulty {:.0}, where the kit's floor is {:.0}): the server made it up, or this kit's checkpoint is older than a fall of the network's difficulty below a sixteenth of it
+block {}: its header does not carry the work its own target asks: no work was done for it
+block {}: its parent is not the block the filter lists below it
+block {}: its parent is not the stored block; the chain moved, run again
+block {}: not a block
+block {}: the bytes are block {}, the filter lists {}
+block {}: the bytes are not one block
+block {}: the bytes do not hash to {}
+block {}: the node's bytes hash to another block
+block {}: {}
+block-height {}: not a block hash
+block.header: not a block header
+block.header: not hex
+block_height
+blockchain.block.header
+blockchain.headers.subscribe
+blockchain.scripthash.get_history
+blockchain.transaction.get
+blockchain.transaction.get_merkle
+blockchain.transaction.id_from_pos
+blockhash
+blockhashbyheight {}: not a block hash
+blockhashbyheight: not text
+blockheight
+blocks
+blocks-dir
+bmk-facts
+bmk-facts-watch
+bmk-filter-manifest/1
+bmk-src10-cookie-{}
+bmk/filter-manifest/1
+btc-migration-kit
+bytes
+call
+calls
+cannot read the RPC cookie file: {}
+cannot read the filter: {}
+cannot read the {}: {}
+cannot write the facts: {}
+chain
+chain-facts/1
+chain.txt
+chain.txt line {}: bad hash
+chain.txt line {}: bad line
+chain.txt line {}: heights must run from 0 without gaps
+chaininfo.json is not JSON
+chaininfo: bad bestblockhash
+chaininfo: height out of range
+chaininfo: no bestblockhash
+chaininfo: no blocks
+chaininfo: no chain
+checked
+chunked
+code
+commitment lookup
+commitment lookups
+compact filter of blocks 0 to {} ({}, {} file(s)): {} hit(s), {} confirmed, {} false positive(s), {} block(s) read by hash
+complete
+confirmed
+connect {}: {}
+content-length
+cookie
+createwallet
+curl
+curl: no output
+curl: {}
+desc
+descriptor
+descriptor file
+descriptor file {}
+descriptor {}
+descriptor-file
+descriptors
+dir
+electrum
+electrum batch reply misses a call
+electrum call
+electrum calls
+electrum error for {}: {}
+electrum read: {}
+electrum reply is not JSON: {}
+electrum reply without a numeric id
+electrum write: {}
+electrum-tip
+empty chain
+error
+error -18:
+error: {}
+esplora
+esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}
+every table is opened
+evidence transaction
+evidence transactions
+extended public key {}
+facts
+facts file
+facts refused: not an object
+facts refused: {}
+facts refused: {} is not an array
+fee_sats
+file
+files
+filter
+filter file: array length
+filter file: entry count
+filter file: its last block is below its first
+filter file: network name
+filter file: not a filter of this format (magic)
+filter file: the table's geometry is not the one of its entry count
+filter file: trailing bytes
+filter file: truncated
+filter file: unknown network
+filter file: unsupported fingerprint or height width
+filter of blocks {} to {} ({}): {} entries, {}-bit fingerprints, {} bytes, in {}
+filter refused: {}
+filter-build
+filter-manifest
+filter: {} unspent script(s) looked up here, {} hit(s) in {} block(s) to read
+filter: {}; {} new entr(y/ies) in the facts
+first
+first_spend
+format
+fp-bits
+from
+full
+full mode: local index of every block of the node's best chain, 0 to {}, read from Bitcoin Core's REST interface at {} (/rest/block and /rest/spenttxouts; the spent outputs checked against the outputs replayed); {} transactions examined, every confirmed spend counted; stored block hashes compared with the node's best chain at each sync, so blocks reorganised away are dropped. No script was asked of the node.
+full: tip {} ({}); {}, {} with history, {}, {}, {} listed
+gap-limit
+genesis
+get_history: bad tx_hash
+get_history: no height
+get_history: no tx_hash
+get_history: not a list
+get_merkle
+get_merkle: no pos
+getbestblockhash
+getbestblockhash: bad hash
+getbestblockhash: not text
+getblockchaininfo
+getblockchaininfo: no chain
+getblockchaininfo: no pruneheight
+getblockhash
+getblockhash: bad hash
+getblockhash: not text
+getblockheader
+getblockheader: height out of range
+getblockheader: no height
+getblockheader: no time
+getblockheader: not a header
+getblockheader: not hex
+getnetworkinfo
+getrawtransaction
+getrawtransaction: a prevout script is not hex
+getrawtransaction: no vin
+getrawtransaction: not hex
+getrawtransaction: {} has {} inputs, not {}
+getrawtransaction: {}: no spent output for an input (Bitcoin Core 25 or later is needed)
+gettransaction
+gettransaction: no hex
+gettransaction: not a transaction
+gettransaction: not hex
+gettransaction: the node returned another transaction for {}
+gettxoutproof
+gettxoutproof: not hex
+getwalletinfo
+give --blocks-dir DIR or --rest URL (one of them), or --need
+give --filter FILE (base first, then its updates) or --manifest PATH --publisher-key KEY
+give at least one --descriptor, --descriptor-file, --xpub or --addresses
+hash
+header {}: not a block header
+header {}: not hex
+headers.subscribe: header is not hex
+headers.subscribe: height out of range
+headers.subscribe: no header
+headers.subscribe: no height
+headers.subscribe: not a block header
+height
+height {} is past the filter
+height {} is past the index's tip, {}; run index-sync
+help.txt
+hex
+hex and parentheses are in the descriptor alphabet
+history
+history entries above that block or unconfirmed
+history: a bad txid
+history: a confirmed entry without block_height
+history: a script with more than {} transactions; read it in full mode
+history: an entry without status
+history: an entry without txid
+history: no confirmed flag
+history: not a list
+history: the server lists {} twice for one script; run again
+http
+http://
+http://127.0.0.1:1
+https
+https://
+id
+id_from_pos
+id_from_pos: no tx_hash
+importdescriptors
+importdescriptors refused raw({}): {}
+importdescriptors: an answer is missing
+importdescriptors: not a list
+include_change
+include_removed
+include_watchonly
+index
+index-dir
+index-sync
+index-tables
+index:   dropped height {} block {}
+index: no reorganisation
+index: reorganisation: {} stored block(s), heights {} to {}, are no longer on the node's best chain; dropped
+index: replayed {} transactions, {} spent outputs checked against the node's undo data, {} commitments
+index: {} block(s) read; best chain 0 to {} ({})
+index: {} block(s) read; best chain 0 to {} ({}); {} REST requests, {} bytes
+index_height
+indexed_commitments
+initialblockdownload
+is not on this machine
+jsonrpc
+key
+key_hash
+last
+last_hash
+last_indexed_height
+last_indexed_height: not a height
+last_indexed_height: {}
+leaf_version
+light
+light mode: Bitcoin Core's watch-only wallet {} at {} ({}), each script imported with the birthday {} and rescanned from it, so the history is partial: nothing before {} is seen, nor a key published under a script the wallet does not hold. {} wallet scripts{}; {} imported by this run in {} rescan(s), the others already in the wallet; {} calls; {} unconfirmed history entries ignored. The wallet stays on the node.
+light mode: Electrum server {} ({}), indexed by script, so the history is partial. {} wallet scripts asked{}; {} calls, {} bytes received; {} unconfirmed history entries ignored. The server saw every script asked.{}
+light mode: Esplora server {}{}, indexed by script, so the history is partial. {}{} wallet scripts asked{}; {} requests, {} bytes received{}; {} {} ignored{}. The server saw every script asked{}.{}
+light: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}
+listdescriptors
+listdescriptors: no descriptors
+listsinceblock
+listsinceblock: an entry without txid
+listsinceblock: bad blockhash
+listsinceblock: bad txid
+listsinceblock: height out of range
+listsinceblock: no transactions
+listwallets
+listwallets: not a list
+loadwallet
+lookup
+main
+manifest
+manifest of {} file(s), blocks 0 to {}, signed by {}, in {}
+manifest signature: malformed
+manifest signature: not 64 bytes of hex
+manifest signature: not the publisher's signature of this manifest
+manifest.json
+manifest.json.sig
+manifest: a file name is needed
+manifest: files is not a list
+manifest: files[{}]
+manifest: larger than 1 MiB
+manifest: no file
+manifest: not JSON ({})
+manifest: not UTF-8
+manifest: not an object
+manifest: the format is not {}
+manifest: unknown network
+max-prevout-fetches
+mempool: a bad txid
+mempool: an entry without txid
+mempool: not a list
+mempool_pays
+mempool_spends
+merkle
+merkle-proof
+merkle-proof: no block_height
+merkle-proof: no pos
+merkle_proofs_checked
+message
+method
+mode
+name
+need
+neighbour script
+neighbour scripts
+neighbour_scripts_asked
+network
+no salt among {} gives distinct keys
+no script to scan
+no whole answer within {}
+no-neighbours
+nothing received for {}
+out
+outpoint
+params
+partial
+path
+pos
+prevout_scripts
+private_keys_enabled
+provenance
+pruned
+pruneheight
+pubkey_hash_index.bin
+published_keys
+publisher-key
+raw(
+raw({})
+read
+read as the chain stood at block {}, below the server's tip; 
+refused
+refused --{}: its path looks like private key material or a recovery phrase; no file or folder is made of that name, nothing was written, and the text is not repeated here
+regtest
+remote
+replayed
+request
+request-interval
+requests
+requests unspaced
+rescan
+rescans
+rest
+result
+retry-after
+revealed_leaves
+revealed_scripts
+rpc
+rpc-cookie
+s
+scan
+scans
+scantxoutset
+scantxoutset did not complete (another scan running, or aborted)
+scantxoutset returned {}:{}, whose script was not asked
+scantxoutset: a script is not hex
+scantxoutset: an amount is not a number
+scantxoutset: an amount is out of range
+scantxoutset: an unspent has no height
+scantxoutset: an unspent has no script
+scantxoutset: an unspent has no txid
+scantxoutset: an unspent has no vout
+scantxoutset: bad bestblock
+scantxoutset: bad txid
+scantxoutset: height out of range
+scantxoutset: no bestblock
+scantxoutset: no height
+scantxoutset: no unspents
+scantxoutset: vout out of range
+scantxoutset: {}:{} has height {}, outside 1 to the tip {}
+script
+script histories
+scriptPubKey
+script_hash
+script_hash_index_20.bin
+script_hash_index_32.bin
+script_pubkey
+script_sha256
+scripts
+scripts_asked
+secret-key-file
+server
+server.version
+server_kind
+sha256
+signet
+software
+software not named
+source
+spend_count
+spenttxouts: bad count
+spenttxouts: bad entry {}
+spenttxouts: trailing bytes
+start
+status
+stored blocks
+subversion
+success
+table
+tables
+tables at height {} ({}): {} key hash(es), {} 20-byte and {} 32-byte script hash(es), in {}
+tables: height {}, {} unspent script(s) looked up, {} new record(s), {} binary searches; digests checked: {}
+tap_node
+target_confirmations
+test
+testnet4
+the Esplora address has an unclosed [
+the Esplora address is longer than {} characters
+the Esplora address must start with http:// or https://
+the Esplora address's [...] is not an IPv6 address
+the Esplora address's host may hold only letters, digits, - and .
+the Esplora address's path may hold only letters, digits and -._~/
+the Esplora address's path may not hold . or ..
+the Esplora address's port is not a port number
+the Esplora server named block {} {}, {} times (404): its machines are not all at the same height; run again
+the Esplora server's chain changed at or below block {} while it was read (a reorganisation); run again
+the Esplora server's chain is not {}: its genesis block is {}
+the REST URL must be http://host:port
+the REST URL must start with http://
+the RPC URL must be http://host:port
+the RPC URL must start with http://
+the RPC cookie file does not hold user:password
+the RPC cookie file is not text
+the birthday as a Unix time must be at most 4102444800 (2100-01-01)
+the birthday must be genesis, a date YYYY-MM-DD or a Unix time
+the birthday {} is after the node's tip (block {}, {}): there is nothing to rescan from it; give the day the wallet was created
+the birthday's date is not a day of 2009 to 2099
+the block the server gives at height {} does not follow its block {}: the block at {} is not under the work of the chain above it
+the electrum server closed the connection
+the electrum server closed the connection in the middle of a reply
+the electrum server is at {} ({}) and not at {} after {}s
+the electrum server's chain changed at or below block {} while it was read (a reorganisation); run again
+the electrum server's chain is not {}: its genesis block is {}
+the facts' source text would pass 4096 bytes
+the facts' tip is not the filter's last block: they are not the same chain
+the files of a set are not all of one network
+the filter and the facts are not of the same network
+the filter covers blocks 0 to {}, past the facts' tip at {}: read the facts at or above the filter's last block
+the filter needs at least one block
+the fingerprint is 8 or 16 bits
+the first file of a set must be a base file, from block 0
+the first transaction of block {} the server gives is not a transaction
+the genesis block
+the header the node gives for block {} is another block's
+the header the server gives for block {} is another block's
+the index is empty
+the kit holds no TLS code: an https:// address is read through curl
+the node is importing {} and rescanning from the birthday ({}), which can take hours
+the node is pruned: its first block kept is {} ({}), after the birthday {}; the rescan needs the blocks from the birthday
+the node is scanning its UTXO set for {}
+the node is still in its initial block download; run again when it is synced
+the node runs {}, not the network asked
+the node's tip moved between two scans ({} then {}); run again
+the node's tip moved during the scan; run again
+the node's tip moved during the sync; run again
+the publisher key: not 32 bytes of hex
+the publisher key: not a valid x-only key
+the reading passed its time limit
+the secret key file is larger than {} bytes: not a key
+the secret key file: not 32 bytes of hex
+the secret key file: not a valid secret key
+the server asks to wait 1 minute
+the server asks to wait {} minutes
+the server lists {} as waiting in its mempool, and its amounts add up past 21,000,000 bitcoins: no node holds such a transaction
+the server names block {} ({}) as its tip, and its chain holds no block at that height: {}
+the server names its tip block {}, and that block's first transaction does not state it (BIP 34): the height is the server's word, refused
+the server names its tip block {}, and that block's first transaction says block {} (BIP 34): the height is the server's word, refused
+the server names {} as its tip, at height {}, and its chain holds another block there ({})
+the server puts {} at height {} in the history and at {} in its Merkle proof
+the server puts {} at height {} under one script and at {} under another
+the server puts {} in block {}, and its lock time keeps it out of every block up to {}: no chain holds it there
+the server returned another transaction for {}
+the server returned another transaction for {}, the first of block {}
+the server's Merkle proof does not put {} first in the block at height {}
+the server's Merkle proof does not put {} in the block at height {}
+the server's answer for {} is not a transaction
+the server's answer misses a script's history
+the server's answer misses a transaction
+the server's spent outputs of {} do not match its inputs
+the server's tip, block {}, is below block {}, which the main network has reached: the server is behind, or its chain is not the main network's
+the source's answer misses a script
+the table could not be built with {} seeds
+the tables were built at height {}, the facts describe height {}: they cannot be joined
+the update from block {} is anchored on another block {} than the file before it ends with
+the wallet {} holds private keys or is not a descriptor wallet: bmk-facts uses only a watch-only descriptor wallet of its own (--wallet NAME)
+the {} is larger than {} MiB; refused
+the {} is not UTF-8 text
+this source cannot give the first transaction of block {}
+time
+time-limit
+timed out: {}
+timeout
+timestamp
+tip
+tip: height out of range
+tip: no height
+tip: not a block hash
+tip: the block the server describes is not the tip it named
+too many blocks
+too many entries for one table
+transaction
+transaction left out
+transaction.get: no answer
+transaction.get: not hex
+transactions
+transactions left out
+transfer-encoding
+tried {} times, run again or read from another server: {}
+two entries share a key
+tx {} spends {} unknown to the index
+tx {}: spent output {} differs from the node's
+tx {}: {}
+tx_count
+tx_hash
+txid
+unconfirmed history entries
+unconfirmed_ignored
+undo
+undo {}: the spent outputs cover {} transactions, the block has {}
+undo {}: {}
+unknown
+unloadwallet
+unspent output
+unspent outputs
+unspents
+usage: bmk-facts light|esplora|wallet|full|index-sync|index-tables|filter-build|filter-manifest|filter|utxos|tables|electrum-tip ... (see bmk-facts --help)
+utxo-set
+utxo-set mode: Bitcoin Core's UTXO set at {} ({}), read by scantxoutset over RPC at {}; {} scripts asked in {} scan(s). The UTXO set holds no history: no spend, no published key, no revealed script, so the history is partial.
+utxo-set: tip {} ({}); {} asked in {}, {}
+utxos
+value_sats
+verbose
+vin
+vout
+vsize
+wait-hash
+wait-tip
+wallet
+wallet script
+wallet scripts
+wallet transactions
+wallet {}: tip {} ({}); {}, {} ({} imported now, {}), {} listed and checked by Merkle proof, {}; {}
+warning: {} is not on this machine: it will see every script of the wallet, and its operator can link them; the facts and the report say so
+warning: {} is not on this machine: it will see every script of the wallet, and its operator can link them; the facts and the report say so. It is asked {} calls a batch, {}, and at most {} previous transactions are fetched (--batch-size, --request-interval, --max-prevout-fetches)
+wrapped_key_hash
+wrapped_script_hash
+xpub
+{:04}-{:02}-{:02}
+{:?} is said published at height {}, past the filter's last block {}
+{}
+{}  last_indexed_height\n
+{}  {}\n
+{} (--time-limit MINUTES gives it longer)
+{} (the spent outputs come from the node's undo data: Bitcoin Core 25 or later, blocks not pruned)
+{} block(s) needed and not available: {}; --need lists them
+{} h
+{} h {} min
+{} is 64 bytes without its witness; a Merkle proof cannot vouch for it
+{} min
+{} min {} s
+{} ms
+{} of the wallet's transactions left out of these facts: the outputs they spend would have needed {} more previous transactions, past the limit of {} (--max-prevout-fetches). What they would show is not evidence here: an output that only they show exposed comes out UNDETERMINED
+{} of {} ({}): nothing is written; run again, or read from another server
+{} s
+{} spends a missing output
+{} {}
+{} {}\n
+{} {}{} answered
+{}#{}
+{}, which the server gives as the first transaction of block {}, is not a coinbase
+{}.bin
+{}.last_hash
+{}.name
+{}.name: not a plain file name
+{}.sig
+{}.tmp
+{}.{}
+{}.{}: not 32 bytes of hex
+{}: HTTP {}
+{}: HTTP {}, the answer is not JSON
+{}: a manifest lists plain file names (letters, digits, '.', '-', '_')
+{}: an unknown member
+{}: bad hash
+{}: error {}: {}
+{}: exists; the filter is written to a new file
+{}: its SHA-256 is not the manifest's; the file is refused
+{}: its SHA-256 is {}, SHA256SUMS says {}; the tables are refused
+{}: its header does not say what the manifest says
+{}: no HTTP header
+{}: no merkle
+{}: no spent output for input {}
+{}: not a file path
+{}: not an object
+{}: not empty; the tables are written into a new directory
+{}: readable by others than its owner (chmod 600)
+{}: still reading after {}: {}
+{}: the answer is longer than {} bytes; refused
+{}: the multisig section(s) {} of the generic JSON export (Coldcard's format, which a Passport writes too) were not read: give the wallet's multisig setup file or its descriptor
+{}: the node refused the cookie (HTTP {})
+{}: tried {} times; run again, or read from another server
+{}: unknown member {}
+{}: {}
+{}: {} bytes is not a whole number of {}-byte records
+{}: {} bytes, the manifest says {}
+{}: {}; trying again in {}, try {} of {}
+{}://{}{}
+{}:{}
+{}:{}:{}
+{}; {}
+{}\n
+{}{}

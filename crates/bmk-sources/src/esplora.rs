@@ -88,6 +88,18 @@ pub const MAX_URL: usize = 200;
 
 /// Longest one request may take, its whole answer, unless [`Esplora::request_timeout`] is set.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Length of an IMF-fixdate (RFC 9110, section 5.6.7: `Sun, 06 Nov 1994 08:49:37 GMT`), the longest
+/// `Retry-After` value [`retry_after_secs`] reads; a number of seconds it reads is shorter.
+pub const IMF_FIXDATE_LENGTH: u64 = 29;
+/// Digits of an HTTP status code (RFC 9110, section 15).
+const HTTP_STATUS_DIGITS: u64 = 3;
+/// What curl writes after the body ([`CURL_WRITE_OUT`]): a line break, the `Retry-After` value, a
+/// line break and the status. Bounded by the longest value read, so that an answer whose body is at
+/// the limit is read whatever the form of its `Retry-After` (BMK-SRC-14).
+pub const CURL_TRAILER_MAX: u64 = 1 + IMF_FIXDATE_LENGTH + 1 + HTTP_STATUS_DIGITS;
+/// curl's `-w` format: the body is followed by the `Retry-After` value (empty without it; the format
+/// itself from a curl older than 7.84, which does not know it), then the status.
+const CURL_WRITE_OUT: &str = "\n%header{retry-after}\n%{http_code}";
 /// curl's exit codes of a failure in passing: 16 and 92 (HTTP/2), 18 (an answer cut), 28 (a time out),
 /// 35 (the TLS handshake), 52 (no answer), 55 and 56 (the connection cut).
 const CURL_PASSING: [i32; 8] = [16, 18, 28, 35, 52, 55, 56, 92];
@@ -631,7 +643,7 @@ impl Esplora {
             .args(["--max-time", &self.request_timeout.as_secs_f64().to_string()])
             .args(["--proto", if self.url.https { "=https" } else { "=http" }])
             .args(["--max-filesize", &self.max_response.to_string()])
-            .args(["-A", "btc-migration-kit", "-o", "-", "-w", "\n%header{retry-after}\n%{http_code}"]);
+            .args(["-A", "btc-migration-kit", "-o", "-", "-w", CURL_WRITE_OUT]);
         if self.url.host.parse::<IpAddr>().is_err() && !self.url.host.starts_with('[') {
             // The address checked by `resolve_all`, so curl does not resolve the name again.
             let ip = match sock.ip() {
@@ -645,8 +657,8 @@ impl Esplora {
             format!("an https:// address is read through curl, which could not be run: {e}; install curl or use a local http:// Esplora")
         })?;
         let mut out = Vec::new();
-        let cap = self.max_response + 8;
-        let read = child.stdout.take().ok_or("curl: no output")?.take(cap + 1).read_to_end(&mut out);
+        let cap = self.max_response.saturating_add(CURL_TRAILER_MAX);
+        let read = child.stdout.take().ok_or("curl: no output")?.take(cap.saturating_add(1)).read_to_end(&mut out);
         if let Err(e) = read {
             let _ = child.kill();
             let _ = child.wait();

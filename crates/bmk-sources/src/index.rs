@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -168,6 +169,28 @@ fn check_undo_covers(hash: &BlockHash, block: &Block, spent: &[Vec<bitcoin::TxOu
     Ok(())
 }
 
+/// Suffix of the temporary file a file of the index is written to before it takes its name.
+pub const TEMPORARY_SUFFIX: &str = ".tmp";
+
+/// Writes `bytes` to `path` so that the path holds either its old content or the whole new one,
+/// never a part of it (BMK-SRC-13): a temporary file in the same directory, so that the rename
+/// stays on one file system, flushed to the disk, then renamed over `path`. An interruption
+/// (a crash, a full disk, Ctrl-C) leaves at most the temporary file, which the next write replaces
+/// and which nothing reads: a sync that skips the files already cached never meets a truncated one
+/// under its final name.
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let file_name = path.file_name().ok_or_else(|| format!("{}: not a file path", path.display()))?;
+    let mut temporary_name = file_name.to_os_string();
+    temporary_name.push(TEMPORARY_SUFFIX);
+    let temporary_path = path.with_file_name(temporary_name);
+    let temporary_error = |error: std::io::Error| format!("{}: {error}", temporary_path.display());
+    let mut temporary_file = fs::File::create(&temporary_path).map_err(temporary_error)?;
+    temporary_file.write_all(bytes).map_err(temporary_error)?;
+    temporary_file.sync_all().map_err(temporary_error)?;
+    drop(temporary_file);
+    fs::rename(&temporary_path, path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
 fn cache_path(dir: &Path, kind: &str, hash: &BlockHash) -> PathBuf {
     dir.join(kind).join(format!("{hash}.bin"))
 }
@@ -197,9 +220,7 @@ impl Store {
         for (h, hash) in self.chain.iter().enumerate() {
             text.push_str(&format!("{h} {hash}\n"));
         }
-        let tmp = self.dir.join("chain.txt.tmp");
-        fs::write(&tmp, text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        fs::rename(&tmp, self.dir.join("chain.txt")).map_err(|e| e.to_string())
+        write_atomically(&self.dir.join("chain.txt"), text.as_bytes())
     }
 
     fn fetch(&self, rest: &mut Rest, hash: &BlockHash) -> Result<(), String> {
@@ -213,7 +234,7 @@ impl Store {
             if block.block_hash() != *hash {
                 return Err(format!("block {hash}: the node's bytes hash to another block"));
             }
-            fs::write(&b, bytes).map_err(|e| format!("{}: {e}", b.display()))?;
+            write_atomically(&b, &bytes)?;
         }
         let u = cache_path(&self.dir, "undo", hash);
         if !u.exists() {
@@ -225,7 +246,7 @@ impl Store {
                     .map_err(|_| format!("block {hash}: not a block"))?;
             let spent = parse_spent_txouts(&bytes)?;
             check_undo_covers(hash, &block, &spent)?;
-            fs::write(&u, bytes).map_err(|e| format!("{}: {e}", u.display()))?;
+            write_atomically(&u, &bytes)?;
         }
         Ok(())
     }

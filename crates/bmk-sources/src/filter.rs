@@ -44,6 +44,12 @@ use bmk_core::facts_json::{network_name, parse_network};
 use bmk_core::hashes::sha256;
 
 const MAGIC: &[u8; 8] = b"BMKBF\x00\x01\x00";
+/// Bytes of one block hash in the file.
+pub const BLOCK_HASH_BYTES: usize = 32;
+/// The error of a file that ends before what its header declares.
+const TRUNCATED: &str = "filter file: truncated";
+/// The error of a file whose range of blocks runs backwards.
+const LAST_BELOW_FIRST: &str = "filter file: its last block is below its first";
 /// Bits of the stored height: blocks up to 16,777,215.
 pub const HEIGHT_BITS: u8 = 24;
 /// Seeds tried for one set of keys before the build gives up (a failure is about one in a
@@ -352,65 +358,135 @@ impl FilterFile {
     }
 
     /// Reads a filter file. Every field is checked before it is used: a downloaded file is
-    /// refused, never trusted to index past its own bytes.
-    pub fn from_bytes(b: &[u8]) -> Result<FilterFile, String> {
-        let mut pos = 0usize;
-        let mut take = |n: usize| -> Result<&[u8], String> {
-            let end = pos.checked_add(n).filter(|e| *e <= b.len()).ok_or("filter file: truncated")?;
-            let slice = &b[pos..end];
-            pos = end;
-            Ok(slice)
-        };
-        if take(8)? != MAGIC {
+    /// refused, never trusted to index past its own bytes, nor to size a reservation larger than
+    /// the bytes it holds.
+    pub fn from_bytes(file_bytes: &[u8]) -> Result<FilterFile, String> {
+        let mut reader = ByteReader::new(file_bytes);
+        if reader.take(MAGIC.len())? != MAGIC {
             return Err("filter file: not a filter of this format (magic)".into());
         }
-        let name_len = usize::from(take(1)?[0]);
-        let name = std::str::from_utf8(take(name_len)?).map_err(|_| "filter file: network name")?;
-        let network = parse_network(name).ok_or("filter file: unknown network")?;
-        let fp_bits = take(1)?[0];
-        let height_bits = take(1)?[0];
+        let network = read_network(&mut reader)?;
+        let fp_bits = reader.read_u8()?;
+        let height_bits = reader.read_u8()?;
         if !matches!(fp_bits, 8 | 16) || height_bits != HEIGHT_BITS {
             return Err("filter file: unsupported fingerprint or height width".into());
         }
-        let u32_at = |s: &[u8]| u32::from_le_bytes(s.try_into().expect("4 bytes"));
-        let u64_at = |s: &[u8]| u64::from_le_bytes(s.try_into().expect("8 bytes"));
-        let salt = u64_at(take(8)?);
-        let seed = u64_at(take(8)?);
-        let segment_length = u32_at(take(4)?);
-        let segment_count_length = u32_at(take(4)?);
-        let array_length = u32_at(take(4)?);
-        let entries = u64_at(take(8)?);
-        let first = u32_at(take(4)?);
-        let last = u32_at(take(4)?);
-        let size = u32::try_from(entries).map_err(|_| "filter file: entry count")?;
-        if (segment_length, segment_count_length, array_length) != geometry(size) {
+        let salt = reader.read_u64_le()?;
+        let seed = reader.read_u64_le()?;
+        let segment_length = reader.read_u32_le()?;
+        let segment_count_length = reader.read_u32_le()?;
+        let array_length = reader.read_u32_le()?;
+        let entries = reader.read_u64_le()?;
+        let first = reader.read_u32_le()?;
+        let last = reader.read_u32_le()?;
+        let entry_count = u32::try_from(entries).map_err(|_| "filter file: entry count")?;
+        if (segment_length, segment_count_length, array_length) != geometry(entry_count) {
             return Err("filter file: the table's geometry is not the one of its entry count".into());
         }
         if last < first {
-            return Err("filter file: its last block is below its first".into());
+            return Err(LAST_BELOW_FIRST.into());
         }
-        let anchor =
-            if first > 0 { Some(BlockHash::from_byte_array(take(32)?.try_into().expect("32 bytes"))) } else { None };
-        let blocks = (last - first) as usize + 1;
-        let mut hashes = Vec::with_capacity(blocks.min(1 << 24));
-        for _ in 0..blocks {
-            hashes.push(BlockHash::from_byte_array(take(32)?.try_into().expect("32 bytes")));
-        }
-        let w = (usize::from(fp_bits) + usize::from(HEIGHT_BITS)) / 8;
-        let cell_area = take(array_length as usize * w)?;
-        if pos != b.len() {
+        let anchor = if first > 0 { Some(reader.read_block_hash()?) } else { None };
+        let hashes = read_block_hashes(&mut reader, first, last)?;
+        let cells = read_cells(&mut reader, array_length, fp_bits)?;
+        if reader.bytes_left() != 0 {
             return Err("filter file: trailing bytes".into());
         }
-        let cells = cell_area
-            .chunks_exact(w)
-            .map(|ch| {
-                let mut le = [0u8; 8];
-                le[..w].copy_from_slice(ch);
-                u64::from_le_bytes(le)
-            })
-            .collect();
         let table = FuseTable { seed, segment_length, segment_count_length, fp_bits, cells };
         Ok(FilterFile { network, salt, entries, first, last, anchor, hashes, table })
+    }
+}
+
+/// The network named by a filter file: its name's length on one byte, then the name.
+fn read_network(reader: &mut ByteReader<'_>) -> Result<Network, String> {
+    let name_length = usize::from(reader.read_u8()?);
+    let name = std::str::from_utf8(reader.take(name_length)?).map_err(|_| "filter file: network name")?;
+    let network = parse_network(name).ok_or("filter file: unknown network")?;
+    Ok(network)
+}
+
+/// The hash of each block from `first` to `last`, the capacity checked against the bytes left first.
+fn read_block_hashes(reader: &mut ByteReader<'_>, first: u32, last: u32) -> Result<Vec<BlockHash>, String> {
+    let block_count = block_hash_capacity(first, last, reader.bytes_left())?;
+    let mut hashes = Vec::with_capacity(block_count);
+    for _ in 0..block_count {
+        hashes.push(reader.read_block_hash()?);
+    }
+    Ok(hashes)
+}
+
+/// The `array_length` cells of the table, each `(fp_bits + HEIGHT_BITS) / 8` bytes, little-endian.
+fn read_cells(reader: &mut ByteReader<'_>, array_length: u32, fp_bits: u8) -> Result<Vec<u64>, String> {
+    let cell_width = (usize::from(fp_bits) + usize::from(HEIGHT_BITS)) / 8;
+    let cell_count = usize::try_from(array_length).map_err(|_| "filter file: array length")?;
+    let cell_area_length = cell_count.checked_mul(cell_width).ok_or(TRUNCATED)?;
+    let cell_area = reader.take(cell_area_length)?;
+    let mut cells = Vec::with_capacity(cell_count);
+    for cell_bytes in cell_area.chunks_exact(cell_width) {
+        let mut little_endian = [0u8; 8];
+        little_endian[..cell_width].copy_from_slice(cell_bytes);
+        cells.push(u64::from_le_bytes(little_endian));
+    }
+    Ok(cells)
+}
+
+/// How many block hashes a filter file covering blocks `first` to `last` holds, once checked that
+/// the `bytes_left` of the file hold them all ([`BLOCK_HASH_BYTES`] each): a header that declares
+/// more blocks than the file holds is refused before anything is reserved for them (BMK-SRC-12).
+pub fn block_hash_capacity(first: u32, last: u32, bytes_left: usize) -> Result<usize, String> {
+    let span = last.checked_sub(first).ok_or(LAST_BELOW_FIRST)?;
+    let block_count = usize::try_from(span).ok().and_then(|span| span.checked_add(1)).ok_or(TRUNCATED)?;
+    let bytes_needed = block_count.checked_mul(BLOCK_HASH_BYTES).ok_or(TRUNCATED)?;
+    if bytes_needed > bytes_left {
+        return Err(TRUNCATED.into());
+    }
+    Ok(block_count)
+}
+
+/// A cursor over the bytes of a downloaded file: every read is bounded by what is left.
+struct ByteReader<'bytes> {
+    bytes: &'bytes [u8],
+    position: usize,
+}
+
+impl<'bytes> ByteReader<'bytes> {
+    fn new(bytes: &'bytes [u8]) -> Self {
+        ByteReader { bytes, position: 0 }
+    }
+
+    fn bytes_left(&self) -> usize {
+        self.bytes.len() - self.position
+    }
+
+    /// The next `length` bytes, refused when the file ends before them.
+    fn take(&mut self, length: usize) -> Result<&'bytes [u8], String> {
+        let end = self.position.checked_add(length).filter(|end| *end <= self.bytes.len());
+        let end = end.ok_or(TRUNCATED)?;
+        let slice = &self.bytes[self.position..end];
+        self.position = end;
+        Ok(slice)
+    }
+
+    fn take_array<const LENGTH: usize>(&mut self) -> Result<[u8; LENGTH], String> {
+        let slice = self.take(LENGTH)?;
+        <[u8; LENGTH]>::try_from(slice).map_err(|_| TRUNCATED.to_string())
+    }
+
+    fn read_u8(&mut self) -> Result<u8, String> {
+        let [byte] = self.take_array::<1>()?;
+        Ok(byte)
+    }
+
+    fn read_u32_le(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take_array()?))
+    }
+
+    fn read_u64_le(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.take_array()?))
+    }
+
+    fn read_block_hash(&mut self) -> Result<BlockHash, String> {
+        Ok(BlockHash::from_byte_array(self.take_array()?))
     }
 }
 
