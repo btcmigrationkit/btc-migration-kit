@@ -16,24 +16,31 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr as _;
 
-use bitcoin::consensus::encode::deserialize;
+use bitcoin::absolute::Height;
+use bitcoin::bip32::{ChildNumber, Xpub};
+use bitcoin::consensus::encode::{deserialize, deserialize_hex};
 use bitcoin::hashes::Hash as _;
 use bitcoin::hex::{DisplayHex as _, FromHex as _};
-use bitcoin::{Amount, FeeRate, Network, OutPoint, ScriptBuf, Transaction};
+use bitcoin::psbt::Psbt;
+use bitcoin::secp256k1::{Secp256k1, VerifyOnly};
+use bitcoin::{Amount, FeeRate, Network, OutPoint, ScriptBuf, Transaction, TxOut, Txid, Weight};
 use bmk_core::facts_json::parse_network;
 use bmk_core::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
 use bmk_core::keys::six_encodings;
-use bmk_core::Level;
-use bmk_inputs::descriptors::{parse_descriptor, SingleDescriptor, SingleForm};
-use bmk_plan::{Candidate, Destination, Grouping, Kept, KeptReason, Options};
-use miniscript::descriptor::DescriptorType;
+use bmk_core::{ChainFacts as _, EvidenceIndex, Level};
+use bmk_inputs::descriptors::{parse_descriptor, Deriver, SingleDescriptor, SingleForm};
+use bmk_plan::after::{AfterCheck, TransactionAfter};
+use bmk_plan::{Candidate, Destination, Grouping, Kept, KeptReason, Options, Plan, PlannedOutput, PlannedTransaction};
+use bmk_scan::{derivation_reach, DerivationReach, ScriptUse, MAX_DERIVATION_INDEX, MAX_GAP_LIMIT};
+use miniscript::descriptor::{DefiniteDescriptorKey, DescriptorType, DescriptorXKey, Wildcard};
+use miniscript::psbt::{PsbtInputExt as _, PsbtOutputExt as _};
 use miniscript::{Descriptor, DescriptorPublicKey, ForEachKey as _};
 use serde_json::{json, Value};
 
 use crate::{fail, input_error, Failure, EXIT_CHECKS, EXIT_FACTS, EXIT_INPUT, EXIT_USAGE};
 
 /// How far the destination's history is searched for its last used index.
-const SEARCH: u32 = 1_000;
+const USED_INDEX_SEARCH: u32 = 1_000;
 
 /// How many unused addresses in a row a wallet reads past the last used one before it stops looking
 /// (BIP 44, "Address gap limit": "If the software hits 20 unused addresses in a row, it expects there
@@ -69,14 +76,72 @@ pub const PARTIAL_OPTION: &str = "; to accept this server's index of a partial h
      --accept-partial-history (accept_partial_history in the API): a server can leave a transaction out, \
      so the destination is then fresh only as far as that server knows";
 
+/// Weight units in a virtual byte (BIP 141: a transaction's virtual size is its weight divided by 4).
+const WEIGHT_UNITS_PER_VBYTE: u64 = 4;
+/// Virtual bytes in the kilo-virtual-byte of Bitcoin Core's relay fees (sat/kvB): a rate of 1 sat/vB
+/// is 1,000 sat/kvB.
+const VBYTES_PER_KVB: u64 = 1_000;
+/// Weight units in the kilo-weight-unit `FeeRate` keeps a rate in (sat/kwu).
+const WEIGHT_UNITS_PER_KWU: u64 = 1_000;
+/// A rate of 1 sat/vB in sat/kwu: 1,000 weight units are 250 virtual bytes (BIP 141).
+const SAT_KWU_PER_SAT_VB: u64 = WEIGHT_UNITS_PER_KWU / WEIGHT_UNITS_PER_VBYTE;
+/// Tenths in a unit: the rate a refusal suggests is written to a tenth of a sat/vB.
+const TENTHS_PER_UNIT: u64 = 10;
+/// A rate of a tenth of a sat/vB in sat/kwu (25), as [`fee_rate`] keeps it.
+const SAT_KWU_PER_TENTH_SAT_VB: u64 = SAT_KWU_PER_SAT_VB / TENTHS_PER_UNIT;
+/// The decimal places a fee rate in sat/vB may have: its thousandths are sat/kvB, the unit of
+/// Bitcoin Core's relay fees.
+const FEE_RATE_DECIMAL_PLACES: usize = 3;
+
+/// The length of a key's x-coordinate, and of a key written by it alone (BIP 340).
+const X_ONLY_KEY_LENGTH: usize = 32;
+/// The length of a compressed SEC 1 key: a parity byte, then its x-coordinate.
+const COMPRESSED_KEY_LENGTH: usize = 33;
+/// The length of an uncompressed or hybrid SEC 1 key: a prefix byte, then its x and y coordinates.
+const UNCOMPRESSED_KEY_LENGTH: usize = 65;
+
+/// The time between two blocks the main network aims at, in seconds: ten minutes (Bitcoin Core's
+/// `consensus.nPowTargetSpacing`, src/kernel/chainparams.cpp).
+const TARGET_BLOCK_SPACING_SECONDS: u64 = 600;
+/// How many times the blocks of ten minutes since the genesis block a main-network tip may reach: the
+/// chain has run at about one, twice leaves room for a clock or a chain ahead of it.
+const TIP_REACH_FACTOR: u64 = 2;
+
+/// The purposes of the account paths of BIP 44, 49, 84 and 86, the first step of their keys' paths.
+const ACCOUNT_PURPOSES: [u32; 4] = [44, 49, 84, 86];
+/// The hardened steps of an account's path: m/purpose'/coin'/account' (BIP 44).
+const ACCOUNT_DEPTH: usize = 3;
+/// The receive chain of an account (BIP 44: change 0, "external chain").
+const RECEIVE_CHAIN: u32 = 0;
+/// The change chain of an account (BIP 44: change 1, "internal chain").
+const CHANGE_CHAIN: u32 = 1;
+
+/// The bytes of the PSBT each frame of a UR code carries: the size `bmk psbt` has always written
+/// (bmk-transport's README writes it too).
+const UR_FRAGMENT_BYTES: usize = 120;
+/// The mixed fountain frames a UR code adds after its pure fragments: none, the file goes with it.
+const UR_EXTRA_FRAMES: usize = 0;
+/// The largest QR code version of a `BBQr` part (bmk-transport's README writes the same).
+const BBQR_MAX_VERSION: u8 = 12;
+/// The SLIP-44 coin type of Bitcoin's main network.
+const SLIP44_BITCOIN: u32 = 0;
+/// The SLIP-44 coin type of every test network.
+const SLIP44_TEST_NETWORKS: u32 = 1;
+
+/// The length of a SHA-256 digest written in hexadecimal.
+const SHA256_HEX_DIGITS: usize = 64;
+
+/// The checksums of the descriptors the report's scan derived, every input's.
 fn scanned_checksums(report: &Value) -> BTreeSet<String> {
-    report["inputs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|i| i["descriptor_checksums"].as_array().into_iter().flatten())
-        .filter_map(|c| c.as_str().map(str::to_string))
+    report_inputs(report)
+        .flat_map(|input| input["descriptor_checksums"].as_array().into_iter().flatten())
+        .filter_map(|checksum| checksum.as_str().map(str::to_string))
         .collect()
+}
+
+/// The inputs of a report's scan, in its order; none when it lists none.
+fn report_inputs(report: &Value) -> impl Iterator<Item = &Value> {
+    report["inputs"].as_array().into_iter().flatten()
 }
 
 /// The single miniscript descriptors of a descriptor argument, after checking the report scanned it.
@@ -100,8 +165,8 @@ fn scanned_singles(
 fn miniscript_singles(singles: Vec<SingleDescriptor>) -> Vec<Descriptor<DescriptorPublicKey>> {
     singles
         .into_iter()
-        .filter_map(|s| match s.form {
-            SingleForm::Miniscript(d) => Some(d),
+        .filter_map(|single| match single.form {
+            SingleForm::Miniscript(descriptor) => Some(descriptor),
             _ => None,
         })
         .collect()
@@ -110,85 +175,136 @@ fn miniscript_singles(singles: Vec<SingleDescriptor>) -> Vec<Descriptor<Descript
 /// The single descriptors of each descriptor given to the plan (the wallet's and the destination),
 /// by its checksum: what [`partial_freshness`] reads to count once a script two inputs of the scan
 /// derive, and to derive again the chains of an input that holds the destination.
-fn given_singles(r: &PlanRequest, network: Network) -> BTreeMap<String, Vec<SingleDescriptor>> {
-    r.descriptors
+fn given_singles(request: &PlanRequest, network: Network) -> BTreeMap<String, Vec<SingleDescriptor>> {
+    request
+        .descriptors
         .iter()
         .map(String::as_str)
-        .chain([r.destination])
+        .chain([request.destination])
+        // The plan read each of them before, and refused any it could not: none is left out here.
         .filter_map(|text| parse_descriptor(text, network, "descriptor").ok())
-        .map(|p| (p.checksum, p.singles))
+        .map(|parsed| (parsed.checksum, parsed.singles))
         .collect()
 }
 
 /// Scripts with any history in the facts, the x-coordinates of the keys they list as published, and
 /// those the listed transactions publish (outputs, inputs, revealed scripts and leaves).
 struct Seen {
+    /// The scripts with history: those listed, those the listed transactions spend from and pay.
     scripts: BTreeSet<ScriptBuf>,
+    /// The x-coordinates of the keys the facts list as published.
     published_x: BTreeSet<[u8; 32]>,
+    /// The x-coordinates of the keys the listed transactions publish.
     in_transactions_x: BTreeSet<[u8; 32]>,
 }
 
+/// A refusal of the facts: what in them cannot be read.
+fn facts_refused(what: &str) -> Failure {
+    fail(EXIT_FACTS, format!("facts refused: {what}"))
+}
+
+/// What the facts show was seen: refused on a script, a transaction or a key that cannot be read.
 fn seen_in(facts: &Value) -> Result<Seen, Failure> {
-    let bad = |what: &str| fail(EXIT_FACTS, format!("facts refused: {what}"));
-    let mut scripts = BTreeSet::new();
-    for member in ["scripts", "utxos"] {
-        for e in facts[member].as_array().into_iter().flatten() {
-            let hex = e["script_pubkey"].as_str().ok_or_else(|| bad("a script without script_pubkey"))?;
-            scripts
-                .insert(ScriptBuf::from_bytes(Vec::<u8>::from_hex(hex).map_err(|_| bad("a script that is not hex"))?));
-        }
-    }
-    let mut in_transactions_x = BTreeSet::new();
-    for t in facts["transactions"].as_array().into_iter().flatten() {
-        let raw = Vec::<u8>::from_hex(t["hex"].as_str().unwrap_or_default())
-            .map_err(|_| bad("a transaction that is not hex"))?;
-        let tx: Transaction = deserialize(&raw).map_err(|_| bad("a transaction that does not decode"))?;
-        let mut prevouts = Vec::new();
-        for p in t["prevout_scripts"].as_array().into_iter().flatten() {
-            prevouts.push(match p.as_str() {
-                Some(h) => {
-                    Some(ScriptBuf::from_bytes(Vec::<u8>::from_hex(h).map_err(|_| bad("a script that is not hex"))?))
-                }
-                None => None,
-            });
-        }
-        let refs: Vec<Option<&bitcoin::Script>> = prevouts.iter().map(|p| p.as_deref()).collect();
-        // A transaction whose spent scripts the facts do not give publishes what its outputs show.
-        if let Ok(e) = bmk_core::extract::extract(&tx, &refs) {
-            in_transactions_x.extend(e.all_published_keys());
-        }
-        scripts.extend(prevouts.into_iter().flatten());
-        scripts.extend(tx.output.into_iter().map(|o| o.script_pubkey));
-    }
-    let mut published_x = BTreeSet::new();
-    for k in facts["published_keys"].as_array().into_iter().flatten() {
-        let raw =
-            Vec::<u8>::from_hex(k["key"].as_str().unwrap_or_default()).map_err(|_| bad("a key that is not hex"))?;
-        let x = match raw.len() {
-            32 => &raw[..],
-            33 | 65 => &raw[1..33],
-            _ => continue,
-        };
-        published_x.insert(x.try_into().expect("32 bytes"));
-    }
+    let mut scripts = scripts_listed(facts)?;
+    let in_transactions_x = transactions_listed(facts, &mut scripts)?;
+    let published_x = keys_published(facts)?;
     Ok(Seen { scripts, published_x, in_transactions_x })
 }
 
-/// The x-coordinates of the keys `d` uses at `index`.
-fn xcoords_at(d: &Descriptor<DescriptorPublicKey>, index: u32) -> Result<Vec<[u8; 32]>, Failure> {
-    let secp = bitcoin::secp256k1::Secp256k1::verification_only();
-    let definite =
-        d.at_derivation_index(index).map_err(|e| fail(EXIT_INPUT, format!("destination index {index}: {e}")))?;
-    let mut out = Vec::new();
-    definite.for_each_key(|k| {
-        out.push(k.derive_public_key(&secp).inner.x_only_public_key().0.serialize());
-        true
-    });
-    Ok(out)
+/// The scripts the facts list (`scripts` and `utxos`).
+fn scripts_listed(facts: &Value) -> Result<BTreeSet<ScriptBuf>, Failure> {
+    let mut scripts = BTreeSet::new();
+    for member in ["scripts", "utxos"] {
+        for entry in facts[member].as_array().into_iter().flatten() {
+            let hex = entry["script_pubkey"].as_str().ok_or_else(|| facts_refused("a script without script_pubkey"))?;
+            scripts.insert(script_from_hex(hex)?);
+        }
+    }
+    Ok(scripts)
 }
 
-fn script_at(d: &Descriptor<DescriptorPublicKey>, index: u32) -> Result<ScriptBuf, Failure> {
-    Ok(d.at_derivation_index(index).map_err(|e| fail(EXIT_INPUT, format!("index {index}: {e}")))?.script_pubkey())
+/// A script the facts write in hexadecimal.
+fn script_from_hex(hex: &str) -> Result<ScriptBuf, Failure> {
+    let bytes = Vec::<u8>::from_hex(hex).map_err(|_| facts_refused("a script that is not hex"))?;
+    Ok(ScriptBuf::from_bytes(bytes))
+}
+
+/// The x-coordinates of the keys the transactions the facts list publish; the scripts they spend
+/// from and pay are added to `scripts`.
+fn transactions_listed(facts: &Value, scripts: &mut BTreeSet<ScriptBuf>) -> Result<BTreeSet<[u8; 32]>, Failure> {
+    let mut in_transactions_x = BTreeSet::new();
+    for listed in facts["transactions"].as_array().into_iter().flatten() {
+        let raw = Vec::<u8>::from_hex(listed["hex"].as_str().unwrap_or_default())
+            .map_err(|_| facts_refused("a transaction that is not hex"))?;
+        let transaction: Transaction =
+            deserialize(&raw).map_err(|_| facts_refused("a transaction that does not decode"))?;
+        let prevouts = prevout_scripts(listed)?;
+        let prevout_refs: Vec<Option<&bitcoin::Script>> = prevouts.iter().map(Option::as_deref).collect();
+        // A transaction whose spent scripts the facts do not give publishes what its outputs show.
+        if let Ok(extracted) = bmk_core::extract::extract(&transaction, &prevout_refs) {
+            in_transactions_x.extend(extracted.all_published_keys());
+        }
+        scripts.extend(prevouts.into_iter().flatten());
+        scripts.extend(transaction.output.into_iter().map(|output| output.script_pubkey));
+    }
+    Ok(in_transactions_x)
+}
+
+/// The scripts a listed transaction spends from (`prevout_scripts`), none where the facts give no
+/// text.
+fn prevout_scripts(listed: &Value) -> Result<Vec<Option<ScriptBuf>>, Failure> {
+    let mut prevouts = Vec::new();
+    for entry in listed["prevout_scripts"].as_array().into_iter().flatten() {
+        prevouts.push(entry.as_str().map(script_from_hex).transpose()?);
+    }
+    Ok(prevouts)
+}
+
+/// The x-coordinates of the keys the facts list as published (`published_keys`).
+fn keys_published(facts: &Value) -> Result<BTreeSet<[u8; 32]>, Failure> {
+    let mut published_x = BTreeSet::new();
+    for published in facts["published_keys"].as_array().into_iter().flatten() {
+        let raw = Vec::<u8>::from_hex(published["key"].as_str().unwrap_or_default())
+            .map_err(|_| facts_refused("a key that is not hex"))?;
+        // A text of another length is no key the kit reads: it publishes nothing.
+        if let Some(x_coordinate) = x_coordinate_of(&raw) {
+            published_x.insert(x_coordinate);
+        }
+    }
+    Ok(published_x)
+}
+
+/// The x-coordinate of a key written x-only, compressed, uncompressed or hybrid; none for bytes of
+/// another length.
+fn x_coordinate_of(key: &[u8]) -> Option<[u8; 32]> {
+    let x_only = match key.len() {
+        X_ONLY_KEY_LENGTH => key,
+        COMPRESSED_KEY_LENGTH | UNCOMPRESSED_KEY_LENGTH => key.get(1..=X_ONLY_KEY_LENGTH)?,
+        _ => return None,
+    };
+    x_only.try_into().ok()
+}
+
+/// The x-coordinates of the keys `descriptor` uses at `index`.
+fn xcoords_at(descriptor: &Descriptor<DescriptorPublicKey>, index: u32) -> Result<Vec<[u8; 32]>, Failure> {
+    let secp = Secp256k1::verification_only();
+    let definite = descriptor
+        .at_derivation_index(index)
+        .map_err(|error| fail(EXIT_INPUT, format!("destination index {index}: {error}")))?;
+    let mut x_coordinates = Vec::new();
+    definite.for_each_key(|key| {
+        let (x_only, _parity) = key.derive_public_key(&secp).inner.x_only_public_key();
+        x_coordinates.push(x_only.serialize());
+        true
+    });
+    Ok(x_coordinates)
+}
+
+/// The script `descriptor` gives at `index`.
+fn script_at(descriptor: &Descriptor<DescriptorPublicKey>, index: u32) -> Result<ScriptBuf, Failure> {
+    let definite =
+        descriptor.at_derivation_index(index).map_err(|error| fail(EXIT_INPUT, format!("index {index}: {error}")))?;
+    Ok(definite.script_pubkey())
 }
 
 /// Labels by address and by outpoint.
@@ -197,23 +313,33 @@ type Labels = (BTreeMap<String, String>, BTreeMap<String, String>);
 /// The clusters of a BIP 329 labels file (JSON lines): the labels of addresses and of outputs.
 /// Other kinds of label are not read.
 pub fn clusters(text: &str) -> Result<Labels, Failure> {
-    let (mut by_address, mut by_output) = (BTreeMap::new(), BTreeMap::new());
-    for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
-        let v: Value =
-            serde_json::from_str(line).map_err(|_| fail(EXIT_INPUT, format!("labels: line {} is not JSON", n + 1)))?;
+    let mut by_address = BTreeMap::new();
+    let mut by_output = BTreeMap::new();
+    for (line_index, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let line_number = line_index + 1;
+        let entry: Value = serde_json::from_str(line)
+            .map_err(|_| fail(EXIT_INPUT, format!("labels: line {line_number} is not JSON")))?;
         // A label written twice would be read as its last, where a person sees the first.
         if bmk_custody::member_written_twice(line).is_some() {
-            return Err(fail(EXIT_INPUT, format!("labels: line {} names a member twice", n + 1)));
+            return Err(fail(EXIT_INPUT, format!("labels: line {line_number} names a member twice")));
         }
-        let (Some(kind), Some(reference), Some(label)) = (v["type"].as_str(), v["ref"].as_str(), v["label"].as_str())
+        let (Some(kind), Some(reference), Some(label)) =
+            (entry["type"].as_str(), entry["ref"].as_str(), entry["label"].as_str())
         else {
             continue;
         };
         match kind {
-            "addr" => by_address.insert(reference.to_string(), label.to_string()),
-            "output" => by_output.insert(reference.to_string(), label.to_string()),
-            _ => None,
-        };
+            "addr" => {
+                by_address.insert(reference.to_string(), label.to_string());
+            }
+            "output" => {
+                by_output.insert(reference.to_string(), label.to_string());
+            }
+            _ => {}
+        }
     }
     Ok((by_address, by_output))
 }
@@ -289,28 +415,37 @@ const FEE_RATE_FORM: &str = "--fee-rate must be a number of sat/vB, a whole numb
 /// the rate is kept in satoshis per 1,000 weight units, so a decimal that is not a multiple of
 /// 0.004 sat/vB is rounded up to the next one (0.15 to 0.152); a whole number is kept as it is.
 pub fn fee_rate(text: &str) -> Result<FeeRate, Failure> {
-    let t = text.trim();
-    let (whole, fraction) = match t.split_once('.') {
-        Some((w, f)) if !f.is_empty() => (w, f),
+    let trimmed = text.trim();
+    let (whole, fraction) = match trimmed.split_once('.') {
+        Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
         Some(_) => return Err(fail(EXIT_USAGE, FEE_RATE_FORM)),
-        None => (t, ""),
+        None => (trimmed, ""),
     };
-    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
-    if whole.is_empty() || !digits(whole) || !digits(fraction) || fraction.len() > 3 {
+    let all_digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let well_formed =
+        !whole.is_empty() && all_digits(whole) && all_digits(fraction) && fraction.len() <= FEE_RATE_DECIMAL_PLACES;
+    if !well_formed {
         return Err(fail(EXIT_USAGE, FEE_RATE_FORM));
     }
-    let too_large = || fail(EXIT_USAGE, "--fee-rate is too large");
-    let thousandths: u64 = format!("{fraction:0<3}").parse().expect("three digits");
-    let kvb = whole
-        .parse::<u64>()
-        .ok()
-        .and_then(|w| w.checked_mul(1_000))
-        .and_then(|w| w.checked_add(thousandths))
-        .ok_or_else(too_large)?;
-    if kvb < MIN_FEE_RATE_SAT_KVB {
+    let sat_kvb = sat_kvb_of(whole, fraction)?;
+    if sat_kvb < MIN_FEE_RATE_SAT_KVB {
         return Err(below_min_relay());
     }
-    Ok(FeeRate::from_sat_per_kwu(kvb.div_ceil(4)))
+    Ok(FeeRate::from_sat_per_kwu(sat_kvb.div_ceil(WEIGHT_UNITS_PER_VBYTE)))
+}
+
+/// A rate of `whole`.`fraction` sat/vB in sat/kvB, both parts already checked to be digits and the
+/// fraction of at most [`FEE_RATE_DECIMAL_PLACES`].
+fn sat_kvb_of(whole: &str, fraction: &str) -> Result<u64, Failure> {
+    // Thousandths of a sat/vB are sat/kvB: the fraction padded to three places counts them.
+    let padded = format!("{fraction:0<FEE_RATE_DECIMAL_PLACES$}");
+    let thousandths: u64 = padded.parse().map_err(|_| fail(EXIT_USAGE, FEE_RATE_FORM))?;
+    let too_large = || fail(EXIT_USAGE, "--fee-rate is too large");
+    let whole_sat_vb: u64 = whole.parse().map_err(|_| too_large())?;
+    whole_sat_vb
+        .checked_mul(VBYTES_PER_KVB)
+        .and_then(|whole_sat_kvb| whole_sat_kvb.checked_add(thousandths))
+        .ok_or_else(too_large)
 }
 
 fn below_min_relay() -> Failure {
@@ -322,20 +457,21 @@ fn below_min_relay() -> Failure {
 }
 
 /// The rate the plan's context records, in sat/vB: a whole number as before, or a decimal.
+#[allow(clippy::cast_precision_loss)]
 fn rate_in_context(rate: FeeRate) -> Value {
-    let kwu = rate.to_sat_per_kwu();
-    if kwu.is_multiple_of(250) {
-        json!(kwu / 250)
-    } else {
-        json!(kwu as f64 / 250.0)
+    let sat_kwu = rate.to_sat_per_kwu();
+    if sat_kwu.is_multiple_of(SAT_KWU_PER_SAT_VB) {
+        return json!(sat_kwu / SAT_KWU_PER_SAT_VB);
     }
+    // A decimal is written as JSON writes a double: exact below 2^53 sat/kwu, far above any rate a
+    // transaction pays; above it, the nearest double, as it always was.
+    json!(sat_kwu as f64 / SAT_KWU_PER_SAT_VB as f64)
 }
 
 /// Checks what needs no input file: the network and the fee rate.
 pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failure> {
-    let network = parse_network(network)
-        .ok_or_else(|| fail(EXIT_USAGE, "--network must be bitcoin, testnet, testnet4, signet or regtest"))?;
-    if fee_rate.to_sat_per_kwu() < MIN_FEE_RATE_SAT_KVB.div_ceil(4) {
+    let network = crate::scan::network(network)?;
+    if fee_rate.to_sat_per_kwu() < MIN_FEE_RATE_SAT_KVB.div_ceil(WEIGHT_UNITS_PER_VBYTE) {
         return Err(below_min_relay());
     }
     Ok(network)
@@ -343,8 +479,62 @@ pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failur
 
 /// Makes the plan as `bmk plan` makes it without `--keep-undetermined`: every output the report says
 /// to migrate moves, those at `UNDETERMINED` included ([`plan_keeping`] with `keep_undetermined` false).
-pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
-    plan_keeping(r, false)
+pub fn plan(request: &PlanRequest) -> Result<PlanResult, Failure> {
+    plan_keeping(request, false)
+}
+
+/// What a plan does with the outputs at `UNDETERMINED`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UndeterminedOutputs {
+    /// They move, as every output the report says to migrate.
+    Move,
+    /// They stay, every output of a script all of whose outputs are at that level.
+    Keep,
+}
+
+/// How the destination was proven fresh.
+#[derive(Clone, Copy)]
+enum HistoryProof {
+    /// From a complete history.
+    Complete,
+    /// From a server's index of a partial history, which the server was asked about for the
+    /// destination's first `window` addresses ([`partial_freshness`]).
+    Partial { window: u64 },
+}
+
+impl HistoryProof {
+    /// Whether the proof is a server's partial history.
+    fn is_partial(self) -> bool {
+        matches!(self, Self::Partial { .. })
+    }
+
+    /// The words the plan's result gives this proof.
+    fn freshness(self) -> &'static str {
+        match self {
+            Self::Complete => FRESH_COMPLETE,
+            Self::Partial { .. } => FRESH_PARTIAL,
+        }
+    }
+}
+
+/// What a plan is made from, read from its request and checked.
+struct CheckedRequest {
+    /// The network of the request.
+    network: Network,
+    /// The earlier versions of the plan ([`PlanRequest::earlier_plans`]).
+    earlier: Vec<PlanFile>,
+    /// The facts the report was computed from.
+    facts: Value,
+    /// The single descriptors of the wallet's descriptors.
+    wallet: Vec<Descriptor<DescriptorPublicKey>>,
+    /// The destination: one ranged descriptor on an account's receive or change chain.
+    destination: Descriptor<DescriptorPublicKey>,
+    /// Every output of the report, in its order.
+    candidates: Vec<Candidate>,
+    /// What the facts show was seen.
+    seen: Seen,
+    /// How the destination is proven fresh.
+    proof: HistoryProof,
 }
 
 /// Makes the plan; with `keep_undetermined`, the outputs at `UNDETERMINED` stay where they are,
@@ -357,56 +547,176 @@ pub fn plan(r: &PlanRequest) -> Result<PlanResult, Failure> {
 /// addresses. The outputs whose key the facts show (`EXPOSED_AT_REST`) move either way. The app
 /// keeps them by default on a partial history, and moves them when the person asks (the local
 /// API's `keep_undetermined`); `bmk plan` moves them unless given `--keep-undetermined`.
-pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
-    let network = precheck_plan(r.network, r.fee_rate)?;
-    let earlier = read_earlier(r.earlier_plans, &network.to_string())?;
-    let report = r.report;
-    if bmk_scan::canonical::report_digest(report) != report["digest"].as_str().unwrap_or_default() {
-        return Err(fail(EXIT_INPUT, "report refused: its digest is not the SHA-256 of its content"));
+pub fn plan_keeping(request: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
+    let undetermined = if keep_undetermined { UndeterminedOutputs::Keep } else { UndeterminedOutputs::Move };
+    let checked = checked_request(request)?;
+    // What the server said waits in the mempool (never evidence): the outputs a waiting transaction
+    // spends, and the unused scripts of the wallet one pays.
+    let pending = mempool_spends(&checked.facts)?;
+    let waiting_pays = mempool_pays(&checked.facts)?;
+    let search = FreshIndexSearch::new(&checked, &waiting_pays);
+    let first_new = search.first_new(&BTreeSet::new())?;
+    let tip_height = lock_height(&checked.facts, checked.network)?;
+    let grouping = if request.per_cluster { Grouping::OnePerCluster } else { Grouping::OneTransaction };
+    let options = Options {
+        fee_rate: request.fee_rate,
+        max_fee: Amount::from_sat(request.max_fee),
+        grouping,
+        include_small: request.include_small,
+        tip_height,
+    };
+    let held = Held::new(&checked.candidates, &checked.earlier, undetermined);
+    let moving: Vec<Candidate> = checked
+        .candidates
+        .iter()
+        .filter(|candidate| !held.scripts.contains(&candidate.script_pubkey))
+        .cloned()
+        .collect();
+    let planning = Planning { moving: &moving, destination: &checked.destination, options: &options };
+    let Planned { mut plan, first_new, replaced } = planning.plan_replacing(&search, &pending, first_new)?;
+    check_gap_limit(first_new)?;
+    keep_in_report_order(&mut plan, &checked.candidates, &held);
+    let paid_while_waiting: BTreeSet<&ScriptBuf> = scripts_paid_while_waiting(&waiting_pays, &replaced).collect();
+    check_outputs_fresh(&plan, &checked, &paid_while_waiting)?;
+    let context = plan_context(request, &checked, first_new.first_fresh_index, tip_height);
+    let value = plan.to_value_with(context);
+    let moving_outputs: usize = plan.transactions.iter().map(|transaction| transaction.inputs.len()).sum();
+    let warnings = plan_warnings(&plan, &checked, &pending, grouping);
+    Ok(PlanResult {
+        value,
+        transactions: plan.transactions.len(),
+        moving: moving_outputs,
+        kept: plan.kept.len(),
+        warnings,
+        freshness: checked.proof.freshness(),
+    })
+}
+
+/// Reads and checks what a plan is made from, in the order of its refusals: the network and the
+/// fee rate, the earlier plans, the report's digest, the facts, their history, the wallet's
+/// descriptors, the destination, the labels, the report's outputs, what the facts show, and, from a
+/// partial history, the conditions of [`partial_freshness`].
+fn checked_request(request: &PlanRequest) -> Result<CheckedRequest, Failure> {
+    let network = precheck_plan(request.network, request.fee_rate)?;
+    let earlier = read_earlier(request.earlier_plans, &network.to_string())?;
+    check_report_digest(request.report, "report")?;
+    let facts = facts_of_report(request)?;
+    let complete_history = facts["history"].as_str() == Some("complete");
+    if !complete_history && !request.accept_partial_history {
+        return Err(partial_history_refused(&facts));
     }
-    let facts_sha256 = bmk_core::hashes::sha256(r.facts.as_bytes()).to_lower_hex_string();
-    let facts = &crate::json_text(r.facts, "facts file", EXIT_FACTS)?;
-    if report["facts"]["sha256"].as_str() != Some(facts_sha256.as_str()) {
+    let scanned = scanned_checksums(request.report);
+    let wallet = wallet_singles(request, network, &scanned)?;
+    let destination = scanned_destination(request, network, &scanned, &wallet)?;
+    check_destination_path(&destination)?;
+    let labels = match request.labels {
+        Some(text) => clusters(text)?,
+        None => Labels::default(),
+    };
+    let candidates = candidates_of(request.report, &wallet, &labels)?;
+    let seen = seen_in(&facts)?;
+    let proof = if complete_history {
+        HistoryProof::Complete
+    } else {
+        HistoryProof::Partial { window: partial_window(request, network, &facts, &destination)? }
+    };
+    Ok(CheckedRequest { network, earlier, facts, wallet, destination, candidates, seen, proof })
+}
+
+/// Refuses a report whose digest is not the SHA-256 of its content; `what` names it.
+fn check_report_digest(report: &Value, what: &str) -> Result<(), Failure> {
+    let stated = report["digest"].as_str().unwrap_or_default();
+    if bmk_scan::canonical::report_digest(report) != stated {
+        return Err(fail(EXIT_INPUT, format!("{what} refused: its digest is not the SHA-256 of its content")));
+    }
+    Ok(())
+}
+
+/// The facts of the request, read as JSON, refused when they are not those the report was computed
+/// from.
+fn facts_of_report(request: &PlanRequest) -> Result<Value, Failure> {
+    let facts_sha256 = bmk_core::hashes::sha256(request.facts.as_bytes()).to_lower_hex_string();
+    let facts = crate::json_text(request.facts, "facts file", EXIT_FACTS)?;
+    let named = request.report["facts"]["sha256"].as_str();
+    if named != Some(facts_sha256.as_str()) {
         return Err(fail(
             EXIT_FACTS,
             format!(
-                "facts refused: they are not those the report was computed from (the report names facts of SHA-256 {}, these are {facts_sha256})",
-                digest_named(report["facts"]["sha256"].as_str())
+                "facts refused: they are not those the report was computed from (the report names facts of \
+                 SHA-256 {}, these are {facts_sha256})",
+                digest_named(named)
             ),
         ));
     }
-    let complete = facts["history"].as_str() == Some("complete");
-    if !complete && !r.accept_partial_history {
-        // The option is named where it could apply; elsewhere the refusal is the one it always was.
-        let option = if by_script_source(facts) { PARTIAL_OPTION } else { "" };
-        return Err(fail(EXIT_FACTS, format!("{PARTIAL_REFUSED}{option}")));
-    }
+    Ok(facts)
+}
 
-    let scanned = scanned_checksums(report);
+/// The refusal of a partial history the request did not accept.
+fn partial_history_refused(facts: &Value) -> Failure {
+    // The option is named where it could apply; elsewhere the refusal is the one it always was.
+    let option = if by_script_source(facts) { PARTIAL_OPTION } else { "" };
+    fail(EXIT_FACTS, format!("{PARTIAL_REFUSED}{option}"))
+}
+
+/// The single descriptors of the wallet's descriptors, each one the report's scan derived.
+fn wallet_singles(
+    request: &PlanRequest,
+    network: Network,
+    scanned: &BTreeSet<String>,
+) -> Result<Vec<Descriptor<DescriptorPublicKey>>, Failure> {
     let mut wallet = Vec::new();
-    for (i, text) in r.descriptors.iter().enumerate() {
-        wallet.extend(scanned_singles(text, network, &format!("descriptor {}", i + 1), &scanned)?);
+    for (position, text) in request.descriptors.iter().enumerate() {
+        let label = format!("descriptor {}", position + 1);
+        wallet.extend(scanned_singles(text, network, &label, scanned)?);
     }
-    // The destination the scan derived: one of the descriptors it was given, or a branch of one, the
-    // receive chain `/0/*` of a wallet given as `<0;1>` (BIP 389), whose scripts the scan derived
-    // under the wallet's checksum.
-    let destination_singles =
-        scanned_singles(r.destination, network, "destination", &scanned).or_else(|not_scanned| {
-            let parsed = parse_descriptor(r.destination, network, "destination").map_err(input_error)?;
-            match miniscript_singles(parsed.singles).as_slice() {
-                [d] if wallet.contains(d) => Ok(vec![d.clone()]),
-                _ => Err(not_scanned),
-            }
-        })?;
-    let destination = match destination_singles.as_slice() {
-        [d] if d.has_wildcard() => d.clone(),
-        _ => return Err(fail(EXIT_INPUT, "the destination must be one ranged descriptor with one derivation path")),
+    Ok(wallet)
+}
+
+/// The destination the scan derived: one of the descriptors it was given, or a branch of one, the
+/// receive chain `/0/*` of a wallet given as `<0;1>` (BIP 389), whose scripts the scan derived
+/// under the wallet's checksum. It must be one ranged descriptor.
+fn scanned_destination(
+    request: &PlanRequest,
+    network: Network,
+    scanned: &BTreeSet<String>,
+    wallet: &[Descriptor<DescriptorPublicKey>],
+) -> Result<Descriptor<DescriptorPublicKey>, Failure> {
+    let singles = match scanned_singles(request.destination, network, "destination", scanned) {
+        Ok(singles) => singles,
+        Err(not_scanned) => {
+            let branch = wallet_branch(request.destination, network, wallet)?;
+            vec![branch.ok_or(not_scanned)?]
+        }
     };
+    match singles.as_slice() {
+        [single] if single.has_wildcard() => Ok(single.clone()),
+        _ => Err(fail(EXIT_INPUT, "the destination must be one ranged descriptor with one derivation path")),
+    }
+}
+
+/// The destination as a branch of the wallet's descriptors: its one single descriptor, when the
+/// wallet's hold it.
+fn wallet_branch(
+    text: &str,
+    network: Network,
+    wallet: &[Descriptor<DescriptorPublicKey>],
+) -> Result<Option<Descriptor<DescriptorPublicKey>>, Failure> {
+    let parsed = parse_descriptor(text, network, "destination").map_err(input_error)?;
+    match miniscript_singles(parsed.singles).as_slice() {
+        [single] if wallet.contains(single) => Ok(Some(single.clone())),
+        _ => Ok(None),
+    }
+}
+
+/// Refuses a destination a wallet, and a restore of the seed, would not see: `tr()`, whose output
+/// shows its key; addresses of another type than their account path's; a path off the account's
+/// receive and change chains.
+fn check_destination_path(destination: &Descriptor<DescriptorPublicKey>) -> Result<(), Failure> {
     if destination.desc_type() == DescriptorType::Tr {
         return Err(fail(EXIT_INPUT, bmk_plan::PlanError::DestinationExposedOnReceipt.to_string()));
     }
-    if let Some((path, kind)) = bmk_inputs::account::off_purpose(&destination) {
-        let given = bmk_inputs::account::type_name(&destination).unwrap_or("another type");
+    if let Some((path, kind)) = bmk_inputs::account::off_purpose(destination) {
+        let given = bmk_inputs::account::type_name(destination).unwrap_or("another type");
         return Err(fail(
             EXIT_INPUT,
             format!(
@@ -418,8 +728,7 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
             ),
         ));
     }
-
-    if let Some((path, account)) = off_chain(&destination) {
+    if let Some((path, account)) = off_chain(destination) {
         return Err(fail(
             EXIT_INPUT,
             format!(
@@ -430,291 +739,514 @@ pub fn plan_keeping(r: &PlanRequest, keep_undetermined: bool) -> Result<PlanResu
             ),
         ));
     }
+    Ok(())
+}
 
-    let (by_address, by_output) = match r.labels {
-        Some(text) => clusters(text)?,
-        None => Default::default(),
+/// The report's outputs as the planner reads them, in the report's order.
+fn candidates_of(
+    report: &Value,
+    wallet: &[Descriptor<DescriptorPublicKey>],
+    labels: &Labels,
+) -> Result<Vec<Candidate>, Failure> {
+    report["outputs"].as_array().into_iter().flatten().map(|output| candidate_of(output, wallet, labels)).collect()
+}
+
+/// One output of the report as the planner reads it: its descriptor among the wallet's, and its
+/// cluster, the label of the output or else of its address.
+fn candidate_of(
+    output: &Value,
+    wallet: &[Descriptor<DescriptorPublicKey>],
+    labels: &Labels,
+) -> Result<Candidate, Failure> {
+    let unreadable = || fail(EXIT_INPUT, "report refused: an output it lists cannot be read");
+    let outpoint = OutPoint::from_str(output["outpoint"].as_str().ok_or_else(unreadable)?).map_err(|_| unreadable())?;
+    let script_hex = output["script_pubkey"].as_str().ok_or_else(unreadable)?;
+    let script_pubkey = ScriptBuf::from_bytes(Vec::<u8>::from_hex(script_hex).map_err(|_| unreadable())?);
+    let level: Level = serde_json::from_value(output["level"].clone()).map_err(|_| unreadable())?;
+    // A derivation index is 32 bits (BIP 32): a larger one is no index, refused rather than cut to
+    // its low bits.
+    let index = match output["source"]["derivation_index"].as_u64() {
+        Some(index) => Some(u32::try_from(index).map_err(|_| unreadable())?),
+        None => None,
     };
-    let mut candidates = Vec::new();
-    for o in report["outputs"].as_array().into_iter().flatten() {
-        let bad = || fail(EXIT_INPUT, "report refused: an output it lists cannot be read");
-        let outpoint = OutPoint::from_str(o["outpoint"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        let script_pubkey = ScriptBuf::from_bytes(
-            Vec::<u8>::from_hex(o["script_pubkey"].as_str().ok_or_else(bad)?).map_err(|_| bad())?,
-        );
-        let level: Level = serde_json::from_value(o["level"].clone()).map_err(|_| bad())?;
-        let index = o["source"]["derivation_index"].as_u64().map(|i| i as u32);
-        let derives = |d: &Descriptor<DescriptorPublicKey>| -> Option<Descriptor<_>> {
-            let definite = d.at_derivation_index(if d.has_wildcard() { index? } else { 0 }).ok()?;
-            (definite.script_pubkey() == script_pubkey).then_some(definite)
-        };
-        // Of a script written two ways, the writing that carries its keys' origins: a signer finds
-        // its key by them.
-        let descriptor = wallet
-            .iter()
-            .filter(|d| d.for_each_key(|k| !bmk_inputs::account::without_origin(k)))
-            .find_map(derives)
-            .or_else(|| wallet.iter().find_map(derives));
-        let address = o["address"].as_str().unwrap_or_default();
-        let cluster = by_output.get(&outpoint.to_string()).or_else(|| by_address.get(address)).cloned();
-        candidates.push(Candidate {
-            outpoint,
-            value: Amount::from_sat(o["value_sats"].as_u64().ok_or_else(bad)?),
-            script_pubkey,
-            level,
-            descriptor,
-            cluster,
-        });
+    let descriptor = wallet_descriptor_of(wallet, &script_pubkey, index);
+    let (by_address, by_output) = labels;
+    let address = output["address"].as_str().unwrap_or_default();
+    let cluster = by_output.get(&outpoint.to_string()).or_else(|| by_address.get(address)).cloned();
+    let value = Amount::from_sat(output["value_sats"].as_u64().ok_or_else(unreadable)?);
+    Ok(Candidate { outpoint, value, script_pubkey, level, descriptor, cluster })
+}
+
+/// The descriptor of the wallet that gives `script_pubkey` at `index`, at that index. Of a script
+/// written two ways, the writing that carries its keys' origins: a signer finds its key by them.
+fn wallet_descriptor_of(
+    wallet: &[Descriptor<DescriptorPublicKey>],
+    script_pubkey: &ScriptBuf,
+    index: Option<u32>,
+) -> Option<Descriptor<DefiniteDescriptorKey>> {
+    let derives = |descriptor: &Descriptor<DescriptorPublicKey>| derived_giving(descriptor, script_pubkey, index);
+    wallet
+        .iter()
+        .filter(|descriptor| every_key_has_origin(descriptor))
+        .find_map(derives)
+        .or_else(|| wallet.iter().find_map(derives))
+}
+
+/// `descriptor` at `index` (at 0 when it has no wildcard), when it gives `script_pubkey` there.
+fn derived_giving(
+    descriptor: &Descriptor<DescriptorPublicKey>,
+    script_pubkey: &ScriptBuf,
+    index: Option<u32>,
+) -> Option<Descriptor<DefiniteDescriptorKey>> {
+    let at = if descriptor.has_wildcard() { index? } else { 0 };
+    let definite = descriptor.at_derivation_index(at).ok()?;
+    (definite.script_pubkey() == *script_pubkey).then_some(definite)
+}
+
+/// Whether every key of `descriptor` carries its origin, or is a master key.
+fn every_key_has_origin(descriptor: &Descriptor<DescriptorPublicKey>) -> bool {
+    descriptor.for_each_key(|key| !bmk_inputs::account::without_origin(key))
+}
+
+/// How many of the destination's addresses the server was asked about, under the conditions of
+/// [`partial_freshness`].
+fn partial_window(
+    request: &PlanRequest,
+    network: Network,
+    facts: &Value,
+    destination: &Descriptor<DescriptorPublicKey>,
+) -> Result<u64, Failure> {
+    let parsed = parse_descriptor(request.destination, network, "destination").map_err(input_error)?;
+    let given = given_singles(request, network);
+    partial_freshness(facts, request.facts, request.report, destination, &parsed.checksum, &given)
+}
+
+/// The first new index of the destination, and the last index its own chain used.
+#[derive(Clone, Copy)]
+struct FirstNew {
+    /// Past the last index the destination's own chain used, and past the last one the wallet's
+    /// descriptors that derive the same keys used.
+    first_fresh_index: u32,
+    /// The last index the destination's own chain used, if any.
+    own_last: Option<u32>,
+}
+
+/// Where the plan's new addresses start, from what the facts show used and what a transaction
+/// waiting in the mempool pays.
+struct FreshIndexSearch<'a> {
+    /// The destination.
+    destination: &'a Descriptor<DescriptorPublicKey>,
+    /// The wallet's descriptors that derive the destination's keys at the same indexes (the same
+    /// chain of keys under another script type, or a multisig that holds them): an index one of them
+    /// used is not new, though the destination's own script there has no history.
+    same_keys: Vec<&'a Descriptor<DescriptorPublicKey>>,
+    /// The scripts with history in the facts.
+    seen_scripts: &'a BTreeSet<ScriptBuf>,
+    /// The unused scripts of the wallet a transaction waiting in the mempool pays, with its txid.
+    waiting_pays: &'a [(ScriptBuf, String)],
+}
+
+impl<'a> FreshIndexSearch<'a> {
+    fn new(checked: &'a CheckedRequest, waiting_pays: &'a [(ScriptBuf, String)]) -> Self {
+        let same_keys =
+            checked.wallet.iter().filter(|descriptor| shares_keys(descriptor, &checked.destination)).collect();
+        Self { destination: &checked.destination, same_keys, seen_scripts: &checked.seen.scripts, waiting_pays }
     }
 
-    let seen = seen_in(facts)?;
-    let partial = if complete {
-        None
-    } else {
-        let destination_checksum =
-            parse_descriptor(r.destination, network, "destination").map_err(input_error)?.checksum;
-        Some(partial_freshness(
-            facts,
-            r.facts,
-            report,
-            &destination,
-            &destination_checksum,
-            &given_singles(r, network),
-        )?)
-    };
-    // What the server said waits in the mempool (never evidence): the outputs a waiting transaction
-    // spends, and the unused scripts of the wallet one pays.
-    let pending = mempool_spends(facts)?;
-    let waiting_pays = mempool_pays(facts)?;
-    // The wallet's descriptors that derive the destination's keys at the same indexes (the same chain
-    // of keys under another script type, or a multisig that holds them): an index one of them used
-    // is not new, though the destination's own script there has no history.
-    let same_keys: Vec<&Descriptor<DescriptorPublicKey>> =
-        wallet.iter().filter(|d| shares_keys(d, &destination)).collect();
-    // The first new index: past the last one the destination's own chain used, and past the last
-    // one those descriptors used, a script a transaction waiting in the mempool pays counted as used
-    // unless this plan replaces that transaction (it spends an output that one spends).
-    let first_new = |replaced: &BTreeSet<String>| -> Result<(u32, Option<u32>), Failure> {
-        let mut used = seen.scripts.clone();
-        used.extend(waiting_pays.iter().filter(|(_, t)| !replaced.contains(t)).map(|(s, _)| s.clone()));
-        let own = last_used_index(&destination, &used)?;
-        let mut last = own;
-        for d in &same_keys {
-            last = last.max(last_used_index(d, &used)?);
+    /// The first new index: past the last one the destination's own chain used, and past the last
+    /// one the descriptors of the same keys used, a script a transaction waiting in the mempool pays
+    /// counted as used unless this plan replaces that transaction (`replaced`: it spends an output
+    /// that one spends).
+    fn first_new(&self, replaced: &BTreeSet<String>) -> Result<FirstNew, Failure> {
+        let mut used = self.seen_scripts.clone();
+        used.extend(scripts_paid_while_waiting(self.waiting_pays, replaced).cloned());
+        let own_last = last_used_index(self.destination, &used)?;
+        let mut last = own_last;
+        for descriptor in &self.same_keys {
+            last = last.max(last_used_index(descriptor, &used)?);
         }
-        Ok((last.map_or(0, |u| u + 1), own))
-    };
-    let (mut first_fresh_index, mut own_last) = first_new(&BTreeSet::new())?;
-    // The lock time of every transaction: the height of the tip the facts were read at, which every
-    // facts file gives (chain-facts/1); 0 if it is not a block height, which no chain reaches.
+        let first_fresh_index = last.map_or(0, |last_used| last_used + 1);
+        Ok(FirstNew { first_fresh_index, own_last })
+    }
+}
+
+/// The scripts a transaction waiting in the mempool pays, but for the transactions `replaced`.
+fn scripts_paid_while_waiting<'a>(
+    waiting_pays: &'a [(ScriptBuf, String)],
+    replaced: &'a BTreeSet<String>,
+) -> impl Iterator<Item = &'a ScriptBuf> {
+    waiting_pays.iter().filter(|(_, txid)| !replaced.contains(txid)).map(|(script, _)| script)
+}
+
+/// The lock time of every transaction: the height of the tip the facts were read at, which every
+/// facts file gives (chain-facts/1); none if it is not a block height, which no chain reaches. On
+/// the main network, a tip no chain can have reached by this computer's clock is refused.
+fn lock_height(facts: &Value, network: Network) -> Result<Option<Height>, Failure> {
     let tip_height = facts["tip"]["height"]
         .as_u64()
-        .and_then(|h| u32::try_from(h).ok())
-        .and_then(|h| bitcoin::absolute::Height::from_consensus(h).ok());
-    // On the main network, a tip no chain can have reached by this computer's clock is refused: twice
-    // the blocks of ten minutes since the genesis block (the chain has run at about one). No node
-    // would take a transaction locked to it before that block. Read through the kit's own sources,
-    // the tip's height is also read from its first transaction (BIP 34), under the work the network asks.
+        .and_then(|height| u32::try_from(height).ok())
+        .and_then(|height| Height::from_consensus(height).ok());
     if network == Network::Bitcoin {
-        let genesis = u64::from(bitcoin::constants::genesis_block(network).header.time);
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let reach = now.saturating_sub(genesis) / 600 * 2;
-        if let Some(h) = tip_height.filter(|h| u64::from(h.to_consensus_u32()) > reach) {
-            return Err(fail(
-                EXIT_FACTS,
-                format!(
-                    "facts refused: their tip, block {h}, is beyond what the main network can have reached by this \
-                     computer's clock (block {reach} at most), and the plan's lock time would keep its transactions \
-                     out of every block until then: the server overstated it, or this computer's clock is wrong"
-                ),
-            ));
-        }
+        check_tip_reachable(tip_height)?;
     }
-    let options = Options {
-        fee_rate: r.fee_rate,
-        max_fee: Amount::from_sat(r.max_fee),
-        grouping: if r.per_cluster { Grouping::OnePerCluster } else { Grouping::OneTransaction },
-        include_small: r.include_small,
-        tip_height,
+    Ok(tip_height)
+}
+
+/// Refuses a main-network tip beyond twice the blocks of ten minutes since the genesis block (the
+/// chain has run at about one). No node would take a transaction locked to it before that block.
+/// Read through the kit's own sources, the tip's height is also read from its first transaction
+/// (BIP 34), under the work the network asks.
+fn check_tip_reachable(tip_height: Option<Height>) -> Result<(), Failure> {
+    let genesis = u64::from(bitcoin::constants::genesis_block(Network::Bitcoin).header.time);
+    // A clock set before 1970 is refused as such, never read as time 0 (which no tip could follow).
+    let now = bmk_custody::unix_time_now().map_err(|problem| fail(EXIT_FACTS, format!("facts refused: {problem}")))?;
+    let reach = now.saturating_sub(genesis) / TARGET_BLOCK_SPACING_SECONDS * TIP_REACH_FACTOR;
+    let Some(height) = tip_height.filter(|height| u64::from(height.to_consensus_u32()) > reach) else {
+        return Ok(());
     };
-    // A script moves whole: it stays as undetermined only when none of its outputs is at another level.
-    let mut held: BTreeSet<&ScriptBuf> = if keep_undetermined {
-        let elsewhere: BTreeSet<&ScriptBuf> =
-            candidates.iter().filter(|c| c.level != Level::Undetermined).map(|c| &c.script_pubkey).collect();
-        candidates.iter().map(|c| &c.script_pubkey).filter(|s| !elsewhere.contains(s)).collect()
-    } else {
-        BTreeSet::new()
-    };
-    // The migration's own new addresses: a transaction of an earlier version of this plan pays them.
-    // Every output on one stays, whatever its level, and whichever transaction paid it.
-    let ours: BTreeSet<&ScriptBuf> =
-        earlier.iter().flat_map(|e| &e.txs).flat_map(|t| t.unsigned.output.iter().map(|o| &o.script_pubkey)).collect();
-    held.extend(candidates.iter().map(|c| &c.script_pubkey).filter(|s| ours.contains(s)));
-    let moving: Vec<Candidate> = candidates.iter().filter(|c| !held.contains(&c.script_pubkey)).cloned().collect();
-    let plan_from = |first_fresh_index: u32| {
-        bmk_plan::plan(&moving, &Destination { descriptor: destination.clone(), first_fresh_index }, &options)
-            .map_err(|e| fail(EXIT_INPUT, format!("no plan: {e}")))
-    };
-    let mut planned = plan_from(first_fresh_index)?;
-    // The waiting transactions this plan replaces: at most one of the two confirms, so what they pay
-    // may be paid again. The outputs a plan spends do not depend on its destination indexes.
-    let replaced: BTreeSet<String> = planned
-        .transactions
-        .iter()
-        .flat_map(|t| &t.inputs)
-        .filter_map(|i| pending.get(&i.candidate.outpoint.to_string()).map(|w| w.txid.clone()))
-        .collect();
-    if !replaced.is_empty() && !waiting_pays.is_empty() {
-        let (again, own) = first_new(&replaced)?;
-        if again != first_fresh_index {
-            (first_fresh_index, own_last) = (again, own);
-            planned = plan_from(first_fresh_index)?;
-        }
-    }
-    // Within the gap limit of the destination's own chain: a wallet, and a restore of the seed, stop
-    // looking after that many unused addresses in a row.
-    let unused_before = first_fresh_index - own_last.map_or(0, |u| u + 1);
-    if unused_before >= GAP_LIMIT {
-        return Err(fail(
-            EXIT_INPUT,
-            format!(
-                "the destination's first new address would be index {first_fresh_index}, with {unused_before} unused \
-                 addresses before it on its chain: a wallet stops looking after {GAP_LIMIT} unused addresses in a row \
-                 (BIP 44's gap limit), so neither the wallet nor a restore of the seed would see the coins. A \
-                 descriptor of the wallet derives the same keys and used them up to index {}: give the destination \
-                 of another account, whose keys no descriptor of the wallet uses",
-                first_fresh_index - 1
-            ),
-        ));
-    }
-    if !held.is_empty() {
-        // Every kept output in the report's order: the planner's own reasons, the migration's own
-        // addresses, and the undetermined.
-        let mut by_outpoint: BTreeMap<OutPoint, Kept> = planned.kept.drain(..).map(|k| (k.outpoint, k)).collect();
-        planned.kept = candidates
-            .iter()
-            .filter_map(|c| {
-                by_outpoint.remove(&c.outpoint).or_else(|| {
-                    held.contains(&c.script_pubkey).then(|| Kept {
-                        outpoint: c.outpoint,
-                        reason: if ours.contains(&c.script_pubkey) {
-                            KeptReason::PaidByThisMigration
-                        } else {
-                            KeptReason::Undetermined
-                        },
-                    })
-                })
-            })
-            .collect();
-    }
-    let paid_while_waiting: BTreeSet<&ScriptBuf> =
-        waiting_pays.iter().filter(|(_, t)| !replaced.contains(t)).map(|(s, _)| s).collect();
-    for t in &planned.transactions {
-        for o in &t.outputs {
-            let keys = xcoords_at(&destination, o.index)?;
-            let published = keys.iter().any(|x| seen.published_x.contains(x));
-            if seen.scripts.contains(&o.script_pubkey) || published {
-                return Err(fail(
-                    EXIT_INPUT,
-                    format!("destination index {} is not fresh: the facts show it used or its key published", o.index),
-                ));
-            }
-            if paid_while_waiting.contains(&o.script_pubkey) {
-                return Err(fail(
-                    EXIT_INPUT,
-                    format!("destination index {} is not fresh: a transaction waiting in the mempool pays it", o.index),
-                ));
-            }
-            if let Some(window) = partial {
-                partial_index_fresh(&destination, o.index, &keys, window, &seen)?;
-            }
-        }
+    Err(fail(
+        EXIT_FACTS,
+        format!(
+            "facts refused: their tip, block {height}, is beyond what the main network can have reached by this \
+             computer's clock (block {reach} at most), and the plan's lock time would keep its transactions \
+             out of every block until then: the server overstated it, or this computer's clock is wrong"
+        ),
+    ))
+}
+
+/// The scripts whose outputs stay where they are, whatever the planner says.
+struct Held<'a> {
+    /// Every script held: the undetermined ones when they stay, and the migration's own.
+    scripts: BTreeSet<&'a ScriptBuf>,
+    /// The migration's own new addresses: a transaction of an earlier version of this plan pays
+    /// them. Every output on one stays, whatever its level, and whichever transaction paid it.
+    ours: BTreeSet<&'a ScriptBuf>,
+}
+
+impl<'a> Held<'a> {
+    fn new(candidates: &'a [Candidate], earlier: &'a [PlanFile], undetermined: UndeterminedOutputs) -> Self {
+        let mut scripts = match undetermined {
+            UndeterminedOutputs::Keep => undetermined_scripts(candidates),
+            UndeterminedOutputs::Move => BTreeSet::new(),
+        };
+        let ours = scripts_paid_by(earlier);
+        scripts
+            .extend(candidates.iter().map(|candidate| &candidate.script_pubkey).filter(|script| ours.contains(script)));
+        Self { scripts, ours }
     }
 
+    /// The line of `kept` of a candidate on a held script, with its reason.
+    fn kept(&self, candidate: &Candidate) -> Option<Kept> {
+        if !self.scripts.contains(&candidate.script_pubkey) {
+            return None;
+        }
+        let reason = if self.ours.contains(&candidate.script_pubkey) {
+            KeptReason::PaidByThisMigration
+        } else {
+            KeptReason::Undetermined
+        };
+        Some(Kept { outpoint: candidate.outpoint, reason })
+    }
+}
+
+/// The scripts all of whose outputs are at `UNDETERMINED`: a script moves whole, so it stays as
+/// undetermined only when none of its outputs is at another level.
+fn undetermined_scripts(candidates: &[Candidate]) -> BTreeSet<&ScriptBuf> {
+    let elsewhere: BTreeSet<&ScriptBuf> = candidates
+        .iter()
+        .filter(|candidate| candidate.level != Level::Undetermined)
+        .map(|candidate| &candidate.script_pubkey)
+        .collect();
+    candidates.iter().map(|candidate| &candidate.script_pubkey).filter(|script| !elsewhere.contains(script)).collect()
+}
+
+/// The scripts the transactions of the earlier versions of a plan pay.
+fn scripts_paid_by(earlier: &[PlanFile]) -> BTreeSet<&ScriptBuf> {
+    earlier
+        .iter()
+        .flat_map(|plan| &plan.txs)
+        .flat_map(|planned| &planned.unsigned.output)
+        .map(|output| &output.script_pubkey)
+        .collect()
+}
+
+/// What the planner is given, but for the first new index.
+struct Planning<'a> {
+    /// The outputs that move.
+    moving: &'a [Candidate],
+    /// The destination.
+    destination: &'a Descriptor<DescriptorPublicKey>,
+    /// The plan's options.
+    options: &'a Options,
+}
+
+/// A plan, the first new index it was made from, and the waiting transactions it replaces.
+struct Planned {
+    plan: Plan,
+    first_new: FirstNew,
+    replaced: BTreeSet<String>,
+}
+
+impl Planning<'_> {
+    /// The plan from `first_fresh_index`.
+    fn plan_from(&self, first_fresh_index: u32) -> Result<Plan, Failure> {
+        let destination = Destination { descriptor: self.destination.clone(), first_fresh_index };
+        bmk_plan::plan(self.moving, &destination, self.options)
+            .map_err(|error| fail(EXIT_INPUT, format!("no plan: {error}")))
+    }
+
+    /// The plan from `first_new`, made again from a later index when it replaces a waiting
+    /// transaction whose payments were counted as used: at most one of the two confirms, so what
+    /// they pay may be paid again.
+    fn plan_replacing(
+        &self,
+        search: &FreshIndexSearch,
+        pending: &BTreeMap<String, Waiting>,
+        first_new: FirstNew,
+    ) -> Result<Planned, Failure> {
+        let plan = self.plan_from(first_new.first_fresh_index)?;
+        // The outputs a plan spends do not depend on its destination indexes: the transactions it
+        // replaces are the same from any first index.
+        let replaced = replaced_by(&plan, pending);
+        if replaced.is_empty() || search.waiting_pays.is_empty() {
+            return Ok(Planned { plan, first_new, replaced });
+        }
+        let again = search.first_new(&replaced)?;
+        if again.first_fresh_index == first_new.first_fresh_index {
+            return Ok(Planned { plan, first_new, replaced });
+        }
+        let plan = self.plan_from(again.first_fresh_index)?;
+        Ok(Planned { plan, first_new: again, replaced })
+    }
+}
+
+/// The txids of the waiting transactions that spend an output the plan spends.
+fn replaced_by(plan: &Plan, pending: &BTreeMap<String, Waiting>) -> BTreeSet<String> {
+    plan.transactions
+        .iter()
+        .flat_map(|transaction| &transaction.inputs)
+        .filter_map(|input| pending.get(&input.candidate.outpoint.to_string()))
+        .map(|waiting| waiting.txid.clone())
+        .collect()
+}
+
+/// Refuses a first new address beyond the gap limit of the destination's own chain: a wallet, and
+/// a restore of the seed, stop looking after that many unused addresses in a row.
+fn check_gap_limit(first_new: FirstNew) -> Result<(), Failure> {
+    let first_fresh_index = first_new.first_fresh_index;
+    let unused_before = first_fresh_index - first_new.own_last.map_or(0, |last_used| last_used + 1);
+    if unused_before < GAP_LIMIT {
+        return Ok(());
+    }
+    Err(fail(
+        EXIT_INPUT,
+        format!(
+            "the destination's first new address would be index {first_fresh_index}, with {unused_before} unused \
+             addresses before it on its chain: a wallet stops looking after {GAP_LIMIT} unused addresses in a row \
+             (BIP 44's gap limit), so neither the wallet nor a restore of the seed would see the coins. A \
+             descriptor of the wallet derives the same keys and used them up to index {}: give the destination \
+             of another account, whose keys no descriptor of the wallet uses",
+            first_fresh_index - 1
+        ),
+    ))
+}
+
+/// Lists every kept output in the report's order, when some scripts are held: the planner's own
+/// reasons, the migration's own addresses, and the undetermined.
+fn keep_in_report_order(plan: &mut Plan, candidates: &[Candidate], held: &Held) {
+    if held.scripts.is_empty() {
+        return;
+    }
+    let mut by_outpoint: BTreeMap<OutPoint, Kept> = plan.kept.drain(..).map(|kept| (kept.outpoint, kept)).collect();
+    plan.kept = candidates
+        .iter()
+        .filter_map(|candidate| by_outpoint.remove(&candidate.outpoint).or_else(|| held.kept(candidate)))
+        .collect();
+}
+
+/// Refuses a plan that pays a destination index that is not fresh.
+fn check_outputs_fresh(
+    plan: &Plan,
+    checked: &CheckedRequest,
+    paid_while_waiting: &BTreeSet<&ScriptBuf>,
+) -> Result<(), Failure> {
+    for output in plan.transactions.iter().flat_map(|transaction| &transaction.outputs) {
+        check_output_fresh(output, checked, paid_while_waiting)?;
+    }
+    Ok(())
+}
+
+/// Refuses an output on a destination index the facts show used or whose key they show published,
+/// one a transaction waiting in the mempool pays, or, from a partial history, one
+/// [`partial_index_fresh`] refuses.
+fn check_output_fresh(
+    output: &PlannedOutput,
+    checked: &CheckedRequest,
+    paid_while_waiting: &BTreeSet<&ScriptBuf>,
+) -> Result<(), Failure> {
+    let keys = xcoords_at(&checked.destination, output.index)?;
+    let published = keys.iter().any(|x_coordinate| checked.seen.published_x.contains(x_coordinate));
+    if checked.seen.scripts.contains(&output.script_pubkey) || published {
+        return Err(fail(
+            EXIT_INPUT,
+            format!("destination index {} is not fresh: the facts show it used or its key published", output.index),
+        ));
+    }
+    if paid_while_waiting.contains(&output.script_pubkey) {
+        return Err(fail(
+            EXIT_INPUT,
+            format!("destination index {} is not fresh: a transaction waiting in the mempool pays it", output.index),
+        ));
+    }
+    if let HistoryProof::Partial { window } = checked.proof {
+        partial_index_fresh(&checked.destination, output.index, &keys, window, &checked.seen)?;
+    }
+    Ok(())
+}
+
+/// The plan's context: what it was made from.
+fn plan_context(
+    request: &PlanRequest,
+    checked: &CheckedRequest,
+    first_fresh_index: u32,
+    tip_height: Option<Height>,
+) -> Value {
     let mut context = json!({
-        "network": network.to_string(),
-        "report_digest": report["digest"],
-        "destination": destination.to_string(),
+        "network": checked.network.to_string(),
+        "report_digest": request.report["digest"],
+        "destination": checked.destination.to_string(),
         "first_fresh_index": first_fresh_index,
-        "fee_rate_sat_vb": rate_in_context(r.fee_rate),
-        "max_fee_sats": r.max_fee,
-        "lock_time": tip_height.map_or(0, |h| h.to_consensus_u32()),
+        "fee_rate_sat_vb": rate_in_context(request.fee_rate),
+        "max_fee_sats": request.max_fee,
+        "lock_time": tip_height.map_or(0, Height::to_consensus_u32),
     });
     // A plan from a complete history is written as before; one from a partial history says so.
-    if partial.is_some() {
+    if checked.proof.is_partial() {
         context["freshness"] = json!(FRESH_PARTIAL);
     }
-    let value = planned.to_value_with(context);
-    let moving: usize = planned.transactions.iter().map(|t| t.inputs.len()).sum();
-    let mut warnings: Vec<String> = planned.warnings.iter().map(ToString::to_string).collect();
-    // Said to the person, and kept out of the plan's file: what a transaction tells the chain, what
-    // the server said waits in the mempool, and what a transaction shows of an address it leaves.
-    let candidate_of: BTreeMap<OutPoint, &Candidate> = candidates.iter().map(|c| (c.outpoint, c)).collect();
-    for (t, tx) in planned.transactions.iter().enumerate() {
-        let addresses: BTreeSet<&ScriptBuf> = tx.inputs.iter().map(|i| &i.candidate.script_pubkey).collect();
-        if addresses.len() > 1 {
-            warnings.push(links_addresses(t, addresses.len(), partial.is_some(), r.per_cluster));
-        }
-        let mut by_spender: BTreeMap<&str, (Vec<String>, &Waiting)> = BTreeMap::new();
-        for i in &tx.inputs {
-            let outpoint = i.candidate.outpoint.to_string();
-            if let Some(w) = pending.get(&outpoint) {
-                by_spender.entry(w.txid.as_str()).or_insert_with(|| (Vec::new(), w)).0.push(outpoint);
-            }
-        }
-        if !by_spender.is_empty() {
-            let waiting: Vec<&Waiting> = by_spender.values().map(|(_, w)| *w).collect();
-            let verdict = replacement_verdict(&waiting, tx.fee.to_sat(), tx.weight);
-            for (spender, (outpoints, _)) in &by_spender {
-                warnings.push(spent_in_mempool(t, outpoints, spender, &verdict));
-            }
-        }
-        let shown: Vec<String> = planned
-            .kept
-            .iter()
-            .filter(|k| k.reason == KeptReason::Small)
-            .filter_map(|k| candidate_of.get(&k.outpoint))
-            .filter(|c| c.level != Level::ExposedAtRest && addresses.contains(&c.script_pubkey))
-            .map(|c| c.outpoint.to_string())
-            .collect();
-        if !shown.is_empty() {
-            warnings.push(shows_key_of_kept(t, &shown));
-        }
+    context
+}
+
+/// What the person should know before signing: the planner's warnings, then, said to the person
+/// and kept out of the plan's file, what each transaction tells the chain, what the server said
+/// waits in the mempool, and what a transaction shows of an address it leaves.
+fn plan_warnings(
+    plan: &Plan,
+    checked: &CheckedRequest,
+    pending: &BTreeMap<String, Waiting>,
+    grouping: Grouping,
+) -> Vec<String> {
+    let mut warnings: Vec<String> = plan.warnings.iter().map(ToString::to_string).collect();
+    let context = WarningContext {
+        kept: &plan.kept,
+        candidate_of: checked.candidates.iter().map(|candidate| (candidate.outpoint, candidate)).collect(),
+        pending,
+        proof: checked.proof,
+        grouping,
+    };
+    for (position, transaction) in plan.transactions.iter().enumerate() {
+        warnings.extend(context.of_transaction(position, transaction));
     }
-    if facts.get("mempool_spends").is_none() && facts.get("mempool_pays").is_none() && !reads_mempool(facts) {
+    let facts = &checked.facts;
+    let mempool_unread =
+        facts.get("mempool_spends").is_none() && facts.get("mempool_pays").is_none() && !reads_mempool(facts);
+    if mempool_unread {
         warnings.push(MEMPOOL_UNREAD.to_string());
     }
-    Ok(PlanResult {
-        value,
-        transactions: planned.transactions.len(),
-        moving,
-        kept: planned.kept.len(),
-        warnings,
-        freshness: if partial.is_some() { FRESH_PARTIAL } else { FRESH_COMPLETE },
-    })
+    warnings
+}
+
+/// What the warnings of a transaction of the plan read.
+struct WarningContext<'a> {
+    /// The plan's kept outputs, in their final order.
+    kept: &'a [Kept],
+    /// Every output of the report, by outpoint.
+    candidate_of: BTreeMap<OutPoint, &'a Candidate>,
+    /// The outputs a transaction waiting in the mempool spends.
+    pending: &'a BTreeMap<String, Waiting>,
+    /// How the destination was proven fresh.
+    proof: HistoryProof,
+    /// How the transactions are cut.
+    grouping: Grouping,
+}
+
+impl WarningContext<'_> {
+    /// The warnings of transaction `position`: the addresses it links, the waiting transactions
+    /// it conflicts with, and the small outputs it leaves on an address it shows the key of.
+    fn of_transaction(&self, position: usize, transaction: &PlannedTransaction) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let addresses: BTreeSet<&ScriptBuf> =
+            transaction.inputs.iter().map(|input| &input.candidate.script_pubkey).collect();
+        if addresses.len() > 1 {
+            warnings.push(links_addresses(position, addresses.len(), self.proof, self.grouping));
+        }
+        warnings.extend(self.spent_in_mempool(position, transaction));
+        let shown = self.small_kept_on(&addresses);
+        if !shown.is_empty() {
+            warnings.push(shows_key_of_kept(position, &shown));
+        }
+        warnings
+    }
+
+    /// One warning per waiting transaction that spends an output transaction `position` spends.
+    fn spent_in_mempool(&self, position: usize, transaction: &PlannedTransaction) -> Vec<String> {
+        let mut by_spender: BTreeMap<&str, (Vec<String>, &Waiting)> = BTreeMap::new();
+        for input in &transaction.inputs {
+            let outpoint = input.candidate.outpoint.to_string();
+            if let Some(waiting) = self.pending.get(&outpoint) {
+                let (outpoints, _) = by_spender.entry(waiting.txid.as_str()).or_insert_with(|| (Vec::new(), waiting));
+                outpoints.push(outpoint);
+            }
+        }
+        if by_spender.is_empty() {
+            return Vec::new();
+        }
+        let waiting: Vec<&Waiting> = by_spender.values().map(|(_, waiting)| *waiting).collect();
+        let verdict = replacement_verdict(&waiting, transaction.fee.to_sat(), transaction.weight);
+        by_spender
+            .iter()
+            .map(|(spender, (outpoints, _))| spent_in_mempool(position, outpoints, spender, &verdict))
+            .collect()
+    }
+
+    /// The small outputs kept on `addresses` whose key the facts do not show yet.
+    fn small_kept_on(&self, addresses: &BTreeSet<&ScriptBuf>) -> Vec<String> {
+        self.kept
+            .iter()
+            .filter(|kept| kept.reason == KeptReason::Small)
+            .filter_map(|kept| self.candidate_of.get(&kept.outpoint))
+            .filter(|candidate| candidate.level != Level::ExposedAtRest && addresses.contains(&candidate.script_pubkey))
+            .map(|candidate| candidate.outpoint.to_string())
+            .collect()
+    }
 }
 
 /// What a transaction that spends several addresses tells the chain, in the words of the site's page.
 /// Read through a server, no output can be shown safe to leave: every address holding coins moves.
-fn links_addresses(transaction: usize, addresses: usize, partial: bool, per_cluster: bool) -> String {
-    let mut s = format!(
+fn links_addresses(transaction: usize, addresses: usize, proof: HistoryProof, grouping: Grouping) -> String {
+    let mut warning = format!(
         "transaction {transaction} spends {addresses} addresses: moving several addresses in one transaction tells \
          the chain they belong together, for anyone to see from then on"
     );
-    if partial && !per_cluster {
-        s.push_str(
+    let one_transaction = grouping == Grouping::OneTransaction;
+    if proof.is_partial() && one_transaction {
+        warning.push_str(
             "; read through a server, a public one included, no output can be shown safe to leave, so every \
              address holding coins moves: the whole wallet goes together",
         );
     }
-    if !per_cluster {
-        s.push_str(
+    if one_transaction {
+        warning.push_str(
             "; to keep addresses apart, label them (BIP 329) and plan one transaction per label (--labels and \
              --per-cluster; labels and per_cluster in the API)",
         );
     }
-    s
+    warning
 }
+
+/// The largest virtual size of a transaction, a whole block's: 4,000,000 weight units (BIP 141's
+/// `MAX_BLOCK_WEIGHT`) are 1,000,000 virtual bytes.
+const MAX_BLOCK_VBYTES: u64 = 1_000_000;
 
 /// A transaction waiting in the mempool that spends an output of the facts, as the server said:
 /// its txid, and its fee and virtual size when the source could count them (`mempool_spends`).
@@ -728,29 +1260,40 @@ struct Waiting {
 /// said when the facts were read (`mempool_spends`, written by `bmk-facts esplora` and `light`). Not
 /// evidence: nothing proves what a mempool holds, and it changes.
 fn mempool_spends(facts: &Value) -> Result<BTreeMap<String, Waiting>, Failure> {
-    let bad = || fail(EXIT_FACTS, "facts refused: an entry of mempool_spends cannot be read");
-    let mut out = BTreeMap::new();
-    for e in facts["mempool_spends"].as_array().into_iter().flatten() {
-        let outpoint = OutPoint::from_str(e["outpoint"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        let txid = bitcoin::Txid::from_str(e["txid"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        let (fee, vsize) = (e["fee_sats"].as_u64(), e["vsize"].as_u64().filter(|v| *v > 0));
-        out.insert(outpoint.to_string(), Waiting { txid: txid.to_string(), fee, vsize });
+    let unreadable = || facts_refused("an entry of mempool_spends cannot be read");
+    let mut spends = BTreeMap::new();
+    for entry in facts["mempool_spends"].as_array().into_iter().flatten() {
+        let outpoint =
+            OutPoint::from_str(entry["outpoint"].as_str().ok_or_else(unreadable)?).map_err(|_| unreadable())?;
+        let txid = Txid::from_str(entry["txid"].as_str().ok_or_else(unreadable)?).map_err(|_| unreadable())?;
+        // A fee above all the bitcoin there is, or a size above a block's, is no mempool's: the
+        // server's entry is refused rather than counted.
+        let fee = entry["fee_sats"].as_u64();
+        if fee.is_some_and(|fee_sats| fee_sats > Amount::MAX_MONEY.to_sat()) {
+            return Err(unreadable());
+        }
+        let vsize = entry["vsize"].as_u64().filter(|vsize| *vsize > 0);
+        if vsize.is_some_and(|vbytes| vbytes > MAX_BLOCK_VBYTES) {
+            return Err(unreadable());
+        }
+        spends.insert(outpoint.to_string(), Waiting { txid: txid.to_string(), fee, vsize });
     }
-    Ok(out)
+    Ok(spends)
 }
 
 /// The unused scripts of the wallet that a transaction waiting in the mempool pays, with that
 /// transaction's txid: what the server said when the facts were read (`mempool_pays`). Not
 /// evidence; a plan counts them as used when it chooses its new addresses.
 fn mempool_pays(facts: &Value) -> Result<Vec<(ScriptBuf, String)>, Failure> {
-    let bad = || fail(EXIT_FACTS, "facts refused: an entry of mempool_pays cannot be read");
-    let mut out = Vec::new();
-    for e in facts["mempool_pays"].as_array().into_iter().flatten() {
-        let script = Vec::<u8>::from_hex(e["script_pubkey"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        let txid = bitcoin::Txid::from_str(e["txid"].as_str().ok_or_else(bad)?).map_err(|_| bad())?;
-        out.push((ScriptBuf::from_bytes(script), txid.to_string()));
+    let unreadable = || facts_refused("an entry of mempool_pays cannot be read");
+    let mut pays = Vec::new();
+    for entry in facts["mempool_pays"].as_array().into_iter().flatten() {
+        let script =
+            Vec::<u8>::from_hex(entry["script_pubkey"].as_str().ok_or_else(unreadable)?).map_err(|_| unreadable())?;
+        let txid = Txid::from_str(entry["txid"].as_str().ok_or_else(unreadable)?).map_err(|_| unreadable())?;
+        pays.push((ScriptBuf::from_bytes(script), txid.to_string()));
     }
-    Ok(out)
+    Ok(pays)
 }
 
 /// Whether the facts come from a server that lists what waits in its mempool for the wallet's
@@ -774,20 +1317,34 @@ const MEMPOOL_UNREAD: &str = "the facts say nothing of what waits in the mempool
 /// than each (the feerate diagram must improve: for a transaction with nothing else waiting in its
 /// cluster, a higher rate and a higher fee). A transaction waiting that spends their outputs would
 /// ask its fee too.
+/// The fees and sizes come from the facts, which no one checks: the sums saturate at `u64::MAX`, a
+/// minimum no fee reaches, rather than overflow.
 pub fn replacement_minimum(waiting: &[(u64, u64)], vsize: u64) -> u64 {
-    let fees: u64 = waiting.iter().map(|(fee, _)| fee).sum();
-    let own_size = (INCREMENTAL_RELAY_SAT_KVB * vsize).div_ceil(1_000);
-    let higher_rate =
-        waiting.iter().map(|&(fee, size)| (u128::from(fee) * u128::from(vsize) / u128::from(size.max(1))) as u64 + 1);
-    higher_rate.fold(fees + own_size, u64::max)
+    let fees = waiting.iter().map(|(fee, _)| *fee).fold(0, u64::saturating_add);
+    let own_size = incremental_fee(vsize);
+    let higher_rate = waiting.iter().map(|&(fee, size)| fee_at_rate_of(fee, size, vsize).saturating_add(1));
+    higher_rate.fold(fees.saturating_add(own_size), u64::max)
+}
+
+/// What [`INCREMENTAL_RELAY_SAT_KVB`] asks of `vsize` virtual bytes, rounded up.
+fn incremental_fee(vsize: u64) -> u64 {
+    INCREMENTAL_RELAY_SAT_KVB.saturating_mul(vsize).div_ceil(VBYTES_PER_KVB)
+}
+
+/// The fee of `vsize` virtual bytes at the rate of a transaction of `size` virtual bytes that pays
+/// `fee`, rounded down (a size of 0 counted as 1); `u64::MAX` past what 64 bits hold.
+fn fee_at_rate_of(fee: u64, size: u64, vsize: u64) -> u64 {
+    // In 128 bits the product cannot overflow; a quotient past 64 bits is a fee no plan pays.
+    let fee_at_rate = u128::from(fee) * u128::from(vsize) / u128::from(size.max(1));
+    u64::try_from(fee_at_rate).unwrap_or(u64::MAX)
 }
 
 /// The end of the sentence that names a waiting transaction a transaction of the plan conflicts with:
 /// whether it replaces it, when the facts give the waiting fees and sizes, and what it takes otherwise.
-fn replacement_verdict(waiting: &[&Waiting], fee: u64, weight: bitcoin::Weight) -> String {
+fn replacement_verdict(waiting: &[&Waiting], fee: u64, weight: Weight) -> String {
     let vsize = weight.to_vbytes_ceil();
-    let own_size = (INCREMENTAL_RELAY_SAT_KVB * vsize).div_ceil(1_000);
-    let known: Option<Vec<(u64, u64)>> = waiting.iter().map(|w| Some((w.fee?, w.vsize?))).collect();
+    let own_size = incremental_fee(vsize);
+    let known: Option<Vec<(u64, u64)>> = waiting.iter().map(|spender| Some((spender.fee?, spender.vsize?))).collect();
     let Some(known) = known else {
         return format!(
             "this plan replaces it (the fee bump) only if it pays at least the waiting transaction's fee plus \
@@ -796,43 +1353,48 @@ fn replacement_verdict(waiting: &[&Waiting], fee: u64, weight: bitcoin::Weight) 
         );
     };
     let minimum = replacement_minimum(&known, vsize);
-    let fees: u64 = known.iter().map(|(f, _)| f).sum();
+    let fees = known.iter().map(|(spender_fee, _)| *spender_fee).fold(0, u64::saturating_add);
     if fee >= minimum {
-        format!(
+        return format!(
             "this plan replaces it (the fee bump): it pays {fee} sats, at least the {fees} sats of what it replaces \
              plus {own_size} sats for its own size, at a higher rate, as Bitcoin Core 32.1 asks of a replacement"
-        )
-    } else {
-        format!(
-            "this plan does not pay enough to replace it: Bitcoin Core 32.1 takes a replacement only if it pays at \
-             least {minimum} sats here (the {fees} sats of what it replaces, plus {own_size} sats for its own size, \
-             at a higher rate), and this plan pays {fee}: make it again at {} sat/vB or more",
-            tenths(least_tenths(minimum, weight))
-        )
+        );
     }
+    format!(
+        "this plan does not pay enough to replace it: Bitcoin Core 32.1 takes a replacement only if it pays at \
+         least {minimum} sats here (the {fees} sats of what it replaces, plus {own_size} sats for its own size, \
+         at a higher rate), and this plan pays {fee}: make it again at {} sat/vB or more",
+        tenths_written(least_tenths(minimum, weight))
+    )
 }
 
 /// The least rate, in tenths of a sat/vB, at which the plan pays at least `fee` for `weight`.
-fn least_tenths(fee: u64, weight: bitcoin::Weight) -> u64 {
-    // A tenth of a sat/vB is 25 sats per 1,000 weight units, as `fee_rate` keeps it.
-    let pays = |k: u64| FeeRate::from_sat_per_kwu(25 * k).fee_wu(weight).map_or(u64::MAX, Amount::to_sat);
-    let mut k = (fee * 1_000).div_ceil(25 * weight.to_wu().max(1)).max(1);
-    while k > 1 && pays(k - 1) >= fee {
-        k -= 1;
+fn least_tenths(fee: u64, weight: Weight) -> u64 {
+    let pays = |tenths: u64| {
+        let rate = FeeRate::from_sat_per_kwu(SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(tenths));
+        rate.fee_wu(weight).map_or(u64::MAX, Amount::to_sat)
+    };
+    // A first guess from the fee per weight, then the least rate that pays it, either side of it.
+    let thousandths_of_sat_per_tenth = SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(weight.to_wu().max(1));
+    // In 128 bits: a fee near the most 64 bits hold still gives a guess near its rate, so that the
+    // two walks below stay short.
+    let guess = (u128::from(fee) * u128::from(WEIGHT_UNITS_PER_KWU)).div_ceil(u128::from(thousandths_of_sat_per_tenth));
+    let mut tenths = u64::try_from(guess).unwrap_or(u64::MAX).max(1);
+    while tenths > 1 && pays(tenths - 1) >= fee {
+        tenths -= 1;
     }
-    while pays(k) < fee {
-        k += 1;
+    while pays(tenths) < fee {
+        tenths += 1;
     }
-    k
+    tenths
 }
 
 /// A rate in tenths of a sat/vB, as a person writes it.
-fn tenths(k: u64) -> String {
-    if k.is_multiple_of(10) {
-        (k / 10).to_string()
-    } else {
-        format!("{}.{}", k / 10, k % 10)
+fn tenths_written(tenths: u64) -> String {
+    if tenths.is_multiple_of(TENTHS_PER_UNIT) {
+        return (tenths / TENTHS_PER_UNIT).to_string();
     }
+    format!("{}.{}", tenths / TENTHS_PER_UNIT, tenths % TENTHS_PER_UNIT)
 }
 
 /// The outputs of a transaction of the plan that a transaction waiting in the mempool already spends.
@@ -857,74 +1419,113 @@ fn shows_key_of_kept(transaction: usize, outpoints: &[String]) -> String {
     )
 }
 
-/// The last index of the ranged descriptor `d` whose script is among `used` (those with history in
-/// the facts, and those a transaction waiting in the mempool pays), searched up to [`SEARCH`]; none
-/// for a descriptor without a wildcard.
-fn last_used_index(d: &Descriptor<DescriptorPublicKey>, used: &BTreeSet<ScriptBuf>) -> Result<Option<u32>, Failure> {
-    if !d.has_wildcard() {
+/// The last index of the ranged `descriptor` whose script is among `used` (those with history in
+/// the facts, and those a transaction waiting in the mempool pays), searched up to
+/// [`USED_INDEX_SEARCH`]; none for a descriptor without a wildcard.
+fn last_used_index(
+    descriptor: &Descriptor<DescriptorPublicKey>,
+    used: &BTreeSet<ScriptBuf>,
+) -> Result<Option<u32>, Failure> {
+    if !descriptor.has_wildcard() {
         return Ok(None);
     }
     let mut last = None;
-    for i in 0..SEARCH {
-        if used.contains(&script_at(d, i)?) {
-            last = Some(i);
+    for index in 0..USED_INDEX_SEARCH {
+        if used.contains(&script_at(descriptor, index)?) {
+            last = Some(index);
         }
     }
     Ok(last)
 }
 
-/// Whether the ranged descriptor `d` derives a key of the destination's at the same index: the same
+/// Whether the ranged `descriptor` derives a key of the destination's at the same index: the same
 /// chain of keys under another script type, or a multisig that holds one of them.
-fn shares_keys(d: &Descriptor<DescriptorPublicKey>, destination: &Descriptor<DescriptorPublicKey>) -> bool {
-    d.has_wildcard()
-        && match (xcoords_at(d, 0), xcoords_at(destination, 0)) {
-            (Ok(a), Ok(b)) => a.iter().any(|x| b.contains(x)),
-            _ => false,
-        }
+fn shares_keys(descriptor: &Descriptor<DescriptorPublicKey>, destination: &Descriptor<DescriptorPublicKey>) -> bool {
+    if !descriptor.has_wildcard() {
+        return false;
+    }
+    // Keys that cannot be derived at index 0 are no keys the two could share.
+    let (Ok(own_keys), Ok(destination_keys)) = (xcoords_at(descriptor, 0), xcoords_at(destination, 0)) else {
+        return false;
+    };
+    own_keys.iter().any(|key| destination_keys.contains(key))
 }
 
 /// For a single-key destination whose key path starts with the purpose of BIP 44, 49, 84 or 86: the
 /// path of its addresses, and its account's, when that path is not an account's receive or change
 /// chain (m/purpose'/coin'/account'/0 or 1, then the address index), the only two chains a wallet,
 /// and a restore of the seed, derive. A key without its origin names no path.
-fn off_chain(d: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
-    use bitcoin::bip32::ChildNumber;
-    if !matches!(
-        d.desc_type(),
+fn off_chain(destination: &Descriptor<DescriptorPublicKey>) -> Option<(String, String)> {
+    let single_key = matches!(
+        destination.desc_type(),
         DescriptorType::Pkh | DescriptorType::Wpkh | DescriptorType::ShWpkh | DescriptorType::Tr
-    ) {
+    );
+    if !single_key {
         return None;
     }
-    let mut out = None;
-    d.for_each_key(|k| {
-        let DescriptorPublicKey::XPub(x) = k else { return true };
-        let mut steps: Vec<ChildNumber> = Vec::new();
-        if let Some((_, p)) = &x.origin {
-            steps.extend(p.into_iter().copied());
-        }
-        if x.xkey.depth == 0 || x.origin.is_some() {
-            steps.extend(x.derivation_path.into_iter().copied());
-        }
-        let purpose = matches!(steps.first(), Some(ChildNumber::Hardened { index: 44 | 49 | 84 | 86 }));
-        let receive_or_change = steps.len() == 4
-            && steps[..3].iter().all(ChildNumber::is_hardened)
-            && matches!(steps[3], ChildNumber::Normal { index: 0 | 1 })
-            && x.wildcard == miniscript::descriptor::Wildcard::Unhardened;
-        if purpose && !receive_or_change {
-            let written = |s: &[ChildNumber]| {
-                s.iter().fold(String::from("m"), |mut p, c| {
-                    match c {
-                        ChildNumber::Hardened { index } => p.push_str(&format!("/{index}h")),
-                        ChildNumber::Normal { index } => p.push_str(&format!("/{index}")),
-                    }
-                    p
-                })
-            };
-            out = Some((format!("{}/*", written(&steps)), written(&steps[..steps.len().min(3)])));
+    let mut found = None;
+    destination.for_each_key(|key| {
+        if let DescriptorPublicKey::XPub(xpub) = key {
+            if let Some(paths) = off_chain_paths(xpub) {
+                found = Some(paths);
+            }
         }
         true
     });
-    out
+    found
+}
+
+/// The path of an extended key's addresses and its account's, when it starts with an account's
+/// purpose and is not on its receive or change chain.
+fn off_chain_paths(xpub: &DescriptorXKey<Xpub>) -> Option<(String, String)> {
+    let steps = key_path_steps(xpub);
+    let account_purpose =
+        matches!(steps.first(), Some(ChildNumber::Hardened { index }) if ACCOUNT_PURPOSES.contains(index));
+    if !account_purpose || on_account_chain(&steps, xpub.wildcard) {
+        return None;
+    }
+    let account_steps = &steps[..steps.len().min(ACCOUNT_DEPTH)];
+    Some((format!("{}/*", path_written(&steps)), path_written(account_steps)))
+}
+
+/// The steps from the master key to an extended key's addresses: its origin's path, then its own.
+/// A key without its origin names no path from the master, unless it is the master key itself.
+fn key_path_steps(xpub: &DescriptorXKey<Xpub>) -> Vec<ChildNumber> {
+    let mut steps: Vec<ChildNumber> = Vec::new();
+    if let Some((_, origin_path)) = &xpub.origin {
+        steps.extend(origin_path.into_iter().copied());
+    }
+    if xpub.xkey.depth == 0 || xpub.origin.is_some() {
+        steps.extend(xpub.derivation_path.into_iter().copied());
+    }
+    steps
+}
+
+/// Whether `steps`, then an unhardened wildcard, are an account's receive or change chain:
+/// m/purpose'/coin'/account'/0 or 1, then the address index.
+fn on_account_chain(steps: &[ChildNumber], wildcard: Wildcard) -> bool {
+    let [purpose, coin, account, chain] = steps else {
+        return false;
+    };
+    let account_hardened = [purpose, coin, account].iter().all(|step| step.is_hardened());
+    let receive_or_change = matches!(chain, ChildNumber::Normal { index: RECEIVE_CHAIN | CHANGE_CHAIN });
+    account_hardened && receive_or_change && wildcard == Wildcard::Unhardened
+}
+
+/// A derivation path as the kit writes it: `m`, then each step, hardened ones with `h`.
+fn path_written(steps: &[ChildNumber]) -> String {
+    let mut written = String::from("m");
+    for step in steps {
+        written.push('/');
+        match step {
+            ChildNumber::Hardened { index } => {
+                written.push_str(&index.to_string());
+                written.push('h');
+            }
+            ChildNumber::Normal { index } => written.push_str(&index.to_string()),
+        }
+    }
+    written
 }
 
 /// The conditions under which a partial history proves a destination fresh, checked before the plan
@@ -962,104 +1563,219 @@ pub fn partial_freshness(
     destination_checksum: &str,
     given: &BTreeMap<String, Vec<SingleDescriptor>>,
 ) -> Result<u64, Failure> {
-    let refuse = |what: String| fail(EXIT_FACTS, format!("partial history refused: {what}"));
-    let p = &facts["provenance"];
+    let asked = scripts_asked(facts)?;
+    check_scripts_counted(report, given, asked)?;
+    let window = destination_window(facts_text, report, given, destination, destination_checksum)?;
+    check_destination_undisclosed(report, destination)?;
+    Ok(window)
+}
+
+/// The refusal of a partial history, saying `what` does not hold.
+fn partial_refused(what: &str) -> Failure {
+    fail(EXIT_FACTS, format!("partial history refused: {what}"))
+}
+
+/// How many scripts the server was asked about.
+#[derive(Clone, Copy)]
+struct ScriptsAsked {
+    /// Every script: the wallet's and their neighbours.
+    all: u64,
+    /// The neighbour scripts alone.
+    neighbours: u64,
+}
+
+/// How many scripts the facts say the server was asked about; refused when they come from no server
+/// asked about the wallet's scripts one by one, or when it was asked about no neighbour script.
+fn scripts_asked(facts: &Value) -> Result<ScriptsAsked, Failure> {
     if !by_script_source(facts) {
-        return Err(refuse(
+        return Err(partial_refused(
             "it is accepted only from a server asked about the wallet's scripts and their neighbour scripts \
-             (bmk-facts light, esplora or wallet); these facts do not come from one"
-                .to_string(),
+             (bmk-facts light, esplora or wallet); these facts do not come from one",
         ));
     }
-    let asked = p["scripts_asked"].as_u64().unwrap_or(0);
-    let neighbours = p["neighbour_scripts_asked"].as_u64().unwrap_or(0);
+    let provenance = &facts["provenance"];
+    let all = provenance["scripts_asked"].as_u64().unwrap_or(0);
+    let neighbours = provenance["neighbour_scripts_asked"].as_u64().unwrap_or(0);
     if neighbours == 0 {
-        return Err(refuse(
+        return Err(partial_refused(
             "the server was asked about no neighbour script (read without them, or no output to move): \
-             read the facts again with the neighbours"
-                .to_string(),
+             read the facts again with the neighbours",
         ));
     }
-    // Each input of the scan: how many scripts it derived, and its single descriptors when every
-    // descriptor it names was given to the plan.
-    let inputs: Vec<(u64, Option<Vec<&SingleForm>>)> = report["inputs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|i| {
-            let forms = i["descriptor_checksums"].as_array().filter(|c| !c.is_empty()).and_then(|checksums| {
-                checksums.iter().try_fold(Vec::new(), |mut all, c| {
-                    all.extend(given.get(c.as_str()?)?.iter().map(|s| &s.form));
-                    Some(all)
-                })
-            });
-            (i["scripts"].as_u64().unwrap_or(0), forms)
-        })
+    Ok(ScriptsAsked { all, neighbours })
+}
+
+/// One input of the scan: how many scripts it derived, and its single descriptors when every
+/// descriptor it names was given to the plan.
+type InputScripts<'a> = (u64, Option<Vec<&'a SingleForm>>);
+
+/// Refuses facts whose server was not asked about the scripts the report's scan derived, no fewer
+/// and no more; the refusal names first the inputs of the scan the plan was not given, if any.
+fn check_scripts_counted(
+    report: &Value,
+    given: &BTreeMap<String, Vec<SingleDescriptor>>,
+    asked: ScriptsAsked,
+) -> Result<(), Failure> {
+    let inputs: Vec<InputScripts> = report_inputs(report)
+        .map(|input| (input["scripts"].as_u64().unwrap_or(0), forms_given(input, given)))
         .collect();
     let distinct = report["distinct_scripts"].as_u64();
     let derived = distinct.unwrap_or_else(|| bmk_scan::scripts_counted_by_inputs(&inputs));
-    if asked.checked_sub(neighbours) != Some(derived) {
-        // An input of the scan whose descriptors the plan was not given: the plan cannot tell which of
-        // its scripts another input derives too, and counts them all. Say so before blaming the facts.
-        let not_given: Vec<&str> = report["inputs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .zip(&inputs)
-            .filter(|(i, (_, forms))| {
-                forms.is_none() && i["descriptor_checksums"].as_array().is_some_and(|c| !c.is_empty())
-            })
-            .filter_map(|(i, _)| i["label"].as_str())
-            .collect();
-        if distinct.is_none() && !not_given.is_empty() {
-            return Err(refuse(format!(
-                "the server was asked about {} wallet scripts and the report's scan derived {derived}, counted \
-                 without knowing which scripts of {} (not given to bmk plan) another input derives too: give bmk \
-                 plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
-                 --descriptor-file, --xpub), so that it counts once a script two of them derive",
-                asked.saturating_sub(neighbours),
-                not_given.join(", ")
-            )));
-        }
-        let counted = match distinct {
-            Some(_) => "each counted once",
-            None => "with every input of the scan given to bmk plan",
-        };
-        return Err(refuse(format!(
-            "the server was asked about {} wallet scripts and the report's scan derived {derived}, {counted}: the \
-             facts and the scan read different scripts; read the facts and scan the wallet with the same inputs and \
-             the same gap limit",
-            asked.saturating_sub(neighbours)
+    if asked.all.checked_sub(asked.neighbours) == Some(derived) {
+        return Ok(());
+    }
+    let wallet_scripts = asked.all.saturating_sub(asked.neighbours);
+    // An input of the scan whose descriptors the plan was not given: the plan cannot tell which of
+    // its scripts another input derives too, and counts them all. Say so before blaming the facts.
+    let not_given = inputs_not_given(report, &inputs);
+    if distinct.is_none() && !not_given.is_empty() {
+        return Err(partial_refused(&format!(
+            "the server was asked about {wallet_scripts} wallet scripts and the report's scan derived {derived}, \
+             counted without knowing which scripts of {} (not given to bmk plan) another input derives too: give \
+             bmk plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
+             --descriptor-file, --xpub), so that it counts once a script two of them derive",
+            not_given.join(", ")
         )));
     }
-    let window = report["inputs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|i| i["descriptor_checksums"] == json!([destination_checksum]))
-        .and_then(|i| i["scripts"].as_u64())
-        .or_else(|| chain_window(facts_text, report, given, destination))
-        .ok_or_else(|| {
-            refuse(
-                "the kit cannot tell which of the destination's addresses the server was asked about: give bmk \
-                 plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
-                 --descriptor-file, --xpub), the destination among them or a chain of one of them, such as the \
-                 receive chain .../0/* of a <0;1> descriptor; or scan the destination as a descriptor of its own \
-                 (--descriptor, for bmk-facts and bmk scan alike)"
-                    .to_string(),
-            )
-        })?;
+    let counted = match distinct {
+        Some(_) => "each counted once",
+        None => "with every input of the scan given to bmk plan",
+    };
+    Err(partial_refused(&format!(
+        "the server was asked about {wallet_scripts} wallet scripts and the report's scan derived {derived}, \
+         {counted}: the facts and the scan read different scripts; read the facts and scan the wallet with the \
+         same inputs and the same gap limit"
+    )))
+}
+
+/// The single descriptors of an input of the scan, when it names descriptors and every one of them
+/// was given to the plan.
+fn forms_given<'a>(input: &Value, given: &'a BTreeMap<String, Vec<SingleDescriptor>>) -> Option<Vec<&'a SingleForm>> {
+    let checksums = input["descriptor_checksums"].as_array().filter(|checksums| !checksums.is_empty())?;
+    let mut forms = Vec::new();
+    for checksum in checksums {
+        let singles = given.get(checksum.as_str()?)?;
+        forms.extend(singles.iter().map(|single| &single.form));
+    }
+    Some(forms)
+}
+
+/// The labels of the inputs of the scan that name descriptors the plan was not given.
+fn inputs_not_given<'a>(report: &'a Value, inputs: &[InputScripts]) -> Vec<&'a str> {
+    report_inputs(report)
+        .zip(inputs)
+        .filter(|(input, (_, forms))| forms.is_none() && names_descriptors(input))
+        .filter_map(|(input, _)| input["label"].as_str())
+        .collect()
+}
+
+/// Whether an input of the scan names at least one descriptor.
+fn names_descriptors(input: &Value) -> bool {
+    input["descriptor_checksums"].as_array().is_some_and(|checksums| !checksums.is_empty())
+}
+
+/// How many of the destination's addresses the server was asked about: those its own input of the
+/// scan derived, or those of its chain in an input that holds it ([`chain_window`]); refused when
+/// the kit cannot tell.
+fn destination_window(
+    facts_text: &str,
+    report: &Value,
+    given: &BTreeMap<String, Vec<SingleDescriptor>>,
+    destination: &Descriptor<DescriptorPublicKey>,
+    destination_checksum: &str,
+) -> Result<u64, Failure> {
+    let own_input = report_inputs(report)
+        .find(|input| input["descriptor_checksums"] == json!([destination_checksum]))
+        .and_then(|input| input["scripts"].as_u64());
+    own_input.or_else(|| chain_window(facts_text, report, given, destination)).ok_or_else(|| {
+        partial_refused(
+            "the kit cannot tell which of the destination's addresses the server was asked about: give bmk \
+             plan every descriptor, descriptor file and extended public key given to bmk scan (--descriptor, \
+             --descriptor-file, --xpub), the destination among them or a chain of one of them, such as the \
+             receive chain .../0/* of a <0;1> descriptor; or scan the destination as a descriptor of its own \
+             (--descriptor, for bmk-facts and bmk scan alike)",
+        )
+    })
+}
+
+/// Refuses a destination derived from an extended public key the person declared disclosed.
+fn check_destination_undisclosed(report: &Value, destination: &Descriptor<DescriptorPublicKey>) -> Result<(), Failure> {
     let fingerprints = destination_fingerprints(destination);
-    for d in report["declarations"].as_array().into_iter().flatten() {
-        if d["via"] == "extended_public_key" && d["reference"].as_str().is_some_and(|f| fingerprints.contains(f)) {
-            return Err(refuse(format!(
-                "the extended public key {} was declared disclosed, and the destination derives from it: \
-                 whoever holds it can see and pay its addresses",
-                d["reference"].as_str().unwrap_or_default()
+    for declaration in report["declarations"].as_array().into_iter().flatten() {
+        let Some(reference) = declaration["reference"].as_str() else {
+            continue;
+        };
+        if declaration["via"] == "extended_public_key" && fingerprints.contains(reference) {
+            return Err(partial_refused(&format!(
+                "the extended public key {reference} was declared disclosed, and the destination derives from it: \
+                 whoever holds it can see and pay its addresses"
             )));
         }
     }
-    Ok(window)
+    Ok(())
+}
+
+/// One item the scan derived: the input it belongs to, and its single descriptor; none for a fixed
+/// script of an address list that holds coins.
+struct ScanItem<'a> {
+    input: usize,
+    single: Option<&'a SingleDescriptor>,
+}
+
+/// The scan's items, input by input, each descriptor's chains in their order, and what the report
+/// says each input derived.
+struct ScanItems<'a> {
+    items: Vec<ScanItem<'a>>,
+    /// Per input, the scripts the report records.
+    recorded: Vec<u64>,
+}
+
+impl<'a> ScanItems<'a> {
+    /// The items of the report's inputs; none when an input names a descriptor not `given`, or
+    /// holds more scripts with unspent outputs than the facts list (`utxos`).
+    fn of_report(report: &Value, given: &'a BTreeMap<String, Vec<SingleDescriptor>>, utxos: usize) -> Option<Self> {
+        let mut items = Vec::new();
+        let mut recorded = Vec::new();
+        for (input, scanned) in report["inputs"].as_array()?.iter().enumerate() {
+            let checksums = scanned["descriptor_checksums"].as_array()?;
+            for checksum in checksums {
+                let singles = given.get(checksum.as_str()?)?;
+                items.extend(singles.iter().map(|single| ScanItem { input, single: Some(single) }));
+            }
+            if !checksums.is_empty() {
+                recorded.push(scanned["scripts"].as_u64()?);
+                continue;
+            }
+            // An address list: its scripts are fixed, and only those holding coins count, no more
+            // than the facts' unspent outputs.
+            let holding = scanned["scripts_with_unspent_outputs"].as_u64()?;
+            if holding > u64::try_from(utxos).ok()? {
+                return None;
+            }
+            items.extend((0..holding).map(|_| ScanItem { input, single: None }));
+            recorded.push(holding);
+        }
+        Some(Self { items, recorded })
+    }
+
+    /// The places of the ranged items whose single descriptor is `target`.
+    fn positions_of(&self, target: &SingleForm) -> Vec<usize> {
+        self.items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.single.is_some_and(|single| single.ranged && single.form == *target))
+            .map(|(position, _)| position)
+            .collect()
+    }
+
+    /// The scripts each input derives, per `reach`.
+    fn totals(&self, reach: &DerivationReach) -> Vec<u64> {
+        let mut totals = vec![0u64; self.recorded.len()];
+        for (position, item) in self.items.iter().enumerate() {
+            totals[item.input] += reach.scripts[position];
+        }
+        totals
+    }
 }
 
 /// How many addresses of the destination the scan derived, when the destination is no input of its
@@ -1080,156 +1796,194 @@ fn chain_window(
     given: &BTreeMap<String, Vec<SingleDescriptor>>,
     destination: &Descriptor<DescriptorPublicKey>,
 ) -> Option<u64> {
-    use bmk_core::ChainFacts as _;
-    use bmk_scan::{derivation_reach, DerivationReach, ScriptUse, MAX_DERIVATION_INDEX, MAX_GAP_LIMIT};
     let facts = bmk_core::facts_json::parse_facts(facts_text).ok()?;
-    // The scan's items, input by input, each descriptor's chains in their order, and what the report
-    // says each input derived. No descriptor stands for a fixed script of a list that holds coins.
-    let mut items: Vec<(usize, Option<&SingleDescriptor>)> = Vec::new();
-    let mut recorded: Vec<u64> = Vec::new();
-    for (i, input) in report["inputs"].as_array()?.iter().enumerate() {
-        let checksums = input["descriptor_checksums"].as_array()?;
-        for c in checksums {
-            items.extend(given.get(c.as_str()?)?.iter().map(|s| (i, Some(s))));
-        }
-        if checksums.is_empty() {
-            let holding = input["scripts_with_unspent_outputs"].as_u64()?;
-            if holding > facts.meta.counts.utxos as u64 {
-                return None;
-            }
-            items.extend((0..holding).map(|_| (i, None)));
-            recorded.push(holding);
-        } else {
-            recorded.push(input["scripts"].as_u64()?);
-        }
-    }
-    let target = SingleForm::Miniscript(destination.clone());
-    let at: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, s))| s.is_some_and(|s| s.ranged && s.form == target))
-        .map(|(k, _)| k)
-        .collect();
-    if at.is_empty() {
+    let items = ScanItems::of_report(report, given, facts.meta.counts.utxos)?;
+    let destination_items = items.positions_of(&SingleForm::Miniscript(destination.clone()));
+    if destination_items.is_empty() {
         return None;
     }
-    let chain = &facts.index;
-    let deriver = bmk_inputs::descriptors::Deriver::default();
-    let ranged: Vec<bool> = items.iter().map(|(_, s)| s.is_some_and(|s| s.ranged)).collect();
-    // What the facts show of each item's scripts, derived once and kept from one gap limit to the next.
-    let mut known: Vec<Vec<ScriptUse>> = vec![Vec::new(); items.len()];
-    let mut reach = |gap: u32| -> Option<DerivationReach> {
-        derivation_reach(&ranged, gap, MAX_DERIVATION_INDEX, &mut |k, start, end| {
-            let Some(single) = items[k].1 else {
-                return Ok::<_, ()>(vec![ScriptUse { used: true, holding: true }]);
-            };
-            while known[k].len() < end as usize {
-                let d = deriver.derive(single, known[k].len() as u32, "descriptor").map_err(|_| ())?;
-                known[k].push(ScriptUse {
-                    used: chain.script_used(&d.script_pubkey),
-                    holding: !chain.unspent_outputs(&d.script_pubkey).is_empty(),
-                });
-            }
-            Ok::<_, ()>(known[k][start as usize..end as usize].to_vec())
-        })
-        .ok()
+    let mut walk = ItemWalk::new(&items, &facts.index);
+    let gap = smallest_gap(&mut walk, &items)?;
+    let reach = walk.reach(gap)?;
+    let matches_report = items.totals(&reach) == items.recorded;
+    matches_report.then(|| destination_items.iter().map(|&position| reach.scripts[position]).max().unwrap_or(0))
+}
+
+/// The scan's rule walked over the items again: what the facts show of each item's scripts, derived
+/// once and kept from one gap limit to the next.
+struct ItemWalk<'a> {
+    /// Each item's single descriptor; none for a fixed script that holds coins.
+    singles: Vec<Option<&'a SingleDescriptor>>,
+    /// Whether each item is ranged.
+    ranged: Vec<bool>,
+    /// The facts.
+    chain: &'a EvidenceIndex,
+    /// Derives an item's scripts.
+    deriver: Deriver,
+    /// What the facts show of each item's scripts derived so far, from index 0.
+    known: Vec<Vec<ScriptUse>>,
+}
+
+/// What the scan's rule reads of a fixed script that holds coins: used, and holding.
+const FIXED_SCRIPT_HOLDING: ScriptUse = ScriptUse { used: true, holding: true };
+
+impl<'a> ItemWalk<'a> {
+    fn new(items: &ScanItems<'a>, chain: &'a EvidenceIndex) -> Self {
+        let singles: Vec<Option<&SingleDescriptor>> = items.items.iter().map(|item| item.single).collect();
+        let ranged = singles.iter().map(|single| single.is_some_and(|single| single.ranged)).collect();
+        let known = vec![Vec::new(); singles.len()];
+        Self { singles, ranged, chain, deriver: Deriver::default(), known }
+    }
+
+    /// How far the scan's rule derives each item at `gap`; none when a script cannot be derived.
+    fn reach(&mut self, gap: u32) -> Option<DerivationReach> {
+        let singles = &self.singles;
+        let chain = self.chain;
+        let deriver = &self.deriver;
+        let known = &mut self.known;
+        let mut ask = |item: usize, start: u32, end: u32| match singles[item] {
+            None => Ok(vec![FIXED_SCRIPT_HOLDING]),
+            Some(single) => script_uses(&mut known[item], single, chain, deriver, start, end),
+        };
+        derivation_reach(&self.ranged, gap, MAX_DERIVATION_INDEX, &mut ask).ok()
+    }
+}
+
+/// What the facts show of the scripts `single` derives at the indexes `start` to `end`, each derived
+/// once and kept in `known`. A script that cannot be derived leaves the window unknown.
+fn script_uses(
+    known: &mut Vec<ScriptUse>,
+    single: &SingleDescriptor,
+    chain: &EvidenceIndex,
+    deriver: &Deriver,
+    start: u32,
+    end: u32,
+) -> Result<Vec<ScriptUse>, ()> {
+    let end = usize::try_from(end).map_err(|_| ())?;
+    while known.len() < end {
+        let index = u32::try_from(known.len()).map_err(|_| ())?;
+        let script = deriver.derive(single, index, "descriptor").map_err(|_| ())?.script_pubkey;
+        known.push(ScriptUse { used: chain.script_used(&script), holding: !chain.unspent_outputs(&script).is_empty() });
+    }
+    let start = usize::try_from(start).map_err(|_| ())?;
+    Ok(known[start..end].to_vec())
+}
+
+/// The smallest gap limit whose derivation reaches the report's numbers: doubled, then halved; none
+/// when even [`MAX_GAP_LIMIT`] does not, or when a script cannot be derived.
+fn smallest_gap(walk: &mut ItemWalk, items: &ScanItems) -> Option<u32> {
+    let wanted: u64 = items.recorded.iter().sum();
+    let mut reaches = |gap: u32| -> Option<bool> {
+        let reach = walk.reach(gap)?;
+        Some(items.totals(&reach).iter().sum::<u64>() >= wanted)
     };
-    let totals = |r: &DerivationReach| {
-        let mut t = vec![0u64; recorded.len()];
-        for (k, (i, _)) in items.iter().enumerate() {
-            t[*i] += r.scripts[k];
-        }
-        t
-    };
-    let wanted: u64 = recorded.iter().sum();
-    // The smallest gap limit whose derivation reaches the report's numbers: doubled, then halved.
-    let (mut below, mut gap) = (0u32, 1u32);
-    while totals(&reach(gap)?).iter().sum::<u64>() < wanted {
+    let mut below = 0u32;
+    let mut gap = 1u32;
+    while !reaches(gap)? {
         if gap == MAX_GAP_LIMIT {
             return None;
         }
-        (below, gap) = (gap, gap.saturating_mul(2).min(MAX_GAP_LIMIT));
+        below = gap;
+        gap = gap.saturating_mul(2).min(MAX_GAP_LIMIT);
     }
     while gap - below > 1 {
-        let mid = below + (gap - below) / 2;
-        if totals(&reach(mid)?).iter().sum::<u64>() >= wanted {
-            gap = mid;
+        let middle = below + (gap - below) / 2;
+        if reaches(middle)? {
+            gap = middle;
         } else {
-            below = mid;
+            below = middle;
         }
     }
-    let r = reach(gap)?;
-    (totals(&r) == recorded).then(|| at.iter().map(|&k| r.scripts[k]).max().unwrap_or(0))
+    Some(gap)
 }
 
 /// Whether the facts say they come from a server asked about the wallet's scripts one by one, with
 /// their neighbour scripts available: `bmk-facts` light, esplora or wallet.
 fn by_script_source(facts: &Value) -> bool {
-    let p = &facts["provenance"];
-    p["mode"] == "light" && matches!(p["server_kind"].as_str(), Some("electrum" | "esplora" | "bitcoin-core-wallet"))
+    let provenance = &facts["provenance"];
+    let light = provenance["mode"] == "light";
+    light && matches!(provenance["server_kind"].as_str(), Some("electrum" | "esplora" | "bitcoin-core-wallet"))
 }
 
 /// The fingerprints of the destination's extended keys, of each key along their unhardened paths,
 /// of their parents, and of their origins: a declared key with one of them may derive the destination.
-fn destination_fingerprints(d: &Descriptor<DescriptorPublicKey>) -> BTreeSet<String> {
-    let secp = bitcoin::secp256k1::Secp256k1::verification_only();
-    let mut out = BTreeSet::new();
-    d.for_each_key(|k| {
-        if let DescriptorPublicKey::XPub(x) = k {
-            out.insert(x.xkey.fingerprint().to_string());
-            out.insert(x.xkey.parent_fingerprint.to_string());
-            if let Some((fp, _)) = &x.origin {
-                out.insert(fp.to_string());
-            }
-            let mut current = x.xkey;
-            for step in x.derivation_path.into_iter().take_while(|s| s.is_normal()) {
-                match current.ckd_pub(&secp, *step) {
-                    Ok(next) => {
-                        out.insert(next.fingerprint().to_string());
-                        current = next;
-                    }
-                    Err(_) => break,
-                }
-            }
+fn destination_fingerprints(destination: &Descriptor<DescriptorPublicKey>) -> BTreeSet<String> {
+    let secp = Secp256k1::verification_only();
+    let mut fingerprints = BTreeSet::new();
+    destination.for_each_key(|key| {
+        if let DescriptorPublicKey::XPub(xpub) = key {
+            fingerprints.extend(xpub_fingerprints(xpub, &secp));
         }
         true
     });
-    out
+    fingerprints
 }
 
-/// The scripts in which the key `x` would be paid or committed to by hash, other than through a
-/// revealed script: P2PK and P2PKH under each of its six SEC encodings, P2WPKH and P2SH-P2WPKH under
-/// the two compressed ones, and a P2TR output whose output key is `x` itself (the neighbour scripts
-/// `bmk-facts` asks a server about).
-fn key_forms(x: &[u8; 32]) -> Vec<ScriptBuf> {
-    let mut out = Vec::new();
-    if let Some(encodings) = six_encodings(x) {
-        for (_, e) in encodings.iter() {
-            let kh = hash160(e);
-            out.push(ScriptBuf::new_p2pkh(&bitcoin::PubkeyHash::from_byte_array(kh)));
-            let mut pk = vec![e.len() as u8];
-            pk.extend_from_slice(e);
-            pk.push(0xac);
-            out.push(ScriptBuf::from_bytes(pk));
-            if e.len() == 33 {
-                out.push(ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array(kh)));
-                out.push(ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wpkh_hash(&kh))));
-            }
+/// The fingerprints of an extended key, of its parent, of its origin, and of each key along its
+/// unhardened path.
+fn xpub_fingerprints(xpub: &DescriptorXKey<Xpub>, secp: &Secp256k1<VerifyOnly>) -> Vec<String> {
+    let mut fingerprints = vec![xpub.xkey.fingerprint().to_string(), xpub.xkey.parent_fingerprint.to_string()];
+    if let Some((origin_fingerprint, _)) = &xpub.origin {
+        fingerprints.push(origin_fingerprint.to_string());
+    }
+    let mut current = xpub.xkey;
+    for step in xpub.derivation_path.into_iter().take_while(|step| step.is_normal()) {
+        // A step that cannot be derived ends the path: no key past it exists.
+        let Ok(next) = current.ckd_pub(secp, *step) else {
+            break;
+        };
+        fingerprints.push(next.fingerprint().to_string());
+        current = next;
+    }
+    fingerprints
+}
+
+/// The scripts in which the key `x_coordinate` would be paid or committed to by hash, other than
+/// through a revealed script: P2PK and P2PKH under each of its six SEC encodings, P2WPKH and
+/// P2SH-P2WPKH under the two compressed ones, and a P2TR output whose output key is the
+/// x-coordinate itself (the neighbour scripts `bmk-facts` asks a server about).
+fn key_forms(x_coordinate: &[u8; 32]) -> Vec<ScriptBuf> {
+    use bitcoin::opcodes::all::{OP_PUSHBYTES_32, OP_PUSHNUM_1};
+    let mut forms = Vec::new();
+    if let Some(encodings) = six_encodings(x_coordinate) {
+        for (_, encoding) in &encodings {
+            forms.extend(encoding_forms(encoding));
         }
     }
-    let mut tr = vec![0x51, 0x20];
-    tr.extend_from_slice(x);
-    out.push(ScriptBuf::from_bytes(tr));
-    out
+    let mut taproot = vec![OP_PUSHNUM_1.to_u8(), OP_PUSHBYTES_32.to_u8()];
+    taproot.extend_from_slice(x_coordinate);
+    forms.push(ScriptBuf::from_bytes(taproot));
+    forms
 }
 
-/// The three outputs that commit to the script `s`: P2SH, P2WSH and P2SH-P2WSH.
-fn script_forms(s: &bitcoin::Script) -> Vec<ScriptBuf> {
-    let b = s.as_bytes();
+/// The scripts that pay one SEC encoding of a key: P2PKH and P2PK, then P2WPKH and P2SH-P2WPKH for
+/// a compressed one.
+fn encoding_forms(encoding: &[u8]) -> Vec<ScriptBuf> {
+    use bitcoin::opcodes::all::OP_CHECKSIG;
+    let key_hash = hash160(encoding);
+    let mut forms = vec![ScriptBuf::new_p2pkh(&bitcoin::PubkeyHash::from_byte_array(key_hash))];
+    // P2PK: the key pushed by its length, which for 33 or 65 bytes is its own push opcode, then
+    // OP_CHECKSIG. A SEC encoding always fits a one-byte length.
+    if let Ok(push_length) = u8::try_from(encoding.len()) {
+        let mut pay_to_key = vec![push_length];
+        pay_to_key.extend_from_slice(encoding);
+        pay_to_key.push(OP_CHECKSIG.to_u8());
+        forms.push(ScriptBuf::from_bytes(pay_to_key));
+    }
+    if encoding.len() == COMPRESSED_KEY_LENGTH {
+        forms.push(ScriptBuf::new_p2wpkh(&bitcoin::WPubkeyHash::from_byte_array(key_hash)));
+        forms.push(ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wpkh_hash(&key_hash))));
+    }
+    forms
+}
+
+/// The three outputs that commit to `script`: P2SH, P2WSH and P2SH-P2WSH.
+fn script_forms(script: &bitcoin::Script) -> Vec<ScriptBuf> {
+    let bytes = script.as_bytes();
     vec![
-        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(hash160(b))),
-        ScriptBuf::new_p2wsh(&bitcoin::WScriptHash::from_byte_array(sha256(b))),
-        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wsh_hash(b))),
+        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(hash160(bytes))),
+        ScriptBuf::new_p2wsh(&bitcoin::WScriptHash::from_byte_array(sha256(bytes))),
+        ScriptBuf::new_p2sh(&bitcoin::ScriptHash::from_byte_array(p2sh_p2wsh_hash(bytes))),
     ]
 }
 
@@ -1243,29 +1997,29 @@ fn partial_index_fresh(
     window: u64,
     seen: &Seen,
 ) -> Result<(), Failure> {
-    let refuse = |what: String| fail(EXIT_INPUT, format!("destination index {index} is not fresh: {what}"));
+    let refuse = |what: &str| fail(EXIT_INPUT, format!("destination index {index} is not fresh: {what}"));
     if u64::from(index) >= window {
-        return Err(refuse(format!(
+        return Err(refuse(&format!(
             "the server was asked about the destination's first {window} addresses only: read the facts and scan \
              again with a larger gap limit, the same for both"
         )));
     }
     let definite =
-        destination.at_derivation_index(index).map_err(|e| fail(EXIT_INPUT, format!("index {index}: {e}")))?;
+        destination.at_derivation_index(index).map_err(|error| fail(EXIT_INPUT, format!("index {index}: {error}")))?;
     let mut forms: Vec<ScriptBuf> = keys.iter().flat_map(key_forms).collect();
-    if let Ok(inner) = definite.explicit_script() {
-        if inner != definite.script_pubkey() {
-            forms.extend(script_forms(&inner));
-        }
+    // `tr()` has no explicit script, and a script that is its own output has no wrapped form.
+    let wrapped = definite.explicit_script().ok().filter(|inner| *inner != definite.script_pubkey());
+    if let Some(inner) = wrapped {
+        forms.extend(script_forms(&inner));
     }
-    if let Some(s) = forms.iter().find(|s| seen.scripts.contains(*s)) {
-        return Err(refuse(format!(
+    if let Some(form) = forms.iter().find(|form| seen.scripts.contains(*form)) {
+        return Err(refuse(&format!(
             "another form of its key or script ({}) has a transaction the server listed",
-            s.to_hex_string()
+            form.to_hex_string()
         )));
     }
-    if keys.iter().any(|x| seen.in_transactions_x.contains(x)) {
-        return Err(refuse("its key appears in a transaction the server listed".to_string()));
+    if keys.iter().any(|key| seen.in_transactions_x.contains(key)) {
+        return Err(refuse("its key appears in a transaction the server listed"));
     }
     Ok(())
 }
@@ -1273,14 +2027,18 @@ fn partial_index_fresh(
 /// One transaction of a plan file, as the later commands need it.
 pub struct PlannedTx {
     /// The unsigned transaction.
-    pub unsigned: bitcoin::Transaction,
+    pub unsigned: Transaction,
     /// Each input: the output it spends, that output, and the descriptor that gives its script.
-    pub inputs: Vec<(OutPoint, bitcoin::TxOut, Descriptor<miniscript::descriptor::DefiniteDescriptorKey>)>,
+    pub inputs: Vec<(OutPoint, TxOut, Descriptor<DefiniteDescriptorKey>)>,
     /// The destination's derivation index of each output.
     pub output_indexes: Vec<u32>,
     /// The fee.
     pub fee: Amount,
 }
+
+/// One input of a planned transaction: the output it spends, that output, and the descriptor that
+/// gives its script.
+type PlannedTxInput = (OutPoint, TxOut, Descriptor<DefiniteDescriptorKey>);
 
 /// A plan file: its JSON, its transactions, its destination and its cap.
 pub struct PlanFile {
@@ -1294,98 +2052,138 @@ pub struct PlanFile {
     pub max_fee: Amount,
 }
 
+/// The network a plan's context names; empty when it names none.
+fn context_network(plan: &PlanFile) -> &str {
+    plan.value["context"]["network"].as_str().unwrap_or_default()
+}
+
+/// The refusal of a plan, saying `what` in it does not hold.
+fn plan_refused(what: &str) -> Failure {
+    fail(EXIT_INPUT, format!("plan refused: {what}"))
+}
+
 /// Reads a plan's JSON (`migration-plan/1`): its digest checked, every transaction decoded, every
 /// input's descriptor giving its script, every amount and the sums of each transaction's inputs and
 /// outputs within the 21 million bitcoin there are, every output index a derivation index.
 pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
-    let bad = |what: &str| fail(EXIT_INPUT, format!("plan refused: {what}"));
     if value["format"] != "migration-plan/1" {
-        return Err(bad("not a migration-plan/1 file"));
+        return Err(plan_refused("not a migration-plan/1 file"));
     }
     if !bmk_plan::digest_holds(&value) {
-        return Err(bad("its digest is not the SHA-256 of its content: it was changed after it was made"));
+        return Err(plan_refused("its digest is not the SHA-256 of its content: it was changed after it was made"));
     }
-    let destination =
-        Descriptor::<DescriptorPublicKey>::from_str(value["context"]["destination"].as_str().unwrap_or_default())
-            .map_err(|_| bad("no destination in its context (made by bmk plan?)"))?;
-    let max_fee =
-        Amount::from_sat(value["context"]["max_fee_sats"].as_u64().ok_or_else(|| bad("no fee cap in its context"))?);
+    let destination_text = value["context"]["destination"].as_str().unwrap_or_default();
+    let destination = Descriptor::<DescriptorPublicKey>::from_str(destination_text)
+        .map_err(|_| plan_refused("no destination in its context (made by bmk plan?)"))?;
+    let max_fee_sats =
+        value["context"]["max_fee_sats"].as_u64().ok_or_else(|| plan_refused("no fee cap in its context"))?;
+    let max_fee = Amount::from_sat(max_fee_sats);
     let mut txs = Vec::new();
-    for t in value["transactions"].as_array().into_iter().flatten() {
-        let unsigned: bitcoin::Transaction =
-            bitcoin::consensus::encode::deserialize_hex(t["unsigned_tx"].as_str().unwrap_or_default())
-                .map_err(|_| bad("an unsigned transaction that does not decode"))?;
-        let mut inputs = Vec::new();
-        // No amount above the bitcoin there are, nor a sum of them: the sums made later (the fee
-        // of `bmk_finalize`) cannot overflow.
-        let mut sum_in = Amount::ZERO;
-        for (n, i) in t["inputs"].as_array().into_iter().flatten().enumerate() {
-            let outpoint =
-                OutPoint::from_str(i["outpoint"].as_str().unwrap_or_default()).map_err(|_| bad("an outpoint"))?;
-            if unsigned.input.get(n).map(|x| x.previous_output) != Some(outpoint) {
-                return Err(bad("its inputs are not those of its unsigned transaction"));
-            }
-            let value = Amount::from_sat(i["value_sats"].as_u64().ok_or_else(|| bad("an input value"))?);
-            if value > Amount::MAX_MONEY {
-                return Err(bad("an input of more than the 21 million bitcoin there are"));
-            }
-            sum_in = sum_in
-                .checked_add(value)
-                .filter(|s| *s <= Amount::MAX_MONEY)
-                .ok_or_else(|| bad("inputs that add up to more than the 21 million bitcoin there are"))?;
-            let prevout = bitcoin::TxOut {
-                value,
-                script_pubkey: ScriptBuf::from_bytes(
-                    Vec::<u8>::from_hex(i["script_pubkey"].as_str().unwrap_or_default())
-                        .map_err(|_| bad("an input script"))?,
-                ),
-            };
-            let descriptor = Descriptor::<DescriptorPublicKey>::from_str(i["descriptor"].as_str().unwrap_or_default())
-                .ok()
-                .and_then(|d| d.at_derivation_index(0).ok())
-                .ok_or_else(|| bad("an input without its descriptor"))?;
-            if descriptor.script_pubkey() != prevout.script_pubkey {
-                return Err(bad("an input whose descriptor does not give its script"));
-            }
-            inputs.push((outpoint, prevout, descriptor));
-        }
-        // Every input the transaction spends is one the plan lists: an input left out would be
-        // signed and spent with no amount stated, all of it fee.
-        if inputs.len() != unsigned.input.len() {
-            return Err(bad("its inputs are not those of its unsigned transaction"));
-        }
-        // An index is a derivation index (below 2^32): one past it is refused, never cut to another.
-        let output_indexes: Vec<u32> = t["outputs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|o| o["index"].as_u64().and_then(|i| u32::try_from(i).ok()))
-            .collect::<Option<_>>()
-            .ok_or_else(|| bad("an output without its destination index"))?;
-        // A PSBT tells the signer that each output is the destination's own: an output that does
-        // not pay the destination at its index would be shown as the owner's.
-        if output_indexes.len() != unsigned.output.len() {
-            return Err(bad("its outputs are not those of its unsigned transaction"));
-        }
-        let sum_out = unsigned.output.iter().try_fold(Amount::ZERO, |a, o| {
-            a.checked_add(o.value).filter(|s| o.value <= Amount::MAX_MONEY && *s <= Amount::MAX_MONEY)
-        });
-        if sum_out.is_none() {
-            return Err(bad("outputs that pay more than the 21 million bitcoin there are"));
-        }
-        for (o, index) in output_indexes.iter().enumerate() {
-            let paid = destination
-                .at_derivation_index(*index)
-                .map(|d| d.script_pubkey() == unsigned.output[o].script_pubkey)
-                .unwrap_or(false);
-            if !paid {
-                return Err(bad(&format!("its output {o} does not pay the destination at index {index}")));
-            }
-        }
-        let fee = Amount::from_sat(t["fee_sats"].as_u64().ok_or_else(|| bad("a transaction without its fee"))?);
-        txs.push(PlannedTx { unsigned, inputs, output_indexes, fee });
+    for listed in value["transactions"].as_array().into_iter().flatten() {
+        txs.push(planned_tx(listed, &destination)?);
     }
     Ok(PlanFile { value, txs, destination, max_fee })
+}
+
+/// One transaction of a plan file, read and held to its unsigned transaction and to the destination.
+fn planned_tx(listed: &Value, destination: &Descriptor<DescriptorPublicKey>) -> Result<PlannedTx, Failure> {
+    let unsigned: Transaction = deserialize_hex(listed["unsigned_tx"].as_str().unwrap_or_default())
+        .map_err(|_| plan_refused("an unsigned transaction that does not decode"))?;
+    let inputs = planned_inputs(listed, &unsigned)?;
+    let output_indexes = planned_output_indexes(listed, &unsigned, destination)?;
+    let fee_sats = listed["fee_sats"].as_u64().ok_or_else(|| plan_refused("a transaction without its fee"))?;
+    Ok(PlannedTx { unsigned, inputs, output_indexes, fee: Amount::from_sat(fee_sats) })
+}
+
+/// The inputs a plan lists for a transaction, each the one its unsigned transaction spends at its
+/// place, and every one it spends.
+fn planned_inputs(listed: &Value, unsigned: &Transaction) -> Result<Vec<PlannedTxInput>, Failure> {
+    let mut inputs = Vec::new();
+    // No amount above the bitcoin there are, nor a sum of them: the sums made later (the fee
+    // of `bmk_finalize`) cannot overflow.
+    let mut sum_in = Amount::ZERO;
+    for (position, entry) in listed["inputs"].as_array().into_iter().flatten().enumerate() {
+        let outpoint = OutPoint::from_str(entry["outpoint"].as_str().unwrap_or_default())
+            .map_err(|_| plan_refused("an outpoint"))?;
+        let spent_there = unsigned.input.get(position).map(|input| input.previous_output);
+        if spent_there != Some(outpoint) {
+            return Err(plan_refused("its inputs are not those of its unsigned transaction"));
+        }
+        let value = Amount::from_sat(entry["value_sats"].as_u64().ok_or_else(|| plan_refused("an input value"))?);
+        if value > Amount::MAX_MONEY {
+            return Err(plan_refused("an input of more than the 21 million bitcoin there are"));
+        }
+        sum_in = sum_in
+            .checked_add(value)
+            .filter(|sum| *sum <= Amount::MAX_MONEY)
+            .ok_or_else(|| plan_refused("inputs that add up to more than the 21 million bitcoin there are"))?;
+        let script_bytes = Vec::<u8>::from_hex(entry["script_pubkey"].as_str().unwrap_or_default())
+            .map_err(|_| plan_refused("an input script"))?;
+        let prevout = TxOut { value, script_pubkey: ScriptBuf::from_bytes(script_bytes) };
+        let descriptor = input_descriptor(entry, &prevout)?;
+        inputs.push((outpoint, prevout, descriptor));
+    }
+    // Every input the transaction spends is one the plan lists: an input left out would be
+    // signed and spent with no amount stated, all of it fee.
+    if inputs.len() != unsigned.input.len() {
+        return Err(plan_refused("its inputs are not those of its unsigned transaction"));
+    }
+    Ok(inputs)
+}
+
+/// The descriptor of a planned input, which must give the script of the output it spends.
+fn input_descriptor(entry: &Value, prevout: &TxOut) -> Result<Descriptor<DefiniteDescriptorKey>, Failure> {
+    let descriptor = Descriptor::<DescriptorPublicKey>::from_str(entry["descriptor"].as_str().unwrap_or_default())
+        .ok()
+        .and_then(|descriptor| descriptor.at_derivation_index(0).ok())
+        .ok_or_else(|| plan_refused("an input without its descriptor"))?;
+    if descriptor.script_pubkey() != prevout.script_pubkey {
+        return Err(plan_refused("an input whose descriptor does not give its script"));
+    }
+    Ok(descriptor)
+}
+
+/// The destination index of each output a plan lists for a transaction, each output of its
+/// unsigned transaction paying the destination at its index, their sum within the bitcoin there are.
+fn planned_output_indexes(
+    listed: &Value,
+    unsigned: &Transaction,
+    destination: &Descriptor<DescriptorPublicKey>,
+) -> Result<Vec<u32>, Failure> {
+    // An index is a derivation index (below 2^32): one past it is refused, never cut to another.
+    let output_indexes: Vec<u32> = listed["outputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|output| output["index"].as_u64().and_then(|index| u32::try_from(index).ok()))
+        .collect::<Option<_>>()
+        .ok_or_else(|| plan_refused("an output without its destination index"))?;
+    // A PSBT tells the signer that each output is the destination's own: an output that does
+    // not pay the destination at its index would be shown as the owner's.
+    if output_indexes.len() != unsigned.output.len() {
+        return Err(plan_refused("its outputs are not those of its unsigned transaction"));
+    }
+    if !outputs_within_money(unsigned) {
+        return Err(plan_refused("outputs that pay more than the 21 million bitcoin there are"));
+    }
+    for (position, (index, output)) in output_indexes.iter().zip(&unsigned.output).enumerate() {
+        let pays_destination = destination
+            .at_derivation_index(*index)
+            .is_ok_and(|definite| definite.script_pubkey() == output.script_pubkey);
+        if !pays_destination {
+            return Err(plan_refused(&format!("its output {position} does not pay the destination at index {index}")));
+        }
+    }
+    Ok(output_indexes)
+}
+
+/// Whether every output of `unsigned`, and their sum, is within the bitcoin there are.
+fn outputs_within_money(unsigned: &Transaction) -> bool {
+    let sum_out = unsigned.output.iter().try_fold(Amount::ZERO, |sum, output| {
+        let next = sum.checked_add(output.value)?;
+        (output.value <= Amount::MAX_MONEY && next <= Amount::MAX_MONEY).then_some(next)
+    });
+    sum_out.is_some()
 }
 
 /// One PSBT `bmk psbt` writes: its bytes and the QR parts its signer reads.
@@ -1403,7 +2201,7 @@ pub struct WrittenPsbt {
 /// The signer of a name, or the usage error `bmk` gives.
 pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
     bmk_psbt::Signer::from_name(name).ok_or_else(|| {
-        let names: Vec<&str> = bmk_psbt::Signer::ALL.iter().map(|s| s.name()).collect();
+        let names: Vec<&str> = bmk_psbt::Signer::ALL.iter().map(|known| known.name()).collect();
         fail(EXIT_USAGE, format!("--signer must be one of: {}", names.join(", ")))
     })
 }
@@ -1414,25 +2212,24 @@ pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
 /// one of every input but a Taproot one (a legacy input's proves its amount, which its signature does
 /// not commit to).
 pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
-    let v = crate::json_text(facts, "facts file", EXIT_FACTS)?;
-    if v["format"] != bmk_core::facts_json::FACTS_FORMAT {
+    let facts_value = crate::json_text(facts, "facts file", EXIT_FACTS)?;
+    if facts_value["format"] != bmk_core::facts_json::FACTS_FORMAT {
         return Err(fail(EXIT_FACTS, "facts refused: not a chain-facts/1 file"));
     }
-    let mut out = String::new();
-    for (n, t) in v["transactions"].as_array().into_iter().flatten().enumerate() {
-        let bad = |what: &str| fail(EXIT_FACTS, format!("facts refused: transactions[{n}] {what}"));
-        let hex = t["hex"].as_str().ok_or_else(|| bad("has no hex"))?;
-        let tx: Transaction =
-            bitcoin::consensus::encode::deserialize_hex(hex).map_err(|_| bad("is not a transaction"))?;
+    let mut lines = String::new();
+    for (position, listed) in facts_value["transactions"].as_array().into_iter().flatten().enumerate() {
+        let refused = |what: &str| fail(EXIT_FACTS, format!("facts refused: transactions[{position}] {what}"));
+        let hex = listed["hex"].as_str().ok_or_else(|| refused("has no hex"))?;
+        let transaction: Transaction = deserialize_hex(hex).map_err(|_| refused("is not a transaction"))?;
         let named =
-            t["txid"].as_str().and_then(|s| bitcoin::Txid::from_str(s).ok()).ok_or_else(|| bad("has no txid"))?;
-        if tx.compute_txid() != named {
-            return Err(bad("is not the transaction of the txid it names"));
+            listed["txid"].as_str().and_then(|txid| Txid::from_str(txid).ok()).ok_or_else(|| refused("has no txid"))?;
+        if transaction.compute_txid() != named {
+            return Err(refused("is not the transaction of the txid it names"));
         }
-        out.push_str(hex);
-        out.push('\n');
+        lines.push_str(hex);
+        lines.push('\n');
     }
-    Ok(out)
+    Ok(lines)
 }
 
 /// The previous transactions [`psbts`] reads: the text of a file of them (one hex transaction per
@@ -1455,154 +2252,265 @@ pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<
 /// previous transactions file (one hex transaction per line), or those of the facts
 /// ([`previous_transactions_of_facts`]), or both.
 pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) -> Result<Vec<WrittenPsbt>, Failure> {
-    use miniscript::psbt::{PsbtInputExt as _, PsbtOutputExt as _};
-    let mut prevs: BTreeMap<bitcoin::Txid, bitcoin::Transaction> = BTreeMap::new();
-    if let Some(text) = prev_txs {
-        for (n, line) in text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
-            let tx: bitcoin::Transaction = bitcoin::consensus::encode::deserialize_hex(line)
-                .map_err(|_| fail(EXIT_INPUT, format!("previous transactions: line {} is not a transaction", n + 1)))?;
-            prevs.insert(tx.compute_txid(), tx);
-        }
+    let previous = previous_by_txid(prev_txs)?;
+    check_origins(plan)?;
+    let mut written = Vec::new();
+    for (position, planned) in plan.txs.iter().enumerate() {
+        let psbt = psbt_of(plan, position, planned, &previous)?;
+        written.push(written_for_signer(plan, &psbt, signer, planned.inputs.len())?);
     }
-    // A key a signer could not find: refused before anything is written.
-    for (n, t) in plan.txs.iter().enumerate() {
-        for (i, (_, _, descriptor)) in t.inputs.iter().enumerate() {
-            if !descriptor.for_each_key(|k| !bmk_inputs::account::without_origin(k.as_descriptor_public_key())) {
-                return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: {NO_ORIGIN}")));
+    Ok(written)
+}
+
+/// The previous transactions given, one hex transaction per line, by txid.
+fn previous_by_txid(prev_txs: Option<&str>) -> Result<BTreeMap<Txid, Transaction>, Failure> {
+    let mut previous = BTreeMap::new();
+    let Some(text) = prev_txs else {
+        return Ok(previous);
+    };
+    for (position, line) in text.lines().map(str::trim).filter(|line| !line.is_empty()).enumerate() {
+        let transaction: Transaction = deserialize_hex(line).map_err(|_| {
+            fail(EXIT_INPUT, format!("previous transactions: line {} is not a transaction", position + 1))
+        })?;
+        previous.insert(transaction.compute_txid(), transaction);
+    }
+    Ok(previous)
+}
+
+/// Refuses, before anything is written, a key a signer could not find: one without its origin, in
+/// an input or in the destination.
+fn check_origins(plan: &PlanFile) -> Result<(), Failure> {
+    for (position, planned) in plan.txs.iter().enumerate() {
+        for (input_position, (_, _, descriptor)) in planned.inputs.iter().enumerate() {
+            let with_origins =
+                descriptor.for_each_key(|key| !bmk_inputs::account::without_origin(key.as_descriptor_public_key()));
+            if !with_origins {
+                return Err(fail(EXIT_INPUT, format!("transaction {position}, input {input_position}: {NO_ORIGIN}")));
             }
         }
     }
-    if !plan.destination.for_each_key(|k| !bmk_inputs::account::without_origin(k)) {
+    if !every_key_has_origin(&plan.destination) {
         return Err(fail(EXIT_INPUT, format!("the destination: {NO_ORIGIN}")));
     }
-    let mut out = Vec::new();
-    for (n, t) in plan.txs.iter().enumerate() {
-        let mut psbt = bitcoin::psbt::Psbt::from_unsigned_tx(t.unsigned.clone())
-            .map_err(|e| fail(EXIT_INPUT, format!("plan refused: transaction {n}: {e}")))?;
-        for (i, (outpoint, prevout, descriptor)) in t.inputs.iter().enumerate() {
-            let input = &mut psbt.inputs[i];
-            // BIP 174: the spent output alone is for segwit inputs; a legacy input carries its full
-            // previous transaction only, which is required below.
-            if descriptor.desc_type().segwit_version().is_some() {
-                input.witness_utxo = Some(prevout.clone());
-            }
-            match prevs.get(&outpoint.txid) {
-                Some(prev) if prev.output.get(outpoint.vout as usize) == Some(prevout) => input.non_witness_utxo = Some(prev.clone()),
-                Some(_) => {
-                    return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: its previous transaction does not hold the plan's amount and script")))
-                }
-                None if descriptor.desc_type() == DescriptorType::Tr => {}
-                None => {
-                    return Err(fail(EXIT_INPUT, format!("transaction {n}, input {i}: its full previous transaction {} is needed: give it with --prev-txs, or give the facts that list it with --facts (prev_txs or facts in the API)", outpoint.txid)))
-                }
-            }
-            input
-                .update_with_descriptor_unchecked(descriptor)
-                .map_err(|e| fail(EXIT_INPUT, format!("transaction {n}, input {i}: {e}")))?;
-        }
-        for (o, index) in t.output_indexes.iter().enumerate() {
-            let definite = plan
-                .destination
-                .at_derivation_index(*index)
-                .map_err(|e| fail(EXIT_INPUT, format!("destination index {index}: {e}")))?;
-            psbt.outputs[o]
-                .update_with_descriptor_unchecked(&definite)
-                .map_err(|e| fail(EXIT_INPUT, format!("transaction {n}, output {o}: {e}")))?;
-        }
-        let written =
-            bmk_psbt::for_signer(&psbt.serialize(), signer, false).map_err(|e| fail(EXIT_INPUT, e.to_string()))?;
-        // A code too large for the signer's QR format leaves the file: it is written all the same.
-        let encoded = match signer.qr() {
-            bmk_psbt::QrPreference::UrCryptoPsbt => Some(
-                bmk_transport::ur_encode(&written.bytes, bmk_transport::UrType::CryptoPsbt, 120, 0)
-                    .map(|parts| ("ur", parts)),
-            ),
-            bmk_psbt::QrPreference::Bbqr => Some(
-                bmk_transport::bbqr_encode(&written.bytes, bmk_transport::BbqrEncoding::Zlib, 12)
-                    .map(|parts| ("bbqr", parts)),
-            ),
-            bmk_psbt::QrPreference::UrSignRequest => {
-                // SLIP-44: coin type 0 on Bitcoin's main network, 1 on the test networks.
-                let coin_type = u32::from(plan.value["context"]["network"].as_str() != Some("bitcoin"));
-                Some(bmk_transport::sign_request_encode(&written.bytes, coin_type, 120, 0).map(|parts| ("ur", parts)))
-            }
-            bmk_psbt::QrPreference::FileOnly => None,
-        };
-        let (qr, qr_note) = match encoded {
-            Some(Ok(code)) => (Some(code), None),
-            Some(Err(e)) => (
-                None,
-                Some(format!(
-                    "{} bytes, too large for the signer's QR codes ({e}): carry the file",
-                    written.bytes.len()
-                )),
-            ),
-            None => (None, None),
-        };
-        out.push(WrittenPsbt { bytes: written.bytes, qr, inputs: t.inputs.len(), qr_note });
-    }
-    Ok(out)
+    Ok(())
 }
+
+/// The PSBT of transaction `position` of the plan, its inputs and outputs filled from their
+/// descriptors.
+fn psbt_of(
+    plan: &PlanFile,
+    position: usize,
+    planned: &PlannedTx,
+    previous: &BTreeMap<Txid, Transaction>,
+) -> Result<Psbt, Failure> {
+    let mut psbt = Psbt::from_unsigned_tx(planned.unsigned.clone())
+        .map_err(|error| fail(EXIT_INPUT, format!("plan refused: transaction {position}: {error}")))?;
+    // A plan read by `read_plan` lists one input and one output index per input and output of its
+    // transaction; one made otherwise may not, and is refused rather than read past its end.
+    let is_listed_whole =
+        planned.inputs.len() == psbt.inputs.len() && planned.output_indexes.len() == psbt.outputs.len();
+    if !is_listed_whole {
+        return Err(fail(
+            EXIT_INPUT,
+            format!("plan refused: transaction {position}: its inputs or outputs are not the ones it lists"),
+        ));
+    }
+    for (input_position, (input, psbt_input)) in planned.inputs.iter().zip(psbt.inputs.iter_mut()).enumerate() {
+        let place = format!("transaction {position}, input {input_position}");
+        fill_input(psbt_input, &place, input, previous)?;
+    }
+    for (output_position, (index, psbt_output)) in
+        planned.output_indexes.iter().zip(psbt.outputs.iter_mut()).enumerate()
+    {
+        let definite = plan
+            .destination
+            .at_derivation_index(*index)
+            .map_err(|error| fail(EXIT_INPUT, format!("destination index {index}: {error}")))?;
+        psbt_output
+            .update_with_descriptor_unchecked(&definite)
+            .map_err(|error| fail(EXIT_INPUT, format!("transaction {position}, output {output_position}: {error}")))?;
+    }
+    Ok(psbt)
+}
+
+/// Fills one input of a PSBT, `place` naming it in a refusal: the output it spends, its previous
+/// transaction (needed for every input but a Taproot one), and what its descriptor gives.
+fn fill_input(
+    input: &mut bitcoin::psbt::Input,
+    place: &str,
+    (outpoint, prevout, descriptor): &PlannedTxInput,
+    previous: &BTreeMap<Txid, Transaction>,
+) -> Result<(), Failure> {
+    // BIP 174: the spent output alone is for segwit inputs; a legacy input carries its full
+    // previous transaction only, which is required below.
+    if descriptor.desc_type().segwit_version().is_some() {
+        input.witness_utxo = Some(prevout.clone());
+    }
+    match previous.get(&outpoint.txid) {
+        Some(transaction) if holds_prevout(transaction, outpoint, prevout) => {
+            input.non_witness_utxo = Some(transaction.clone());
+        }
+        Some(_) => {
+            return Err(fail(
+                EXIT_INPUT,
+                format!("{place}: its previous transaction does not hold the plan's amount and script"),
+            ));
+        }
+        None if descriptor.desc_type() == DescriptorType::Tr => {}
+        None => {
+            return Err(fail(
+                EXIT_INPUT,
+                format!(
+                    "{place}: its full previous transaction {} is needed: give it with --prev-txs, or give the \
+                     facts that list it with --facts (prev_txs or facts in the API)",
+                    outpoint.txid
+                ),
+            ));
+        }
+    }
+    input
+        .update_with_descriptor_unchecked(descriptor)
+        .map_err(|error| fail(EXIT_INPUT, format!("{place}: {error}")))?;
+    Ok(())
+}
+
+/// Whether `transaction` pays `prevout` at `outpoint`'s place.
+fn holds_prevout(transaction: &Transaction, outpoint: &OutPoint, prevout: &TxOut) -> bool {
+    let paid = usize::try_from(outpoint.vout).ok().and_then(|vout| transaction.output.get(vout));
+    paid == Some(prevout)
+}
+
+/// A PSBT in the version its signer reads, with the QR parts of the signer's format. A code too
+/// large for that format leaves the file: it is written all the same, with a note saying why.
+fn written_for_signer(
+    plan: &PlanFile,
+    psbt: &Psbt,
+    signer: bmk_psbt::Signer,
+    inputs: usize,
+) -> Result<WrittenPsbt, Failure> {
+    // A PSBT the signer's version cannot carry whole is refused, never written with a part left out.
+    let allow_degraded = false;
+    let written = bmk_psbt::for_signer(&psbt.serialize(), signer, allow_degraded)
+        .map_err(|error| fail(EXIT_INPUT, error.to_string()))?;
+    let (qr, qr_note) = match qr_parts(&written.bytes, signer, context_network(plan)) {
+        Some(Ok(code)) => (Some(code), None),
+        Some(Err(error)) => {
+            let note =
+                format!("{} bytes, too large for the signer's QR codes ({error}): carry the file", written.bytes.len());
+            (None, Some(note))
+        }
+        None => (None, None),
+    };
+    Ok(WrittenPsbt { bytes: written.bytes, qr, inputs, qr_note })
+}
+
+/// The QR parts of `bytes` in the format `signer` reads, named `ur` or `bbqr`; none for a signer
+/// that reads a file only.
+fn qr_parts(
+    bytes: &[u8],
+    signer: bmk_psbt::Signer,
+    network: &str,
+) -> Option<Result<(&'static str, Vec<String>), bmk_transport::TransportError>> {
+    match signer.qr() {
+        bmk_psbt::QrPreference::UrCryptoPsbt => {
+            let ur_type = bmk_transport::UrType::CryptoPsbt;
+            let parts = bmk_transport::ur_encode(bytes, ur_type, UR_FRAGMENT_BYTES, UR_EXTRA_FRAMES);
+            Some(parts.map(|parts| ("ur", parts)))
+        }
+        bmk_psbt::QrPreference::Bbqr => {
+            let parts = bmk_transport::bbqr_encode(bytes, bmk_transport::BbqrEncoding::Zlib, BBQR_MAX_VERSION);
+            Some(parts.map(|parts| ("bbqr", parts)))
+        }
+        bmk_psbt::QrPreference::UrSignRequest => {
+            let coin_type = if network == "bitcoin" { SLIP44_BITCOIN } else { SLIP44_TEST_NETWORKS };
+            let parts = bmk_transport::sign_request_encode(bytes, coin_type, UR_FRAGMENT_BYTES, UR_EXTRA_FRAMES);
+            Some(parts.map(|parts| ("ur", parts)))
+        }
+        bmk_psbt::QrPreference::FileOnly => None,
+    }
+}
+
+/// How many characters of an answer tell its form: `ur:` opens a UR part, `b$` a `BBQr` part.
+const ANSWER_PREFIX_CHARACTERS: usize = 3;
 
 /// A signer's answer: a PSBT (binary, base64 or hex), the transaction the signer finalized (hex or
 /// binary: Coldcard's and Passport's `-final.txn`, Sparrow's `.txn`, the single QR code of a
 /// Coldcard Q), or the parts of a UR (`psbt`, `crypto-psbt`, `bytes`, NGRAVE's `sign-response`) or
-/// BBQr (`P`, `T`) code one per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
+/// `BBQr` (`P`, `T`) code one per line. Always given back as a version 0 PSBT: a transaction as the answer of a signer that
 /// finalized it ([`bmk_finalize::answer_from_transaction`]), which [`finalize`] holds to the plan
 /// before it keeps any of its signatures. The error names no path.
 pub fn answer(bytes: &[u8]) -> Result<bitcoin::psbt::Psbt, String> {
-    let text = String::from_utf8_lossy(bytes);
-    let first = text.trim_start().get(..3).unwrap_or_default().to_ascii_lowercase();
-    let given = if first.starts_with("ur:") {
-        let mut d = bmk_transport::UrDecoder::for_answers();
-        for line in text.lines().filter(|l| !l.trim().is_empty()) {
-            d.receive(line).map_err(|e| e.to_string())?;
-        }
-        d.answer().map_err(|e| e.to_string())?.ok_or_else(|| "the UR parts are incomplete".to_string())?
-    } else if first.starts_with("b$") {
-        let mut d = bmk_transport::BbqrDecoder::for_answers();
-        for line in text.lines().filter(|l| !l.trim().is_empty()) {
-            d.receive(line).map_err(|e| e.to_string())?;
-        }
-        d.answer().cloned().ok_or_else(|| "the BBQr parts are incomplete".to_string())?
-    } else {
-        bmk_transport::read_answer(bytes).map_err(|e| e.to_string())?
-    };
-    match given {
+    match given_answer(bytes)? {
         bmk_transport::Answer::Psbt(psbt) => {
-            let v0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, false).map_err(|e| e.to_string())?;
-            bitcoin::psbt::Psbt::deserialize(&v0.bytes).map_err(|e| e.to_string())
+            // An answer that version 0 cannot carry whole is refused, never read with a part left out.
+            let allow_degraded = false;
+            let version_0 = bmk_psbt::convert(&psbt, bmk_psbt::PsbtVersion::V0, allow_degraded)
+                .map_err(|error| error.to_string())?;
+            Psbt::deserialize(&version_0.bytes).map_err(|error| error.to_string())
         }
-        bmk_transport::Answer::Transaction(tx) => {
-            let tx: bitcoin::Transaction = bitcoin::consensus::deserialize(&tx).map_err(|e| e.to_string())?;
-            Ok(bmk_finalize::answer_from_transaction(&tx))
+        bmk_transport::Answer::Transaction(raw) => {
+            let transaction: Transaction = deserialize(&raw).map_err(|error| error.to_string())?;
+            Ok(bmk_finalize::answer_from_transaction(&transaction))
         }
     }
 }
 
-/// Verifies the signers' answers for transaction `n` of the plan and holds the finalized
-/// transaction to it (`bmk finalize`).
+/// The answer as the signer gave it: read from the parts of a UR or a `BBQr` code, or from the
+/// bytes of a PSBT or a transaction.
+fn given_answer(bytes: &[u8]) -> Result<bmk_transport::Answer, String> {
+    let text = String::from_utf8_lossy(bytes);
+    let prefix = text.trim_start().get(..ANSWER_PREFIX_CHARACTERS).unwrap_or_default().to_ascii_lowercase();
+    if prefix.starts_with("ur:") {
+        let mut decoder = bmk_transport::UrDecoder::for_answers();
+        each_part(&text, |part| decoder.receive(part).map(|_| ()).map_err(|error| error.to_string()))?;
+        let answer = decoder.answer().map_err(|error| error.to_string())?;
+        return answer.ok_or_else(|| "the UR parts are incomplete".to_string());
+    }
+    if prefix.starts_with("b$") {
+        let mut decoder = bmk_transport::BbqrDecoder::for_answers();
+        each_part(&text, |part| decoder.receive(part).map(|_| ()).map_err(|error| error.to_string()))?;
+        return decoder.answer().cloned().ok_or_else(|| "the BBQr parts are incomplete".to_string());
+    }
+    bmk_transport::read_answer(bytes).map_err(|error| error.to_string())
+}
+
+/// Gives `receive` each line of `text` that is not blank, a part of a QR code; stops at its first
+/// refusal.
+fn each_part(text: &str, mut receive: impl FnMut(&str) -> Result<(), String>) -> Result<(), String> {
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        receive(line)?;
+    }
+    Ok(())
+}
+
+/// Verifies the signers' answers for transaction `transaction_index` of the plan and holds the
+/// finalized transaction to it (`bmk finalize`).
 pub fn finalize(
     plan: &PlanFile,
-    n: usize,
+    transaction_index: usize,
     ours: &bitcoin::psbt::Psbt,
     answers: &[bitcoin::psbt::Psbt],
 ) -> Result<bmk_finalize::Finalized, Failure> {
-    let t = plan.txs.get(n).ok_or_else(|| fail(EXIT_USAGE, format!("the plan has no transaction {n}")))?;
+    let planned = plan
+        .txs
+        .get(transaction_index)
+        .ok_or_else(|| fail(EXIT_USAGE, format!("the plan has no transaction {transaction_index}")))?;
+    let inputs = planned
+        .inputs
+        .iter()
+        .map(|(_, prevout, descriptor)| bmk_finalize::ExpectedInput {
+            prevout: prevout.clone(),
+            descriptor: descriptor.clone(),
+        })
+        .collect();
     let expected = bmk_finalize::Expected {
-        unsigned_tx: t.unsigned.clone(),
-        inputs: t
-            .inputs
-            .iter()
-            .map(|(_, prevout, descriptor)| bmk_finalize::ExpectedInput {
-                prevout: prevout.clone(),
-                descriptor: descriptor.clone(),
-            })
-            .collect(),
-        fee: t.fee,
+        unsigned_tx: planned.unsigned.clone(),
+        inputs,
+        fee: planned.fee,
         max_fee: plan.max_fee,
     };
-    bmk_finalize::finalize(ours, answers, &expected).map_err(|e| fail(EXIT_CHECKS, format!("not finalized: {e}")))
+    bmk_finalize::finalize(ours, answers, &expected)
+        .map_err(|error| fail(EXIT_CHECKS, format!("not finalized: {error}")))
 }
 
 /// The check after the migration (`bmk after`), from the reports before and after it.
@@ -1638,12 +2546,9 @@ pub fn after_versions(
     after: &Value,
     min_confirmations: u64,
 ) -> Result<bmk_plan::after::After, Failure> {
-    use bmk_plan::after::{transactions_after, verify_value, AfterCheck, ARRIVED, GONE};
-    for (r, what) in [(before, "report before"), (after, "report after")] {
-        if bmk_scan::canonical::report_digest(r) != r["digest"].as_str().unwrap_or_default() {
-            return Err(fail(EXIT_INPUT, format!("{what} refused: its digest is not the SHA-256 of its content")));
-        }
-    }
+    use bmk_plan::after::{transactions_after, verify_value, ARRIVED, GONE};
+    check_report_digest(before, "report before")?;
+    check_report_digest(after, "report after")?;
     if plan.value["context"]["report_digest"] != before["digest"] {
         return Err(fail(EXIT_INPUT, "report before refused: the plan was not made from it"));
     }
@@ -1651,98 +2556,172 @@ pub fn after_versions(
     if earlier.is_empty() {
         return Ok(newest);
     }
-    let network = plan.value["context"]["network"].as_str().unwrap_or_default();
-    for (n, e) in earlier.iter().enumerate() {
-        let theirs = e.value["context"]["network"].as_str().unwrap_or_default();
-        if theirs != network {
-            return Err(other_network(&format!("earlier plan {}", n + 1), theirs, network));
-        }
-    }
+    check_same_network(plan, earlier)?;
     let versions: Vec<&PlanFile> = std::iter::once(plan).chain(earlier).collect();
     // Every transaction of every version, newest version first, each in its plan's order.
-    let all: Vec<bmk_plan::after::TransactionAfter> =
-        versions.iter().flat_map(|v| transactions_after(&v.value, after, min_confirmations)).collect();
-    // One transaction made again: those that spend an output in common.
-    let mut root: Vec<usize> = (0..all.len()).collect();
-    fn top(root: &mut [usize], i: usize) -> usize {
-        let mut r = i;
-        while root[r] != r {
-            r = root[r];
-        }
-        let mut j = i;
-        while root[j] != r {
-            (root[j], j) = (r, root[j]);
-        }
-        r
+    let transactions: Vec<TransactionAfter> =
+        versions.iter().flat_map(|version| transactions_after(&version.value, after, min_confirmations)).collect();
+    let mut checks: Vec<AfterCheck> = newest.checks.iter().filter(|check| check.name == TIP).cloned().collect();
+    for members in families_of(&transactions) {
+        checks.extend(family_checks(&members, &transactions));
     }
-    let mut spender: BTreeMap<&str, usize> = BTreeMap::new();
-    for (i, t) in all.iter().enumerate() {
-        for input in &t.inputs {
-            match spender.get(input.as_str()) {
-                Some(&j) => {
-                    let (a, b) = (top(&mut root, i), top(&mut root, j));
-                    root[a] = b;
-                }
+    let others = newest.checks.iter().filter(|check| check.name != TIP && check.name != GONE && check.name != ARRIVED);
+    checks.extend(others.cloned());
+    let deposits = deposits_of_versions(&versions, before, after, min_confirmations);
+    Ok(bmk_plan::after::After { checks, levels: newest.levels, deposits_on_migrated_scripts: deposits })
+}
+
+/// Refuses an earlier version of a plan of another network than the newest's.
+fn check_same_network(plan: &PlanFile, earlier: &[PlanFile]) -> Result<(), Failure> {
+    let network = context_network(plan);
+    for (position, earlier_plan) in earlier.iter().enumerate() {
+        let theirs = context_network(earlier_plan);
+        if theirs != network {
+            return Err(other_network(&format!("earlier plan {}", position + 1), theirs, network));
+        }
+    }
+    Ok(())
+}
+
+/// Sets of elements, joined two by two: the transactions of a migration that spend an output in
+/// common, one transaction made again.
+struct DisjointSets {
+    /// Each element's parent: itself for the representative of its set.
+    parent: Vec<usize>,
+}
+
+impl DisjointSets {
+    /// `size` elements, each in a set of its own.
+    fn new(size: usize) -> Self {
+        Self { parent: (0..size).collect() }
+    }
+
+    /// The representative of `element`'s set; every element on the way is pointed straight at it,
+    /// so that the next search is short.
+    fn representative(&mut self, element: usize) -> usize {
+        let mut representative = element;
+        while self.parent[representative] != representative {
+            representative = self.parent[representative];
+        }
+        let mut current = element;
+        while self.parent[current] != representative {
+            let next = self.parent[current];
+            self.parent[current] = representative;
+            current = next;
+        }
+        representative
+    }
+
+    /// Joins the sets of `first` and `second`.
+    fn join(&mut self, first: usize, second: usize) {
+        let first_representative = self.representative(first);
+        let second_representative = self.representative(second);
+        self.parent[first_representative] = second_representative;
+    }
+}
+
+/// The transactions that spend an output in common, one transaction made again: each family's
+/// places in `transactions`, in order, the families in the order of their first member.
+fn families_of(transactions: &[TransactionAfter]) -> Vec<Vec<usize>> {
+    let mut sets = DisjointSets::new(transactions.len());
+    let mut first_spender: BTreeMap<&str, usize> = BTreeMap::new();
+    for (position, transaction) in transactions.iter().enumerate() {
+        for input in &transaction.inputs {
+            match first_spender.get(input.as_str()) {
+                Some(&other) => sets.join(position, other),
                 None => {
-                    spender.insert(input, i);
+                    first_spender.insert(input.as_str(), position);
                 }
             }
         }
     }
     let mut families: Vec<(usize, Vec<usize>)> = Vec::new();
-    for i in 0..all.len() {
-        let r = top(&mut root, i);
-        match families.iter_mut().find(|(x, _)| *x == r) {
-            Some((_, members)) => members.push(i),
-            None => families.push((r, vec![i])),
+    for position in 0..transactions.len() {
+        let representative = sets.representative(position);
+        match families.iter_mut().find(|(family, _)| *family == representative) {
+            Some((_, members)) => members.push(position),
+            None => families.push((representative, vec![position])),
         }
     }
-    let arrived = |i: usize| all[i].arrived.iter().all(|c| c.ok);
-    let mut checks: Vec<AfterCheck> = newest.checks.iter().filter(|c| c.name == TIP).cloned().collect();
-    for (_, members) in &families {
-        // The version that arrived, confirmed enough; else one whose outputs are on the chain; else the newest.
-        let pick = members
-            .iter()
-            .copied()
-            .find(|&i| arrived(i))
-            .or_else(|| members.iter().copied().find(|&i| all[i].found))
-            .unwrap_or(members[0]);
-        // Every output any version spends, once each, then what arrived.
-        let mut gone: Vec<&AfterCheck> = Vec::new();
-        for c in members.iter().flat_map(|&i| &all[i].gone) {
-            if !gone.iter().any(|g| g.detail == c.detail) {
-                gone.push(c);
-            }
-        }
-        checks.extend(gone.into_iter().cloned());
-        checks.extend(all[pick].arrived.iter().cloned());
-        if arrived(pick) {
-            let by = all[pick].txid.clone().unwrap_or_else(|| {
-                let head = all[pick].arrived.first().map_or("", |c| c.detail.as_str());
-                head.split([':', ' ']).next().unwrap_or_default().to_string()
-            });
-            for &i in members.iter().filter(|&&i| i != pick && !arrived(i)) {
-                for c in &all[i].arrived {
-                    let head = &c.detail[..c.detail.find(" sats").map_or(c.detail.len(), |at| at + 5)];
-                    checks.push(AfterCheck {
-                        name: REPLACED,
-                        ok: true,
-                        detail: format!("{head}, will not arrive: its inputs were spent by {by}, which replaced it"),
-                    });
-                }
-            }
+    families.into_iter().map(|(_, members)| members).collect()
+}
+
+/// Whether every output of `transaction` arrived, confirmed enough.
+fn all_arrived(transaction: &TransactionAfter) -> bool {
+    transaction.arrived.iter().all(|check| check.ok)
+}
+
+/// The checks of one family of versions of a transaction: every output any version spends, once
+/// each, then the outputs of the version that counts, then the versions it replaced.
+fn family_checks(members: &[usize], transactions: &[TransactionAfter]) -> Vec<AfterCheck> {
+    // The version that arrived, confirmed enough; else one whose outputs are on the chain; else the newest.
+    let counted = members
+        .iter()
+        .copied()
+        .find(|&member| all_arrived(&transactions[member]))
+        .or_else(|| members.iter().copied().find(|&member| transactions[member].found))
+        .unwrap_or(members[0]);
+    let mut gone: Vec<&AfterCheck> = Vec::new();
+    for check in members.iter().flat_map(|&member| &transactions[member].gone) {
+        if !gone.iter().any(|listed| listed.detail == check.detail) {
+            gone.push(check);
         }
     }
-    checks.extend(newest.checks.iter().filter(|c| c.name != TIP && c.name != GONE && c.name != ARRIVED).cloned());
+    let mut checks: Vec<AfterCheck> = gone.into_iter().cloned().collect();
+    checks.extend(transactions[counted].arrived.iter().cloned());
+    if all_arrived(&transactions[counted]) {
+        checks.extend(replaced_checks(members, counted, transactions));
+    }
+    checks
+}
+
+/// What follows ` sats` in the detail of an arrived output is cut from the line that says it was
+/// replaced.
+const SATS_SUFFIX: &str = " sats";
+
+/// One line per output of each version of the family that did not arrive, replaced by the version
+/// `counted`, which did.
+fn replaced_checks(members: &[usize], counted: usize, transactions: &[TransactionAfter]) -> Vec<AfterCheck> {
+    let replacement = &transactions[counted];
+    // A version without a txid fixed before signing (a legacy input) is named by the outpoint its
+    // first output was found at, `<txid>:<vout> (...)`: by that txid.
+    let by = replacement.txid.clone().unwrap_or_else(|| {
+        let head = replacement.arrived.first().map_or("", |check| check.detail.as_str());
+        head.split([':', ' ']).next().unwrap_or_default().to_string()
+    });
+    members
+        .iter()
+        .filter(|&&member| member != counted && !all_arrived(&transactions[member]))
+        .flat_map(|&member| &transactions[member].arrived)
+        .map(|check| AfterCheck {
+            name: REPLACED,
+            ok: true,
+            detail: format!(
+                "{}, will not arrive: its inputs were spent by {by}, which replaced it",
+                through_amount(&check.detail)
+            ),
+        })
+        .collect()
+}
+
+/// The detail of an arrived output up to its amount and ` sats`, or whole when it names none.
+fn through_amount(detail: &str) -> &str {
+    let end = detail.find(SATS_SUFFIX).map_or(detail.len(), |at| at + SATS_SUFFIX.len());
+    &detail[..end]
+}
+
+/// The outputs found on a script any version migrated, once each, in the order of the versions.
+fn deposits_of_versions(versions: &[&PlanFile], before: &Value, after: &Value, min_confirmations: u64) -> Vec<String> {
     let mut deposits: Vec<String> = Vec::new();
-    for v in &versions {
-        for d in verify_value(&v.value, before, after, min_confirmations).deposits_on_migrated_scripts {
-            if !deposits.contains(&d) {
-                deposits.push(d);
+    for version in versions {
+        let checked = bmk_plan::after::verify_value(&version.value, before, after, min_confirmations);
+        for deposit in checked.deposits_on_migrated_scripts {
+            if !deposits.contains(&deposit) {
+                deposits.push(deposit);
             }
         }
     }
-    Ok(bmk_plan::after::After { checks, levels: newest.levels, deposits_on_migrated_scripts: deposits })
+    deposits
 }
 
 /// The name of the check of the tip, the first of every check after.
@@ -1751,18 +2730,18 @@ const TIP: &str = "the second report was read at a later tip";
 /// The earlier versions of a migration's plan, from their texts: each a `migration-plan/1` file that
 /// holds its digest ([`read_plan`]), of the `network` given (as a plan's context names it).
 pub fn read_earlier(texts: &[String], network: &str) -> Result<Vec<PlanFile>, Failure> {
-    let mut out = Vec::new();
-    for (n, text) in texts.iter().enumerate() {
-        let what = format!("earlier plan {}", n + 1);
+    let mut earlier = Vec::new();
+    for (position, text) in texts.iter().enumerate() {
+        let what = format!("earlier plan {}", position + 1);
         let value = crate::json_text(text, &what, EXIT_INPUT)?;
-        let file = read_plan(value).map_err(|f| fail(f.code, format!("{what}: {}", f.message)))?;
-        let theirs = file.value["context"]["network"].as_str().unwrap_or_default();
+        let file = read_plan(value).map_err(|refusal| fail(refusal.code, format!("{what}: {}", refusal.message)))?;
+        let theirs = context_network(&file);
         if theirs != network {
             return Err(other_network(&what, theirs, network));
         }
-        out.push(file);
+        earlier.push(file);
     }
-    Ok(out)
+    Ok(earlier)
 }
 
 /// What a refusal says of a network a plan names: the name, when it is one; else that it is none,
@@ -1786,9 +2765,91 @@ fn other_network(what: &str, theirs: &str, ours: &str) -> Failure {
 /// What a refusal says of the facts digest a report names: the digest, when it is 64 hexadecimal
 /// digits; else that it is none, never the text.
 fn digest_named(text: Option<&str>) -> &str {
-    let is_digest = |digest: &&str| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
+    let is_digest =
+        |digest: &&str| digest.len() == SHA256_HEX_DIGITS && digest.bytes().all(|byte| byte.is_ascii_hexdigit());
     match text.filter(is_digest) {
         Some(digest) => digest,
         None => "none (or a text that is no digest, not repeated)",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The faults found while the single correction pass of the 2026-12-16 audit split this file
+    //! (CUST.md, BMK-CUST-24/25): numbers from the facts or a report that made the kit panic, wrap
+    //! or cut, and the clock read as time 0.
+
+    use std::collections::BTreeMap;
+
+    use bitcoin::Weight;
+    use serde_json::json;
+
+    use super::{candidate_of, least_tenths, mempool_spends, replacement_minimum, Labels, MAX_BLOCK_VBYTES};
+
+    const OUTPOINT: &str = "0101010101010101010101010101010101010101010101010101010101010101:0";
+    const TXID: &str = "0202020202020202020202020202020202020202020202020202020202020202";
+
+    fn facts_waiting(fee_sats: u64, vsize: u64) -> serde_json::Value {
+        json!({ "mempool_spends": [{ "outpoint": OUTPOINT, "txid": TXID, "fee_sats": fee_sats, "vsize": vsize }] })
+    }
+
+    #[test]
+    fn breaking_a_mempool_fee_above_all_the_bitcoin_there_is_or_a_size_above_a_block_is_refused() {
+        let above_money = bitcoin::Amount::MAX_MONEY.to_sat() + 1;
+        for facts in [facts_waiting(above_money, 200), facts_waiting(1_000, MAX_BLOCK_VBYTES + 1)] {
+            let refused = mempool_spends(&facts).err().expect("refused");
+            assert!(refused.message.starts_with("facts refused"), "{}", refused.message);
+        }
+    }
+
+    #[test]
+    fn passing_a_mempool_entry_of_a_real_fee_and_size_is_read() {
+        let spends =
+            mempool_spends(&facts_waiting(bitcoin::Amount::MAX_MONEY.to_sat(), MAX_BLOCK_VBYTES)).expect("read");
+        let waiting = &spends[OUTPOINT];
+        assert_eq!((waiting.fee, waiting.vsize), (Some(bitcoin::Amount::MAX_MONEY.to_sat()), Some(MAX_BLOCK_VBYTES)));
+    }
+
+    #[test]
+    fn neutral_the_minimum_of_ordinary_fees_is_as_before() {
+        // 1,000 sats for 200 vB waiting; 150 vB of its own: the fee plus 15 sats (100 sat/kvB),
+        // above the 751 sats its rate gives 150 vB.
+        assert_eq!(replacement_minimum(&[(1_000, 200)], 150), 1_015);
+        assert_eq!(replacement_minimum(&[], 150), 15);
+    }
+
+    #[test]
+    fn inverse_fees_past_what_64_bits_hold_give_the_largest_minimum_never_a_panic() {
+        assert_eq!(replacement_minimum(&[(u64::MAX, 1), (u64::MAX, 1)], u64::MAX), u64::MAX);
+        assert_eq!(replacement_minimum(&[(u64::MAX, 1)], 2), u64::MAX);
+    }
+
+    #[test]
+    fn derived_the_least_rate_of_a_fee_near_the_largest_is_found_at_once_and_pays_it() {
+        let weight = Weight::from_wu(600);
+        for fee in [1, 1_000, bitcoin::Amount::MAX_MONEY.to_sat(), u64::MAX / 2] {
+            let tenths = least_tenths(fee, weight);
+            let rate = bitcoin::FeeRate::from_sat_per_kwu(super::SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(tenths));
+            let paid = rate.fee_wu(weight).map_or(u64::MAX, bitcoin::Amount::to_sat);
+            assert!(paid >= fee, "{fee}: {tenths} tenths pay {paid}");
+        }
+    }
+
+    fn report_output(derivation_index: u64) -> serde_json::Value {
+        json!({
+            "outpoint": OUTPOINT,
+            "script_pubkey": "0014".to_string() + &"11".repeat(20),
+            "level": "EXPOSED_AT_REST",
+            "value_sats": 10_000,
+            "source": { "derivation_index": derivation_index },
+        })
+    }
+
+    #[test]
+    fn derived_a_derivation_index_above_32_bits_is_refused_not_cut() {
+        let labels: Labels = (BTreeMap::new(), BTreeMap::new());
+        let refused = candidate_of(&report_output(1 << 32), &[], &labels).expect_err("refused");
+        assert!(refused.message.starts_with("report refused"), "{}", refused.message);
+        assert!(candidate_of(&report_output(u64::from(u32::MAX)), &[], &labels).is_ok());
     }
 }

@@ -142,7 +142,7 @@ fn verified(log: &Path, entries: u64) -> String {
 #[test]
 fn passing_a_call_that_panics_answers_internal_error_and_a_place_held_by_a_thread_that_panics_comes_back() {
     let body = br#"{"jsonrpc":"2.0","id":9,"method":"getinfo","params":{}}"#;
-    let v = bmk_api::handle(body, |_, _| panic!("a defect of the kit"));
+    let v = bmk_api::handle(body, |_, _| panic!("a defect of the kit")).expect("a request with an id is answered");
     assert_eq!((v["id"].clone(), v["error"]["code"].clone()), (json!(9), json!(bmk_api::INTERNAL_ERROR)), "{v}");
     assert!(v.get("result").is_none(), "{v}");
     assert_eq!(bmk_api::INTERNAL_ERROR, -32603);

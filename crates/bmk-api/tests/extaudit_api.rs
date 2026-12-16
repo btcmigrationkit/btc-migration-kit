@@ -4,7 +4,8 @@
 //!   BMK-CUST-04  a second server started on the address or the socket of a running one wrote a new
 //!                cookie before it failed to bind: the running server's clients were locked out
 //!   BMK-CUST-09  `docs/API.md` said a server started with `--log` appends the PSBTs written: only a
-//!                call that gives a policy is gated and logged, as the threat model says (test below)
+//!                call that gives a policy was gated and logged; since BMK-CUST-11 such a server
+//!                refuses `psbt` without a policy (test below, tests/extaudit_fix_api.rs)
 //!   BMK-CUST-05  the TCP listener read neither `Origin` nor `Host`: a request a browser sends for a
 //!                page (another origin, or a name rebound to 127.0.0.1) was answered when it carried
 //!                the cookie (cached basic credentials of the address, for one)
@@ -278,7 +279,7 @@ fn derived_the_api_refuses_a_log_whose_last_line_lost_its_break_with_the_words_o
 // ---- BMK-CUST-09: what a server that keeps a log records of a call without a policy ----
 
 #[test]
-fn derived_on_a_server_that_keeps_a_log_a_psbt_call_without_a_policy_records_nothing() {
+fn derived_on_a_server_that_keeps_a_log_a_psbt_call_without_a_policy_is_refused_and_records_nothing() {
     let vectors_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors/migration/migration-vectors-1.json");
     let vectors: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(vectors_path).expect("vectors")).expect("JSON");
@@ -292,7 +293,8 @@ fn derived_on_a_server_that_keeps_a_log_a_psbt_call_without_a_policy_records_not
     let params = json!({ "plan": case["plan"]["text"], "prev_txs": previous, "signer": case["signer"] });
     let server = bmk_api::Server { writes_log: true, log_text: Some(String::new()), now: 1_797_000_000 };
     let answer = bmk_api::call("psbt", &params, &server);
-    assert!(answer.result.is_ok(), "{:?}", answer.result.err());
-    // The gate binds the calls that give a policy: this one wrote its PSBTs and has nothing to log.
+    // BMK-CUST-11: a server that keeps a log holds psbt to a policy, as `bmk psbt --log` needs one.
+    let refused = answer.result.expect_err("no PSBT without a policy on a server that keeps a log");
+    assert_eq!(refused.code, -32002, "{refused:?}");
     assert!(answer.log_event.is_none());
 }
