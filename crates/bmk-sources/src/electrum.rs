@@ -115,6 +115,8 @@ fn dial(addr: &str, reach: Reach, waits: &Waits) -> Result<(TcpStream, BufReader
     let socks = resolve_all(addr, reach)?;
     let (sock, stream) = connect_any(addr, &socks, Duration::from_secs(5))?;
     stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
+    // Requests are small and answered one batch at a time: send each as soon as it is written.
+    stream.set_nodelay(true).map_err(|e| e.to_string())?;
     let reader = BufReader::new(Bounded::new(stream.try_clone().map_err(|e| e.to_string())?, waits.idle, waits.reply));
     Ok((stream, reader, !sock.ip().is_loopback()))
 }
@@ -308,7 +310,11 @@ impl Electrum {
             .collect();
         self.next_id += chunk.len() as u64;
         let text = if requests.len() == 1 { requests[0].to_string() } else { Value::Array(requests).to_string() };
-        let sent = self.writer.write_all(text.as_bytes()).and_then(|()| self.writer.write_all(b"\n"));
+        // One write for the request and its newline: two small writes let Nagle's algorithm and a
+        // delayed ACK hold the newline back (about 40 ms on Linux), which the pace would then count.
+        let mut line = text.into_bytes();
+        line.push(b'\n');
+        let sent = self.writer.write_all(&line);
         sent.map_err(|e| self.lost(format!("electrum write: {e}")))?;
         self.reader.get_mut().restart();
         let mut received = 0;
