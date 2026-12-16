@@ -16,6 +16,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::calendar::{SECONDS_PER_HOUR, SECONDS_PER_MINUTE};
+
 /// Times a request that timed out or failed in passing is tried again.
 pub const MAX_FAILURE_RETRIES: u32 = 4;
 /// The longest wait before such a request is tried again.
@@ -29,11 +31,27 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often a long reading says where it is.
 pub const PROGRESS_EVERY: Duration = Duration::from_secs(15);
+/// The most times a wait is doubled: past it the wait is [`MAX_BACKOFF`] anyway, and the shift stays
+/// far from overflowing.
+const MAX_DOUBLINGS: u32 = 16;
+/// The shortest spacing of progress lines, so that a zero given by a caller cannot make them spin.
+const SHORTEST_PROGRESS_EVERY: Duration = Duration::from_millis(1);
+/// What the lines of a progress outside a reading are led by: the program's name.
+const PROGRAM_NAME: &str = "bmk-facts";
+/// Default longest silence of an Electrum server before a call fails.
+const DEFAULT_IDLE: Duration = Duration::from_secs(60);
+/// Default longest whole Electrum reply.
+const DEFAULT_REPLY: Duration = Duration::from_secs(600);
+/// Default first wait before a call that failed in passing is sent again.
+const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
 /// The wait before the try after the `failures`th one (from 1): `first`, doubled each time, at most
 /// [`MAX_BACKOFF`].
+#[must_use]
 pub fn backoff(first: Duration, failures: u32) -> Duration {
-    first.saturating_mul(1 << failures.saturating_sub(1).min(16)).min(MAX_BACKOFF)
+    let doublings = failures.saturating_sub(1).min(MAX_DOUBLINGS);
+    let factor: u32 = 1 << doublings;
+    first.saturating_mul(factor).min(MAX_BACKOFF)
 }
 
 /// The error of a request that failed in passing on every one of its `tries`: its own words, then
@@ -43,15 +61,19 @@ pub(crate) fn gave_up(message: &str, tries: u32) -> String {
 }
 
 /// A span of time in words: "200 ms", "45 s", "2 min 5 s", "1 h 3 min".
-pub fn span(d: Duration) -> String {
-    let s = d.as_secs();
-    match (s / 3600, s % 3600 / 60, s % 60) {
-        (0, 0, 0) => format!("{} ms", d.as_millis()),
-        (0, 0, s) => format!("{s} s"),
-        (0, m, 0) => format!("{m} min"),
-        (0, m, s) => format!("{m} min {s} s"),
-        (h, 0, _) => format!("{h} h"),
-        (h, m, _) => format!("{h} h {m} min"),
+#[must_use]
+pub fn span(duration: Duration) -> String {
+    let total_seconds = duration.as_secs();
+    let hours = total_seconds / SECONDS_PER_HOUR;
+    let minutes = total_seconds % SECONDS_PER_HOUR / SECONDS_PER_MINUTE;
+    let seconds = total_seconds % SECONDS_PER_MINUTE;
+    match (hours, minutes, seconds) {
+        (0, 0, 0) => format!("{} ms", duration.as_millis()),
+        (0, 0, _) => format!("{seconds} s"),
+        (0, _, 0) => format!("{minutes} min"),
+        (0, _, _) => format!("{minutes} min {seconds} s"),
+        (_, 0, _) => format!("{hours} h"),
+        (_, _, _) => format!("{hours} h {minutes} min"),
     }
 }
 
@@ -73,9 +95,9 @@ pub struct Waits {
 impl Default for Waits {
     fn default() -> Self {
         Waits {
-            idle: Duration::from_secs(60),
-            reply: Duration::from_secs(600),
-            retry_delay: Duration::from_secs(1),
+            idle: DEFAULT_IDLE,
+            reply: DEFAULT_REPLY,
+            retry_delay: DEFAULT_RETRY_DELAY,
             time_limit: Some(TIME_LIMIT),
             progress: Progress::default(),
         }
@@ -116,8 +138,10 @@ impl Default for Progress {
 }
 
 impl Progress {
+    /// A progress that says its lines through `say`, one every `every`.
+    #[must_use]
     pub fn new(every: Duration, say: impl Fn(&str) + Send + Sync + 'static) -> Self {
-        Progress { every: every.max(Duration::from_millis(1)), say: Arc::new(say), state: Arc::default() }
+        Progress { every: every.max(SHORTEST_PROGRESS_EVERY), say: Arc::new(say), state: Arc::default() }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -128,20 +152,22 @@ impl Progress {
     /// Starts a reading named `who`, counting answered `unit`s: until the value returned is dropped,
     /// a line says where it is every `every`, from a thread of its own, so that one long wait for a
     /// server is said too.
+    #[must_use = "the progress lines stop when the heartbeat is dropped"]
     pub fn begin(&self, who: &'static str, unit: &'static str) -> Heartbeat {
         *self.state() = State { who, unit, ..State::default() };
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
-        let (progress, ended) = (self.clone(), stop.clone());
+        let progress = self.clone();
+        let stop_seen_by_thread = stop.clone();
         let started = Instant::now();
         let thread = std::thread::Builder::new().spawn(move || {
-            let (lock, wake) = &*ended;
-            let mut over = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (lock, wake) = &*stop_seen_by_thread;
+            let mut is_over = lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
-                over = wake
-                    .wait_timeout_while(over, progress.every, |over| !*over)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .0;
-                if *over {
+                let (guard, _timeout) = wake
+                    .wait_timeout_while(is_over, progress.every, |is_over| !*is_over)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                is_over = guard;
+                if *is_over {
                     return;
                 }
                 (progress.say)(&format!(
@@ -158,29 +184,37 @@ impl Progress {
     /// The step under way: `total` things to do, each then counted by [`Progress::advance`] and said
     /// as `verb` ("read", "checked"); `total` 0 for a step without a count.
     pub fn step(&self, step: impl Into<String>, verb: &'static str, total: usize) {
-        let mut s = self.state();
-        (s.step, s.verb, s.done, s.total) = (step.into(), verb, 0, total);
+        let mut state = self.state();
+        state.step = step.into();
+        state.verb = verb;
+        state.done = 0;
+        state.total = total;
     }
 
-    /// `n` things of the step are done.
-    pub fn advance(&self, n: usize) {
-        let mut s = self.state();
-        s.done = s.done.saturating_add(n);
+    /// `count` things of the step are done.
+    pub fn advance(&self, count: usize) {
+        let mut state = self.state();
+        state.done = state.done.saturating_add(count);
     }
 
-    /// `n` requests or calls were answered.
-    pub fn answered(&self, n: u64) {
-        self.state().answered += n;
+    /// `count` requests or calls were answered.
+    pub fn answered(&self, count: u64) {
+        self.state().answered += count;
+    }
+
+    /// The name that leads a line: the reading's, or the program's outside a reading.
+    fn speaker(&self) -> &'static str {
+        let who = self.state().who;
+        if who.is_empty() {
+            return PROGRAM_NAME;
+        }
+        who
     }
 
     /// Says at once that something failed and is tried again after `wait`, for the `failures`th time.
     pub fn retried(&self, what: &str, wait: Duration, failures: u32) {
-        let who = {
-            let mut s = self.state();
-            s.retried += 1;
-            s.who
-        };
-        let who = if who.is_empty() { "bmk-facts" } else { who };
+        self.state().retried += 1;
+        let who = self.speaker();
         (self.say)(&format!(
             "{who}: {what}; trying again in {}, try {} of {}",
             span(wait),
@@ -191,28 +225,30 @@ impl Progress {
 
     /// Says `what` at once, led by the reading's name.
     pub fn note(&self, what: &str) {
-        let who = self.state().who;
-        let who = if who.is_empty() { "bmk-facts" } else { who };
+        let who = self.speaker();
         (self.say)(&format!("{who}: {what}"));
     }
 
     /// What was answered, and what is left of the step under way.
+    #[must_use]
     pub fn where_it_is(&self) -> String {
-        let s = self.state();
+        let state = self.state();
         let mut said = Vec::new();
-        if !s.unit.is_empty() {
-            let many = if s.answered == 1 { "" } else { "s" };
-            let mut answered = format!("{} {}{many} answered", s.answered, s.unit);
-            if s.retried > 0 {
-                answered.push_str(&format!(", {} tried again after a failure", s.retried));
+        if !state.unit.is_empty() {
+            let plural = if state.answered == 1 { "" } else { "s" };
+            let mut answered = format!("{} {}{plural} answered", state.answered, state.unit);
+            if state.retried > 0 {
+                let retried = format!(", {} tried again after a failure", state.retried);
+                answered.push_str(&retried);
             }
             said.push(answered);
         }
-        if !s.step.is_empty() {
-            let mut step = s.step.clone();
-            if s.total > 0 {
-                let left = s.total.saturating_sub(s.done);
-                step.push_str(&format!(": {} of {} {}, {left} left", s.done, s.total, s.verb));
+        if !state.step.is_empty() {
+            let mut step = state.step.clone();
+            if state.total > 0 {
+                let left = state.total.saturating_sub(state.done);
+                let count = format!(": {} of {} {}, {left} left", state.done, state.total, state.verb);
+                step.push_str(&count);
             }
             said.push(step);
         }
@@ -249,7 +285,9 @@ impl Drop for Heartbeat {
         *lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = true;
         wake.notify_all();
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            // An error here is a panic of the progress thread, which only ever said lines: the
+            // reading it watched is not changed by it, so the drop goes on.
+            let _panicked = thread.join();
         }
     }
 }
@@ -295,7 +333,7 @@ impl Read for Bounded {
         }
         self.stream.set_read_timeout(Some(left.min(self.idle)))?;
         match self.stream.read(buf) {
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+            Err(error) if matches!(error.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
                 Err(self.timed_out(left))
             }
             read => read,

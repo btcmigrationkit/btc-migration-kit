@@ -565,23 +565,24 @@ fn passing_a_two_of_three_multisig_read_through_a_server_is_migrated_by_two_cosi
     let (chain, _) = Chain::funded(&[(spk(&receive, 0), 80_000), (spk(&receive, 1), 70_000)]);
     let (url, _chain) = serve(chain);
     let person = Person::new("multisig", &url, vec![receive.clone(), change]);
-    let (f, r) = person.read_chain("before");
-    let (o, plan) = person.plan(&f, &r, &receive, "2", "a");
-    assert_eq!(code(&o), 0, "bmk plan: {}", stderr(&o));
-    let (o, psbt) = person.psbt(&plan, &f, "a");
-    assert_eq!(code(&o), 0, "bmk psbt: {}", stderr(&o));
-    let (a, n) = person.sign(11, &psbt, "a");
-    let (b, m) = person.sign(13, &psbt, "a");
-    assert_eq!((n, m), (2, 2), "each cosigner signs both inputs");
-    let (o, tx) = person.finalize(&plan, &psbt, std::slice::from_ref(&a), "one");
-    assert_ne!(code(&o), 0, "one cosigner is not enough: {}", stderr(&o));
+    let (facts, report) = person.read_chain("before");
+    let (planned, plan) = person.plan(&facts, &report, &receive, "2", "a");
+    assert_eq!(code(&planned), 0, "bmk plan: {}", stderr(&planned));
+    let (made, psbt) = person.psbt(&plan, &facts, "a");
+    assert_eq!(code(&made), 0, "bmk psbt: {}", stderr(&made));
+    let (first_answer, first_signed) = person.sign(11, &psbt, "a");
+    let (second_answer, second_signed) = person.sign(13, &psbt, "a");
+    assert_eq!((first_signed, second_signed), (2, 2), "each cosigner signs both inputs");
+    let (finalized_with_one, tx) = person.finalize(&plan, &psbt, std::slice::from_ref(&first_answer), "one");
+    assert_ne!(code(&finalized_with_one), 0, "one cosigner is not enough: {}", stderr(&finalized_with_one));
     assert!(tx.is_none());
-    let (o, tx) = person.finalize(&plan, &psbt, &[a, b], "two");
-    assert_eq!(code(&o), 0, "bmk finalize: {}", stderr(&o));
+    let (finalized_with_two, tx) = person.finalize(&plan, &psbt, &[first_answer, second_answer], "two");
+    assert_eq!(code(&finalized_with_two), 0, "bmk finalize: {}", stderr(&finalized_with_two));
     // The script that pays the fee comes last in the transaction (lot/fix-plan, I4); the
     // destination indexes stay in the plan's order.
     let tx = tx.expect("tx");
-    assert!(tx.output.iter().any(|o| o.script_pubkey == spk(&receive, 2)), "to the multisig's next address");
+    let pays_next_address = tx.output.iter().any(|output| output.script_pubkey == spk(&receive, 2));
+    assert!(pays_next_address, "to the multisig's next address");
 }
 
 /// Fixed (B2): `bmk psbt` (bmk-ops `psbts`) refuses, before writing anything, an input or output key
@@ -1487,18 +1488,16 @@ fn derived_a_decimal_rate_is_paid_at_least_in_full() {
     let (chain, _) = Chain::funded(&[(spk(&receive, 0), 60_000), (spk(&receive, 1), 50_000)]);
     let (url, _chain) = serve(chain);
     let person = Person::new("fix-round-up", &url, vec![receive.clone(), change]);
-    let (f, r) = person.read_chain("before");
-    let (o, plan) = person.plan(&f, &r, &receive, "0.15", "a");
-    assert_eq!(code(&o), 0, "{}", stderr(&o));
-    let v = read(&plan);
+    let (facts, report) = person.read_chain("before");
+    let (planned, plan) = person.plan(&facts, &report, &receive, "0.15", "a");
+    assert_eq!(code(&planned), 0, "{}", stderr(&planned));
+    let plan_document = read(&plan);
     // 0.15 sat/vB is 37.5 sat per 1,000 weight units: kept as 38, which is 0.152 sat/vB.
-    assert_eq!(v["context"]["fee_rate_sat_vb"], json!(0.152));
-    let t = &v["transactions"][0];
-    let (fee, weight, vsize) = (
-        t["fee_sats"].as_u64().expect("fee"),
-        t["weight_max"].as_u64().expect("weight"),
-        t["vsize_max"].as_u64().expect("vsize"),
-    );
+    assert_eq!(plan_document["context"]["fee_rate_sat_vb"], json!(0.152));
+    let transaction = &plan_document["transactions"][0];
+    let fee = transaction["fee_sats"].as_u64().expect("fee");
+    let weight = transaction["weight_max"].as_u64().expect("weight");
+    let vsize = transaction["vsize_max"].as_u64().expect("vsize");
     assert_eq!(fee, (weight * 38).div_ceil(1000));
     assert!(fee * 100 >= vsize * 15, "at least 0.15 sat/vB: {fee} sats for {vsize} vB");
 }

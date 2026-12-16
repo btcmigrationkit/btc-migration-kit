@@ -60,59 +60,71 @@ struct Chain {
 }
 
 fn chain() -> Chain {
-    let s = p2wpkh(1);
-    let x = p2wpkh(9);
-    let filler = |n: u32| {
+    let wallet_script = p2wpkh(1);
+    let stranger = p2wpkh(9);
+    let filler = |tag: u32| {
         spend(
-            OutPoint { txid: Txid::from_byte_array([n as u8; 32]), vout: 0 },
+            OutPoint { txid: Txid::from_byte_array([u8::try_from(tag).expect("a small tag"); 32]), vout: 0 },
             Witness::new(),
-            vec![(x.clone(), 1000 + u64::from(n))],
-            n,
+            vec![(stranger.clone(), 1000 + u64::from(tag))],
+            tag,
         )
     };
-    let f = spend(
+    let funding = spend(
         OutPoint { txid: Txid::from_byte_array([0x11; 32]), vout: 0 },
         Witness::new(),
-        vec![(x.clone(), 100_000), (x.clone(), 60_000)],
+        vec![(stranger.clone(), 100_000), (stranger.clone(), 60_000)],
         0,
     );
-    let a = spend(
-        OutPoint { txid: f.compute_txid(), vout: 0 },
+    let paying = spend(
+        OutPoint { txid: funding.compute_txid(), vout: 0 },
         Witness::new(),
-        vec![(s.clone(), 50_000), (x.clone(), 49_000)],
+        vec![(wallet_script.clone(), 50_000), (stranger.clone(), 49_000)],
         0,
     );
-    let mut sig = vec![0x30; 71];
-    sig[70] = 0x01;
-    let b = spend(
-        OutPoint { txid: a.compute_txid(), vout: 0 },
-        Witness::from_slice(&[sig, pubkey(1).to_bytes()]),
-        vec![(x.clone(), 49_500)],
+    let mut signature = vec![0x30; 71];
+    signature[70] = 0x01;
+    let spending = spend(
+        OutPoint { txid: paying.compute_txid(), vout: 0 },
+        Witness::from_slice(&[signature, pubkey(1).to_bytes()]),
+        vec![(stranger.clone(), 49_500)],
         0,
     );
-    let c = spend(OutPoint { txid: f.compute_txid(), vout: 1 }, Witness::new(), vec![(s.clone(), 30_000)], 0);
-    let blocks =
-        vec![vec![], vec![filler(1), f.clone()], vec![a.clone(), filler(2)], vec![filler(3), b.clone(), c.clone()]];
+    let paying_again = spend(
+        OutPoint { txid: funding.compute_txid(), vout: 1 },
+        Witness::new(),
+        vec![(wallet_script.clone(), 30_000)],
+        0,
+    );
+    let blocks = vec![
+        vec![],
+        vec![filler(1), funding.clone()],
+        vec![paying.clone(), filler(2)],
+        vec![filler(3), spending.clone(), paying_again.clone()],
+    ];
     let genesis = bitcoin::constants::genesis_block(Network::Regtest);
     let mut hashes = vec![genesis.block_hash()];
     let mut headers = vec![genesis.header];
-    for (h, txs) in blocks.iter().enumerate().skip(1) {
+    for (height, transactions) in blocks.iter().enumerate().skip(1) {
         let root = merkle_tree::calculate_root(
-            txs.iter().map(|t| TxMerkleNode::from_byte_array(t.compute_txid().to_byte_array())),
+            transactions
+                .iter()
+                .map(|transaction| TxMerkleNode::from_byte_array(transaction.compute_txid().to_byte_array())),
         )
         .expect("non-empty");
+        let height = u32::try_from(height).expect("a small height");
         let header = Header {
             version: BlockVersion::from_consensus(0x2000_0000),
-            prev_blockhash: hashes[h - 1],
+            prev_blockhash: hashes[height as usize - 1],
             merkle_root: root,
-            time: 1_700_000_000 + h as u32,
+            time: 1_700_000_000 + height,
             bits: CompactTarget::from_consensus(0x207f_ffff),
-            nonce: h as u32,
+            nonce: height,
         };
         hashes.push(header.block_hash());
         headers.push(header);
     }
-    Chain { hashes, headers, blocks, s, f, a, b, c }
+    Chain { hashes, headers, blocks, s: wallet_script, f: funding, a: paying, b: spending, c: paying_again }
 }
 
 /// The Merkle branch of the leaf at `pos` (Bitcoin's tree: the last hash of an odd level is paired
@@ -267,43 +279,7 @@ fn route(chain: &Chain, faults: &Faults, path: &str, tips: &mut u32) -> (u16, Ve
             }
             None => (404, b"no".to_vec()),
         },
-        ["scripthash", sh, "txs", "chain", rest @ ..] => {
-            let touches = |t: &Transaction| {
-                t.output.iter().any(|o| scripthash(&o.script_pubkey) == *sh)
-                    || t.input.iter().any(|i| {
-                        find(&i.previous_output.txid.to_string()).is_some_and(|(_, _, p)| {
-                            p.output
-                                .get(i.previous_output.vout as usize)
-                                .is_some_and(|o| scripthash(&o.script_pubkey) == *sh)
-                        })
-                    })
-            };
-            let mut list: Vec<(usize, usize, &Transaction)> =
-                txs.iter().copied().filter(|(_, _, t)| touches(t)).collect();
-            list.sort_by(|x, y| (y.0, y.1).cmp(&(x.0, x.1)));
-            let entry = |(h, _, t): &(usize, usize, &Transaction)| json!({"txid": t.compute_txid().to_string(), "status": {"confirmed": true, "block_height": h, "block_hash": chain.hashes[*h].to_string()}});
-            let size = if faults.page == 0 { 2 } else { faults.page };
-            let start = match rest {
-                [] => 0,
-                [last] => {
-                    if faults.loop_pages {
-                        0
-                    } else {
-                        match list.iter().position(|(_, _, t)| t.compute_txid().to_string() == *last) {
-                            Some(i) => i + 1,
-                            None => return (400, b"unknown last txid".to_vec()),
-                        }
-                    }
-                }
-                _ => return (404, b"no".to_vec()),
-            };
-            let mut page: Vec<Value> = list.iter().skip(start).take(size).map(entry).collect();
-            if faults.mempool_entry && rest.is_empty() && *sh == scripthash(&chain.s) {
-                let t = Txid::from_byte_array([0x55; 32]);
-                page.insert(0, json!({"txid": t.to_string(), "status": {"confirmed": false}}));
-            }
-            ok(Value::Array(page))
-        }
+        ["scripthash", script_hash, "txs", "chain", rest @ ..] => history_page(chain, faults, &txs, script_hash, rest),
         ["tx", txid, "raw"] => {
             if faults.huge_raw && *txid == chain.a.compute_txid().to_string() {
                 return (200, vec![0u8; 10_000]);
@@ -318,26 +294,71 @@ fn route(chain: &Chain, faults: &Faults, path: &str, tips: &mut u32) -> (u16, Ve
             }
         }
         ["tx", txid, "merkle-proof"] => match find(txid) {
-            Some((h, i, _)) => {
-                let leaves: Vec<[u8; 32]> = chain.blocks[h].iter().map(|t| t.compute_txid().to_byte_array()).collect();
-                let mut br = branch(&leaves, i);
-                if faults.bad_merkle {
-                    br[0][0] ^= 1;
-                }
-                let merkle: Vec<String> = br
-                    .iter()
-                    .map(|b| {
-                        let mut d = *b;
-                        d.reverse();
-                        d.to_lower_hex_string()
-                    })
-                    .collect();
-                ok(json!({"block_height": h, "merkle": merkle, "pos": i}))
-            }
+            Some((height, position, _)) => merkle_proof(chain, faults, height, position),
             None => (404, b"no".to_vec()),
         },
         _ => (404, b"no".to_vec()),
     }
+}
+
+/// A transaction of the chain: its height, its position in its block, and itself.
+type Placed<'chain> = (usize, usize, &'chain Transaction);
+
+/// A page of the confirmed history of the script hashed `script_hash`, newest first, after the txid
+/// `rest` names (Esplora's `/scripthash/<hash>/txs/chain[/<last txid>]`).
+fn history_page(
+    chain: &Chain,
+    faults: &Faults,
+    txs: &[Placed<'_>],
+    script_hash: &str,
+    rest: &[&str],
+) -> (u16, Vec<u8>) {
+    let find =
+        |txid: &str| txs.iter().find(|(_, _, transaction)| transaction.compute_txid().to_string() == txid).copied();
+    let pays = |output: &TxOut| scripthash(&output.script_pubkey) == script_hash;
+    let touches = |transaction: &Transaction| {
+        let spends_from_it = transaction.input.iter().any(|input| {
+            find(&input.previous_output.txid.to_string())
+                .is_some_and(|(_, _, parent)| parent.output.get(input.previous_output.vout as usize).is_some_and(pays))
+        });
+        transaction.output.iter().any(pays) || spends_from_it
+    };
+    let mut list: Vec<Placed<'_>> = txs.iter().copied().filter(|(_, _, transaction)| touches(transaction)).collect();
+    list.sort_by(|left, right| (right.0, right.1).cmp(&(left.0, left.1)));
+    let entry = |(height, _, transaction): &Placed<'_>| json!({"txid": transaction.compute_txid().to_string(), "status": {"confirmed": true, "block_height": height, "block_hash": chain.hashes[*height].to_string()}});
+    let size = if faults.page == 0 { 2 } else { faults.page };
+    let start = match rest {
+        [] => 0,
+        [_] if faults.loop_pages => 0,
+        [last] => match list.iter().position(|(_, _, transaction)| transaction.compute_txid().to_string() == *last) {
+            Some(index) => index + 1,
+            None => return (400, b"unknown last txid".to_vec()),
+        },
+        _ => return (404, b"no".to_vec()),
+    };
+    let mut page: Vec<Value> = list.iter().skip(start).take(size).map(entry).collect();
+    if faults.mempool_entry && rest.is_empty() && script_hash == scripthash(&chain.s) {
+        let waiting = Txid::from_byte_array([0x55; 32]);
+        page.insert(0, json!({"txid": waiting.to_string(), "status": {"confirmed": false}}));
+    }
+    (200, Value::Array(page).to_string().into_bytes())
+}
+
+/// Esplora's Merkle proof of the transaction at `position` in the block at `height`.
+fn merkle_proof(chain: &Chain, faults: &Faults, height: usize, position: usize) -> (u16, Vec<u8>) {
+    let leaves: Vec<[u8; 32]> =
+        chain.blocks[height].iter().map(|transaction| transaction.compute_txid().to_byte_array()).collect();
+    let mut proof_branch = branch(&leaves, position);
+    if faults.bad_merkle {
+        proof_branch[0][0] ^= 1;
+    }
+    let mut merkle: Vec<String> = Vec::with_capacity(proof_branch.len());
+    for node in &proof_branch {
+        let mut displayed = *node;
+        displayed.reverse();
+        merkle.push(displayed.to_lower_hex_string());
+    }
+    (200, json!({"block_height": height, "merkle": merkle, "pos": position}).to_string().into_bytes())
 }
 
 fn wallet(keys: &[u8]) -> Vec<ParsedDescriptor> {

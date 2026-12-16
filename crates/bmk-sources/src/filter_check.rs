@@ -29,6 +29,27 @@ use bmk_core::{recognize, ChainFacts, EvidenceIndex};
 
 use crate::filter::FilterSet;
 
+/// `OP_1` and a push of 32 bytes: the start of a P2TR output, whose program is its output key
+/// (BIP 341).
+const P2TR_PREFIX: [u8; 2] = [0x51, 0x20];
+/// The first byte of a Taproot annex, the last witness element when there are at least two others
+/// (BIP 341).
+const ANNEX_TAG: u8 = 0x50;
+/// Witness elements a script path spend has at least with an annex: the script, the control block
+/// and the annex.
+const SCRIPT_PATH_WITH_ANNEX: usize = 3;
+/// Bytes of a hash of a Merkle path, and of an x-only key.
+const NODE_BYTES: usize = 32;
+/// Bytes of a Taproot control block before its path: the leaf version and parity, and the internal
+/// key (BIP 341).
+const TAPROOT_CONTROL_BASE: usize = 1 + NODE_BYTES;
+/// Bytes of a P2MR control block before its path: the leaf version and its marker bit.
+const P2MR_CONTROL_BASE: usize = 1;
+/// The bits of a control block's first byte that hold the leaf version; the low bit is the parity
+/// (Taproot) or the marker set to 1 (P2MR).
+const LEAF_VERSION_MASK: u8 = 0xfe;
+const LOW_BIT: u8 = 1;
+
 /// A commitment the filter reports present, with the block that should publish it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Hit {
@@ -40,7 +61,11 @@ pub struct Hit {
 /// The derived-condition lookups of `scripts` that the filter reports present, each once, in
 /// order of height. A stored height past the filter's last block is a false positive found
 /// without a read: it is returned in the second list.
-pub fn hits<'a>(filter: &FilterSet, scripts: impl IntoIterator<Item = &'a Script>) -> (Vec<Hit>, Vec<Lookup>) {
+#[must_use]
+pub fn hits<'scripts>(
+    filter: &FilterSet,
+    scripts: impl IntoIterator<Item = &'scripts Script>,
+) -> (Vec<Hit>, Vec<Lookup>) {
     let mut found = BTreeSet::new();
     let mut outside = BTreeSet::new();
     for script in scripts {
@@ -57,13 +82,16 @@ pub fn hits<'a>(filter: &FilterSet, scripts: impl IntoIterator<Item = &'a Script
             }
         }
     }
-    (
-        found.into_iter().map(|(height, lookup, hash)| Hit { lookup, height, hash }).collect(),
-        outside.into_iter().collect(),
-    )
+    let hits = found.into_iter().map(|(height, lookup, hash)| Hit { lookup, height, hash }).collect();
+    (hits, outside.into_iter().collect())
 }
 
 /// Checks the bytes read for the block at `height` against the filter and returns the block.
+///
+/// # Errors
+///
+/// When the height is past the filter, or the bytes are not the block the filter lists there, with
+/// the parent it lists below, a valid Merkle root and a valid witness commitment.
 pub fn check_block(filter: &FilterSet, height: u32, bytes: &[u8]) -> Result<Block, String> {
     let listed = filter.hash_at(height).ok_or_else(|| format!("height {height} is past the filter"))?;
     let block: Block =
@@ -98,8 +126,8 @@ fn pushes(script: &[u8]) -> Vec<&[u8]> {
     Script::from_bytes(script)
         .instructions()
         .map_while(Result::ok)
-        .filter_map(|i| match i {
-            Instruction::PushBytes(p) => Some(p.as_bytes()),
+        .filter_map(|instruction| match instruction {
+            Instruction::PushBytes(push) => Some(push.as_bytes()),
             Instruction::Op(_) => None,
         })
         .collect()
@@ -115,68 +143,89 @@ impl BlockEvidence {
     }
 
     fn leaf(&mut self, version: u8, script: &[u8], path: &[u8], at: Option<TxRef>) {
-        let path: Vec<[u8; 32]> = path.chunks_exact(32).map(|c| c.try_into().expect("32 bytes")).collect();
-        if let Ok(leaf) = RevealedLeaf::new(version, script.to_vec(), path) {
-            self.index.reveal_leaf(&leaf, at);
-            let same = self.leaves.entry(leaf.node_hashes()[0]).or_default();
-            if !same.contains(&leaf) {
-                same.push(leaf);
-            }
+        // `chunks_exact` gives whole hashes only: every conversion holds.
+        let path: Vec<[u8; 32]> =
+            path.chunks_exact(NODE_BYTES).filter_map(|node| <[u8; 32]>::try_from(node).ok()).collect();
+        let Ok(leaf) = RevealedLeaf::new(version, script.to_vec(), path) else {
+            return;
+        };
+        self.index.reveal_leaf(&leaf, at);
+        let Some(leaf_hash) = leaf.node_hashes().first().copied() else {
+            return;
+        };
+        let same_leaf_hash = self.leaves.entry(leaf_hash).or_default();
+        if !same_leaf_hash.contains(&leaf) {
+            same_leaf_hash.push(leaf);
         }
     }
 
     fn transaction(&mut self, tx: &Transaction, height: u32) {
         let at = Some(TxRef { txid: tx.compute_txid(), height });
-        for out in &tx.output {
-            let spk = out.script_pubkey.as_bytes();
-            if let [0x51, 0x20, key @ ..] = spk {
-                self.index.publish_key(key, true, at);
+        for output in &tx.output {
+            let script_pubkey = output.script_pubkey.as_bytes();
+            if let Some(output_key) = script_pubkey.strip_prefix(&P2TR_PREFIX[..]) {
+                self.index.publish_key(output_key, true, at);
             }
-            for p in pushes(spk) {
-                self.index.publish_key(p, false, at);
+            for push in pushes(script_pubkey) {
+                self.index.publish_key(push, false, at);
             }
         }
         if tx.is_coinbase() {
             return;
         }
         for input in &tx.input {
-            for p in pushes(input.script_sig.as_bytes()) {
-                self.candidate(p, at);
+            for push in pushes(input.script_sig.as_bytes()) {
+                self.candidate(push, at);
             }
             let elements: Vec<&[u8]> = input.witness.iter().collect();
-            for e in &elements {
-                self.candidate(e, at);
+            for element in &elements {
+                self.candidate(element, at);
             }
-            let mut rest = elements.as_slice();
-            if rest.len() >= 3 && rest.last().is_some_and(|a| a.first() == Some(&0x50)) {
-                rest = &rest[..rest.len() - 1];
-            }
-            if let [.., script, control] = rest {
-                let n = control.len();
-                if n >= 33 && (n - 33) % 32 == 0 {
-                    self.index.publish_key(&control[1..33], true, at);
-                    self.leaf(control[0] & 0xfe, script, &control[33..], at);
-                }
-                if n >= 1 && (n - 1) % 32 == 0 && control[0] & 1 == 1 {
-                    self.leaf(control[0] & 0xfe, script, &control[1..], at);
-                }
-            }
+            self.script_path(&elements, at);
+        }
+    }
+
+    /// The script paths a witness's last elements prove, read as a Taproot control block and as a
+    /// P2MR one wherever their shapes fit, the annex left out.
+    fn script_path(&mut self, elements: &[&[u8]], at: Option<TxRef>) {
+        let mut rest = elements;
+        let has_annex =
+            rest.len() >= SCRIPT_PATH_WITH_ANNEX && rest.last().is_some_and(|last| last.first() == Some(&ANNEX_TAG));
+        if has_annex {
+            rest = &rest[..rest.len() - 1];
+        }
+        let [.., script, control] = rest else {
+            return;
+        };
+        let control_length = control.len();
+        let is_taproot_shape = control_length >= TAPROOT_CONTROL_BASE
+            && (control_length - TAPROOT_CONTROL_BASE).is_multiple_of(NODE_BYTES);
+        if is_taproot_shape {
+            self.index.publish_key(&control[1..TAPROOT_CONTROL_BASE], true, at);
+            self.leaf(control[0] & LEAF_VERSION_MASK, script, &control[TAPROOT_CONTROL_BASE..], at);
+        }
+        let is_p2mr_shape = control_length >= P2MR_CONTROL_BASE
+            && (control_length - P2MR_CONTROL_BASE).is_multiple_of(NODE_BYTES)
+            && control[0] & LOW_BIT == LOW_BIT;
+        if is_p2mr_shape {
+            self.leaf(control[0] & LEAF_VERSION_MASK, script, &control[P2MR_CONTROL_BASE..], at);
         }
     }
 }
 
 /// Every key, script and leaf the block at `height` could publish.
+#[must_use]
 pub fn block_evidence(network: bitcoin::Network, block: &Block, height: u32) -> BlockEvidence {
     let tip = ChainTip { height, hash: block.block_hash() };
-    let mut e = BlockEvidence {
+    let mut evidence = BlockEvidence {
         index: EvidenceIndex::new(network, tip, History::Partial, false),
         scripts: BTreeMap::new(),
         leaves: BTreeMap::new(),
     };
-    for tx in &block.txdata {
-        e.transaction(tx, height);
+    for transaction in &block.txdata {
+        evidence.transaction(transaction, height);
     }
-    e
+    evidence
 }
 
 /// What confirmed a hit: the key, script or leaf that the block publishes, and where.
@@ -199,24 +248,22 @@ pub enum Found {
 
 impl BlockEvidence {
     /// What in this block publishes `lookup`, if anything.
+    #[must_use]
     pub fn confirm(&self, lookup: &Lookup) -> Option<Found> {
         let sighting = self.index.lookup(lookup)?;
         let at = sighting.at?;
         match sighting.disclosure {
             Disclosure::PublishedKey { x, .. } => Some(Found::Key { x, at }),
             Disclosure::RevealedScript { script_sha256 } => {
-                self.scripts.get(&script_sha256).map(|s| Found::Script { script: s.clone(), at })
+                self.scripts.get(&script_sha256).map(|script| Found::Script { script: script.clone(), at })
             }
             Disclosure::RevealedLeaf { leaf_hash, .. } => {
-                let node = match lookup {
-                    Lookup::TapNode(h) => *h,
-                    _ => return None,
+                let Lookup::TapNode(node) = lookup else {
+                    return None;
                 };
-                self.leaves
-                    .get(&leaf_hash)?
-                    .iter()
-                    .find(|l| l.node_hashes().contains(&node))
-                    .map(|l| Found::Leaf { leaf: l.clone(), at })
+                let leaves = self.leaves.get(&leaf_hash)?;
+                let leaf = leaves.iter().find(|leaf| leaf.node_hashes().contains(node))?;
+                Some(Found::Leaf { leaf: leaf.clone(), at })
             }
             Disclosure::Indexed { .. } => None,
         }
@@ -238,6 +285,10 @@ pub struct Checked {
 
 /// Confirms `hits` with the blocks `source` gives (`Ok(None)` for a block it does not have).
 /// A block that does not match the filter is an error: nothing is confirmed from it.
+///
+/// # Errors
+///
+/// When `source` fails, or a block it gives does not match the filter.
 pub fn confirm(
     filter: &FilterSet,
     hits: &[Hit],

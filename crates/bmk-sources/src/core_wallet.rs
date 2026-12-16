@@ -25,15 +25,16 @@ use bitcoin::consensus::encode::deserialize;
 use bitcoin::hex::FromHex;
 use bitcoin::{BlockHash, MerkleBlock, Network, OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_core::facts::ChainTip;
-use bmk_core::facts_json::{network_name, MAX_PROVENANCE_TEXT};
+use bmk_core::facts_json::MAX_PROVENANCE_TEXT;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use miniscript::descriptor::checksum::Engine;
 use serde_json::{json, Value};
 
+use crate::calendar::{date_of_days, days_since_unix_epoch, SECONDS_PER_DAY};
 use crate::patience::Progress;
 use crate::rpc::{valid_wallet_name, Rpc};
-use crate::script_scan::{scan, History, ScriptIndex};
-use crate::{counted, network_of_chain, server_text, Provenance, MAX_SERVER_WORDS};
+use crate::script_scan::{scan, History, Scanned, ScriptIndex};
+use crate::{counted, network_of_chain, server_text, MAX_SERVER_WORDS};
 
 /// The wallet's name when none is given.
 pub const DEFAULT_WALLET: &str = "bmk-facts-watch";
@@ -41,78 +42,88 @@ pub const DEFAULT_WALLET: &str = "bmk-facts-watch";
 pub const RESCAN_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
 /// The window Bitcoin Core rescans before a descriptor's timestamp (`TIMESTAMP_WINDOW`, 2 hours).
 pub const TIMESTAMP_WINDOW: u64 = 7200;
+/// The latest birthday given as a Unix time: 2100-01-01, midnight UTC.
+const LATEST_BIRTHDAY_UNIX_TIME: u64 = 4_102_444_800;
+/// The years a birthday given as a date may fall in: from the first block to 2099.
+const BIRTHDAY_YEARS: std::ops::RangeInclusive<u64> = 2009..=2099;
+/// Bitcoin Core's RPC error code of a wallet that does not exist (`RPC_WALLET_NOT_FOUND`).
+const WALLET_NOT_FOUND: &str = "error -18:";
+/// The verbosity of `getrawtransaction` that gives each input's spent output (Bitcoin Core 25).
+const VERBOSITY_WITH_PREVOUTS: u8 = 2;
 
 /// A birthday: `genesis`, a date `YYYY-MM-DD` (midnight UTC) or a Unix time in seconds.
+///
+/// # Errors
+///
+/// When the text is none of those, or names a time or a day outside the years the kit accepts.
 pub fn parse_birthday(text: &str) -> Result<u64, String> {
     let text = text.trim();
     if text == "genesis" {
         return Ok(0);
     }
-    if !text.is_empty() && text.chars().all(|c| c.is_ascii_digit()) {
+    if !text.is_empty() && text.chars().all(|character| character.is_ascii_digit()) {
         return text
             .parse::<u64>()
             .ok()
-            .filter(|t| *t <= 4_102_444_800)
+            .filter(|unix_time| *unix_time <= LATEST_BIRTHDAY_UNIX_TIME)
             .ok_or_else(|| "the birthday as a Unix time must be at most 4102444800 (2100-01-01)".to_string());
     }
+    let not_a_birthday = || "the birthday must be genesis, a date YYYY-MM-DD or a Unix time".to_string();
     let parts: Vec<&str> = text.split('-').collect();
-    let bad = || "the birthday must be genesis, a date YYYY-MM-DD or a Unix time".to_string();
-    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
-        return Err(bad());
+    let [year, month, day] = parts.as_slice() else {
+        return Err(not_a_birthday());
+    };
+    if year.len() != 4 || month.len() != 2 || day.len() != 2 {
+        return Err(not_a_birthday());
     }
-    let n = |s: &str| s.parse::<u32>().map_err(|_| bad());
-    let (y, m, d) = (n(parts[0])?, n(parts[1])?, n(parts[2])?);
-    if !(2009..=2099).contains(&y) || !(1..=12).contains(&m) || d == 0 || d > days_in_month(y, m) {
+    let number = |field: &str| field.parse::<u64>().map_err(|_| not_a_birthday());
+    let year = number(year)?;
+    let month = number(month)?;
+    let day = number(day)?;
+    let is_day_of_month = day != 0 && day <= days_in_month(year, month);
+    if !BIRTHDAY_YEARS.contains(&year) || !(1..=12).contains(&month) || !is_day_of_month {
         return Err("the birthday's date is not a day of 2009 to 2099".to_string());
     }
-    Ok(days_from_civil(y, m, d) * 86_400)
+    let days = days_since_unix_epoch(year, month, day).ok_or_else(not_a_birthday)?;
+    Ok(days * SECONDS_PER_DAY)
 }
 
-fn days_in_month(y: u32, m: u32) -> u32 {
-    match m {
+fn days_in_month(year: u64, month: u64) -> u64 {
+    let is_leap_year = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    match month {
         4 | 6 | 9 | 11 => 30,
-        2 if (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400) => 29,
+        2 if is_leap_year => 29,
         2 => 28,
         _ => 31,
     }
 }
 
-/// Days from 1970-01-01 to the date (Howard Hinnant's algorithm), for years from 1970.
-fn days_from_civil(y: u32, m: u32, d: u32) -> u64 {
-    let y = if m <= 2 { y - 1 } else { y } as u64;
-    let era = y / 400;
-    let yoe = y - era * 400;
-    let m = m as u64;
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d as u64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
 /// The date of a Unix time, `YYYY-MM-DD` (UTC).
+#[must_use]
 pub fn date_of(unix: u64) -> String {
-    let z = unix / 86_400 + 719_468;
-    let era = z / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + u64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
+    let (year, month, day) = date_of_days(unix / SECONDS_PER_DAY);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// `raw(<hex>)#<checksum>`: the descriptor of one script, with its checksum (BIP 380).
+///
+/// # Panics
+///
+/// Never: the body is hex digits in `raw(...)`, all in the descriptor alphabet.
+#[must_use]
 pub fn raw_descriptor(script: &ScriptBuf) -> String {
     let body = format!("raw({})", script.to_hex_string());
-    let mut e = Engine::new();
-    e.input(&body).expect("hex and parentheses are in the descriptor alphabet");
-    format!("{body}#{}", e.checksum())
+    let mut checksum_engine = Engine::new();
+    // Hex digits and parentheses are all in the descriptor alphabet of BIP 380: the input is never
+    // refused.
+    checksum_engine.input(&body).expect("hex and parentheses are in the descriptor alphabet");
+    format!("{body}#{}", checksum_engine.checksum())
 }
 
 /// The script of a `raw(<hex>)` descriptor as `listdescriptors` writes it (checksum allowed).
-pub fn script_of_raw(desc: &str) -> Option<ScriptBuf> {
-    let body = desc.split('#').next()?;
+#[must_use]
+pub fn script_of_raw(descriptor: &str) -> Option<ScriptBuf> {
+    let body = descriptor.split('#').next()?;
     let hex = body.strip_prefix("raw(")?.strip_suffix(')')?;
     Vec::<u8>::from_hex(hex).ok().map(ScriptBuf::from_bytes)
 }
@@ -125,50 +136,64 @@ pub struct WalletTx {
     pub height: Option<u32>,
 }
 
+/// The output `outpoint` names, when it is among the wallet's transactions.
+fn wallet_output<'wallet>(
+    wallet: &'wallet BTreeMap<Txid, WalletTx>,
+    outpoint: &OutPoint,
+) -> Option<&'wallet bitcoin::TxOut> {
+    let parent = wallet.get(&outpoint.txid)?;
+    let output_index = usize::try_from(outpoint.vout).ok()?;
+    parent.tx.output.get(output_index)
+}
+
 /// The history of each script in `scripts`, from the wallet's transactions: a transaction is in a
 /// script's history when it pays the script or spends an output that pays it (found among the
 /// wallet's transactions, which hold every output paying a wallet script).
+#[must_use]
 pub fn histories_from(wallet: &BTreeMap<Txid, WalletTx>, scripts: &[&ScriptBuf]) -> Vec<History> {
-    let mut touches: BTreeMap<&ScriptBuf, BTreeSet<Txid>> = BTreeMap::new();
     let asked: BTreeSet<&ScriptBuf> = scripts.iter().copied().collect();
-    for (txid, w) in wallet {
-        for o in &w.tx.output {
-            if let Some(s) = asked.get(&o.script_pubkey) {
-                touches.entry(s).or_default().insert(*txid);
+    let mut touching: BTreeMap<&ScriptBuf, BTreeSet<Txid>> = BTreeMap::new();
+    for (txid, wallet_tx) in wallet {
+        for output in &wallet_tx.tx.output {
+            if let Some(script) = asked.get(&output.script_pubkey) {
+                touching.entry(script).or_default().insert(*txid);
             }
         }
-        for i in &w.tx.input {
-            let OutPoint { txid: parent, vout } = i.previous_output;
-            if let Some(o) = wallet.get(&parent).and_then(|p| p.tx.output.get(vout as usize)) {
-                if let Some(s) = asked.get(&o.script_pubkey) {
-                    touches.entry(s).or_default().insert(*txid);
-                }
+        for input in &wallet_tx.tx.input {
+            let Some(spent_output) = wallet_output(wallet, &input.previous_output) else {
+                continue;
+            };
+            if let Some(script) = asked.get(&spent_output.script_pubkey) {
+                touching.entry(script).or_default().insert(*txid);
             }
         }
     }
-    scripts
-        .iter()
-        .map(|s| {
-            let mut h = History::default();
-            for t in touches.get(s).into_iter().flatten() {
-                match wallet[t].height {
-                    Some(height) => h.confirmed.push((*t, height)),
-                    None => h.unconfirmed += 1,
-                }
+    let mut histories = Vec::with_capacity(scripts.len());
+    for script in scripts {
+        let mut history = History::default();
+        for txid in touching.get(script).into_iter().flatten() {
+            match wallet[txid].height {
+                Some(height) => history.confirmed.push((*txid, height)),
+                None => history.unconfirmed += 1,
             }
-            h
-        })
-        .collect()
+        }
+        histories.push(history);
+    }
+    histories
 }
 
 /// Whether the serialized `CMerkleBlock` of `gettxoutproof` proves `txid` under `header`.
+#[must_use]
 pub fn merkle_block_proves(proof: &[u8], txid: &Txid, header: &bitcoin::block::Header) -> bool {
-    let Ok(mb) = deserialize::<MerkleBlock>(proof) else { return false };
-    if mb.header != *header {
+    let Ok(merkle_block) = deserialize::<MerkleBlock>(proof) else {
+        return false;
+    };
+    if merkle_block.header != *header {
         return false;
     }
-    let (mut matches, mut indexes) = (Vec::new(), Vec::new());
-    mb.extract_matches(&mut matches, &mut indexes).is_ok() && matches.contains(txid)
+    let mut matches = Vec::new();
+    let mut indexes = Vec::new();
+    merkle_block.extract_matches(&mut matches, &mut indexes).is_ok() && matches.contains(txid)
 }
 
 /// A watch-only wallet of the node, as a [`ScriptIndex`].
@@ -181,6 +206,7 @@ pub struct CoreWallet {
     imported: BTreeMap<ScriptBuf, u64>,
     /// The wallet's transactions, read after each import.
     txs: BTreeMap<Txid, WalletTx>,
+    /// The node's block hashes read so far, by height.
     hashes: BTreeMap<u32, BlockHash>,
     /// Whether this run loaded the wallet (it is unloaded at the end).
     loaded_here: bool,
@@ -190,90 +216,148 @@ pub struct CoreWallet {
     pub rescans: u64,
 }
 
+/// Refuses a node of another network, or one still in its initial block download.
+fn check_chain(chain_info: &Value, network: Network) -> Result<(), String> {
+    let chain = chain_info.get("chain").and_then(Value::as_str).ok_or("getblockchaininfo: no chain")?;
+    if network_of_chain(chain) != Some(network) {
+        return Err(format!("the node runs {chain}, not the network asked"));
+    }
+    let is_downloading = chain_info.get("initialblockdownload").and_then(Value::as_bool) == Some(true);
+    if is_downloading && network != Network::Regtest {
+        return Err("the node is still in its initial block download; run again when it is synced".to_string());
+    }
+    Ok(())
+}
+
+/// Bitcoin Core does not rescan from a time after its tip; the facts would name a birthday that was
+/// not applied.
+fn check_birthday_before_tip(rpc: &mut Rpc, tip: &ChainTip, birthday: u64) -> Result<(), String> {
+    let tip_header = rpc.call("getblockheader", json!([tip.hash.to_string()]))?;
+    let tip_time = tip_header.get("time").and_then(Value::as_u64).ok_or("getblockheader: no time")?;
+    if birthday > tip_time {
+        return Err(format!(
+            "the birthday {} is after the node's tip (block {}, {}): there is nothing to rescan from it; \
+             give the day the wallet was created",
+            date_of(birthday),
+            tip.height,
+            date_of(tip_time)
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses a pruned node whose first block kept is after the birthday: the rescan needs the blocks
+/// from it.
+fn check_blocks_kept_from_birthday(rpc: &mut Rpc, chain_info: &Value, birthday: u64) -> Result<(), String> {
+    if chain_info.get("pruned").and_then(Value::as_bool) != Some(true) {
+        return Ok(());
+    }
+    let first_kept =
+        chain_info.get("pruneheight").and_then(Value::as_u64).ok_or("getblockchaininfo: no pruneheight")?;
+    let hash = rpc.call("getblockhash", json!([first_kept]))?;
+    let header = rpc.call("getblockheader", json!([hash]))?;
+    let time = header.get("time").and_then(Value::as_u64).ok_or("getblockheader: no time")?;
+    if time + TIMESTAMP_WINDOW > birthday {
+        return Err(format!(
+            "the node is pruned: its first block kept is {first_kept} ({}), after the birthday {}; \
+             the rescan needs the blocks from the birthday",
+            date_of(time),
+            date_of(birthday)
+        ));
+    }
+    Ok(())
+}
+
+/// Loads the wallet unless the node has it loaded, creating it (watch-only, descriptors) when it
+/// does not exist. Returns whether this run loaded it.
+fn load_or_create(rpc: &mut Rpc, wallet: &str) -> Result<bool, String> {
+    let listed = rpc.call("listwallets", json!([]))?;
+    let loaded = listed.as_array().ok_or("listwallets: not a list")?;
+    let is_loaded = loaded.iter().filter_map(Value::as_str).any(|name| name == wallet);
+    if is_loaded {
+        return Ok(false);
+    }
+    match rpc.call("loadwallet", json!([wallet, false])) {
+        Ok(_) => Ok(true),
+        Err(error) if error.contains(WALLET_NOT_FOUND) => {
+            // createwallet name disable_private_keys blank passphrase avoid_reuse descriptors load_on_startup
+            rpc.call("createwallet", json!([wallet, true, true, "", false, true, false]))?;
+            Ok(true)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Refuses a wallet that holds private keys or is not a descriptor wallet, unloading it first when
+/// this run loaded it.
+fn check_watch_only(rpc: &mut Rpc, wallet: &str, loaded_here: bool) -> Result<(), String> {
+    let wallet_info = rpc.call_wallet(wallet, "getwalletinfo", json!([]))?;
+    let is_watch_only = wallet_info.get("private_keys_enabled").and_then(Value::as_bool) == Some(false);
+    let is_descriptor_wallet = wallet_info.get("descriptors").and_then(Value::as_bool) == Some(true);
+    if is_watch_only && is_descriptor_wallet {
+        return Ok(());
+    }
+    if loaded_here {
+        // The refusal below is the error to give; a wallet left loaded after a failed unload is
+        // unloaded when the node stops, and nothing was imported into it.
+        let _unloaded = rpc.call("unloadwallet", json!([wallet]));
+    }
+    Err(format!(
+        "the wallet {wallet} holds private keys or is not a descriptor wallet: bmk-facts uses only a \
+         watch-only descriptor wallet of its own (--wallet NAME)"
+    ))
+}
+
+/// The wallet's `raw()` scripts and their timestamps (`listdescriptors`); a descriptor without a
+/// timestamp counts as imported at the latest time, so that it is imported again.
+fn read_imported(rpc: &mut Rpc, wallet: &str) -> Result<BTreeMap<ScriptBuf, u64>, String> {
+    let listed = rpc.call_wallet(wallet, "listdescriptors", json!([]))?;
+    let descriptors = listed.get("descriptors").and_then(Value::as_array).ok_or("listdescriptors: no descriptors")?;
+    let mut imported = BTreeMap::new();
+    for descriptor in descriptors {
+        let text = descriptor.get("desc").and_then(Value::as_str).unwrap_or_default();
+        let timestamp = descriptor.get("timestamp").and_then(Value::as_u64).unwrap_or(u64::MAX);
+        if let Some(script) = script_of_raw(text) {
+            imported.insert(script, timestamp);
+        }
+    }
+    Ok(imported)
+}
+
+/// The block a `listsinceblock` entry names, when it names one: its hash and height.
+fn listed_block(entry: &Value) -> Result<Option<(BlockHash, u32)>, String> {
+    let hash = entry.get("blockhash").and_then(Value::as_str);
+    let height = entry.get("blockheight").and_then(Value::as_u64);
+    let (Some(hash), Some(height)) = (hash, height) else {
+        return Ok(None);
+    };
+    let hash = BlockHash::from_str(hash).map_err(|_| "listsinceblock: bad blockhash")?;
+    let height = u32::try_from(height).map_err(|_| "listsinceblock: height out of range")?;
+    Ok(Some((hash, height)))
+}
+
 impl CoreWallet {
     /// Opens (or creates) the watch-only wallet `wallet` on the node, after checking the network,
     /// the tip, and that a pruned node still holds the blocks from the birthday.
+    ///
+    /// # Errors
+    ///
+    /// When the wallet name is not one the kit uses, the node is of another network, still
+    /// downloading, pruned past the birthday or behind it, or the wallet is not a watch-only
+    /// descriptor wallet; or when the node cannot be read.
     pub fn open(mut rpc: Rpc, network: Network, wallet: &str, birthday: u64) -> Result<Self, String> {
         if !valid_wallet_name(wallet) {
             return Err("a wallet name may hold only letters, digits, - and _ (1 to 64)".to_string());
         }
-        let info = rpc.call("getblockchaininfo", json!([]))?;
-        let chain = info.get("chain").and_then(Value::as_str).ok_or("getblockchaininfo: no chain")?;
-        if network_of_chain(chain) != Some(network) {
-            return Err(format!("the node runs {chain}, not the network asked"));
-        }
-        if info.get("initialblockdownload").and_then(Value::as_bool) == Some(true) && network != Network::Regtest {
-            return Err("the node is still in its initial block download; run again when it is synced".to_string());
-        }
+        let chain_info = rpc.call("getblockchaininfo", json!([]))?;
+        check_chain(&chain_info, network)?;
         let tip = read_tip(&mut rpc)?;
-        // Bitcoin Core does not rescan from a time after its tip; the facts would name a birthday
-        // that was not applied.
-        let tip_header = rpc.call("getblockheader", json!([tip.hash.to_string()]))?;
-        let tip_time = tip_header.get("time").and_then(Value::as_u64).ok_or("getblockheader: no time")?;
-        if birthday > tip_time {
-            return Err(format!(
-                "the birthday {} is after the node's tip (block {}, {}): there is nothing to rescan from it; \
-                 give the day the wallet was created",
-                date_of(birthday),
-                tip.height,
-                date_of(tip_time)
-            ));
-        }
-        if info.get("pruned").and_then(Value::as_bool) == Some(true) {
-            let first = info.get("pruneheight").and_then(Value::as_u64).ok_or("getblockchaininfo: no pruneheight")?;
-            let hash = rpc.call("getblockhash", json!([first]))?;
-            let header = rpc.call("getblockheader", json!([hash]))?;
-            let time = header.get("time").and_then(Value::as_u64).ok_or("getblockheader: no time")?;
-            if time + TIMESTAMP_WINDOW > birthday {
-                return Err(format!(
-                    "the node is pruned: its first block kept is {first} ({}), after the birthday {}; \
-                     the rescan needs the blocks from the birthday",
-                    date_of(time),
-                    date_of(birthday)
-                ));
-            }
-        }
-        let loaded: Vec<String> = rpc
-            .call("listwallets", json!([]))?
-            .as_array()
-            .ok_or("listwallets: not a list")?
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect();
-        let mut loaded_here = false;
-        if !loaded.iter().any(|w| w == wallet) {
-            match rpc.call("loadwallet", json!([wallet, false])) {
-                Ok(_) => loaded_here = true,
-                Err(e) if e.contains("error -18:") => {
-                    // createwallet name disable_private_keys blank passphrase avoid_reuse descriptors load_on_startup
-                    rpc.call("createwallet", json!([wallet, true, true, "", false, true, false]))?;
-                    loaded_here = true;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        let w = rpc.call_wallet(wallet, "getwalletinfo", json!([]))?;
-        if w.get("private_keys_enabled").and_then(Value::as_bool) != Some(false)
-            || w.get("descriptors").and_then(Value::as_bool) != Some(true)
-        {
-            if loaded_here {
-                let _ = rpc.call("unloadwallet", json!([wallet]));
-            }
-            return Err(format!(
-                "the wallet {wallet} holds private keys or is not a descriptor wallet: bmk-facts uses only a \
-                 watch-only descriptor wallet of its own (--wallet NAME)"
-            ));
-        }
-        let mut imported = BTreeMap::new();
-        let list = rpc.call_wallet(wallet, "listdescriptors", json!([]))?;
-        for d in list.get("descriptors").and_then(Value::as_array).ok_or("listdescriptors: no descriptors")? {
-            let desc = d.get("desc").and_then(Value::as_str).unwrap_or_default();
-            let ts = d.get("timestamp").and_then(Value::as_u64).unwrap_or(u64::MAX);
-            if let Some(s) = script_of_raw(desc) {
-                imported.insert(s, ts);
-            }
-        }
-        let mut cw = CoreWallet {
+        check_birthday_before_tip(&mut rpc, &tip, birthday)?;
+        check_blocks_kept_from_birthday(&mut rpc, &chain_info, birthday)?;
+        let loaded_here = load_or_create(&mut rpc, wallet)?;
+        check_watch_only(&mut rpc, wallet, loaded_here)?;
+        let imported = read_imported(&mut rpc, wallet)?;
+        let mut core_wallet = CoreWallet {
             rpc,
             wallet: wallet.to_string(),
             birthday,
@@ -285,39 +369,55 @@ impl CoreWallet {
             imported_now: 0,
             rescans: 0,
         };
-        cw.read_wallet()?;
-        Ok(cw)
+        core_wallet.read_wallet()?;
+        Ok(core_wallet)
     }
 
+    #[must_use]
     pub fn tip(&self) -> ChainTip {
         self.tip
     }
 
+    #[must_use]
     pub fn calls(&self) -> u64 {
         self.rpc.calls
     }
 
+    #[must_use]
     pub fn remote(&self) -> bool {
         self.rpc.remote
     }
 
+    #[must_use]
     pub fn addr(&self) -> String {
         self.rpc.addr().to_string()
     }
 
     /// What the node says it runs (`getnetworkinfo`'s `subversion`).
+    ///
+    /// # Errors
+    ///
+    /// When the node cannot be read.
     pub fn software(&mut self) -> Result<String, String> {
-        let v = self.rpc.call("getnetworkinfo", json!([]))?;
-        let named = v.get("subversion").and_then(Value::as_str).unwrap_or("unknown");
+        let network_info = self.rpc.call("getnetworkinfo", json!([]))?;
+        let named = network_info.get("subversion").and_then(Value::as_str).unwrap_or("unknown");
         Ok(server_text(named, MAX_PROVENANCE_TEXT))
     }
 
     /// The node's tip now.
+    ///
+    /// # Errors
+    ///
+    /// When the node cannot be read or names no tip.
     pub fn read_tip(&mut self) -> Result<ChainTip, String> {
         read_tip(&mut self.rpc)
     }
 
     /// Unloads the wallet if this run loaded it.
+    ///
+    /// # Errors
+    ///
+    /// When the node refuses to unload it.
     pub fn close(mut self) -> Result<(), String> {
         if self.loaded_here {
             self.rpc.call("unloadwallet", json!([self.wallet]))?;
@@ -326,14 +426,14 @@ impl CoreWallet {
     }
 
     fn hash_at(&mut self, height: u32) -> Result<BlockHash, String> {
-        if let Some(h) = self.hashes.get(&height) {
-            return Ok(*h);
+        if let Some(hash) = self.hashes.get(&height) {
+            return Ok(*hash);
         }
-        let v = self.rpc.call("getblockhash", json!([height]))?;
-        let h =
-            BlockHash::from_str(v.as_str().ok_or("getblockhash: not text")?).map_err(|_| "getblockhash: bad hash")?;
-        self.hashes.insert(height, h);
-        Ok(h)
+        let answer = self.rpc.call("getblockhash", json!([height]))?;
+        let hash_text = answer.as_str().ok_or("getblockhash: not text")?;
+        let hash = BlockHash::from_str(hash_text).map_err(|_| "getblockhash: bad hash")?;
+        self.hashes.insert(height, hash);
+        Ok(hash)
     }
 
     /// Reads every wallet transaction (`listsinceblock` from the genesis block, then `gettransaction`
@@ -341,107 +441,174 @@ impl CoreWallet {
     /// height, at or below the tip read at the start.
     fn read_wallet(&mut self) -> Result<(), String> {
         let params = json!({"target_confirmations": 1, "include_watchonly": true, "include_removed": false, "include_change": true});
-        let list = self.rpc.call_wallet(&self.wallet, "listsinceblock", params)?;
+        let listed = self.rpc.call_wallet(&self.wallet, "listsinceblock", params)?;
+        let entries = listed.get("transactions").and_then(Value::as_array).ok_or("listsinceblock: no transactions")?;
         let mut seen: BTreeMap<Txid, Option<(BlockHash, u32)>> = BTreeMap::new();
-        for e in list.get("transactions").and_then(Value::as_array).ok_or("listsinceblock: no transactions")? {
-            let txid = e.get("txid").and_then(Value::as_str).ok_or("listsinceblock: an entry without txid")?;
+        for entry in entries {
+            let txid = entry.get("txid").and_then(Value::as_str).ok_or("listsinceblock: an entry without txid")?;
             let txid = Txid::from_str(txid).map_err(|_| "listsinceblock: bad txid")?;
-            let block = match (e.get("blockhash").and_then(Value::as_str), e.get("blockheight").and_then(Value::as_u64))
-            {
-                (Some(h), Some(height)) => Some((
-                    BlockHash::from_str(h).map_err(|_| "listsinceblock: bad blockhash")?,
-                    u32::try_from(height).map_err(|_| "listsinceblock: height out of range")?,
-                )),
-                _ => None,
-            };
-            seen.insert(txid, block);
+            seen.insert(txid, listed_block(entry)?);
         }
-        let unread = seen.keys().filter(|t| !self.txs.contains_key(*t)).count();
+        let unread = seen.keys().filter(|txid| !self.txs.contains_key(*txid)).count();
         if unread > 0 {
             self.rpc.progress.step("wallet transactions", "read", unread);
         }
         for (txid, block) in seen {
-            let height = match block {
-                Some((hash, h)) if h >= 1 && h <= self.tip.height && self.hash_at(h)? == hash => Some(h),
-                _ => None,
-            };
-            if let Some(w) = self.txs.get_mut(&txid) {
-                w.height = height;
+            let height = self.confirmed_height(block)?;
+            if let Some(wallet_tx) = self.txs.get_mut(&txid) {
+                wallet_tx.height = height;
                 continue;
             }
-            let v = self.rpc.call_wallet(
-                &self.wallet,
-                "gettransaction",
-                json!({"txid": txid.to_string(), "include_watchonly": true, "verbose": false}),
-            )?;
-            let hex = v.get("hex").and_then(Value::as_str).ok_or("gettransaction: no hex")?;
-            let bytes = Vec::<u8>::from_hex(hex).map_err(|_| "gettransaction: not hex")?;
-            let tx: Transaction = deserialize(&bytes).map_err(|_| "gettransaction: not a transaction")?;
-            if tx.compute_txid() != txid {
-                return Err(format!("gettransaction: the node returned another transaction for {txid}"));
-            }
+            let tx = self.wallet_transaction(&txid)?;
             self.txs.insert(txid, WalletTx { tx, height });
             self.rpc.progress.advance(1);
         }
         Ok(())
     }
 
+    /// The height of a listed block when it is the node's block at that height, at or below the tip.
+    fn confirmed_height(&mut self, block: Option<(BlockHash, u32)>) -> Result<Option<u32>, String> {
+        let Some((hash, height)) = block else {
+            return Ok(None);
+        };
+        if height < 1 || height > self.tip.height {
+            return Ok(None);
+        }
+        if self.hash_at(height)? != hash {
+            return Ok(None);
+        }
+        Ok(Some(height))
+    }
+
+    /// The wallet's transaction `txid` (`gettransaction`), checked to be that one.
+    fn wallet_transaction(&mut self, txid: &Txid) -> Result<Transaction, String> {
+        let answer = self.rpc.call_wallet(
+            &self.wallet,
+            "gettransaction",
+            json!({"txid": txid.to_string(), "include_watchonly": true, "verbose": false}),
+        )?;
+        let hex = answer.get("hex").and_then(Value::as_str).ok_or("gettransaction: no hex")?;
+        let bytes = Vec::<u8>::from_hex(hex).map_err(|_| "gettransaction: not hex")?;
+        let tx: Transaction = deserialize(&bytes).map_err(|_| "gettransaction: not a transaction")?;
+        if tx.compute_txid() != *txid {
+            return Err(format!("gettransaction: the node returned another transaction for {txid}"));
+        }
+        Ok(tx)
+    }
+
     /// Imports the scripts the wallet does not hold yet, or holds with a later timestamp than the
     /// birthday, in one `importdescriptors` (one rescan), then reads the wallet again.
     fn import(&mut self, scripts: &[&ScriptBuf]) -> Result<(), String> {
-        let todo: Vec<&ScriptBuf> =
-            // Bitcoin Core stores a timestamp of 0 as 1.
-            scripts.iter().copied().filter(|s| self.imported.get(*s).is_none_or(|ts| *ts > self.birthday.max(1))).collect();
-        if todo.is_empty() {
+        // Bitcoin Core stores a timestamp of 0 as 1.
+        let stored_birthday = self.birthday.max(1);
+        let mut to_import: Vec<&ScriptBuf> = Vec::new();
+        for script in scripts {
+            let is_imported_early_enough =
+                self.imported.get(*script).is_some_and(|timestamp| *timestamp <= stored_birthday);
+            if !is_imported_early_enough {
+                to_import.push(*script);
+            }
+        }
+        if to_import.is_empty() {
             return Ok(());
         }
-        let requests: Vec<Value> = todo
-            .iter()
-            .map(|s| json!({"desc": raw_descriptor(s), "timestamp": self.birthday, "active": false}))
-            .collect();
+        let mut requests: Vec<Value> = Vec::with_capacity(to_import.len());
+        for script in &to_import {
+            requests.push(json!({"desc": raw_descriptor(script), "timestamp": self.birthday, "active": false}));
+        }
         // One call, which may take hours, and says nothing itself.
         self.rpc.progress.step(
             format!(
                 "the node is importing {} and rescanning from the birthday ({}), which can take hours",
-                counted(todo.len() as u64, "script", "scripts"),
+                counted(to_import.len() as u64, "script", "scripts"),
                 date_of(self.birthday)
             ),
             "",
             0,
         );
-        let before = self.rpc.timeout;
+        let usual_timeout = self.rpc.timeout;
         self.rpc.timeout = RESCAN_TIMEOUT;
-        let r = self.rpc.call_wallet(&self.wallet, "importdescriptors", json!([requests]));
-        self.rpc.timeout = before;
-        let r = r?;
-        let results = r.as_array().ok_or("importdescriptors: not a list")?;
-        if results.len() != todo.len() {
-            return Err("importdescriptors: an answer is missing".to_string());
-        }
-        for (s, res) in todo.iter().zip(results) {
-            if res.get("success").and_then(Value::as_bool) != Some(true) {
-                let msg = res.pointer("/error/message").and_then(Value::as_str).unwrap_or("refused");
-                return Err(format!(
-                    "importdescriptors refused raw({}): {}",
-                    s.to_hex_string(),
-                    server_text(msg, MAX_SERVER_WORDS)
-                ));
-            }
-            self.imported.insert((*s).clone(), self.birthday);
-        }
-        self.imported_now += todo.len() as u64;
+        let imported = self.rpc.call_wallet(&self.wallet, "importdescriptors", json!([requests]));
+        self.rpc.timeout = usual_timeout;
+        let results = imported?;
+        self.record_imports(&to_import, &results)?;
+        self.imported_now += to_import.len() as u64;
         self.rescans += 1;
         self.read_wallet()
     }
+
+    /// Notes each script of `to_import` as imported at the birthday, once `importdescriptors` says
+    /// it succeeded.
+    fn record_imports(&mut self, to_import: &[&ScriptBuf], answer: &Value) -> Result<(), String> {
+        let results = answer.as_array().ok_or("importdescriptors: not a list")?;
+        if results.len() != to_import.len() {
+            return Err("importdescriptors: an answer is missing".to_string());
+        }
+        for (script, result) in to_import.iter().zip(results) {
+            if result.get("success").and_then(Value::as_bool) != Some(true) {
+                let message = result.pointer("/error/message").and_then(Value::as_str).unwrap_or("refused");
+                return Err(format!(
+                    "importdescriptors refused raw({}): {}",
+                    script.to_hex_string(),
+                    server_text(message, MAX_SERVER_WORDS)
+                ));
+            }
+            self.imported.insert((*script).clone(), self.birthday);
+        }
+        Ok(())
+    }
+
+    /// The scripts of the outputs the inputs of `tx` spend, from the node's undo data of the block
+    /// at `height` (`getrawtransaction` with its prevouts); `None` for a coinbase input.
+    fn prevout_scripts_from_node(&mut self, tx: &Transaction, height: u32) -> Result<Vec<Option<ScriptBuf>>, String> {
+        let txid = tx.compute_txid();
+        let hash = self.hash_at(height)?;
+        let params = json!([txid.to_string(), VERBOSITY_WITH_PREVOUTS, hash.to_string()]);
+        let answer = self.rpc.call("getrawtransaction", params).map_err(|error| {
+            format!(
+                "{error} (the spent outputs come from the node's undo data: Bitcoin Core 25 or later, blocks not pruned)"
+            )
+        })?;
+        let inputs = answer.get("vin").and_then(Value::as_array).ok_or("getrawtransaction: no vin")?;
+        if inputs.len() != tx.input.len() {
+            return Err(format!("getrawtransaction: {txid} has {} inputs, not {}", inputs.len(), tx.input.len()));
+        }
+        let mut scripts = Vec::with_capacity(inputs.len());
+        for (input, node_input) in tx.input.iter().zip(inputs) {
+            if input.previous_output.is_null() {
+                scripts.push(None);
+                continue;
+            }
+            let script = node_prevout_script(node_input, &input.previous_output).ok_or_else(|| {
+                format!("getrawtransaction: {txid}: no spent output for an input (Bitcoin Core 25 or later is needed)")
+            })?;
+            let script_bytes =
+                Vec::<u8>::from_hex(script).map_err(|_| "getrawtransaction: a prevout script is not hex")?;
+            scripts.push(Some(ScriptBuf::from_bytes(script_bytes)));
+        }
+        Ok(scripts)
+    }
+}
+
+/// The hex of the script a node's input entry gives for its spent output, when the entry is the
+/// input that spends `outpoint`.
+fn node_prevout_script<'answer>(node_input: &'answer Value, outpoint: &OutPoint) -> Option<&'answer str> {
+    let is_same_txid = node_input.get("txid").and_then(Value::as_str) == Some(outpoint.txid.to_string().as_str());
+    let is_same_vout = node_input.get("vout").and_then(Value::as_u64) == Some(u64::from(outpoint.vout));
+    if !is_same_txid || !is_same_vout {
+        return None;
+    }
+    node_input.pointer("/prevout/scriptPubKey/hex").and_then(Value::as_str)
 }
 
 fn read_tip(rpc: &mut Rpc) -> Result<ChainTip, String> {
-    let hash = rpc.call("getbestblockhash", json!([]))?;
-    let hash = BlockHash::from_str(hash.as_str().ok_or("getbestblockhash: not text")?)
-        .map_err(|_| "getbestblockhash: bad hash")?;
+    let answer = rpc.call("getbestblockhash", json!([]))?;
+    let hash_text = answer.as_str().ok_or("getbestblockhash: not text")?;
+    let hash = BlockHash::from_str(hash_text).map_err(|_| "getbestblockhash: bad hash")?;
     let header = rpc.call("getblockheader", json!([hash.to_string()]))?;
     let height = header.get("height").and_then(Value::as_u64).ok_or("getblockheader: no height")?;
-    Ok(ChainTip { height: u32::try_from(height).map_err(|_| "getblockheader: height out of range")?, hash })
+    let height = u32::try_from(height).map_err(|_| "getblockheader: height out of range")?;
+    Ok(ChainTip { height, hash })
 }
 
 impl ScriptIndex for CoreWallet {
@@ -451,24 +618,24 @@ impl ScriptIndex for CoreWallet {
     }
 
     fn raw_transactions(&mut self, txids: &[&Txid]) -> Result<Vec<Vec<u8>>, String> {
-        txids
-            .iter()
-            .map(|t| match self.txs.get(*t) {
-                Some(w) => Ok(bitcoin::consensus::serialize(&w.tx)),
-                None => {
-                    let v = self.rpc.call("getrawtransaction", json!([t.to_string(), false]))?;
-                    let hex = v.as_str().ok_or("getrawtransaction: not hex")?;
-                    Vec::<u8>::from_hex(hex).map_err(|_| "getrawtransaction: not hex".to_string())
-                }
-            })
-            .collect()
+        let mut raw_transactions = Vec::with_capacity(txids.len());
+        for txid in txids {
+            if let Some(wallet_tx) = self.txs.get(*txid) {
+                raw_transactions.push(bitcoin::consensus::serialize(&wallet_tx.tx));
+                continue;
+            }
+            let answer = self.rpc.call("getrawtransaction", json!([txid.to_string(), false]))?;
+            let hex = answer.as_str().ok_or("getrawtransaction: not hex")?;
+            raw_transactions.push(Vec::<u8>::from_hex(hex).map_err(|_| "getrawtransaction: not hex".to_string())?);
+        }
+        Ok(raw_transactions)
     }
 
     fn header(&mut self, height: u32) -> Result<bitcoin::block::Header, String> {
         let hash = self.hash_at(height)?;
-        let v = self.rpc.call("getblockheader", json!([hash.to_string(), false]))?;
-        let bytes =
-            Vec::<u8>::from_hex(v.as_str().ok_or("getblockheader: not hex")?).map_err(|_| "getblockheader: not hex")?;
+        let answer = self.rpc.call("getblockheader", json!([hash.to_string(), false]))?;
+        let hex = answer.as_str().ok_or("getblockheader: not hex")?;
+        let bytes = Vec::<u8>::from_hex(hex).map_err(|_| "getblockheader: not hex")?;
         let header: bitcoin::block::Header = deserialize(&bytes).map_err(|_| "getblockheader: not a header")?;
         if header.block_hash() != hash {
             return Err(format!("the header the node gives for block {hash} is another block's"));
@@ -482,66 +649,27 @@ impl ScriptIndex for CoreWallet {
 
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
         let hash = self.hash_at(height)?;
-        let v = self.rpc.call("gettxoutproof", json!([[txid.to_string()], hash.to_string()]))?;
-        let bytes =
-            Vec::<u8>::from_hex(v.as_str().ok_or("gettxoutproof: not hex")?).map_err(|_| "gettxoutproof: not hex")?;
+        let answer = self.rpc.call("gettxoutproof", json!([[txid.to_string()], hash.to_string()]))?;
+        let hex = answer.as_str().ok_or("gettxoutproof: not hex")?;
+        let bytes = Vec::<u8>::from_hex(hex).map_err(|_| "gettxoutproof: not hex")?;
         Ok(merkle_block_proves(&bytes, txid, header))
     }
 
     fn prevout_scripts(&mut self, tx: &Transaction, height: u32) -> Result<Option<Vec<Option<ScriptBuf>>>, String> {
-        let from_wallet: Vec<Option<Option<ScriptBuf>>> = tx
-            .input
-            .iter()
-            .map(|i| {
-                if i.previous_output.is_null() {
-                    Some(None)
-                } else {
-                    let p = i.previous_output;
-                    self.txs
-                        .get(&p.txid)
-                        .and_then(|w| w.tx.output.get(p.vout as usize))
-                        .map(|o| Some(o.script_pubkey.clone()))
-                }
-            })
-            .collect();
         // Every spent output found among the wallet's transactions: no question to the node.
-        let all_in_wallet: Option<Vec<Option<ScriptBuf>>> = from_wallet.into_iter().collect();
-        if let Some(scripts) = all_in_wallet {
-            return Ok(Some(scripts));
-        }
-        // Inputs from outside the wallet: the node's undo data of the block.
-        let txid = tx.compute_txid();
-        let hash = self.hash_at(height)?;
-        let v = self.rpc.call("getrawtransaction", json!([txid.to_string(), 2, hash.to_string()])).map_err(|e| {
-            format!(
-                "{e} (the spent outputs come from the node's undo data: Bitcoin Core 25 or later, blocks not pruned)"
-            )
-        })?;
-        let vin = v.get("vin").and_then(Value::as_array).ok_or("getrawtransaction: no vin")?;
-        if vin.len() != tx.input.len() {
-            return Err(format!("getrawtransaction: {txid} has {} inputs, not {}", vin.len(), tx.input.len()));
-        }
-        let mut out = Vec::with_capacity(vin.len());
-        for (i, e) in tx.input.iter().zip(vin) {
-            if i.previous_output.is_null() {
-                out.push(None);
+        let mut from_wallet: Vec<Option<ScriptBuf>> = Vec::with_capacity(tx.input.len());
+        for input in &tx.input {
+            if input.previous_output.is_null() {
+                from_wallet.push(None);
                 continue;
             }
-            let same = e.get("txid").and_then(Value::as_str) == Some(i.previous_output.txid.to_string().as_str())
-                && e.get("vout").and_then(Value::as_u64) == Some(u64::from(i.previous_output.vout));
-            let hex = e.pointer("/prevout/scriptPubKey/hex").and_then(Value::as_str);
-            match (same, hex) {
-                (true, Some(h)) => out.push(Some(ScriptBuf::from_bytes(
-                    Vec::<u8>::from_hex(h).map_err(|_| "getrawtransaction: a prevout script is not hex")?,
-                ))),
-                _ => {
-                    return Err(format!(
-                        "getrawtransaction: {txid}: no spent output for an input (Bitcoin Core 25 or later is needed)"
-                    ))
-                }
-            }
+            let Some(spent_output) = wallet_output(&self.txs, &input.previous_output) else {
+                // Inputs from outside the wallet: the node's undo data of the block.
+                return self.prevout_scripts_from_node(tx, height).map(Some);
+            };
+            from_wallet.push(Some(spent_output.script_pubkey.clone()));
         }
-        Ok(Some(out))
+        Ok(Some(from_wallet))
     }
 }
 
@@ -555,81 +683,75 @@ pub struct WalletOptions {
 
 /// Writes the facts; returns a one-line summary. The wallet is unloaded at the end if this run
 /// loaded it, whether the reading succeeds or not.
-pub fn facts(parsed: &[ParsedDescriptor], rpc: Rpc, o: &WalletOptions) -> Result<(Value, String), String> {
+///
+/// # Errors
+///
+/// When the wallet cannot be opened, read or closed, or the node's tip moves during the scan.
+pub fn facts(parsed: &[ParsedDescriptor], rpc: Rpc, options: &WalletOptions) -> Result<(Value, String), String> {
     let progress = rpc.progress.clone();
-    let _beat = progress.begin("wallet", "call");
-    let mut cw = CoreWallet::open(rpc, o.network, &o.wallet, o.birthday)?;
-    let result = facts_from(&mut cw, parsed, o);
-    let closed = cw.close();
-    let out = result?;
+    let _heartbeat = progress.begin("wallet", "call");
+    let mut core_wallet = CoreWallet::open(rpc, options.network, &options.wallet, options.birthday)?;
+    let result = facts_from(&mut core_wallet, parsed, options);
+    let closed = core_wallet.close();
+    let written = result?;
     closed?;
-    Ok(out)
+    Ok(written)
 }
 
-fn facts_from(cw: &mut CoreWallet, parsed: &[ParsedDescriptor], o: &WalletOptions) -> Result<(Value, String), String> {
-    let tip = cw.tip();
-    let software = cw.software()?;
-    let found = scan(&mut *cw, parsed, o.gap_limit, o.neighbours, tip.height, o.network)?;
-    if cw.read_tip()? != tip {
+fn facts_from(
+    core_wallet: &mut CoreWallet,
+    parsed: &[ParsedDescriptor],
+    options: &WalletOptions,
+) -> Result<(Value, String), String> {
+    let tip = core_wallet.tip();
+    let software = core_wallet.software()?;
+    let found = scan(&mut *core_wallet, parsed, options.gap_limit, options.neighbours, tip.height, options.network)?;
+    if core_wallet.read_tip()? != tip {
         return Err("the node's tip moved during the scan; run again".to_string());
     }
-    let server = cw.addr();
-    let provenance = Provenance {
-        mode: "light",
-        server_kind: "bitcoin-core-wallet",
-        server: server.clone(),
-        software: Some(software.clone()),
-        remote: cw.remote(),
-        scripts_asked: (found.wallet_scripts + found.neighbour_scripts) as u64,
-        neighbour_scripts_asked: found.neighbour_scripts as u64,
-        merkle_proofs_checked: found.merkle_checked,
-        unconfirmed_ignored: found.unconfirmed,
-    };
-    let birthday = if o.birthday == 0 { "the genesis block".to_string() } else { date_of(o.birthday) };
-    let source = format!(
-        "light mode: Bitcoin Core's watch-only wallet {} at {server} ({software}), each script imported with the \
-         birthday {birthday} and rescanned from it, so the history is partial: nothing before {birthday} is seen, \
-         nor a key published under a script the wallet does not hold. {} wallet scripts{}; {} imported by this run \
-         in {} rescan(s), the others already in the wallet; {} calls; {} unconfirmed history entries ignored. \
-         The wallet stays on the node.",
-        o.wallet,
-        found.wallet_scripts,
-        if o.neighbours {
-            format!(
-                ", and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history",
-                found.neighbour_scripts, found.neighbours_with_history
-            )
-        } else {
-            ", no neighbour scripts".to_string()
-        },
-        cw.imported_now,
-        cw.rescans,
-        cw.calls(),
-        found.unconfirmed
-    );
-    let summary = format!(
-        "wallet {}: tip {} ({}); {}, {} ({} imported now, {}), {} listed and checked by Merkle proof, {}; {}",
-        o.wallet,
-        tip.height,
-        tip.hash,
-        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
-        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
-        cw.imported_now,
-        counted(cw.rescans, "rescan", "rescans"),
-        counted(found.transactions.len() as u64, "transaction", "transactions"),
-        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(cw.calls(), "call", "calls")
-    );
-    let facts = json!({
-        "format": "chain-facts/1",
-        "network": network_name(o.network),
-        "tip": {"height": tip.height, "hash": tip.hash.to_string()},
-        "history": "partial",
-        "bip360_active": false,
-        "source": source,
-        "provenance": provenance.to_json(),
-        "utxos": found.utxos,
-        "transactions": found.transactions,
-    });
+    let server = core_wallet.addr();
+    let provenance =
+        found.provenance("bitcoin-core-wallet", server.clone(), Some(software.clone()), core_wallet.remote());
+    let source = source_words(core_wallet, &found, options, &server, &software);
+    let summary = summary_words(core_wallet, &found, options, &tip);
+    // The wallet lists no mempool: the document holds no mempool member.
+    let facts = found.facts_document(options.network, &tip, &source, &provenance);
     Ok((facts, summary))
+}
+
+/// The facts' `source` text.
+fn source_words(
+    core_wallet: &CoreWallet,
+    found: &Scanned,
+    options: &WalletOptions,
+    server: &str,
+    software: &str,
+) -> String {
+    let wallet = &options.wallet;
+    let birthday = if options.birthday == 0 { "the genesis block".to_string() } else { date_of(options.birthday) };
+    let wallet_scripts = found.wallet_scripts;
+    let neighbour_words = found.neighbour_words(options.neighbours);
+    let imported_now = core_wallet.imported_now;
+    let rescans = core_wallet.rescans;
+    let calls = core_wallet.calls();
+    let unconfirmed = found.unconfirmed;
+    format!(
+        "light mode: Bitcoin Core's watch-only wallet {wallet} at {server} ({software}), each script imported with the \
+         birthday {birthday} and rescanned from it, so the history is partial: nothing before {birthday} is seen, \
+         nor a key published under a script the wallet does not hold. {wallet_scripts} wallet scripts{neighbour_words}; {imported_now} imported by this run \
+         in {rescans} rescan(s), the others already in the wallet; {calls} calls; {unconfirmed} unconfirmed history entries ignored. \
+         The wallet stays on the node."
+    )
+}
+
+/// The one-line summary of the reading.
+fn summary_words(core_wallet: &CoreWallet, found: &Scanned, options: &WalletOptions, tip: &ChainTip) -> String {
+    let [wallet_scripts, neighbour_scripts, transactions, unspent_outputs] = found.summary_counts();
+    let imported_now = core_wallet.imported_now;
+    let rescans = counted(core_wallet.rescans, "rescan", "rescans");
+    let calls = counted(core_wallet.calls(), "call", "calls");
+    format!(
+        "wallet {}: tip {} ({}); {wallet_scripts}, {neighbour_scripts} ({imported_now} imported now, {rescans}), {transactions} listed and checked by Merkle proof, {unspent_outputs}; {calls}",
+        options.wallet, tip.height, tip.hash
+    )
 }

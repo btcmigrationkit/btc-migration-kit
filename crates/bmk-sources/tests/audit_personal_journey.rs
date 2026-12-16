@@ -385,67 +385,91 @@ fn plan_args<'a>(f: &'a str, r: &'a str, out: &'a str, w: &'a str, dest: &'a str
 /// person's signer alone signing, the server's index accepted (`--accept-partial-history`).
 #[test]
 fn passing_a_person_with_an_esplora_server_reaches_a_finalized_transaction() {
-    let (d, f, r) = facts_and_report("passing");
-    let (w, dest) = (wallet(), destination());
-    let p = d.join("plan.json");
-    let mut args = plan_args(&s(&f), &s(&r), &s(&p), &w, &dest).into_iter().map(str::to_string).collect::<Vec<_>>();
+    let (dir, facts_path, report_path) = facts_and_report("passing");
+    let wallet_descriptor = wallet();
+    let destination_descriptor = destination();
+    let plan_path = dir.join("plan.json");
+    let facts_text = s(&facts_path);
+    let report_text = s(&report_path);
+    let plan_text = s(&plan_path);
+    let plan_command = plan_args(&facts_text, &report_text, &plan_text, &wallet_descriptor, &destination_descriptor);
+    let mut args = plan_command.into_iter().map(str::to_string).collect::<Vec<_>>();
     args.push("--accept-partial-history".to_string());
-    let o = run(&bmk_bin(), &args.iter().map(String::as_str).collect::<Vec<_>>());
-    assert_eq!(code(&o), 0, "bmk plan refuses the facts of an Esplora server: {}", stderr(&o));
+    let planned_run = run(&bmk_bin(), &args.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(code(&planned_run), 0, "bmk plan refuses the facts of an Esplora server: {}", stderr(&planned_run));
 
     // The previous transaction, as the person reads it from the same server (`GET /tx/<txid>/raw`, or
     // `/hex`), with no node.
     let f_txid = chain().f.compute_txid();
-    let url = std::fs::read_to_string(d.join("server.txt")).expect("server");
+    let url = std::fs::read_to_string(dir.join("server.txt")).expect("server");
     let raw = get(&format!("{url}/tx/{f_txid}/raw"));
-    let prev = d.join("prev.txt");
-    std::fs::write(&prev, format!("{}\n", raw.to_lower_hex_string())).expect("write");
-    let out = d.join("psbt");
-    let o = run(
+    let previous_transactions = dir.join("prev.txt");
+    std::fs::write(&previous_transactions, format!("{}\n", raw.to_lower_hex_string())).expect("write");
+    let psbt_dir = dir.join("psbt");
+    let psbt_run = run(
         &bmk_bin(),
-        &["psbt", "--plan", &s(&p), "--prev-txs", &s(&prev), "--signer", "bitcoin-core", "--out-dir", &s(&out)],
+        &[
+            "psbt",
+            "--plan",
+            &s(&plan_path),
+            "--prev-txs",
+            &s(&previous_transactions),
+            "--signer",
+            "bitcoin-core",
+            "--out-dir",
+            &s(&psbt_dir),
+        ],
     );
-    assert_eq!(code(&o), 0, "bmk psbt: {}", stderr(&o));
-    let mut psbt = Psbt::deserialize(&std::fs::read(out.join("tx-0.psbt")).expect("psbt")).expect("psbt");
-    let _ = psbt.sign(&xpriv(1), &Secp256k1::new());
-    let answer = d.join("answer.psbt");
+    assert_eq!(code(&psbt_run), 0, "bmk psbt: {}", stderr(&psbt_run));
+    let mut psbt = Psbt::deserialize(&std::fs::read(psbt_dir.join("tx-0.psbt")).expect("psbt")).expect("psbt");
+    let _signing = psbt.sign(&xpriv(1), &Secp256k1::new());
+    let answer = dir.join("answer.psbt");
     std::fs::write(&answer, psbt.serialize()).expect("write");
-    let tx_hex = d.join("tx.hex");
-    let o = run(
+    let tx_hex = dir.join("tx.hex");
+    let finalize_run = run(
         &bmk_bin(),
         &[
             "finalize",
             "--plan",
-            &s(&p),
+            &s(&plan_path),
             "--psbt",
-            &s(&out.join("tx-0.psbt")),
+            &s(&psbt_dir.join("tx-0.psbt")),
             "--answer",
             &s(&answer),
             "--out",
             &s(&tx_hex),
         ],
     );
-    assert_eq!(code(&o), 0, "bmk finalize: {}", stderr(&o));
+    assert_eq!(code(&finalize_run), 0, "bmk finalize: {}", stderr(&finalize_run));
     let tx: Transaction = deserialize_hex(std::fs::read_to_string(&tx_hex).expect("tx").trim()).expect("tx");
-    let mut spent: Vec<OutPoint> = tx.input.iter().map(|i| i.previous_output).collect();
+    let mut spent: Vec<OutPoint> = tx.input.iter().map(|input| input.previous_output).collect();
     spent.sort();
     assert_eq!(spent, vec![OutPoint { txid: f_txid, vout: 1 }, OutPoint { txid: f_txid, vout: 2 }]);
-    let planned = read(&p);
-    for (o, out) in planned["transactions"][0]["outputs"].as_array().expect("outputs").iter().zip(&tx.output) {
-        let index = o["index"].as_u64().expect("index") as u32;
-        assert_eq!(out.script_pubkey, at(&dest, index).script_pubkey(), "each output pays the destination");
+    let planned = read(&plan_path);
+    let planned_outputs = planned["transactions"][0]["outputs"].as_array().expect("outputs");
+    for (planned_output, output) in planned_outputs.iter().zip(&tx.output) {
+        let index = u32::try_from(planned_output["index"].as_u64().expect("index")).expect("an index");
+        let expected = at(&destination_descriptor, index).script_pubkey();
+        assert_eq!(output.script_pubkey, expected, "each output pays the destination");
     }
-    assert!(tx.output.iter().map(|o| o.value.to_sat()).sum::<u64>() >= 90_000 - 10_000, "the fee stays under the cap");
+    let paid: u64 = tx.output.iter().map(|output| output.value.to_sat()).sum();
+    assert!(paid >= 90_000 - 10_000, "the fee stays under the cap");
 }
 
 #[test]
 fn breaking_without_the_person_s_consent_the_plan_still_refuses_a_partial_history() {
-    let (d, f, r) = facts_and_report("breaking");
-    let (w, dest) = (wallet(), destination());
-    let o = run(&bmk_bin(), &plan_args(&s(&f), &s(&r), &s(&d.join("plan.json")), &w, &dest));
-    assert_eq!(code(&o), 4, "{}", stderr(&o));
-    assert!(stderr(&o).contains("complete history"), "{}", stderr(&o));
-    assert!(!d.join("plan.json").exists(), "nothing is written");
+    let (dir, facts_path, report_path) = facts_and_report("breaking");
+    let wallet_descriptor = wallet();
+    let destination_descriptor = destination();
+    let plan_path = dir.join("plan.json");
+    let facts_text = s(&facts_path);
+    let report_text = s(&report_path);
+    let plan_text = s(&plan_path);
+    let plan_command = plan_args(&facts_text, &report_text, &plan_text, &wallet_descriptor, &destination_descriptor);
+    let planned_run = run(&bmk_bin(), &plan_command);
+    assert_eq!(code(&planned_run), 4, "{}", stderr(&planned_run));
+    assert!(stderr(&planned_run).contains("complete history"), "{}", stderr(&planned_run));
+    assert!(!plan_path.exists(), "nothing is written");
 }
 
 #[test]
