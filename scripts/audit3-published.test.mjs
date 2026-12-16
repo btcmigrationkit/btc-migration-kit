@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { releaseHeld, releaseTags, tagsAtHead } from './repo-checks.mjs';
+import { releaseHeld, releaseTags, siteRecordHeld, tagsAtHead } from './repo-checks.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = join(ROOT, 'scripts', 'audit3-data');
@@ -159,7 +159,11 @@ test('DERIVED: the module has one SHA-256 from its tag to npm, the manifest of t
     assert.equal(record('npm.json').files['pkg/bmk_wasm_bg.wasm'], wasm, 'npm');
     const site = record('site.json');
     const deployed = JSON.parse(git('show', `${site.built_from}:wasm/pkg/manifest.json`).toString()).artifacts.find((a) => a.file === 'bmk_wasm_bg.wasm').sha256;
-    if (record('npm.json').version === RELEASE.slice(1)) assert.equal(deployed, wasm, 'npm carries the release: one module');
+    // The site deploys only once main's CI is green past the tag: until then its record is of the release before.
+    const holds = (tag) => spawnSync('git', ['-C', ROOT, 'merge-base', '--is-ancestor', tag, site.built_from]).status === 0;
+    const of = siteRecordHeld(RELEASE, releaseTags(), holds);
+    assert.ok(of !== null, `the site record is of ${RELEASE} or of the release before, not older`);
+    if (record('npm.json').version === RELEASE.slice(1) && of === 'release') assert.equal(deployed, wasm, 'npm carries the release: one module');
     assert.equal(site.served['pkg/bmk_wasm_bg.wasm'], deployed, 'the site');
     // The page runs the module only if its bytes have the SHA-256 written in the page (web/app.js).
     const built = builtSite();

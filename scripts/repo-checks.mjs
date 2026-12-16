@@ -186,6 +186,21 @@ export function releaseHeld(version, tags, atHead = []) {
     return before === undefined ? null : `v${before}`;
 }
 
+/**
+ * The release the record of the site (scripts/audit3-data/site.json) is of, the records being held to
+ * `release` (a tag `vX.Y.Z`), `holds(tag)` saying whether the commit the site was deployed from holds
+ * that tag: 'release' once it holds the release's tag; 'previous' while it holds only the release
+ * tagged before, the site deploying only once main's CI is green on a commit past the tag (0.1.5's tag
+ * had a red CI, 2026-12-16); null for an older site, or none before the first release. Only a site
+ * of the release must serve the release's module (scripts/audit3-published.test.mjs).
+ */
+export function siteRecordHeld(release, tags, holds) {
+    if (holds(release)) return 'release';
+    const releases = tags.filter((t) => /^v\d+\.\d+\.\d+$/.test(t)).map((t) => t.slice(1)).sort(compareVersions);
+    const before = releases.filter((r) => compareVersions(r, release.slice(1)) < 0).at(-1);
+    return before !== undefined && holds(`v${before}`) ? 'previous' : null;
+}
+
 /** A field left for the maintainer: nothing of it may remain once the repository is opened. */
 export const PLACEHOLDER = /TO BE FILLED/;
 

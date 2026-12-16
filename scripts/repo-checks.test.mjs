@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, tagsAtHead, ciCheckNames, readmeFindings, keywordFindings, CRATES_KEYWORD, NPM_KEYWORD, SEARCH_TERM, BRAND, OTHER_NAMES, DESCRIBED, brandFindings, pinFindings } from './repo-checks.mjs';
+import { CLAIMS, INTERNAL_REFERENCES, LOT_NAMES, NAMES, PEOPLE_DOCS, PLACEHOLDER, PUBLIC_DOCS, REPOSITORY, ROOT, VERSION_STATED, kitVersion, versionFindings, TYPOGRAPHY, anchorOf, brokenLinks, brokenRepositoryLinks, changelogVersion, ciSteps, findings, headings, manifestOf, publishFindings, publishingPlan, repoFiles, uncheckedDownloads, unpinnedActions, workflowSteps, FAMILY, unnamedTests, releaseHeld, releaseTags, siteRecordHeld, tagsAtHead, ciCheckNames, readmeFindings, keywordFindings, CRATES_KEYWORD, NPM_KEYWORD, SEARCH_TERM, BRAND, OTHER_NAMES, DESCRIBED, brandFindings, pinFindings } from './repo-checks.mjs';
 
 const ci = (...args) => spawnSync('bash', [join(ROOT, 'scripts', 'ci.sh'), ...args], { encoding: 'utf8' });
 const WORKFLOW = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
@@ -285,6 +285,39 @@ test('DERIVED: releases are ordered by number, and the records of this repositor
     assert.equal(releaseHeld('0.1.11', ['v0.1.10', 'v0.1.9']), 'v0.1.10');
     const held = releaseHeld(kitVersion(readRepo('Cargo.toml')), releaseTags(), tagsAtHead());
     assert.equal(JSON.parse(readRepo('scripts/audit3-data/release.json')).tag, held);
+});
+
+// The release the record of the site is of (scripts/audit3-published.test.mjs): the site deploys only
+// once main's CI is green past the tag, so its record may be one release behind until then.
+const RELEASES = ['v0.1.3', 'v0.1.4', 'v0.1.5'];
+const holding = (...tags) => (tag) => tags.includes(tag);
+
+test('PASSING: a site deployed from a commit that holds the release\'s tag is a site of the release', () => {
+    assert.equal(siteRecordHeld('v0.1.5', RELEASES, holding('v0.1.3', 'v0.1.4', 'v0.1.5')), 'release');
+});
+
+test('BREAKING: a site two releases behind, or holding no release, is no record the tests accept', () => {
+    assert.equal(siteRecordHeld('v0.1.5', RELEASES, holding('v0.1.3')), null);
+    assert.equal(siteRecordHeld('v0.1.5', RELEASES, holding()), null);
+    assert.equal(siteRecordHeld('v0.1.3', ['v0.1.3'], holding()), null, 'nothing before the first release');
+});
+
+test('NEUTRAL: a tag that names no release does not count as the release before', () => {
+    const tags = [...RELEASES, 'v0.1.5-rc1', 'wasm-test', 'v9'];
+    assert.equal(siteRecordHeld('v0.1.5', tags, holding('v0.1.4', 'v0.1.5-rc1', 'wasm-test')), 'previous');
+    assert.equal(siteRecordHeld('v0.1.5', tags, holding('v0.1.3', 'v0.1.5-rc1', 'wasm-test', 'v9')), null);
+});
+
+test('INVERSE: a site deployed before the release\'s tag, from a commit of the release before, is one release behind', () => {
+    assert.equal(siteRecordHeld('v0.1.5', RELEASES, holding('v0.1.3', 'v0.1.4')), 'previous');
+    assert.equal(siteRecordHeld('v0.1.10', ['v0.1.9', 'v0.1.10'], holding('v0.1.9')), 'previous', 'releases ordered by number');
+});
+
+test('DERIVED: the record of this repository\'s site is of the release it is held to or of the one before', () => {
+    const site = JSON.parse(readRepo('scripts/audit3-data/site.json'));
+    const release = JSON.parse(readRepo('scripts/audit3-data/release.json')).tag;
+    const holds = (tag) => spawnSync('git', ['-C', ROOT, 'merge-base', '--is-ancestor', tag, site.built_from]).status === 0;
+    assert.notEqual(siteRecordHeld(release, releaseTags(), holds), null);
 });
 
 // ---- The README: what a reader meets first.
