@@ -29,7 +29,7 @@ let tip = ChainTip { height: 300, hash: BlockHash::all_zeros() };
 let mut index = EvidenceIndex::new(Network::Regtest, tip, History::Complete, false);
 // A spend signed by the first key put that key on the chain, at height 100.
 let spend = TxRef { txid: Txid::all_zeros(), height: 100 };
-assert!(index.publish_key(&spent_from.to_bytes(), false, Some(spend)));
+assert!(index.publish_key(&spent_from.to_bytes(), KeyForms::Sec, Some(spend)));
 
 let p2wpkh_spent_from = ScriptBuf::new_p2wpkh(&spent_from.wpubkey_hash());
 let p2wpkh_never_spent_from = ScriptBuf::new_p2wpkh(&never_spent_from.wpubkey_hash());

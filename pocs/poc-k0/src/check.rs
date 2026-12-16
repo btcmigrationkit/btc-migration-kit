@@ -136,8 +136,8 @@ impl ChainFacts for FilterFacts<'_> {
 
 fn disclosure_json(d: &Disclosure) -> Value {
     match d {
-        Disclosure::PublishedKey { x, encoding } => {
-            json!({"published_key_x": x.to_lower_hex_string(), "encoding": encoding.as_str()})
+        Disclosure::PublishedKey { x_coordinate, encoding } => {
+            json!({"published_key_x": x_coordinate.to_lower_hex_string(), "encoding": encoding.as_str()})
         }
         Disclosure::RevealedScript { script_sha256 } => json!({"revealed_script_sha256": script_sha256.to_lower_hex_string()}),
         Disclosure::RevealedLeaf { leaf_hash, leaf_version, depth } => {

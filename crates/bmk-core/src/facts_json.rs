@@ -34,6 +34,7 @@ use serde_json::Value;
 
 use crate::facts::{ChainTip, History, IndexTable, Lookup, SpendCount, TxRef, Utxo};
 use crate::index::EvidenceIndex;
+use crate::keys::KeyForms;
 use crate::leaf::{RevealedLeaf, MAX_PATH_LEN};
 
 /// The value of the `format` field this version reads.
@@ -804,7 +805,7 @@ fn add_published_keys(
             return Err(err(&at, "repeats an earlier entry: same key, txid and height"));
         }
         // A 32-byte entry is an x-only key (BIP 362, "Terminology").
-        let is_recorded = index.publish_key(&bytes, true, at_ref);
+        let is_recorded = index.publish_key(&bytes, KeyForms::SecOrXOnly, at_ref);
         if !is_recorded {
             ignored += 1;
         }

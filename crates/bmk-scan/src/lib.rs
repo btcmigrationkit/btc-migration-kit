@@ -310,27 +310,55 @@ struct StepBounds {
     limit: u32,
 }
 
+/// Why the derivation rule stopped without a reach ([`derivation_reach`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReachError<E> {
+    /// The error the callback returned, unchanged.
+    Callback(E),
+    /// The callback answered another number of scripts than it was asked for: taken as it is, its
+    /// missing scripts would be counted as unused, and the wallet's gap reached too early.
+    WrongAnswerCount {
+        /// The item asked.
+        item: usize,
+        /// The first index asked.
+        start: u32,
+        /// The index after the last one asked.
+        end: u32,
+        /// How many answers came back.
+        answered: usize,
+    },
+}
+
+impl<E: std::fmt::Display> std::fmt::Display for ReachError<E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Callback(error) => write!(formatter, "{error}"),
+            Self::WrongAnswerCount { item, start, end, answered } => write!(
+                formatter,
+                "the derivation callback answered {answered} script(s) for the {} index(es) {start}..{end} of item {item}",
+                end - start
+            ),
+        }
+    }
+}
+
+impl<E: std::fmt::Debug + std::fmt::Display> std::error::Error for ReachError<E> {}
+
 /// Asks `ask` for indexes `start..end` of `item` and checks that it answered once per index.
-///
-/// # Panics
-///
-/// When the callback answers another number of scripts than it was asked for: a callback that
-/// breaks the contract of [`Ask`] would otherwise have its missing scripts counted as unused.
-fn ask_range<E>(ask: &mut Ask<'_, E>, item: usize, start: u32, end: u32) -> Result<Vec<ScriptUse>, E> {
-    let uses = ask(item, start, end)?;
+fn ask_range<E>(ask: &mut Ask<'_, E>, item: usize, start: u32, end: u32) -> Result<Vec<ScriptUse>, ReachError<E>> {
+    let uses = ask(item, start, end).map_err(ReachError::Callback)?;
     let asked = end - start;
     let answers_each_index = u32::try_from(uses.len()).is_ok_and(|answered| answered == asked);
-    assert!(
-        answers_each_index,
-        "the derivation callback answered {} script(s) for the {asked} index(es) {start}..{end} of item {item}",
-        uses.len()
-    );
+    if !answers_each_index {
+        return Err(ReachError::WrongAnswerCount { item, start, end, answered: uses.len() });
+    }
     Ok(uses)
 }
 
 /// Derives ranged item `item` up to the floor and past it by its gap rule, in batches of at most
 /// [`DERIVATION_BATCH`] scripts; whether anything was derived.
-fn extend<E>(walk: &mut Walk, item: usize, bounds: &StepBounds, ask: &mut Ask<'_, E>) -> Result<bool, E> {
+fn extend<E>(walk: &mut Walk, item: usize, bounds: &StepBounds, ask: &mut Ask<'_, E>) -> Result<bool, ReachError<E>> {
     let mut grew = false;
     loop {
         let gap_end = walk.last_used[item].map_or(bounds.gap, |last_used| u64::from(last_used) + 1 + bounds.gap);
@@ -377,17 +405,15 @@ fn extend<E>(walk: &mut Walk, item: usize, bounds: &StepBounds, ask: &mut Ask<'_
 ///
 /// # Errors
 ///
-/// The first error `ask` returns, unchanged.
-///
-/// # Panics
-///
-/// When `ask` answers another number of scripts than it was asked for.
+/// [`ReachError::Callback`] with the first error `ask` returns, unchanged;
+/// [`ReachError::WrongAnswerCount`] when `ask` answers another number of scripts than it was asked
+/// for.
 pub fn derivation_reach<E>(
     ranged: &[bool],
     gap_limit: u32,
     max_index: u32,
     ask: &mut Ask<'_, E>,
-) -> Result<DerivationReach, E> {
+) -> Result<DerivationReach, ReachError<E>> {
     let item_count = ranged.len();
     let gap = u64::from(gap_limit);
     // At most MAX_DERIVATION_INDEX + 1 = 2^31: no overflow.
@@ -501,7 +527,7 @@ fn derived_evidence_report(via: DerivedVia, sighting: &Sighting) -> EvidenceRepo
     let height = sighting.at.map(|at| at.height);
     let via = via.as_str().to_string();
     match &sighting.disclosure {
-        Disclosure::PublishedKey { x: x_coordinate, encoding } => EvidenceReport::DerivedPublishedKey {
+        Disclosure::PublishedKey { x_coordinate, encoding } => EvidenceReport::DerivedPublishedKey {
             via,
             public_key_x: hex32(x_coordinate),
             encoding: encoding.as_str().to_string(),
@@ -752,6 +778,14 @@ fn derive_items<'a>(
             }
         }
         Ok::<_, ScanError>(uses)
+    })
+    .map_err(|refusal| match refusal {
+        ReachError::Callback(scan_error) => scan_error,
+        // The callback above answers once per index it is asked, by construction: another count is
+        // a defect of the kit, said rather than taken.
+        wrong_count @ ReachError::WrongAnswerCount { .. } => {
+            ScanError::Input(InputError::new("the wallet's derivation", wrong_count.to_string()))
+        }
     })?;
     // The same chain reaches as far, whatever wrote it.
     let mut chains: BTreeMap<ScriptBuf, u64> = BTreeMap::new();

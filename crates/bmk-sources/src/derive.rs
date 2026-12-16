@@ -94,7 +94,8 @@ pub fn derive_wallet(
         }
         scripts_by_descriptor[descriptor_index].extend(batch);
         Ok(script_uses)
-    })?;
+    })
+    .map_err(|refusal| refusal.to_string())?;
     Ok(scripts_by_descriptor.into_iter().flatten().collect())
 }
 

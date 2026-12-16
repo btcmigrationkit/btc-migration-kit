@@ -224,22 +224,28 @@ mod canonical_claim {
 }
 
 /// BMK-CORE-17: the derivation rule took a callback's answer as one per index without checking it,
-/// so a shorter answer counted the missing scripts as unused.
+/// so a shorter answer counted the missing scripts as unused. It is now refused by an error the
+/// caller handles ([`ReachError::WrongAnswerCount`]), never a panic.
 mod derivation_contract {
     use super::*;
+    use bmk_scan::ReachError;
 
     /// Runs the rule on one ranged item whose callback answers `answer(start, end)` scripts.
-    fn reach_with_answers(answer: fn(u32, u32) -> usize) -> Result<DerivationReach, String> {
+    fn reach_with_answers(answer: fn(u32, u32) -> usize) -> Result<DerivationReach, ReachError<String>> {
         derivation_reach(&[true], 20, u32::MAX, &mut |_, start, end| {
             Ok::<_, String>(vec![ScriptUse::default(); answer(start, end)])
         })
     }
 
     #[test]
-    #[should_panic(expected = "the derivation callback answered 1 script(s) for the 20 index(es) 0..20 of item 0")]
     fn breaking_a_callback_that_answers_fewer_scripts_than_asked_is_named() {
         let outcome = reach_with_answers(|_, _| 1);
-        panic!("a short answer was taken: {outcome:?}");
+        let expected = ReachError::WrongAnswerCount { item: 0, start: 0, end: 20, answered: 1 };
+        assert_eq!(outcome, Err(expected.clone()));
+        assert_eq!(
+            expected.to_string(),
+            "the derivation callback answered 1 script(s) for the 20 index(es) 0..20 of item 0"
+        );
     }
 
     #[test]
@@ -263,10 +269,9 @@ mod derivation_contract {
     }
 
     #[test]
-    #[should_panic(expected = "the derivation callback answered 21 script(s) for the 20 index(es) 0..20 of item 0")]
     fn inverse_a_callback_that_answers_more_scripts_than_asked_is_named_too() {
         let outcome = reach_with_answers(|start, end| usize::try_from(end - start).expect("a u32 fits a usize") + 1);
-        panic!("a long answer was taken: {outcome:?}");
+        assert_eq!(outcome, Err(ReachError::WrongAnswerCount { item: 0, start: 0, end: 20, answered: 21 }));
     }
 
     #[test]
@@ -274,7 +279,9 @@ mod derivation_contract {
         let outcome = derivation_reach(&[true, false], 20, u32::MAX, &mut |_, _, _| {
             Err::<Vec<ScriptUse>, _>("the server is down".to_string())
         });
-        assert_eq!(outcome, Err("the server is down".to_string()));
+        assert_eq!(outcome, Err(ReachError::Callback("the server is down".to_string())));
+        let shown = outcome.expect_err("an error").to_string();
+        assert_eq!(shown, "the server is down");
     }
 }
 

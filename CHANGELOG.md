@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed (breaking for the library crates: the next release is 0.2.0)
+
+* **`bmk-core`: a key's accepted encodings are a type, not a boolean** (external audit of
+  2026-12-16, BMK-CORE-11). `keys::key_x(bytes, forms)` and `EvidenceIndex::publish_key(bytes,
+  forms, at)` take `keys::KeyForms::{Sec, SecOrXOnly}` where they took `allow_xonly: bool`: write
+  `KeyForms::Sec` for `false` and `KeyForms::SecOrXOnly` for `true`. No level changes.
+* **`bmk-core`: `Disclosure::PublishedKey { x, encoding }` is `{ x_coordinate, encoding }`**
+  (BMK-CORE-12). The report's JSON is unchanged (`public_key_x`).
+* **`bmk-scan`: `derivation_reach` returns `ReachError<E>`** (BMK-CORE-17): `Callback(E)` carries the
+  callback's own error unchanged, and `WrongAnswerCount` refuses a callback that answers another
+  number of scripts than it was asked for, where the rule panicked. Map `Callback` back to your
+  error type; the reach itself is unchanged.
+
 ### Fixed
 
 * **External audit of 2026-12-16, outer surfaces and supply chain (BMK-SURF).** The window saves a

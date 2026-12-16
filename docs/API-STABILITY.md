@@ -49,6 +49,7 @@ ignore needs a new format name.
 | `bmk-core` | `Action` | enum | exhaustive | the action keys of BIP 362 Appendix A, bound to the levels |
 | `bmk-core` | `History` | enum | exhaustive | complete or partial: the fail-closed rule depends on it |
 | `bmk-core` | `KeyEncoding` | enum | exhaustive | the six SEC encodings of a key, fixed |
+| `bmk-core` | `KeyForms` | enum | exhaustive | the encodings a key given as bytes may be read in (SEC, or x-only too), fixed by BIP 340 and 341 |
 | `bmk-core` | `Evidence` | enum | exhaustive | each rule that sets a level; a new rule must be mapped by every consumer (report, PDF, bench) |
 | `bmk-core` | `DerivedVia` | enum | exhaustive | each commitment the derived condition reads; same reason |
 | `bmk-core` | `Disclosure` | enum | exhaustive | what discloses a commitment; same reason (`pocs/poc-k0` broke on Indexed, as it should) |
@@ -105,6 +106,7 @@ ignore needs a new format name.
 | `bmk-scan` | `ScriptUse` | struct | exhaustive | a plain record (used, holding) that the sources of facts build for `derivation_reach` |
 | `bmk-scan` | `DerivationReach` | struct | non_exhaustive | what the derivation rule reached; may say more |
 | `bmk-scan` | `ScanError` | enum | non_exhaustive | errors grow; bmk maps an unknown one to exit code 1 |
+| `bmk-scan` | `ReachError` | enum | non_exhaustive | errors of the derivation rule grow; the callback's own error is carried unchanged |
 | `bmk-scan` | `PdfError` | struct | non_exhaustive | an error that may say more |
 | `bmk-scan` | `Report` | struct | non_exhaustive | part of the report, read by consumers; new members are added under the same format name only when old readers can ignore them |
 | `bmk-scan` | `ToolInfo` | struct | non_exhaustive | part of the report, read by consumers; new members are added under the same format name only when old readers can ignore them |

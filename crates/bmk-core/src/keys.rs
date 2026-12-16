@@ -85,11 +85,22 @@ pub fn xonly_key_x(bytes: &[u8]) -> Option<XCoord> {
     Some(key.serialize())
 }
 
+/// The encodings a key given as bytes may be read in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyForms {
+    /// An SEC encoding only (33 or 65 bytes): a push of a legacy or segwit v0 script.
+    Sec,
+    /// An SEC encoding, or an x-only key (32 bytes, BIP 340): a Taproot output key, a key of a
+    /// tapscript, a key the facts list (BIP 362, "Terminology").
+    SecOrXOnly,
+}
+
 /// Returns the x-coordinate of `bytes` read as an SEC key, or also as an x-only
-/// key when `allow_xonly` is set.
+/// key when `forms` is [`KeyForms::SecOrXOnly`].
 #[must_use]
-pub fn key_x(bytes: &[u8], allow_xonly: bool) -> Option<XCoord> {
-    if allow_xonly && bytes.len() == 32 {
+pub fn key_x(bytes: &[u8], forms: KeyForms) -> Option<XCoord> {
+    let reads_x_only = forms == KeyForms::SecOrXOnly && bytes.len() == 32;
+    if reads_x_only {
         xonly_key_x(bytes)
     } else {
         sec_key_x(bytes)

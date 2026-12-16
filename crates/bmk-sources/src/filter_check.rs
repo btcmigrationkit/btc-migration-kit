@@ -17,6 +17,7 @@
 //! string confirmed is its preimage, published in that block whatever its role. Wider can only
 //! confirm what the filter's builder found; narrower could miss it.
 
+use bmk_core::keys::KeyForms;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::blockdata::script::Instruction;
@@ -135,7 +136,7 @@ fn pushes(script: &[u8]) -> Vec<&[u8]> {
 
 impl BlockEvidence {
     fn candidate(&mut self, bytes: &[u8], at: Option<TxRef>) {
-        self.index.publish_key(bytes, false, at);
+        self.index.publish_key(bytes, KeyForms::Sec, at);
         if !bytes.is_empty() {
             self.index.reveal_script(bytes, at);
             self.scripts.entry(sha256(bytes)).or_insert_with(|| bytes.to_vec());
@@ -164,10 +165,10 @@ impl BlockEvidence {
         for output in &tx.output {
             let script_pubkey = output.script_pubkey.as_bytes();
             if let Some(output_key) = script_pubkey.strip_prefix(&P2TR_PREFIX[..]) {
-                self.index.publish_key(output_key, true, at);
+                self.index.publish_key(output_key, KeyForms::SecOrXOnly, at);
             }
             for push in pushes(script_pubkey) {
-                self.index.publish_key(push, false, at);
+                self.index.publish_key(push, KeyForms::Sec, at);
             }
         }
         if tx.is_coinbase() {
@@ -201,7 +202,7 @@ impl BlockEvidence {
         let is_taproot_shape = control_length >= TAPROOT_CONTROL_BASE
             && (control_length - TAPROOT_CONTROL_BASE).is_multiple_of(NODE_BYTES);
         if is_taproot_shape {
-            self.index.publish_key(&control[1..TAPROOT_CONTROL_BASE], true, at);
+            self.index.publish_key(&control[1..TAPROOT_CONTROL_BASE], KeyForms::SecOrXOnly, at);
             self.leaf(control[0] & LEAF_VERSION_MASK, script, &control[TAPROOT_CONTROL_BASE..], at);
         }
         let is_p2mr_shape = control_length >= P2MR_CONTROL_BASE
@@ -253,7 +254,7 @@ impl BlockEvidence {
         let sighting = self.index.lookup(lookup)?;
         let at = sighting.at?;
         match sighting.disclosure {
-            Disclosure::PublishedKey { x, .. } => Some(Found::Key { x, at }),
+            Disclosure::PublishedKey { x_coordinate, .. } => Some(Found::Key { x: x_coordinate, at }),
             Disclosure::RevealedScript { script_sha256 } => {
                 self.scripts.get(&script_sha256).map(|script| Found::Script { script: script.clone(), at })
             }

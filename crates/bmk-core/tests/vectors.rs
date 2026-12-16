@@ -16,6 +16,7 @@
 
 mod common;
 
+use bmk_core::keys::KeyForms;
 use std::collections::BTreeSet;
 
 use bmk_core::facts::History;
@@ -47,7 +48,7 @@ fn history_scenarios() -> Vec<(&'static str, &'static str, EvidenceIndex, bitcoi
 
     let mut f = complete();
     spends(&mut f, &p2pkh(&k), 2);
-    f.publish_key(&k, false, None);
+    f.publish_key(&k, KeyForms::Sec, None);
     out.push(("history-01", "P2PKH script, one or more confirmed spends, balance remains", f, p2pkh(&k)));
 
     let mut f = complete();
@@ -108,7 +109,7 @@ fn history_scenarios() -> Vec<(&'static str, &'static str, EvidenceIndex, bitcoi
     ));
 
     let mut f = complete();
-    f.publish_key(&key02(G2_X), false, None);
+    f.publish_key(&key02(G2_X), KeyForms::Sec, None);
     out.push((
         "history-09",
         "P2MR script, no confirmed spend, a key in one of its leaves is a published key, derived condition checked and not met",

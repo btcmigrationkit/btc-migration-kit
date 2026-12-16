@@ -5,6 +5,7 @@ mod common;
 
 use bitcoin::hex::DisplayHex;
 use bmk_core::facts_json::{parse_facts, FactsError, PROVENANCE_MODES};
+use bmk_core::keys::KeyForms;
 use bmk_core::vectors::run_reference_vectors;
 use bmk_core::Level;
 use common::*;
@@ -830,15 +831,63 @@ mod sound_points {
         let script = multisig(1, &[&key]);
         let leaf_a = leaf(checksig_leaf(&x32(G3_X)), path_of(3));
         let mut forward = EvidenceIndex::new(bitcoin::Network::Bitcoin, tip(), bmk_core::History::Complete, false);
-        forward.publish_key(&key, false, Some(txref(2, 20)));
+        forward.publish_key(&key, KeyForms::Sec, Some(txref(2, 20)));
         forward.reveal_script(&script, Some(txref(3, 30)));
         forward.reveal_leaf(&leaf_a, Some(txref(4, 40)));
         let mut backward = EvidenceIndex::new(bitcoin::Network::Bitcoin, tip(), bmk_core::History::Complete, false);
         backward.reveal_leaf(&leaf_a, Some(txref(4, 40)));
         backward.reveal_script(&script, Some(txref(3, 30)));
-        backward.publish_key(&key, false, Some(txref(2, 20)));
+        backward.publish_key(&key, KeyForms::Sec, Some(txref(2, 20)));
         let forward_sightings: Vec<_> = forward.sightings().collect();
         let backward_sightings: Vec<_> = backward.sightings().collect();
         assert_eq!(forward_sightings, backward_sightings);
+    }
+}
+
+/// BMK-CORE-11 and BMK-CORE-12 (cross-crate step): the encodings a key is read in are a type, no
+/// longer an anonymous boolean, and a published key's disclosure names its x-coordinate in full.
+mod typed_key_forms {
+    use super::*;
+    use bmk_core::facts::{Disclosure, Lookup};
+    use bmk_core::hashes::hash160;
+    use bmk_core::keys::key_x;
+    use bmk_core::ChainFacts;
+
+    #[test]
+    fn passing_sec_or_x_only_reads_a_32_byte_x_only_key() {
+        assert_eq!(key_x(&h(G_X), KeyForms::SecOrXOnly), Some(x32(G_X)));
+    }
+
+    #[test]
+    fn breaking_sec_alone_refuses_a_32_byte_key_and_the_index_counts_it_ignored() {
+        assert_eq!(key_x(&h(G_X), KeyForms::Sec), None);
+        let mut evidence = complete();
+        assert!(!evidence.publish_key(&h(G_X), KeyForms::Sec, None));
+        assert_eq!(evidence.ignored_keys(), 1);
+    }
+
+    #[test]
+    fn neutral_an_sec_key_reads_the_same_under_both_forms() {
+        let compressed = key02(G_X);
+        assert_eq!(key_x(&compressed, KeyForms::Sec), key_x(&compressed, KeyForms::SecOrXOnly));
+        assert_eq!(key_x(&compressed, KeyForms::Sec), Some(x32(G_X)));
+    }
+
+    #[test]
+    fn inverse_a_32_byte_text_that_is_no_curve_point_is_refused_under_both_forms() {
+        let not_on_the_curve = [0xff; 32];
+        assert_eq!(key_x(&not_on_the_curve, KeyForms::SecOrXOnly), None);
+        assert_eq!(key_x(&not_on_the_curve, KeyForms::Sec), None);
+    }
+
+    #[test]
+    fn derived_a_published_key_is_disclosed_by_its_x_coordinate() {
+        let mut evidence = complete();
+        assert!(evidence.publish_key(&key02(G_X), KeyForms::Sec, Some(txref(1, 10))));
+        let sighting = evidence.lookup(&Lookup::KeyHash(hash160(&key02(G_X)))).expect("the key's hash is recorded");
+        match sighting.disclosure {
+            Disclosure::PublishedKey { x_coordinate, .. } => assert_eq!(x_coordinate, x32(G_X)),
+            other => panic!("another disclosure: {other:?}"),
+        }
     }
 }

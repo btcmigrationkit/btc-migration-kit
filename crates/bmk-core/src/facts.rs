@@ -93,7 +93,7 @@ pub enum Disclosure {
     /// A published public key, in the encoding whose hash matched.
     PublishedKey {
         /// x-coordinate of the key.
-        x: XCoord,
+        x_coordinate: XCoord,
         /// Encoding whose hash matched.
         encoding: KeyEncoding,
     },

@@ -34,6 +34,7 @@ use crate::classify::classify;
 use crate::extract::extract;
 use crate::facts::{ChainFacts, ChainTip, History, Lookup, Sighting, SpendCount, Utxo};
 use crate::index::EvidenceIndex;
+use crate::keys::KeyForms;
 use crate::leaf::RevealedLeaf;
 use crate::level::Level;
 
@@ -173,7 +174,7 @@ fn facts_from_evidence(evidence: &Value, id: &str) -> Result<VectorFacts, String
     let mut index = empty_index(history, bip360_active);
     for key in array(evidence, "published_keys", id)? {
         // A key that is not a point is ignored, as the reference implementation ignores it.
-        index.publish_key(&hex_entry(key, "published key", id)?, true, None);
+        index.publish_key(&hex_entry(key, "published key", id)?, KeyForms::SecOrXOnly, None);
     }
     for script in array(evidence, "revealed_scripts", id)? {
         index.reveal_script(&hex_entry(script, "revealed script", id)?, None);

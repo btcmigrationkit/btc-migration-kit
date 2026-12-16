@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use bitcoin::{Script, Transaction};
 
 use crate::hashes::{hash160, sha256};
-use crate::keys::{key_x, sec_key_x, xonly_key_x, XCoord};
+use crate::keys::{key_x, sec_key_x, xonly_key_x, KeyForms, XCoord};
 use crate::leaf::{RevealedLeaf, MAX_PATH_LEN};
 use crate::script::{decode, pushed_item, pushes, recognize, ScriptType};
 
@@ -110,7 +110,7 @@ pub fn keys_in_revealed_script(script: &[u8]) -> Vec<XCoord> {
 pub fn keys_in_revealed_leaf(leaf: &RevealedLeaf) -> Vec<XCoord> {
     let mut keys = Vec::new();
     keys.extend(sec_key_x(leaf.script()));
-    keys.extend(pushes(leaf.script()).filter_map(|pushed| key_x(pushed, true)));
+    keys.extend(pushes(leaf.script()).filter_map(|pushed| key_x(pushed, KeyForms::SecOrXOnly)));
     keys
 }
 

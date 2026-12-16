@@ -14,7 +14,7 @@ use bitcoin::{Network, Script, ScriptBuf, Transaction};
 use crate::extract::{extract, keys_in_revealed_leaf, keys_in_revealed_script, ExtractError, Extracted};
 use crate::facts::{ChainFacts, ChainTip, Disclosure, History, IndexTable, Lookup, Sighting, SpendCount, TxRef, Utxo};
 use crate::hashes::{hash160, p2sh_p2wpkh_hash, p2sh_p2wsh_hash, sha256};
-use crate::keys::{key_x, six_encodings, XCoord};
+use crate::keys::{key_x, six_encodings, KeyForms, XCoord};
 use crate::leaf::RevealedLeaf;
 
 /// In-memory chain facts. Implements [`ChainFacts`].
@@ -69,17 +69,17 @@ impl EvidenceIndex {
         };
         for (encoding, bytes) in encodings {
             let key_hash = hash160(&bytes);
-            let disclosure = Disclosure::PublishedKey { x: *x_coordinate, encoding };
+            let disclosure = Disclosure::PublishedKey { x_coordinate: *x_coordinate, encoding };
             self.insert(Lookup::KeyHash(key_hash), Sighting { disclosure: disclosure.clone(), at });
             self.insert(Lookup::WrappedKeyHash(p2sh_p2wpkh_hash(&key_hash)), Sighting { disclosure, at });
         }
         true
     }
 
-    /// Records a published key in any encoding (SEC, or x-only when
-    /// `allow_xonly` is set). An invalid key is ignored and counted.
-    pub fn publish_key(&mut self, bytes: &[u8], allow_xonly: bool, at: Option<TxRef>) -> bool {
-        let Some(x_coordinate) = key_x(bytes, allow_xonly) else {
+    /// Records a published key in any encoding `forms` allows (SEC, or x-only too with
+    /// [`KeyForms::SecOrXOnly`]). An invalid key is ignored and counted.
+    pub fn publish_key(&mut self, bytes: &[u8], forms: KeyForms, at: Option<TxRef>) -> bool {
+        let Some(x_coordinate) = key_x(bytes, forms) else {
             self.ignored_keys += 1;
             return false;
         };
