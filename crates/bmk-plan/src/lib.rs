@@ -708,14 +708,19 @@ fn shows_key_of_kept(
         transaction.inputs.iter().map(|input| &input.candidate.script_pubkey).collect();
     let candidate_of: BTreeMap<OutPoint, &Candidate> =
         candidates.iter().map(|candidate| (candidate.outpoint, candidate)).collect();
-    let outpoints: Vec<OutPoint> = kept
+    // In the order of the outpoints, not of the candidates given: the order in which a wallet lists
+    // its outputs changes no plan.
+    let outpoints: BTreeSet<OutPoint> = kept
         .iter()
         .filter(|kept_output| kept_output.reason == KeptReason::Small)
         .filter_map(|kept_output| candidate_of.get(&kept_output.outpoint))
         .filter(|candidate| candidate.level != Level::ExposedAtRest && spent_scripts.contains(&candidate.script_pubkey))
         .map(|candidate| candidate.outpoint)
         .collect();
-    (!outpoints.is_empty()).then_some(Warning::ShowsKeyOfKept { transaction: position, outpoints })
+    if outpoints.is_empty() {
+        return None;
+    }
+    Some(Warning::ShowsKeyOfKept { transaction: position, outpoints: outpoints.into_iter().collect() })
 }
 
 /// Why a candidate stays, if it does: its level, no descriptor to sign it, or its small value.
