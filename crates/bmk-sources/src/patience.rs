@@ -16,6 +16,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::calendar::{SECONDS_PER_HOUR, SECONDS_PER_MINUTE};
+
 /// Times a request that timed out or failed in passing is tried again.
 pub const MAX_FAILURE_RETRIES: u32 = 4;
 /// The longest wait before such a request is tried again.
@@ -42,8 +44,6 @@ const DEFAULT_IDLE: Duration = Duration::from_secs(60);
 const DEFAULT_REPLY: Duration = Duration::from_secs(600);
 /// Default first wait before a call that failed in passing is sent again.
 const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);
-const SECONDS_PER_MINUTE: u64 = 60;
-const SECONDS_PER_HOUR: u64 = 3600;
 
 /// The wait before the try after the `failures`th one (from 1): `first`, doubled each time, at most
 /// [`MAX_BACKOFF`].

@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+mod calendar;
 pub mod core_wallet;
 pub mod derive;
 pub mod electrum;

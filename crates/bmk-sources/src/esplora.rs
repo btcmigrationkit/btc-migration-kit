@@ -61,6 +61,7 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::Value;
 
+use crate::calendar::{self, SECONDS_PER_DAY, SECONDS_PER_HOUR, SECONDS_PER_MINUTE};
 use crate::http::{field_values, split_answer, status_of, HTTP_OK, HTTP_SERVICE_UNAVAILABLE};
 use crate::merkle::branch_of_answer;
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
@@ -131,10 +132,6 @@ const CURL_WRITE_OUT: &str = "\n%header{retry-after}\n%{http_code}";
 /// curl's exit codes of a failure in passing: 16 and 92 (HTTP/2), 18 (an answer cut), 28 (a time out),
 /// 35 (the TLS handshake), 52 (no answer), 55 and 56 (the connection cut).
 const CURL_PASSING: [i32; 8] = [16, 18, 28, 35, 52, 55, 56, 92];
-/// Seconds in a minute, an hour and a day, for the waits and the HTTP dates.
-const SECONDS_PER_MINUTE: u64 = 60;
-const SECONDS_PER_HOUR: u64 = 3_600;
-const SECONDS_PER_DAY: u64 = 86_400;
 
 /// One answer: its status, its body, and its `Retry-After` header's value when it has one.
 type Answer = (u16, Vec<u8>, Option<String>);
@@ -1003,7 +1000,7 @@ fn http_date(value: &str) -> Option<u64> {
     if !(1..=31).contains(&day) || year < 1970 || hours > 23 || minutes > 59 || seconds > 60 {
         return None;
     }
-    let days = days_since_unix_epoch(year, month, day)?;
+    let days = calendar::days_since_unix_epoch(year, month, day)?;
     Some(days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds)
 }
 
@@ -1018,21 +1015,6 @@ fn time_of_day(time: &str) -> Option<(u64, u64, u64)> {
     }
     let [hours, minutes, seconds] = fields.as_slice() else { return None };
     Some((*hours, *minutes, *seconds))
-}
-
-/// Days since 1970-01-01 of a date of the Gregorian calendar, by H. Hinnant's `days_from_civil`: the
-/// year counted from March, so that the leap day ends it, in eras of 400 years.
-fn days_since_unix_epoch(year: u64, month: u64, day: u64) -> Option<u64> {
-    /// Days in an era of 400 Gregorian years.
-    const DAYS_PER_ERA: u64 = 146_097;
-    /// Days from 0000-03-01 to 1970-01-01.
-    const DAYS_TO_UNIX_EPOCH: u64 = 719_468;
-    let (march_year, month_from_march) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
-    let era = march_year / 400;
-    let year_of_era = march_year % 400;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    (era * DAYS_PER_ERA + day_of_era).checked_sub(DAYS_TO_UNIX_EPOCH)
 }
 
 /// "the server asks to wait N minutes", `seconds` rounded up to whole minutes.
