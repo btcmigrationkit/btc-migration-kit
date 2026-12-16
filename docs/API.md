@@ -22,12 +22,17 @@ bmk-api --socket ~/.bmk/api.sock --cookie-file ~/.bmk/api.cookie --log audit.log
   exist and hold `user:secret`.
 * `--log`: the custodian's audit log. Without it the server writes nothing; with it, it appends the
   custodian's events (checks, refusals included, PSBTs written, transactions finalized, exports) to
-  that file and to no other. A log it makes is readable by its owner only, and a call holds an
+  that file and to no other. A `psbt` or `finalize` call is gated and logged only when it gives a
+  `policy`: one without it writes its PSBTs or its transaction and logs nothing, as `bmk psbt` without
+  `--policy` does, so the custodian's procedures must make every call give the policy. A log it makes is readable by its owner only, and a call holds an
   exclusive lock on the file from its reading to its append, as `bmk` and `bmk-custody` do: two
   programs that log at once chain their lines.
 
 One request per connection, `POST /`, headers of 16 KiB and bodies of 300 MiB at most. The server
-connects nowhere and runs no program.
+connects nowhere and runs no program. A request that names an `Origin` is refused with 403 (no page in
+a browser is a client of this API), and so, on the loopback address, is one whose `Host` is not
+`localhost`, `127.0.0.1` or `[::1]`, with or without a port: the name a page rebound to 127.0.0.1
+would give. `curl` and the usual HTTP libraries send `Host: 127.0.0.1:PORT` and no `Origin`.
 
 ```
 curl -s --user "$(cat ~/.bmk/api.cookie)" -H 'Content-Type: application/json' \
