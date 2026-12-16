@@ -142,13 +142,14 @@ fn breaking_a_page_of_another_origin_is_refused_every_command_and_no_capability_
             assert!(refused.to_string().contains("not allowed"), "{cmd} from {origin}: {refused}");
         }
     }
-    // The capability of the real window: its own page only, the core's defaults only.
+    // The capability of the real window: its own page only, no plugin's right, the core's included
+    // (BMK-SURF-01).
     let capability: Value =
         serde_json::from_str(&std::fs::read_to_string(root().join("capabilities/default.json")).expect("capability"))
             .expect("JSON");
     assert!(capability.get("remote").is_none(), "no other origin is given the window's rights");
     assert_eq!(capability["windows"], json!(["main"]));
-    assert_eq!(capability["permissions"], json!(["core:default"]));
+    assert_eq!(capability["permissions"], json!([]));
     let capabilities: Vec<_> = std::fs::read_dir(root().join("capabilities")).expect("dir").flatten().collect();
     assert_eq!(capabilities.len(), 1, "one capability file");
 }
