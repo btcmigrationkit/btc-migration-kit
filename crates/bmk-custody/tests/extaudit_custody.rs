@@ -1,5 +1,5 @@
 //! External audit of 2026-12-16, custodian part (BMK-CUST), the findings of `bmk-custody`: the
-//! report is `locker-audit-notes/audit-externe-kit-2026-12-16/sections/CUST.md`.
+//! report is the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-01  a writer appended to a log whose last line had lost its line break, and merged two
 //!                entries into one line that no reader takes: the log was broken for good

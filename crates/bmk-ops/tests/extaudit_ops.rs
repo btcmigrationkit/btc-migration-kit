@@ -1,5 +1,5 @@
 //! External audit of 2026-12-16, custodian part (BMK-CUST), the finding of `bmk-ops`: the report is
-//! `locker-audit-notes/audit-externe-kit-2026-12-16/sections/CUST.md`.
+//! the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-06  a refusal repeated texts of a plan or a report it had not read as what they should
 //!                be: the network of an earlier plan (and of the plan, in the local API's `after`), and

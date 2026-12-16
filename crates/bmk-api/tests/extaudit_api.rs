@@ -1,5 +1,5 @@
 //! External audit of 2026-12-16, custodian part (BMK-CUST), the findings of `bmk-api`: the report
-//! is `locker-audit-notes/audit-externe-kit-2026-12-16/sections/CUST.md`.
+//! is the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-04  a second server started on the address or the socket of a running one wrote a new
 //!                cookie before it failed to bind: the running server's clients were locked out

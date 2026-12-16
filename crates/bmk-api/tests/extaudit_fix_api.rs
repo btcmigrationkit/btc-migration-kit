@@ -1,8 +1,7 @@
 //! External audit of 2026-12-16, custodian part (BMK-CUST), the open findings of `bmk-api` corrected
-//! in the single correction pass: the report is
-//! `locker-audit-notes/audit-externe-kit-2026-12-16/sections/CUST.md`. The findings read inside the
-//! server's own functions (BMK-CUST-12 the body, 13 the socket, 19 the headers) are tested in
-//! `src/bin/bmk-api.rs`.
+//! in the single correction pass: the report is the audit's section `CUST.md`. The findings read
+//! inside the server's own functions (BMK-CUST-12 the body, 13 the socket, 19 the headers) are
+//! tested in `src/bin/bmk-api.rs`.
 //!
 //!   BMK-CUST-11  a server started with `--log` served `psbt` and `finalize` without a policy, and
 //!                logged nothing of them; `--policy` now fixes the server's policy
