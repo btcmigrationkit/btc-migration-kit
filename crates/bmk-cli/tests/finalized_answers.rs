@@ -113,16 +113,21 @@ fn breaking_another_transaction_or_a_transaction_in_place_of_the_kit_s_psbt_is_r
     let o = finalize(&f, &mine.display().to_string(), &f.answers[0], "tx.hex");
     assert_eq!(o.status.code(), Some(7), "{}", stderr(&o));
     assert!(stderr(&o).contains("the kit's PSBT carries the plan's previous output (input 0)"), "{}", stderr(&o));
+    // Refused as the wrong file, never sent to an option `bmk finalize` does not take.
+    assert!(stderr(&o).contains("give the PSBT file bmk psbt wrote"), "{}", stderr(&o));
+    assert!(!stderr(&o).contains("--"), "{}", stderr(&o));
     assert!(!f.d.join("tx.hex").exists(), "nothing written");
 }
 
 #[test]
 fn neutral_the_published_psbt_answer_gives_the_same_file_as_before() {
     let f = files("neutral", "wpkh-at-rest");
-    let o = finalize_all(&f, &f.psbt, &f.answers, "tx.hex");
+    // The vectors record the file at `<dir>/tx-0.hex`: the line that says how to send it names it.
+    let o = finalize_all(&f, &f.psbt, &f.answers, "tx-0.hex");
     assert!(o.status.success(), "{}", stderr(&o));
-    assert_eq!(std::fs::read_to_string(f.d.join("tx.hex")).expect("out"), format!("{}\n", f.hex));
-    assert_eq!(stderr(&o), case("wpkh-at-rest")["finalized"][0]["stderr"].as_str().expect("stderr"));
+    assert_eq!(std::fs::read_to_string(f.d.join("tx-0.hex")).expect("out"), format!("{}\n", f.hex));
+    let said = stderr(&o).replace(&f.d.display().to_string(), "<dir>");
+    assert_eq!(said, case("wpkh-at-rest")["finalized"][0]["stderr"].as_str().expect("stderr"));
 }
 
 #[test]

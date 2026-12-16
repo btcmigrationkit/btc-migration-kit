@@ -305,7 +305,7 @@ type Labels = (BTreeMap<String, String>, BTreeMap<String, String>);
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn clusters(text: &str) -> Result<Labels, Failure> {
     let mut by_address = BTreeMap::new();
@@ -412,7 +412,7 @@ const FEE_RATE_FORM: &str = "--fee-rate must be a number of sat/vB, a whole numb
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn fee_rate(text: &str) -> Result<FeeRate, Failure> {
     let trimmed = text.trim();
@@ -472,7 +472,7 @@ fn rate_in_context(rate: FeeRate) -> Value {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failure> {
     let network = crate::scan::network(network)?;
@@ -487,7 +487,7 @@ pub fn precheck_plan(network: &str, fee_rate: FeeRate) -> Result<Network, Failur
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn plan(request: &PlanRequest) -> Result<PlanResult, Failure> {
     plan_keeping(request, false)
@@ -560,7 +560,7 @@ struct CheckedRequest {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn plan_keeping(request: &PlanRequest, keep_undetermined: bool) -> Result<PlanResult, Failure> {
     let undetermined = if keep_undetermined { UndeterminedOutputs::Keep } else { UndeterminedOutputs::Move };
@@ -1523,7 +1523,7 @@ fn on_account_chain(steps: &[ChildNumber], wildcard: Wildcard) -> bool {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn partial_freshness(
     facts: &Value,
@@ -2035,7 +2035,7 @@ fn plan_refused(what: &str) -> Failure {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn read_plan(value: Value) -> Result<PlanFile, Failure> {
     if value["format"] != "migration-plan/1" {
@@ -2178,7 +2178,7 @@ pub struct WrittenPsbt {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
     bmk_psbt::Signer::from_name(name).ok_or_else(|| {
@@ -2195,7 +2195,7 @@ pub fn signer(name: &str) -> Result<bmk_psbt::Signer, Failure> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
     let facts_value = crate::json_text(facts, "facts file", EXIT_FACTS)?;
@@ -2223,7 +2223,7 @@ pub fn previous_transactions_of_facts(facts: &str) -> Result<String, Failure> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<Option<String>, Failure> {
     if file.is_none() && facts.is_none() {
@@ -2245,7 +2245,7 @@ pub fn previous_transactions(file: Option<&str>, facts: Option<&str>) -> Result<
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn psbts(plan: &PlanFile, prev_txs: Option<&str>, signer: bmk_psbt::Signer) -> Result<Vec<WrittenPsbt>, Failure> {
     let previous = previous_by_txid(prev_txs)?;
@@ -2352,7 +2352,7 @@ fn fill_input(
                 format!("{place}: its previous transaction does not hold the plan's amount and script"),
             ));
         }
-        None if descriptor.desc_type() == DescriptorType::Tr => {}
+        None if !needs_previous_transaction(descriptor) => {}
         None => {
             return Err(fail(
                 EXIT_INPUT,
@@ -2368,6 +2368,12 @@ fn fill_input(
         .update_with_descriptor_unchecked(descriptor)
         .map_err(|error| fail(EXIT_INPUT, format!("{place}: {error}")))?;
     Ok(())
+}
+
+/// Whether the kit's PSBT carries the full previous transaction of an input of `descriptor`: every
+/// input but a Taproot one, whose signature commits to the amounts of every input spent (BIP 341).
+fn needs_previous_transaction(descriptor: &Descriptor<DefiniteDescriptorKey>) -> bool {
+    descriptor.desc_type() != DescriptorType::Tr
 }
 
 /// Whether `transaction` pays `prevout` at `outpoint`'s place.
@@ -2497,6 +2503,18 @@ fn kit_psbt(plan: &PlanFile, transaction_index: usize, planned: &PlannedTx, give
         .filter_map(|input| input.non_witness_utxo.clone())
         .map(|transaction| (transaction.compute_txid(), transaction))
         .collect();
+    if let Some(input_position) = first_input_without_its_previous_transaction(planned, &previous) {
+        // bmk psbt never writes a PSBT without them: the file is a signer's answer or a transaction
+        // given in its place, refused as one, not sent to an option bmk finalize does not take.
+        return Err(fail(
+            EXIT_CHECKS,
+            format!(
+                "not finalized: the file given as the kit's PSBT is not the one bmk psbt wrote: the kit's PSBT \
+                 carries the plan's previous output (input {input_position}), and this file carries none: give the \
+                 PSBT file bmk psbt wrote, not a signer's answer"
+            ),
+        ));
+    }
     psbt_of(plan, transaction_index, planned, &previous).map_err(|refusal| {
         fail(
             refusal.code,
@@ -2505,13 +2523,24 @@ fn kit_psbt(plan: &PlanFile, transaction_index: usize, planned: &PlannedTx, give
     })
 }
 
+/// The position of the first input of `planned` whose full previous transaction the kit's PSBT
+/// carries and `previous` lacks.
+fn first_input_without_its_previous_transaction(
+    planned: &PlannedTx,
+    previous: &BTreeMap<Txid, Transaction>,
+) -> Option<usize> {
+    planned.inputs.iter().position(|(outpoint, _, descriptor)| {
+        needs_previous_transaction(descriptor) && !previous.contains_key(&outpoint.txid)
+    })
+}
+
 /// Verifies the signers' answers for transaction `transaction_index` of the plan and holds the
 /// finalized transaction to it (`bmk finalize`). The kit's own PSBT is made again from the plan
-/// ([`kit_psbt`]); `given_kit_psbt` lends it only its previous transactions.
+/// as `bmk psbt` made it; `given_kit_psbt` lends it only its previous transactions.
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn finalize(
     plan: &PlanFile,
@@ -2546,7 +2575,7 @@ pub fn finalize(
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn after(
     plan: &PlanFile,
@@ -2566,7 +2595,7 @@ pub use bmk_plan::after::{MIN_CONFIRMATIONS, REPLACED};
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn after_versions(
     plan: &PlanFile,
@@ -2602,7 +2631,7 @@ pub struct AfterRequest<'a> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn check_min_confirmations(min_confirmations: u64) -> Result<(), Failure> {
     let range = MIN_CONFIRMATIONS;
@@ -2622,7 +2651,7 @@ pub fn check_min_confirmations(min_confirmations: u64) -> Result<(), Failure> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn after_with(request: &AfterRequest) -> Result<bmk_plan::after::After, Failure> {
     check_min_confirmations(request.min_confirmations)?;
@@ -2796,7 +2825,7 @@ fn check_same_network(plan: &PlanFile, earlier: &[PlanFile]) -> Result<(), Failu
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn read_earlier(texts: &[String], network: Network) -> Result<Vec<PlanFile>, Failure> {
     let mut earlier = Vec::new();

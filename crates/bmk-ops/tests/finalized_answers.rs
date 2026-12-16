@@ -142,6 +142,7 @@ fn breaking_another_transaction_a_transaction_for_the_kit_s_psbt_and_other_types
     let ours = answer(format!("{hex}\n").as_bytes()).expect("read");
     let signed = answer(t.answers[0].as_bytes()).expect("answer");
     let refused = finalize(&t.plan, 0, &ours, &[signed]).expect_err("refused");
+    assert_eq!(refused.code, bmk_ops::EXIT_CHECKS, "{}", refused.message);
     assert!(
         refused.message.contains("the kit's PSBT carries the plan's previous output (input 0)"),
         "{}",

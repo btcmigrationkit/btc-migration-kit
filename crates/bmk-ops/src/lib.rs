@@ -64,7 +64,7 @@ pub fn input_error(reason: impl std::fmt::Display) -> Failure {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn json_text(text: &str, what: &str, code: u8) -> Result<serde_json::Value, Failure> {
     let value = serde_json::from_str(text).map_err(|error| {

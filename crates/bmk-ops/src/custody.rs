@@ -10,7 +10,7 @@ use crate::{fail, Failure, EXIT_INPUT};
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn check(policy: &[u8], approvals: &str, plan: &Value, at: u64) -> Result<(Policy, Evaluation), Failure> {
     let refused = |problem: String| fail(EXIT_INPUT, problem);

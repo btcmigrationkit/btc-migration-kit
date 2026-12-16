@@ -48,7 +48,7 @@ pub struct ScanRequest {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn network(name: &str) -> Result<Network, Failure> {
     parse_network(name)
@@ -59,7 +59,7 @@ pub fn network(name: &str) -> Result<Network, Failure> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn precheck(request: &ScanRequest) -> Result<Network, Failure> {
     let network = network(&request.network)?;
@@ -97,7 +97,7 @@ pub struct DescriptorRead {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn descriptors_read(request: &ScanRequest) -> Result<Vec<DescriptorRead>, Failure> {
     let network = precheck(request)?;
@@ -170,7 +170,7 @@ fn last_step(path: &DerivationPath) -> Option<u32> {
 ///
 /// # Errors
 ///
-/// A [`Failure`](crate::Failure): the exit code `bmk` gives the refusal, and its message, which names no path
+/// A [`Failure`]: the exit code `bmk` gives the refusal, and its message, which names no path
 /// and repeats no input.
 pub fn run(request: &ScanRequest) -> Result<Report, Failure> {
     let network = precheck(request)?;
