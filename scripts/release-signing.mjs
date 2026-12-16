@@ -457,16 +457,34 @@ export function simulate(doc, settings = {}) {
     return runs;
 }
 
-/** A shell text's simple assignments (NAME="value" alone on its line). */
-const assignments = (text) => Object.fromEntries([...text.matchAll(/^\s*([A-Z_][A-Z0-9_]*)="([^"$]*(?:\$\{?[A-Z_]+\}?[^"$]*)*)"\s*$/gm)].map((m) => [m[1], m[2]]));
+/** A simple assignment of a shell text: NAME="value" alone on its line, the value made of words and $NAME or ${NAME}. */
+const SHELL_ASSIGNMENT = /^\s*([A-Z_][A-Z0-9_]*)="([^"$]*(?:\$\{?[A-Z_][A-Z0-9_]*\}?[^"$]*)*)"\s*$/gm;
 /** A shell word with $NAME and ${NAME} replaced from `values`. */
 const expand = (word, values) => word.replace(/\$\{([A-Z_][A-Z0-9_]*)\}|\$([A-Z_][A-Z0-9_]*)/g, (all, a, b) => values[a ?? b] ?? all);
+
+/**
+ * The variables a shell text leaves set: `knownValues` (the job's env, the scripts run before), then each
+ * of its simple assignments in order, its value expanded with the variables set before it. A script
+ * reads the matrix and the version from the job's env (BMK-SURF-05), so `V="${KIT_VERSION}"` is read
+ * with that env's value.
+ */
+function assignedValues(text, knownValues) {
+    const values = { ...knownValues };
+    for (const assignment of text.matchAll(SHELL_ASSIGNMENT)) {
+        const variableName = assignment[1];
+        const writtenValue = assignment[2];
+        values[variableName] = expand(writtenValue, values);
+    }
+    return values;
+}
 
 /** A run's scripts as they run, its variables, and the files it copies into dist/ (`cp ... "dist/NAME"`). */
 function distOf(run) {
     const texts = run.steps.map(({ step }) => interpolate(step.run ?? '', run.ctx));
-    const values = { ...run.ctx.env };
-    for (const t of texts) Object.assign(values, assignments(t));
+    let values = { ...run.ctx.env };
+    for (const text of texts) {
+        values = assignedValues(text, values);
+    }
     const copied = texts.flatMap((t) => [...t.matchAll(/\bcp\s[^\n]*?"dist\/([^"/*]+)"/g)].map((m) => expand(m[1], values)));
     return { texts, values, copied };
 }
@@ -527,7 +545,10 @@ export function summedFiles(runs) {
         for (const { step } of run.steps) {
             const text = interpolate(step.run ?? '', run.ctx);
             const m = /EXPECTED="([^"]+)"/.exec(text);
-            if (m && /sha256sum \$EXPECTED > SHA256SUMS/.test(text)) return [...expand(m[1], assignments(text)).split(/\s+/), 'SHA256SUMS'].sort();
+            if (m && /sha256sum \$EXPECTED > SHA256SUMS/.test(text)) {
+                const values = assignedValues(text, run.ctx.env);
+                return [...expand(m[1], values).split(/\s+/), 'SHA256SUMS'].sort();
+            }
         }
     }
     return [];

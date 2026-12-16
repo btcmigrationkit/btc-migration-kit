@@ -186,6 +186,9 @@ jobs:
       contents: read
     env:
       BMK_NAME: bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}
+      # The matrix and the version reach the scripts as variables, never as text of a script (BMK-SURF-05).
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_ARCHIVE: ${{ matrix.archive }}
     strategy:
       fail-fast: false
       matrix:
@@ -209,15 +212,15 @@ jobs:
           package-manager-cache: false
       - name: Rust ${{ env.RUST_TOOLCHAIN }} for ${{ matrix.target }}
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${{ matrix.target }}"
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target "${MATRIX_TARGET}"
           rustup default "$RUST_TOOLCHAIN"
       - name: Build bmk, bmk-facts, bmk-custody and bmk-api
-        run: cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
+        run: cargo build --locked --release --target "${MATRIX_TARGET}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api
       - name: The four programs, the README, the licences and the third-party notices, in one folder
         run: |
-          EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
+          EXE=""; [ "${MATRIX_ARCHIVE}" = zip ] && EXE=".exe"
           mkdir -p "dist/$BMK_NAME"
-          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done
+          for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${MATRIX_TARGET}/release/$b$EXE" "dist/$BMK_NAME/"; done
           cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"
           node scripts/third-party.mjs --licences cli "dist/$BMK_NAME/THIRD-PARTY-LICENSES.txt"
       - name: Windows, each program's version resource read back
@@ -253,6 +256,13 @@ jobs:
     # Compiles: a token that can only read, and no secret.
     permissions:
       contents: read
+    env:
+      # The matrix and the version reach the scripts as variables, never as text of a script (BMK-SURF-05).
+      MATRIX_NAME: ${{ matrix.name }}
+      MATRIX_TARGETS: ${{ matrix.targets }}
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_BUNDLES: ${{ matrix.bundles }}
+      KIT_VERSION: ${{ needs.release.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -276,7 +286,7 @@ jobs:
       - name: Rust ${{ env.RUST_TOOLCHAIN }}
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
-          for t in ${{ matrix.targets }}; do rustup target add --toolchain "$RUST_TOOLCHAIN" "$t"; done
+          for t in ${MATRIX_TARGETS}; do rustup target add --toolchain "$RUST_TOOLCHAIN" "$t"; done
           rustup default "$RUST_TOOLCHAIN"
       - name: The web view's development packages (Tauri on Linux)
         if: matrix.name == 'linux'
@@ -307,17 +317,17 @@ jobs:
         # a step of its own (cargo tauri bundle, Tauri's command line 2.13.0), unsigned below and, with
         # the Apple secrets, signed in the job window, which compiles nothing.
         working-directory: desktop/src-tauri
-        run: cargo tauri build --ci --no-bundle ${{ matrix.target }} -- --locked
+        run: cargo tauri build --ci --no-bundle ${MATRIX_TARGET} -- --locked
       - name: Package the window, unsigned
         # The third-party notices are a resource of each bundle (NOTICES_CONFIG).
         working-directory: desktop/src-tauri
-        run: cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$NOTICES_CONFIG"
+        run: cargo tauri bundle --ci ${MATRIX_TARGET} ${MATRIX_BUNDLES} --config "$NOTICES_CONFIG"
       - name: Rename to the release's names
         run: |
-          V="${{ needs.release.outputs.version }}"
+          V="${KIT_VERSION}"
           B=desktop/src-tauri/target
           mkdir -p dist
-          case "${{ matrix.name }}" in
+          case "${MATRIX_NAME}" in
             macos) cp "$B/universal-apple-darwin/release/bundle/dmg/"*.dmg "dist/btc-migration-kit_${V}_macos_universal.dmg" ;;
             windows) cp "$B/release/bundle/nsis/"*-setup.exe "dist/btc-migration-kit_${V}_windows_x64-setup.exe" ;;
             linux)
@@ -385,6 +395,8 @@ jobs:
       actions: read
     env:
       BMK_NAME: bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}
+      # The matrix and the version reach the scripts as variables, never as text of a script (BMK-SURF-05).
+      MATRIX_ARCHIVE: ${{ matrix.archive }}
       # Whether the Apple steps run: each needs all of its secrets ('true' or 'false', never a secret's value).
       SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
       NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}
@@ -409,7 +421,7 @@ jobs:
         run: |
           mkdir dist
           tar -xf "artifact/$BMK_NAME.tar" -C dist "$BMK_NAME"
-          EXE=""; [ "${{ matrix.archive }}" = zip ] && EXE=".exe"
+          EXE=""; [ "${MATRIX_ARCHIVE}" = zip ] && EXE=".exe"
           BUILT="bmk$EXE bmk-facts$EXE bmk-custody$EXE bmk-api$EXE README.md LICENSE-MIT LICENSE-APACHE THIRD-PARTY-LICENSES.txt"
           for f in $BUILT; do [ -f "dist/$BMK_NAME/$f" ] && [ ! -L "dist/$BMK_NAME/$f" ] || { echo "$f is not a plain file of the build" >&2; exit 1; }; done
           [ "$(ls -A "dist/$BMK_NAME" | wc -l | tr -d ' ')" = 8 ] || { echo "the folder holds more than the build's files: $(ls -A "dist/$BMK_NAME" | tr '\n' ' ')" >&2; exit 1; }
@@ -527,12 +539,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          if [ "${{ matrix.archive }}" = zip ]; then
+          if [ "${MATRIX_ARCHIVE}" = zip ]; then
             pwsh -NoProfile -Command "Compress-Archive -Path '$BMK_NAME' -DestinationPath '$BMK_NAME.zip'"
           else
             tar -czf "$BMK_NAME.tar.gz" "$BMK_NAME"
           fi
-          gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" "$BMK_NAME.${MATRIX_ARCHIVE}" --repo "$GITHUB_REPOSITORY" --clobber
 
   window:
     name: window, ${{ matrix.name }}, signed where its route is set, then attached
@@ -544,6 +556,11 @@ jobs:
       contents: write
       actions: read
     env:
+      # The matrix and the version reach the scripts as variables, never as text of a script (BMK-SURF-05).
+      MATRIX_NAME: ${{ matrix.name }}
+      MATRIX_TARGET: ${{ matrix.target }}
+      MATRIX_BUNDLES: ${{ matrix.bundles }}
+      KIT_VERSION: ${{ needs.release.outputs.version }}
       # Whether the Apple steps run: each needs all of its secrets ('true' or 'false', never a secret's value).
       SIGN_MACOS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' }}
       NOTARIZE_MACOS: ${{ secrets.APPLE_API_ISSUER != '' && secrets.APPLE_API_KEY != '' && secrets.APPLE_API_PRIVATE_KEY != '' }}
@@ -575,8 +592,8 @@ jobs:
           path: dist
       - name: The files of the convention and nothing else, each a plain file
         run: |
-          V="${{ needs.release.outputs.version }}"
-          case "${{ matrix.name }}" in
+          V="${KIT_VERSION}"
+          case "${MATRIX_NAME}" in
             macos) BUILT="btc-migration-kit_${V}_macos_universal.dmg" ;;
             windows) BUILT="btc-migration-kit_${V}_windows_x64-setup.exe" ;;
             linux) BUILT="btc-migration-kit_${V}_linux_amd64.AppImage btc-migration-kit_${V}_linux_amd64.deb" ;;
@@ -634,7 +651,7 @@ jobs:
         run: |
           APPLE_CERTIFICATE="$(printf '%s' "$APPLE_CERTIFICATE" | tr -d '\r\n ')"
           export APPLE_CERTIFICATE
-          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
+          cargo tauri bundle --ci ${MATRIX_TARGET} ${MATRIX_BUNDLES} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
       - name: macOS, Developer ID and notarization, the window packaged, signed and notarized (only with the Apple secrets)
         # The certificate, its password and the App Store Connect key are given to this step only,
         # which compiles nothing; the key's file lives for this step and is deleted at its end.
@@ -654,14 +671,14 @@ jobs:
           (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH")
           unset APPLE_API_PRIVATE_KEY
           export APPLE_CERTIFICATE APPLE_API_KEY_PATH
-          cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
+          cargo tauri bundle --ci ${MATRIX_TARGET} ${MATRIX_BUNDLES} --config "$MACOS_SIGNING_CONFIG" --config "$NOTICES_CONFIG"
       - name: macOS, the signed disk image in place of the unsigned one (only with the Apple secrets)
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
-        run: cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
+        run: cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "dist/btc-migration-kit_${KIT_VERSION}_macos_universal.dmg"
       - name: macOS, Developer ID, the disk image's signature checked (only with the Apple secrets)
         if: matrix.name == 'macos' && env.SIGN_MACOS == 'true'
         run: |
-          DMG="dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
+          DMG="dist/btc-migration-kit_${KIT_VERSION}_macos_universal.dmg"
           codesign --verify --strict --verbose=2 "$DMG"
           codesign --display --verbose=2 "$DMG" 2>&1 | grep '^Authority=Developer ID Application: '
       - name: macOS, notarization, the disk image notarized and its ticket stapled (only with the Apple secrets)
@@ -673,7 +690,7 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
         run: |
-          DMG="dist/btc-migration-kit_${{ needs.release.outputs.version }}_macos_universal.dmg"
+          DMG="dist/btc-migration-kit_${KIT_VERSION}_macos_universal.dmg"
           KEY="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
           trap 'rm -f "$KEY"' EXIT
           (umask 077; printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY")
@@ -717,7 +734,7 @@ jobs:
         if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'signpath'
         shell: pwsh
         run: |
-          $name = "btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe"
+          $name = "btc-migration-kit_$($env:KIT_VERSION)_windows_x64-setup.exe"
           Copy-Item "signed/$name" "dist/$name" -Force
           $s = Get-AuthenticodeSignature "dist/$name"
           if ($s.Status -ne 'Valid') { Write-Error "${name}: $($s.Status) $($s.StatusMessage)"; exit 1 }
@@ -742,7 +759,7 @@ jobs:
         if: matrix.name == 'windows' && vars.WINDOWS_SIGNING == 'artifact-signing'
         shell: pwsh
         run: |
-          $name = "btc-migration-kit_${{ needs.release.outputs.version }}_windows_x64-setup.exe"
+          $name = "btc-migration-kit_$($env:KIT_VERSION)_windows_x64-setup.exe"
           $s = Get-AuthenticodeSignature "dist/$name"
           if ($s.Status -ne 'Valid') { Write-Error "${name}: $($s.Status) $($s.StatusMessage)"; exit 1 }
           "${name}: $($s.SignerCertificate.Subject)"
@@ -759,12 +776,15 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    env:
+      # The version reaches the script as a variable, never as text of the script (BMK-SURF-05).
+      KIT_VERSION: ${{ needs.release.outputs.version }}
     steps:
       - name: Every file of the convention, its SHA-256
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          V="${{ needs.release.outputs.version }}"
+          V="${KIT_VERSION}"
           mkdir dist && cd dist
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*' --clobber
           # The signatures of the sums by the maintainer's two keys (scripts/sign-sums.mjs) signed the

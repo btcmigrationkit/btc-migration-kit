@@ -5,7 +5,7 @@
 //   BMK-SURF-02  the install guide checks the maintainer's signature of SHA256SUMS, as the README does;
 //   BMK-SURF-03  every test file of the repository is run by scripts/ci.sh;
 //   BMK-SURF-04  no workflow reads a package cache another run could have written;
-//   BMK-SURF-05  a workflow's run block expands only values the workflow itself sets;
+//   BMK-SURF-05  a workflow's run block expands no expression: the matrix and the version reach it as variables;
 //   BMK-SURF-06  one release run per tag at a time;
 //   BMK-SURF-09  cargo-deny reports every unmaintained or unsound crate of each graph;
 //   BMK-SURF-12  the security policy counts every program and surface the release ships.
@@ -152,17 +152,75 @@ test('BREAKING: a setup of Node with its cache left on is found, its job named',
  */
 const TRUSTED_EXPANSIONS = [/^matrix\.[a-z_]+$/, /^env\.[A-Z_]+$/, /^needs\.release\.outputs\.version$/];
 
-/** The expressions a workflow's run blocks expand that are not of a trusted context. */
-function untrustedExpansions(doc) {
+/** A `${{ ... }}` expression in a text, its inside captured. */
+const TEMPLATE_EXPRESSION = /\$\{\{\s*(.*?)\s*\}\}/g;
+
+/** Every expression a workflow's run blocks expand, as `job: expression`. */
+function runBlockExpansions(doc) {
     const found = [];
     for (const { job, step } of stepsOf(doc)) {
-        for (const match of String(step.run ?? '').matchAll(/\$\{\{\s*(.*?)\s*\}\}/g)) {
-            const expression = match[1];
-            if (!TRUSTED_EXPANSIONS.some((trusted) => trusted.test(expression))) found.push(`${job}: ${expression}`);
+        for (const match of String(step.run ?? '').matchAll(TEMPLATE_EXPRESSION)) {
+            found.push({ job, expression: match[1] });
         }
     }
     return found;
 }
+
+/** The expressions a workflow's run blocks expand that are not of a trusted context. */
+function untrustedExpansions(doc) {
+    const untrusted = runBlockExpansions(doc).filter(({ expression }) => !TRUSTED_EXPANSIONS.some((trusted) => trusted.test(expression)));
+    return untrusted.map(({ job, expression }) => `${job}: ${expression}`);
+}
+
+/**
+ * The variables through which the matrix and the release's version reach the scripts (BMK-SURF-05):
+ * MATRIX_<FIELD> holds `matrix.<field>`, KIT_VERSION the version the job release checks.
+ */
+const SCRIPT_VARIABLE = /\$\{?(MATRIX_[A-Z]+|KIT_VERSION)\}?|\$env:(MATRIX_[A-Z]+|KIT_VERSION)\b/g;
+
+/** The expression a script variable of SCRIPT_VARIABLE must be set to in its job's env. */
+function expectedSource(variableName) {
+    if (variableName === 'KIT_VERSION') {
+        return '${{ needs.release.outputs.version }}';
+    }
+    const matrixField = variableName.slice('MATRIX_'.length).toLowerCase();
+    return `\${{ matrix.${matrixField} }}`;
+}
+
+/** The script variables of a workflow's run blocks that their job's env does not set from their source, as `job: NAME`. */
+function variablesNotFromTheirSource(doc) {
+    const found = [];
+    for (const [job, body] of Object.entries(doc.jobs)) {
+        for (const step of body.steps ?? []) {
+            for (const match of String(step.run ?? '').matchAll(SCRIPT_VARIABLE)) {
+                const variableName = match[1] ?? match[2];
+                if (body.env?.[variableName] !== expectedSource(variableName)) {
+                    found.push(`${job}: ${variableName}`);
+                }
+            }
+        }
+    }
+    return [...new Set(found)];
+}
+
+test('PASSING: every matrix value and the version a run block reads reach it through its job\'s env, set from their source', () => {
+    for (const { name, doc } of WORKFLOWS) {
+        assert.deepEqual(variablesNotFromTheirSource(doc), [], name);
+    }
+    const release = WORKFLOWS.find((workflow) => workflow.name === 'release.yml').doc;
+    const scriptsOfWindow = stepsOf(release).filter(({ job }) => job === 'window').map(({ step }) => String(step.run ?? '')).join('\n');
+    assert.match(scriptsOfWindow, /\$\(\$env:KIT_VERSION\)/, 'the PowerShell steps read the version from the env too');
+});
+
+test('BREAKING: a run block that expands an expression, or reads a matrix variable its job does not set, is found, its job named', () => {
+    const release = WORKFLOWS.find((workflow) => workflow.name === 'release.yml');
+    const expanded = release.text.replace('gh release upload "$TAG" "$BMK_NAME.${MATRIX_ARCHIVE}"', 'gh release upload "$TAG" "$BMK_NAME.${{ matrix.archive }}"');
+    assert.notEqual(expanded, release.text);
+    assert.deepEqual(runBlockExpansions(parseYaml(expanded)), [{ job: 'cli', expression: 'matrix.archive' }]);
+    const unset = release.text.replace('      MATRIX_ARCHIVE: ${{ matrix.archive }}\n      # Whether the Apple steps run', '      # Whether the Apple steps run');
+    assert.notEqual(unset, release.text);
+    assert.deepEqual(variablesNotFromTheirSource(parseYaml(unset)), ['cli: MATRIX_ARCHIVE']);
+});
 
 test('NEUTRAL: every expression a run block expands is of a value the workflow sets', () => {
     for (const { name, doc } of WORKFLOWS) assert.deepEqual(untrustedExpansions(doc), [], name);
@@ -175,6 +233,12 @@ test('INVERSE: an event\'s text or an input expanded in a run block is found', (
     const ci = WORKFLOWS.find((workflow) => workflow.name === 'ci.yml');
     const withHeadRef = ci.text.replace('run: scripts/ci.sh web', 'run: scripts/ci.sh web ${{ github.head_ref }}');
     assert.deepEqual(untrustedExpansions(parseYaml(withHeadRef)), ['web: github.head_ref']);
+});
+
+test('DERIVED: no run block of any workflow expands an expression', () => {
+    for (const { name, doc } of WORKFLOWS) {
+        assert.deepEqual(runBlockExpansions(doc), [], name);
+    }
 });
 
 test('DERIVED: the release workflow runs once per tag at a time, a second run waiting rather than cancelling', () => {

@@ -130,7 +130,8 @@ test('BREAKING: a folder of the command line without THIRD-PARTY-LICENSES.txt is
         for (const n of ['bmk', 'bmk-facts', 'bmk-custody', 'bmk-api', 'README.md', 'LICENSE-MIT', 'LICENSE-APACHE']) writeFileSync(join(src, n), `${n}\n`);
         mkdirSync(join(dir, 'work', 'artifact'), { recursive: true });
         spawnSync('tar', ['-cf', join(dir, 'work', 'artifact', `${NAME}.tar`), '-C', join(dir, 'src'), NAME]);
-        const r = spawnSync('bash', ['-e', '-c', step.run.replaceAll('${{ matrix.archive }}', 'tar.gz')], { cwd: join(dir, 'work'), encoding: 'utf8', env: { PATH: process.env.PATH, BMK_NAME: NAME } });
+        // The job gives the matrix's archive kind to its scripts as a variable (BMK-SURF-05).
+        const r = spawnSync('bash', ['-e', '-c', step.run], { cwd: join(dir, 'work'), encoding: 'utf8', env: { PATH: process.env.PATH, BMK_NAME: NAME, MATRIX_ARCHIVE: 'tar.gz' } });
         assert.notEqual(r.status, 0);
         assert.match(r.stderr, /THIRD-PARTY-LICENSES\.txt is not a plain file of the build/);
     } finally {

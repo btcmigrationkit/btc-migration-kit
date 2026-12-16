@@ -246,10 +246,14 @@ export function ciSteps(root = ROOT) {
 /** The workflows of the CI: ci, which the site waits for (pages.yml), and desktop, which it does not. */
 export const CI_WORKFLOWS = ['ci.yml', 'desktop.yml'];
 
-/** The steps the workflow runs: each `scripts/ci.sh X`, and the matrix lists of the jobs that run `${{ matrix.step }}`. */
+/**
+ * The steps the workflow runs: each `scripts/ci.sh X`, and the matrix lists of the jobs that run the
+ * step their matrix names, which reaches the script as the variable MATRIX_STEP (BMK-SURF-05).
+ */
 export function workflowSteps(text) {
     const steps = [...text.matchAll(/^\s*- run: scripts\/ci\.sh ([a-z]+)\s*$/gm)].map((m) => m[1]);
-    if (/scripts\/ci\.sh \$\{\{ matrix\.step \}\}/.test(text)) {
+    const runsTheMatrixStep = /scripts\/ci\.sh "\$\{MATRIX_STEP\}"/.test(text) && /^\s*MATRIX_STEP: \$\{\{ matrix\.step \}\}\s*$/m.test(text);
+    if (runsTheMatrixStep) {
         for (const m of text.matchAll(/step: \[([^\]]*)\]/g)) steps.push(...m[1].split(',').map((s) => s.trim()));
     }
     return [...new Set(steps)].sort();

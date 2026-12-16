@@ -158,7 +158,7 @@ test('DERIVED: the release reads each program\'s version resource back on Window
     assert.equal(steps.findIndex(signs), -1, 'nothing is signed where the programs are built');
     assert.ok(doc.jobs.cli.steps.some(signs), 'the job cli signs them');
     assert.ok([doc.jobs.cli.needs].flat().includes('cli-build'), 'read back before anything is signed');
-    const copied = steps.findIndex((s) => /cp "target\/\$\{\{ matrix\.target \}\}\/release\/\$b\$EXE"/.test(s.run ?? ''));
+    const copied = steps.findIndex((s) => /cp "target\/\$\{MATRIX_TARGET\}\/release\/\$b\$EXE"/.test(s.run ?? ''));
     assert.ok(copied >= 0 && copied < readBack, 'after the programs are copied');
     for (const field of ["$v.ProductName -ne 'BTC Migration Kit'", '$v.ProductVersion -ne $env:VERSION', '$v.FileVersion -ne $env:VERSION', '$v.OriginalFilename -ne "$b.exe"']) {
         assert.ok(steps[readBack].run.includes(field), field);

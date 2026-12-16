@@ -245,7 +245,7 @@ test('BREAKING: a job that compiles with a secret or a token that can write with
     ]);
     // The window's build moved back into the job that signs, before its packaging.
     const signed = '      - name: macOS, Developer ID, the window packaged and signed, without notarization';
-    const back = trap(signed, `      - name: Build the window\n        working-directory: desktop/src-tauri\n        run: cargo tauri build --ci --no-bundle \${{ matrix.target }} -- --locked\n${signed}`);
+    const back = trap(signed, `      - name: Build the window\n        working-directory: desktop/src-tauri\n        run: cargo tauri build --ci --no-bundle \${MATRIX_TARGET} -- --locked\n${signed}`);
     assert.deepEqual(isolated(back).map((f) => f.replace(/ \(.*$/, '')), ['isolated: window compiles', 'isolated: window compiles']);
     assert.ok(isolated(back).some((f) => /reads the secrets APPLE_CERTIFICATE, .*AZURE_CLIENT_SECRET$/.test(f)) && isolated(back).some((f) => /can write \(contents: write\)$/.test(f)), isolated(back).join('\n'));
     // Tauri's command line built where it runs, beside the Apple secrets.
@@ -257,8 +257,8 @@ test('BREAKING: a job that compiles with a secret or a token that can write with
     const azure = trap(`${cliBuild}        run: cargo build`, `${cliBuild}        env:\n          AZURE_CLIENT_SECRET: \${{ secrets.AZURE_CLIENT_SECRET }}\n        run: cargo build`);
     assert.ok(isolated(azure).includes('isolated: cli-build compiles ("Build bmk, bmk-facts, bmk-custody and bmk-api") in a job that reads the secret AZURE_CLIENT_SECRET'), releaseFindings(azure).join('\n'));
     // Even a test of whether a secret is set: the runner of a job receives every secret the job names.
-    const head = '  window-build:\n    name: window, ${{ matrix.name }}, built and packaged unsigned\n';
-    const tested = trap(head, `${head}    env:\n      SIGN_MACOS: \${{ secrets.APPLE_CERTIFICATE != '' }}\n`);
+    const buildEnv = '      MATRIX_NAME: ${{ matrix.name }}\n      MATRIX_TARGETS: ${{ matrix.targets }}\n';
+    const tested = trap(buildEnv, `${buildEnv}      SIGN_MACOS: \${{ secrets.APPLE_CERTIFICATE != '' }}\n`);
     assert.deepEqual(isolated(tested), ['isolated: window-build compiles ("Tauri\'s command line ${{ env.TAURI_CLI }}") in a job that reads the secret APPLE_CERTIFICATE']);
     // A build job whose token can write, by its own permissions or by the workflow's.
     const read = '    # Compiles: a token that can only read, and no secret.\n    permissions:\n      contents: read\n    env:\n      BMK_NAME';
@@ -314,8 +314,14 @@ test('NEUTRAL: with no signing setting, no signing step runs, and the release re
 
 test('NEUTRAL: with no signing setting the builds, the archives and the sums run the commands of 0.1.1, the window\'s in two steps with the options of 0.1.1, its build the same whether signed or not, its packaging adding only the notices as a resource', () => {
     const runOf = (job, name) => DOC.jobs[job].steps.find((s) => s.name === name)?.run ?? '';
-    assert.equal(runOf('window-build', 'Build the window').trim(), 'cargo tauri build --ci --no-bundle ${{ matrix.target }} -- --locked');
-    assert.equal(runOf('window-build', 'Package the window, unsigned').trim(), 'cargo tauri bundle --ci ${{ matrix.target }} ${{ matrix.bundles }} --config "$NOTICES_CONFIG"');
+    assert.equal(runOf('window-build', 'Build the window').trim(), 'cargo tauri build --ci --no-bundle ${MATRIX_TARGET} -- --locked');
+    assert.equal(runOf('window-build', 'Package the window, unsigned').trim(), 'cargo tauri bundle --ci ${MATRIX_TARGET} ${MATRIX_BUNDLES} --config "$NOTICES_CONFIG"');
+    // The matrix reaches those scripts through the job's variables (BMK-SURF-05), unquoted so that an
+    // empty target gives no word and the bundles' option and its value stay two words.
+    for (const job of ['window-build', 'window']) {
+        assert.equal(DOC.jobs[job].env.MATRIX_TARGET, '${{ matrix.target }}', job);
+        assert.equal(DOC.jobs[job].env.MATRIX_BUNDLES, '${{ matrix.bundles }}', job);
+    }
     // The configuration given to the packaging adds one resource, the notices, and nothing else.
     assert.deepEqual(JSON.parse(DOC.env.NOTICES_CONFIG), { bundle: { resources: { '../../notices/THIRD-PARTY-LICENSES.txt': 'THIRD-PARTY-LICENSES.txt' } } });
     assert.equal(JSON.parse(read('desktop/src-tauri/tauri.conf.json')).bundle.resources, undefined, 'tauri.conf.json names no resource of its own');
@@ -338,8 +344,8 @@ test('NEUTRAL: with no signing setting the builds, the archives and the sums run
     assert.equal(DOC.jobs.window.env.MACOS_SIGNING_CONFIG, '{"bundle":{"macOS":{"hardenedRuntime":true}}}');
     for (const s of Object.values(DOC.jobs).flatMap((j) => j.steps ?? []).filter((x) => /MACOS_SIGNING_CONFIG/.test(x.run ?? ''))) assert.ok(conjuncts(s.if).includes("env.SIGN_MACOS == 'true'"), s.name);
     for (const [job, line] of [
-        ['cli-build', 'cargo build --locked --release --target "${{ matrix.target }}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api'],
-        ['cli-build', 'for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${{ matrix.target }}/release/$b$EXE" "dist/$BMK_NAME/"; done'],
+        ['cli-build', 'cargo build --locked --release --target "${MATRIX_TARGET}" -p bmk-cli -p bmk-sources -p bmk-custody -p bmk-api'],
+        ['cli-build', 'for b in bmk bmk-facts bmk-custody bmk-api; do cp "target/${MATRIX_TARGET}/release/$b$EXE" "dist/$BMK_NAME/"; done'],
         ['cli-build', 'cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BMK_NAME/"'],
         ['cli', `pwsh -NoProfile -Command "Compress-Archive -Path '$BMK_NAME' -DestinationPath '$BMK_NAME.zip'"`],
         ['cli', 'tar -czf "$BMK_NAME.tar.gz" "$BMK_NAME"'],
@@ -348,6 +354,7 @@ test('NEUTRAL: with no signing setting the builds, the archives and the sums run
     ]) assert.ok(DOC.jobs[job].steps.some((s) => (s.run ?? '').split('\n').some((l) => l.trim() === line)), `${job}: ${line}`);
     // The folder of an archive is the name 0.1.1 gave it, from the variable of both jobs.
     for (const job of ['cli-build', 'cli']) assert.equal(DOC.jobs[job].env.BMK_NAME, 'bmk-${{ needs.release.outputs.version }}-${{ matrix.target }}', job);
+    assert.equal(DOC.jobs['cli-build'].env.MATRIX_TARGET, '${{ matrix.target }}');
     // The sums job leaves a release without the maintainer's signatures as it was.
     assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig --repo "\$GITHUB_REPOSITORY" --yes; fi/);
     assert.match(TEXT, /if \[ -e SHA256SUMS\.minisig2 \]; then gh release delete-asset "\$TAG" SHA256SUMS\.minisig2 --repo "\$GITHUB_REPOSITORY" --yes; fi/);
