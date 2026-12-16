@@ -16,14 +16,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 use bitcoin::{BlockHash, Network, OutPoint, ScriptBuf, Txid};
-use bmk_core::facts_json::network_name;
+use bmk_core::facts_json::{network_name, MAX_PROVENANCE_TEXT};
 use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
 use serde_json::{json, Value};
 
 use crate::derive::derive_wallet;
 use crate::rpc::Rpc;
-use crate::{counted, network_of_chain, Provenance};
+use crate::{counted, network_of_chain, server_text, Provenance};
 
 /// Satoshis of an amount in bitcoins as Bitcoin Core writes it (8 decimals). Every valid amount
 /// (at most 21 million coins, 2.1e15 satoshis) is below 2^53, so the conversion is exact.
@@ -100,10 +100,10 @@ pub fn facts(
     if network_of_chain(&chain) != Some(network) {
         return Err(format!("the node runs {chain}, not the network asked"));
     }
-    let software = rpc
-        .call("getnetworkinfo", json!([]))
-        .ok()
-        .and_then(|v| v.get("subversion").and_then(Value::as_str).map(str::to_string));
+    // What the node says it runs, when it says: the facts hold without it.
+    let network_info = rpc.call("getnetworkinfo", json!([])).ok();
+    let subversion = network_info.as_ref().and_then(|info| info.get("subversion")).and_then(Value::as_str);
+    let software = subversion.map(|named| server_text(named, MAX_PROVENANCE_TEXT));
 
     let mut tip: Option<(u32, BlockHash)> = None;
     let mut unspent: BTreeMap<OutPoint, Unspent> = BTreeMap::new();

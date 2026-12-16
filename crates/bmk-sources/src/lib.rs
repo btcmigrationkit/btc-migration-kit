@@ -137,6 +137,25 @@ pub fn connect_any(addr: &str, socks: &[SocketAddr], timeout: Duration) -> Resul
     })
 }
 
+/// The most bytes of a server's own words (an error's message, the start of a refused answer's body)
+/// an error of the kit carries: room for the 300 characters of a server's words the window keeps.
+pub const MAX_SERVER_WORDS: usize = 400;
+
+/// A server's own words as the kit may show them, on a terminal or in a facts file: each control
+/// character (an escape sequence would drive the terminal) made a space, the ends trimmed, and cut on
+/// a character boundary to at most `max_bytes` bytes. A server chooses every byte of what it says.
+pub fn server_text(text: &str, max_bytes: usize) -> String {
+    let mut words = String::new();
+    for character in text.chars() {
+        let shown = if character.is_control() { ' ' } else { character };
+        if words.len() + shown.len_utf8() > max_bytes {
+            break;
+        }
+        words.push(shown);
+    }
+    words.trim().to_string()
+}
+
 /// The networks a source accepts, by the name Bitcoin Core gives them.
 pub fn network_of_chain(chain: &str) -> Option<Network> {
     match chain {

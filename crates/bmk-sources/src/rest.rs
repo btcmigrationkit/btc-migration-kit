@@ -13,8 +13,8 @@ use bitcoin::consensus::encode::{Decodable, VarInt};
 use bitcoin::{BlockHash, TxOut};
 use serde_json::Value;
 
-use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES};
-use crate::{connect_any, resolve_all, Reach};
+use crate::patience::{backoff, gave_up, Bounded, Progress, CONNECT_TIMEOUT, MAX_FAILURE_RETRIES};
+use crate::{connect_any, resolve_all, server_text, Reach, MAX_SERVER_WORDS};
 
 /// Longest REST answer accepted, in bytes.
 pub const MAX_RESPONSE: u64 = 64 << 20;
@@ -91,7 +91,7 @@ impl Rest {
     fn try_get(&mut self, path: &str) -> Result<Vec<u8>, (String, bool)> {
         let answered = self.requests > 0;
         let socks = resolve_all(&self.addr, self.reach).map_err(|e| (e, false))?;
-        let (sock, mut s) = connect_any(&self.addr, &socks, Duration::from_secs(5)).map_err(|e| (e, answered))?;
+        let (sock, mut s) = connect_any(&self.addr, &socks, CONNECT_TIMEOUT).map_err(|e| (e, answered))?;
         self.remote |= !sock.ip().is_loopback();
         let failed = |e: std::io::Error| (format!("GET {path}: {e}"), true);
         write!(s, "GET {path} HTTP/1.0\r\nHost: {}\r\nConnection: close\r\n\r\n", self.addr).map_err(failed)?;
@@ -112,8 +112,9 @@ impl Rest {
         let body = buf[split + 4..].to_vec();
         let status: u16 = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
         if status != 200 {
-            let text = String::from_utf8_lossy(&body[..body.len().min(200)]).trim().to_string();
-            return Err((format!("GET {path}: HTTP {status}: {text}"), status == 503));
+            let start = String::from_utf8_lossy(&body[..body.len().min(MAX_SERVER_WORDS)]);
+            let words = server_text(&start, MAX_SERVER_WORDS);
+            return Err((format!("GET {path}: HTTP {status}: {words}"), status == 503));
         }
         for line in head.lines() {
             if let Some((k, v)) = line.split_once(':') {
@@ -134,7 +135,8 @@ impl Rest {
         let body = self.get("/rest/chaininfo.json")?;
         let v: Value = serde_json::from_slice(&body).map_err(|_| "chaininfo.json is not JSON")?;
         let chain = v.get("chain").and_then(Value::as_str).ok_or("chaininfo: no chain")?.to_string();
-        let height = v.get("blocks").and_then(Value::as_u64).ok_or("chaininfo: no blocks")? as u32;
+        let height = v.get("blocks").and_then(Value::as_u64).ok_or("chaininfo: no blocks")?;
+        let height = u32::try_from(height).map_err(|_| "chaininfo: height out of range")?;
         let best = v.get("bestblockhash").and_then(Value::as_str).ok_or("chaininfo: no bestblockhash")?;
         let best = BlockHash::from_str(best).map_err(|_| "chaininfo: bad bestblockhash")?;
         Ok((chain, height, best))

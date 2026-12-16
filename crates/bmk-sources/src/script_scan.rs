@@ -29,7 +29,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bitcoin::absolute::LockTime;
 use bitcoin::block::Header;
 use bitcoin::consensus::encode::serialize_hex;
-use bitcoin::{Network, OutPoint, ScriptBuf, Transaction, Txid};
+use bitcoin::{Amount, BlockHash, Network, OutPoint, ScriptBuf, Transaction, Txid};
 use bmk_core::facts::ChainTip;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use bmk_scan::ScriptUse;
@@ -131,6 +131,22 @@ fn check_block<I: ScriptIndex>(ix: &mut I, network: Network, tip: &ChainTip, che
         work::check_coinbase_height(&first, tip.height)?;
     }
     Ok(())
+}
+
+/// Whether a server's chain, whose tip is now `tip_now`, still holds `first_tip`: the block at its
+/// height, asked with `hash_at`, is that block. A chain whose tip is now below that height holds no
+/// block there (a reorganisation to a shorter chain). A failure to answer is the server's failure, and
+/// is said as such, never taken for a reorganisation.
+pub fn holds_block(
+    tip_now: &ChainTip,
+    first_tip: &ChainTip,
+    mut hash_at: impl FnMut(u32) -> Result<BlockHash, String>,
+) -> Result<bool, String> {
+    if tip_now.height < first_tip.height {
+        return Ok(false);
+    }
+    let hash_there = hash_at(first_tip.height)?;
+    Ok(hash_there == first_tip.hash)
 }
 
 /// Whether the Merkle branch `branch` puts `txid` at `position` under `header`'s Merkle root.
@@ -379,21 +395,16 @@ pub fn scan_bounded<I: ScriptIndex>(
     // known), and its virtual size: what a plan that replaces it must pay more than.
     let value_of: BTreeMap<OutPoint, u64> =
         wallet_scripts.iter().flat_map(|s| unspent_of(&hist, &txs, &spent, s)).collect();
-    let mempool_spends = pending
-        .iter()
-        .map(|(op, t)| {
-            let mut e = json!({ "outpoint": op.to_string(), "txid": t.to_string() });
-            let tx = &waiting[t];
-            let paid_in: Option<u64> =
-                tx.input.iter().map(|i| value_of.get(&i.previous_output).copied()).sum::<Option<u64>>();
-            let paid_out: u64 = tx.output.iter().map(|o| o.value.to_sat()).sum();
-            if let Some(fee) = paid_in.and_then(|i| i.checked_sub(paid_out)) {
-                e["fee_sats"] = json!(fee);
-                e["vsize"] = json!(tx.weight().to_vbytes_ceil());
-            }
-            e
-        })
-        .collect();
+    let mut mempool_spends = Vec::with_capacity(pending.len());
+    for (outpoint, waiting_txid) in &pending {
+        let mut entry = json!({ "outpoint": outpoint.to_string(), "txid": waiting_txid.to_string() });
+        let waiting_tx = &waiting[waiting_txid];
+        if let Some(fee_sats) = waiting_fee(waiting_txid, waiting_tx, &value_of)? {
+            entry["fee_sats"] = json!(fee_sats);
+            entry["vsize"] = json!(waiting_tx.weight().to_vbytes_ceil());
+        }
+        mempool_spends.push(entry);
+    }
     // The unused scripts a waiting transaction pays: a plan must not take one as new. The waiting
     // entries of every unused script's history (Electrum); and, for a server whose history is
     // confirmed only (Esplora), its mempool asked for the first unused script of each chain past
@@ -445,6 +456,40 @@ pub fn scan_bounded<I: ScriptIndex>(
         left_out,
         parents_not_fetched,
     })
+}
+
+/// The fee of the waiting transaction `tx` when every output it spends is the wallet's (`value_of`
+/// holds their amounts); `None` when one is not, or when it pays out more than it spends. Its outputs,
+/// or the wallet's outputs it spends, adding up past the 21 million bitcoins the network allows
+/// (`MAX_MONEY`, Bitcoin Core's `amount.h`) is no transaction any node holds: the server made it up,
+/// and the reading is refused rather than summing past what a `u64` holds.
+fn waiting_fee(txid: &Txid, tx: &Transaction, value_of: &BTreeMap<OutPoint, u64>) -> Result<Option<u64>, String> {
+    let impossible = || {
+        format!(
+            "the server lists {txid} as waiting in its mempool, and its amounts add up past 21,000,000 bitcoins: \
+             no node holds such a transaction"
+        )
+    };
+    let paid_out_sats = sum_within_max_money(tx.output.iter().map(|output| output.value.to_sat()));
+    let paid_out_sats = paid_out_sats.ok_or_else(impossible)?;
+    let mut spent_sats = Vec::with_capacity(tx.input.len());
+    for input in &tx.input {
+        let Some(value_sats) = value_of.get(&input.previous_output) else {
+            return Ok(None);
+        };
+        spent_sats.push(*value_sats);
+    }
+    let paid_in_sats = sum_within_max_money(spent_sats).ok_or_else(impossible)?;
+    Ok(paid_in_sats.checked_sub(paid_out_sats))
+}
+
+/// The sum of `amounts_sats`, or `None` once it passes [`Amount::MAX_MONEY`].
+fn sum_within_max_money(amounts_sats: impl IntoIterator<Item = u64>) -> Option<u64> {
+    let mut total_sats: u64 = 0;
+    for amount_sats in amounts_sats {
+        total_sats = total_sats.checked_add(amount_sats).filter(|sum_sats| *sum_sats <= Amount::MAX_MONEY.to_sat())?;
+    }
+    Some(total_sats)
 }
 
 /// The parent transactions to fetch for the transactions of `txs` whose spent outputs the server did

@@ -155,6 +155,19 @@ impl Replayed {
     }
 }
 
+/// Refuses spent outputs (`/rest/spenttxouts`) that do not cover every transaction of `block`, one
+/// entry each.
+fn check_undo_covers(hash: &BlockHash, block: &Block, spent: &[Vec<bitcoin::TxOut>]) -> Result<(), String> {
+    if spent.len() != block.txdata.len() {
+        return Err(format!(
+            "undo {hash}: the spent outputs cover {} transactions, the block has {}",
+            spent.len(),
+            block.txdata.len()
+        ));
+    }
+    Ok(())
+}
+
 fn cache_path(dir: &Path, kind: &str, hash: &BlockHash) -> PathBuf {
     dir.join(kind).join(format!("{hash}.bin"))
 }
@@ -211,13 +224,7 @@ impl Store {
                 bitcoin::consensus::deserialize(&fs::read(&b).map_err(|e| format!("block {hash}: {e}"))?)
                     .map_err(|_| format!("block {hash}: not a block"))?;
             let spent = parse_spent_txouts(&bytes)?;
-            if spent.len() != block.txdata.len() {
-                return Err(format!(
-                    "block {hash}: the node's spent outputs cover {} transactions, the block has {}",
-                    spent.len(),
-                    block.txdata.len()
-                ));
-            }
+            check_undo_covers(hash, &block, &spent)?;
             fs::write(&u, bytes).map_err(|e| format!("{}: {e}", u.display()))?;
         }
         Ok(())
@@ -227,7 +234,11 @@ impl Store {
         let b = fs::read(cache_path(&self.dir, "blocks", hash)).map_err(|e| format!("block {hash}: {e}"))?;
         let block: Block = bitcoin::consensus::deserialize(&b).map_err(|_| format!("block {hash}: not a block"))?;
         let u = fs::read(cache_path(&self.dir, "undo", hash)).map_err(|e| format!("undo {hash}: {e}"))?;
-        Ok((block, parse_spent_txouts(&u)?))
+        let spent = parse_spent_txouts(&u)?;
+        // Read again from the cache, which a crash, a full disk or a hand may have changed since it was
+        // checked: the replay indexes the spent outputs by transaction.
+        check_undo_covers(hash, &block, &spent)?;
+        Ok((block, spent))
     }
 
     /// Brings the stored chain to the node's best chain.
@@ -253,7 +264,8 @@ impl Store {
         for height in keep as u32..=node_height {
             let hash = rest.hash_at(height)?;
             self.fetch(rest, &hash)?;
-            let (block, spent) = self.load(&hash)?;
+            // Loading checks that the spent outputs cover every transaction of the block.
+            let (block, _spent) = self.load(&hash)?;
             if block.block_hash() != hash {
                 return Err(format!("block {height}: the bytes do not hash to {hash}"));
             }
@@ -265,13 +277,6 @@ impl Store {
             }
             if !block.check_witness_commitment() {
                 return Err(format!("block {height}: bad witness commitment"));
-            }
-            if spent.len() != block.txdata.len() {
-                return Err(format!(
-                    "block {height}: spent outputs for {} transactions, block has {}",
-                    spent.len(),
-                    block.txdata.len()
-                ));
             }
             self.chain.push(hash);
             added += 1;
