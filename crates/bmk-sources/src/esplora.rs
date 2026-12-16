@@ -47,9 +47,9 @@
 //! never that no other one is. Only a full index of the chain (full mode) closes that.
 
 use std::collections::BTreeSet;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::str::FromStr;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -61,9 +61,12 @@ use bmk_core::facts_json::network_name;
 use bmk_inputs::descriptors::ParsedDescriptor;
 use serde_json::{json, Value};
 
+use crate::http::{field_values, split_answer, status_of, HTTP_OK, HTTP_SERVICE_UNAVAILABLE};
 use crate::merkle::branch_of_answer;
 use crate::patience::{backoff, gave_up, Bounded, Progress, MAX_FAILURE_RETRIES, TIME_LIMIT};
-use crate::script_scan::{branch_proves, check_past_block, check_tip, holds_block, scan_bounded, History, ScriptIndex};
+use crate::script_scan::{
+    branch_proves, check_past_block, check_tip, holds_block, scan_bounded, History, Scanned, ScriptIndex,
+};
 use crate::{counted, first_reached, resolve_all, server_text, work, Attempt, Provenance, Reach, MAX_SERVER_WORDS};
 
 /// Longest answer accepted, in bytes (a page of 25 transactions in JSON, a raw transaction).
@@ -88,6 +91,31 @@ pub const MAX_URL: usize = 200;
 
 /// Longest one request may take, its whole answer, unless [`Esplora::request_timeout`] is set.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
+/// Longest wait for a connection to the server, by the sockets and by curl alike (never more than
+/// the request's own timeout).
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The first wait before a request refused for load is tried again, by default.
+const DEFAULT_RETRY_DELAY: Duration = Duration::from_secs(1);
+/// Room for an answer's header on top of the longest body, read through the sockets: a header is a
+/// few hundred bytes.
+const HEADER_ROOM_BYTES: u64 = 16 * 1024;
+/// The most bytes of curl's error output read: its first line is all an error shows.
+const CURL_ERROR_OUTPUT_BYTES: u64 = 4096;
+/// curl's exit code when the answer is longer than `--max-filesize` (`CURLE_FILESIZE_EXCEEDED`).
+const CURL_FILE_TOO_LARGE: i32 = 63;
+/// curl's exit code when it could not connect (`CURLE_COULDNT_CONNECT`).
+const CURL_COULD_NOT_CONNECT: i32 = 7;
+/// curl's exit code of a time out (`CURLE_OPERATION_TIMEDOUT`).
+const CURL_TIMED_OUT: i32 = 28;
+/// The exit code said for a curl stopped by a signal, which has none.
+const NO_EXIT_CODE: i32 = -1;
+/// The ports of an address that names none (RFC 9110, sections 4.2.1 and 4.2.2).
+const HTTPS_DEFAULT_PORT: u16 = 443;
+const HTTP_DEFAULT_PORT: u16 = 80;
+/// The statuses the client reads apart from 200 (RFC 9110, section 15; RFC 6585 for 429).
+const HTTP_NON_AUTHORITATIVE: u16 = 203;
+const HTTP_NOT_FOUND: u16 = 404;
+const HTTP_TOO_MANY_REQUESTS: u16 = 429;
 /// Length of an IMF-fixdate (RFC 9110, section 5.6.7: `Sun, 06 Nov 1994 08:49:37 GMT`), the longest
 /// `Retry-After` value [`retry_after_secs`] reads; a number of seconds it reads is shorter.
 pub const IMF_FIXDATE_LENGTH: u64 = 29;
@@ -103,6 +131,10 @@ const CURL_WRITE_OUT: &str = "\n%header{retry-after}\n%{http_code}";
 /// curl's exit codes of a failure in passing: 16 and 92 (HTTP/2), 18 (an answer cut), 28 (a time out),
 /// 35 (the TLS handshake), 52 (no answer), 55 and 56 (the connection cut).
 const CURL_PASSING: [i32; 8] = [16, 18, 28, 35, 52, 55, 56, 92];
+/// Seconds in a minute, an hour and a day, for the waits and the HTTP dates.
+const SECONDS_PER_MINUTE: u64 = 60;
+const SECONDS_PER_HOUR: u64 = 3_600;
+const SECONDS_PER_DAY: u64 = 86_400;
 
 /// One answer: its status, its body, and its `Retry-After` header's value when it has one.
 type Answer = (u16, Vec<u8>, Option<String>);
@@ -135,6 +167,16 @@ fn passing_status(status: u16) -> bool {
     matches!(status, 408 | 502 | 504 | 520..=524)
 }
 
+/// Whether `status` is a refusal for load: too many requests, or a server unavailable for a while.
+fn is_load_refusal(status: u16) -> bool {
+    status == HTTP_TOO_MANY_REQUESTS || status == HTTP_SERVICE_UNAVAILABLE
+}
+
+/// The error of an answer too long to be read.
+fn too_long(path: &str, max_response: u64) -> String {
+    format!("GET {path}: the answer is longer than {max_response} bytes; refused")
+}
+
 /// How the requests travel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transport {
@@ -146,6 +188,7 @@ pub enum Transport {
 
 /// Esplora's script hash: the SHA-256 of the `scriptPubKey`, hex, in its natural byte order (the
 /// Electrum protocol's, [`crate::electrum::scripthash`], is the same hash reversed).
+#[must_use]
 pub fn esplora_scripthash(script: &bitcoin::Script) -> String {
     sha256::Hash::hash(script.as_bytes()).to_byte_array().to_lower_hex_string()
 }
@@ -163,93 +206,118 @@ pub struct EsploraUrl {
 
 impl EsploraUrl {
     /// `host:port`, as [`resolve`] takes it.
+    #[must_use]
     pub fn authority(&self) -> String {
         format!("{}:{}", self.host, self.port)
     }
 
     fn scheme(&self) -> &'static str {
         if self.https {
-            "https"
-        } else {
-            "http"
+            return "https";
         }
+        "http"
     }
 
-    fn default_port(&self) -> bool {
-        self.port == if self.https { 443 } else { 80 }
+    fn has_default_port(&self) -> bool {
+        self.port == default_port(self.https)
     }
 
     /// The `Host` header's value.
     fn host_header(&self) -> String {
-        if self.default_port() {
-            self.host.clone()
-        } else {
-            self.authority()
+        if self.has_default_port() {
+            return self.host.clone();
         }
+        self.authority()
     }
 }
 
+fn default_port(https: bool) -> u16 {
+    if https {
+        return HTTPS_DEFAULT_PORT;
+    }
+    HTTP_DEFAULT_PORT
+}
+
 impl std::fmt::Display for EsploraUrl {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}://{}{}", self.scheme(), self.host_header(), self.prefix)
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}://{}{}", self.scheme(), self.host_header(), self.prefix)
     }
 }
 
 /// Parses an Esplora address. No user name, password, query or fragment; the path holds only
 /// letters, digits and `-._~/`.
+///
+/// # Errors
+///
+/// When the address is too long, of another scheme, or its path, host or port is not of that form.
 pub fn parse_url(url: &str) -> Result<EsploraUrl, String> {
     if url.len() > MAX_URL {
         return Err(format!("the Esplora address is longer than {MAX_URL} characters"));
     }
-    let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = url.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err("the Esplora address must start with http:// or https://".to_string());
-    };
-    let (authority, path) = match rest.find('/') {
-        Some(i) => (&rest[..i], &rest[i..]),
-        None => (rest, ""),
+    let (https, after_scheme) = split_scheme(url)?;
+    let (authority, path) = match after_scheme.find('/') {
+        Some(slash) => (&after_scheme[..slash], &after_scheme[slash..]),
+        None => (after_scheme, ""),
     };
     let prefix = path.trim_end_matches('/').to_string();
-    if !prefix.chars().all(|c| c.is_ascii_alphanumeric() || "-._~/".contains(c)) || prefix.contains("//") {
-        return Err("the Esplora address's path may hold only letters, digits and -._~/".to_string());
-    }
-    if prefix.split('/').any(|seg| seg == "." || seg == "..") {
-        return Err("the Esplora address's path may not hold . or ..".to_string());
-    }
-    let (host, port) = if let Some(r) = authority.strip_prefix('[') {
-        let end = r.find(']').ok_or("the Esplora address has an unclosed [")?;
-        let ip = &r[..end];
-        ip.parse::<std::net::Ipv6Addr>().map_err(|_| "the Esplora address's [...] is not an IPv6 address")?;
-        (format!("[{ip}]"), &r[end + 1..])
-    } else {
-        match authority.find(':') {
-            Some(i) => (authority[..i].to_string(), &authority[i..]),
-            None => (authority.to_string(), ""),
-        }
-    };
-    let host_ok = host.starts_with('[')
-        || (!host.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.'));
-    if !host_ok {
+    check_prefix(&prefix)?;
+    let (host, port_part) = split_host(authority)?;
+    let is_host_valid = host.starts_with('[')
+        || (!host.is_empty()
+            && host.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '.'));
+    if !is_host_valid {
         return Err("the Esplora address's host may hold only letters, digits, - and .".to_string());
     }
-    let port = match port {
-        "" => {
-            if https {
-                443
-            } else {
-                80
-            }
-        }
-        p => p
-            .strip_prefix(':')
-            .and_then(|p| p.parse::<u16>().ok())
-            .filter(|p| *p != 0)
-            .ok_or("the Esplora address's port is not a port number")?,
-    };
+    let port = parse_port(port_part, https)?;
     Ok(EsploraUrl { https, host, port, prefix })
+}
+
+/// Whether the address is `https://`, and what follows its scheme.
+fn split_scheme(url: &str) -> Result<(bool, &str), String> {
+    if let Some(after_scheme) = url.strip_prefix("https://") {
+        return Ok((true, after_scheme));
+    }
+    if let Some(after_scheme) = url.strip_prefix("http://") {
+        return Ok((false, after_scheme));
+    }
+    Err("the Esplora address must start with http:// or https://".to_string())
+}
+
+/// Refuses a path that could leave the prefix or hold more than plain segments.
+fn check_prefix(prefix: &str) -> Result<(), String> {
+    let has_plain_characters =
+        prefix.chars().all(|character| character.is_ascii_alphanumeric() || "-._~/".contains(character));
+    if !has_plain_characters || prefix.contains("//") {
+        return Err("the Esplora address's path may hold only letters, digits and -._~/".to_string());
+    }
+    if prefix.split('/').any(|segment| segment == "." || segment == "..") {
+        return Err("the Esplora address's path may not hold . or ..".to_string());
+    }
+    Ok(())
+}
+
+/// The host of an authority (an IPv6 address in brackets kept so), and what follows it (`:port` or
+/// nothing).
+fn split_host(authority: &str) -> Result<(String, &str), String> {
+    if let Some(after_bracket) = authority.strip_prefix('[') {
+        let end = after_bracket.find(']').ok_or("the Esplora address has an unclosed [")?;
+        let address = &after_bracket[..end];
+        address.parse::<std::net::Ipv6Addr>().map_err(|_| "the Esplora address's [...] is not an IPv6 address")?;
+        return Ok((format!("[{address}]"), &after_bracket[end + 1..]));
+    }
+    match authority.find(':') {
+        Some(colon) => Ok((authority[..colon].to_string(), &authority[colon..])),
+        None => Ok((authority.to_string(), "")),
+    }
+}
+
+/// The port of `:port`, or the scheme's default port when nothing follows the host.
+fn parse_port(port_part: &str, https: bool) -> Result<u16, String> {
+    if port_part.is_empty() {
+        return Ok(default_port(https));
+    }
+    let port = port_part.strip_prefix(':').and_then(|digits| digits.parse::<u16>().ok()).filter(|port| *port != 0);
+    port.ok_or_else(|| "the Esplora address's port is not a port number".to_string())
 }
 
 /// A client of an Esplora server.
@@ -310,9 +378,15 @@ pub struct Esplora {
 
 impl Esplora {
     /// `transport` defaults to sockets for `http://` and `curl` for `https://`.
+    ///
+    /// # Errors
+    ///
+    /// When the address does not parse, names `https://` with sockets, or cannot be used under
+    /// `reach`.
     pub fn new(url: &str, reach: Reach, transport: Option<Transport>) -> Result<Self, String> {
         let url = parse_url(url)?;
-        let transport = transport.unwrap_or(if url.https { Transport::Curl } else { Transport::Socket });
+        let default_transport = if url.https { Transport::Curl } else { Transport::Socket };
+        let transport = transport.unwrap_or(default_transport);
         if url.https && transport == Transport::Socket {
             return Err("the kit holds no TLS code: an https:// address is read through curl".to_string());
         }
@@ -322,7 +396,7 @@ impl Esplora {
             reach,
             transport,
             max_response: MAX_RESPONSE,
-            retry_delay: Duration::from_secs(1),
+            retry_delay: DEFAULT_RETRY_DELAY,
             requests: 0,
             request_timeout: REQUEST_TIMEOUT,
             time_limit: Some(TIME_LIMIT),
@@ -353,10 +427,12 @@ impl Esplora {
         self.started = Some(Instant::now());
     }
 
+    #[must_use]
     pub fn url(&self) -> &EsploraUrl {
         &self.url
     }
 
+    #[must_use]
     pub fn transport(&self) -> Transport {
         self.transport
     }
@@ -365,7 +441,7 @@ impl Esplora {
     /// again up to [`MAX_RETRIES`] times.
     fn get(&mut self, path: &str) -> Result<Vec<u8>, String> {
         match self.answer(path)? {
-            (200, body) => Ok(body),
+            (HTTP_OK, body) => Ok(body),
             (status, body) => Err(self.refusal(path, status, &body)),
         }
     }
@@ -373,16 +449,16 @@ impl Esplora {
     /// The error of an answer other than 200 ([`refusal`]), led by the wait the server asked for when
     /// that ended the reading: "the server asks to wait 58 minutes: GET /x: HTTP 429: ...".
     fn refusal(&self, path: &str, status: u16, body: &[u8]) -> String {
-        let r = refusal(path, status, body);
+        let refused = refusal(path, status, body);
         match self.asked_wait {
-            Some(secs) if status == 429 || status == 503 || passing_status(status) => {
-                format!("{}: {r}", wait_words(secs))
+            Some(asked_seconds) if is_load_refusal(status) || passing_status(status) => {
+                format!("{}: {refused}", wait_words(asked_seconds))
             }
             // Before the status, never after: what follows it is read as the server's words.
             _ if self.tried > 1 && passing_status(status) => {
-                format!("tried {} times, run again or read from another server: {r}", self.tried)
+                format!("tried {} times, run again or read from another server: {refused}", self.tried)
             }
-            _ => r,
+            _ => refused,
         }
     }
 
@@ -403,64 +479,41 @@ impl Esplora {
     /// `Retry-After` is read as a refusal for load's is. Every try starts within the reading's time
     /// limit, and keeps the spacing above.
     fn answer(&mut self, path: &str) -> Result<(u16, Vec<u8>), String> {
-        let mut wait = self.retry_delay;
-        let mut tries = 0;
+        let mut load_wait = self.retry_delay;
+        let mut load_retries = 0;
         let mut failures = 0;
         self.asked_wait = None;
         self.tried = 0;
         loop {
             self.progress.within(self.started, self.time_limit)?;
-            let paced = if self.paced { self.retry_delay } else { Duration::ZERO };
-            let spacing = paced.max(self.request_interval.unwrap_or(Duration::ZERO));
-            if let Some(last) = self.last_start {
-                if let Some(rest) = spacing.checked_sub(last.elapsed()) {
-                    std::thread::sleep(rest);
-                }
-            }
+            self.keep_spacing();
             let (status, body, retry_after) = match self.try_once(path) {
                 Ok(answer) => answer,
-                Err((message, passing)) => {
-                    if !passing || self.started.is_none() {
-                        return Err(message);
-                    }
-                    if failures == MAX_FAILURE_RETRIES {
-                        return Err(gave_up(&message, failures + 1));
-                    }
-                    failures += 1;
-                    // The path names a script of the wallet: the line says what failed, not where.
-                    let what = message.split_once(": ").map_or(message.as_str(), |(_, what)| what);
-                    self.try_again(what, backoff(self.retry_delay, failures), failures);
+                Err((message, is_passing)) => {
+                    self.after_failure(&message, is_passing, &mut failures)?;
                     continue;
                 }
             };
             self.requests += 1;
             self.progress.answered(1);
-            if status != 429 && status != 503 && self.paced {
-                self.calm += 1;
-                if self.calm >= CALM_ANSWERS {
-                    self.paced = false;
-                }
-            }
-            if status == 429 || status == 503 {
+            self.note_calm(status);
+            let asked_seconds = retry_after.as_deref().and_then(retry_after_secs);
+            if is_load_refusal(status) {
                 self.paced = true;
                 self.calm = 0;
-                let asked = retry_after.as_deref().and_then(retry_after_secs);
-                if let Some(secs) = asked.filter(|s| *s > MAX_RETRY_AFTER) {
-                    self.asked_wait = Some(secs);
+                if self.asks_too_long(asked_seconds) {
                     return Ok((status, body));
                 }
-                if tries < MAX_RETRIES {
-                    tries += 1;
+                if load_retries < MAX_RETRIES {
+                    load_retries += 1;
                     self.retries += 1;
-                    std::thread::sleep(asked.map_or(wait, Duration::from_secs));
-                    wait *= 2;
+                    std::thread::sleep(asked_seconds.map_or(load_wait, Duration::from_secs));
+                    load_wait *= 2;
                     continue;
                 }
             }
             if passing_status(status) && self.started.is_some() {
-                let asked = retry_after.as_deref().and_then(retry_after_secs);
-                if let Some(secs) = asked.filter(|s| *s > MAX_RETRY_AFTER) {
-                    self.asked_wait = Some(secs);
+                if self.asks_too_long(asked_seconds) {
                     return Ok((status, body));
                 }
                 if failures < MAX_FAILURE_RETRIES {
@@ -468,17 +521,68 @@ impl Esplora {
                     // Not counted, as a try without an answer is not: the facts are those of a
                     // reading without the failure.
                     self.requests -= 1;
-                    let wait = asked.map_or_else(|| backoff(self.retry_delay, failures), Duration::from_secs);
+                    let wait = asked_seconds.map_or_else(|| backoff(self.retry_delay, failures), Duration::from_secs);
                     self.try_again(&format!("HTTP {status}"), wait, failures);
                     continue;
                 }
                 self.tried = failures + 1;
             }
-            if status == 200 {
+            if status == HTTP_OK {
                 self.bytes_in += body.len() as u64;
             }
             return Ok((status, body));
         }
+    }
+
+    /// Waits, before a request, until it starts as far from the one before as the pacing after a
+    /// refusal for load and [`Esplora::request_interval`] ask.
+    fn keep_spacing(&self) {
+        let paced = if self.paced { self.retry_delay } else { Duration::ZERO };
+        let spacing = paced.max(self.request_interval.unwrap_or(Duration::ZERO));
+        let Some(last_start) = self.last_start else {
+            return;
+        };
+        if let Some(left) = spacing.checked_sub(last_start.elapsed()) {
+            std::thread::sleep(left);
+        }
+    }
+
+    /// Counts an answer without a refusal for load while the requests are spaced: enough of them in a
+    /// row end the spacing.
+    fn note_calm(&mut self, status: u16) {
+        if is_load_refusal(status) || !self.paced {
+            return;
+        }
+        self.calm += 1;
+        if self.calm >= CALM_ANSWERS {
+            self.paced = false;
+        }
+    }
+
+    /// Whether the server asks to wait longer than [`MAX_RETRY_AFTER`]: the wait is then kept for the
+    /// error, and nothing is tried again.
+    fn asks_too_long(&mut self, asked_seconds: Option<u64>) -> bool {
+        let Some(asked_seconds) = asked_seconds.filter(|seconds| *seconds > MAX_RETRY_AFTER) else {
+            return false;
+        };
+        self.asked_wait = Some(asked_seconds);
+        true
+    }
+
+    /// After a try without an answer: the error when it may not pass, or is outside a reading, or
+    /// was the last try; otherwise counted, said, and waited for before the next try.
+    fn after_failure(&mut self, message: &str, is_passing: bool, failures: &mut u32) -> Result<(), String> {
+        if !is_passing || self.started.is_none() {
+            return Err(message.to_string());
+        }
+        if *failures == MAX_FAILURE_RETRIES {
+            return Err(gave_up(message, *failures + 1));
+        }
+        *failures += 1;
+        // The path names a script of the wallet: the line says what failed, not where.
+        let what = message.split_once(": ").map_or(message, |(_, what)| what);
+        self.try_again(what, backoff(self.retry_delay, *failures), *failures);
+        Ok(())
     }
 
     /// Counts and says a failure in passing, then waits before the next try.
@@ -493,188 +597,171 @@ impl Esplora {
     fn try_once(&mut self, path: &str) -> Result<Answer, (String, bool)> {
         // A server that has answered and now cannot be reached fails in passing; one that never did
         // is most often a wrong address, said at once.
-        let answered = self.requests > 0 || self.failures_retried > 0;
+        let has_answered = self.requests > 0 || self.failures_retried > 0;
         let authority = self.url.authority();
-        let socks = resolve_all(&authority, self.reach).map_err(|e| {
-            let passing = answered && !e.contains("is not on this machine");
-            (e, passing)
+        let addresses = resolve_all(&authority, self.reach).map_err(|error| {
+            let is_passing = has_answered && !error.contains("is not on this machine");
+            (error, is_passing)
         })?;
         // Any address of the name may be the one that answers: the facts say remote when one is.
-        self.remote |= socks.iter().any(|sock| !sock.ip().is_loopback());
-        let full = format!("{}{path}", self.url.prefix);
+        self.remote |= addresses.iter().any(|address| !address.ip().is_loopback());
+        let full_path = format!("{}{path}", self.url.prefix);
         self.last_start = Some(Instant::now());
-        let mut passing = None;
-        first_reached(&authority, &socks, |sock| {
-            let got = match self.transport {
-                Transport::Socket => self.get_socket(sock, &full),
-                Transport::Curl => self.get_curl(sock, &full),
+        let mut is_passing = None;
+        first_reached(&authority, &addresses, |address| {
+            let fetched = match self.transport {
+                Transport::Socket => self.get_socket(address, &full_path),
+                Transport::Curl => self.get_curl(address, &full_path),
             };
-            got.map_err(|trouble| {
+            fetched.map_err(|trouble| {
                 if matches!(trouble.attempt, Attempt::Failed(_)) {
-                    passing = Some(trouble.passing);
+                    is_passing = Some(trouble.passing);
                 }
                 trouble.attempt
             })
         })
         .map(|(_, answer)| answer)
-        // No address reached at all: `passing` was never set.
-        .map_err(|e| (e, passing.unwrap_or(answered)))
+        // No address reached at all: `is_passing` was never set.
+        .map_err(|error| (error, is_passing.unwrap_or(has_answered)))
     }
 
-    /// One request at `sock`: [`Attempt::Unreached`] when no connection could be made.
-    fn get_socket(&self, sock: SocketAddr, path: &str) -> Result<Answer, Trouble> {
-        let s = TcpStream::connect_timeout(&sock, Duration::from_secs(10).min(self.request_timeout))
-            .map_err(|e| Trouble::unreached(e.to_string()))?;
-        self.read_socket(s, path)
+    /// One request at `address`: [`Attempt::Unreached`] when no connection could be made.
+    fn get_socket(&self, address: SocketAddr, path: &str) -> Result<Answer, Trouble> {
+        let connect_timeout = CONNECT_TIMEOUT.min(self.request_timeout);
+        let stream = TcpStream::connect_timeout(&address, connect_timeout)
+            .map_err(|error| Trouble::unreached(error.to_string()))?;
+        self.read_socket(stream, path)
     }
 
-    fn read_socket(&self, mut s: TcpStream, path: &str) -> Result<Answer, Trouble> {
-        use std::io::Write;
-        let failed = |e: std::io::Error| Trouble::passing(format!("GET {path}: {e}"));
-        s.set_write_timeout(Some(self.request_timeout)).map_err(failed)?;
-        write!(
-            s,
+    fn read_socket(&self, mut stream: TcpStream, path: &str) -> Result<Answer, Trouble> {
+        let failed = |error: std::io::Error| Trouble::passing(format!("GET {path}: {error}"));
+        stream.set_write_timeout(Some(self.request_timeout)).map_err(failed)?;
+        let request = format!(
             "GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: btc-migration-kit\r\nAccept: */*\r\nConnection: close\r\n\r\n",
             self.url.host_header()
-        )
-        .map_err(failed)?;
-        let mut buf = Vec::new();
-        // The header's few hundred bytes on top of the longest body.
-        let cap = self.max_response + 16 * 1024;
-        let answer = Bounded::new(s, self.request_timeout, self.request_timeout);
-        answer.take(cap + 1).read_to_end(&mut buf).map_err(failed)?;
-        if buf.len() as u64 > cap {
-            return Err(Trouble::lasting(format!(
-                "GET {path}: the answer is longer than {} bytes; refused",
-                self.max_response
-            )));
+        );
+        stream.write_all(request.as_bytes()).map_err(failed)?;
+        let mut answer = Vec::new();
+        let cap = self.max_response.saturating_add(HEADER_ROOM_BYTES);
+        let bounded = Bounded::new(stream, self.request_timeout, self.request_timeout);
+        bounded.take(cap.saturating_add(1)).read_to_end(&mut answer).map_err(failed)?;
+        if answer.len() as u64 > cap {
+            return Err(Trouble::lasting(too_long(path, self.max_response)));
         }
-        let split = buf
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n")
-            .ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP header")))?;
-        let head = String::from_utf8_lossy(&buf[..split]).to_string();
-        let mut body = buf[split + 4..].to_vec();
-        let status: u16 = head
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok())
-            .ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP status")))?;
-        let mut length = None;
-        let mut chunked = false;
-        let mut retry_after = None;
-        for line in head.lines().skip(1) {
-            if let Some((k, v)) = line.split_once(':') {
-                let (k, v) = (k.trim(), v.trim());
-                if k.eq_ignore_ascii_case("content-length") {
-                    length = Some(
-                        v.parse::<usize>().map_err(|_| Trouble::lasting(format!("GET {path}: bad Content-Length")))?,
-                    );
-                } else if k.eq_ignore_ascii_case("transfer-encoding") && v.eq_ignore_ascii_case("chunked") {
-                    chunked = true;
-                } else if k.eq_ignore_ascii_case("retry-after") {
-                    retry_after = Some(v.to_string());
-                }
-            }
+        self.parse_socket_answer(&answer, path)
+    }
+
+    /// The status, body and `Retry-After` of an answer read through the sockets, its length checked
+    /// against what its header announces and against [`Esplora::max_response`].
+    fn parse_socket_answer(&self, answer: &[u8], path: &str) -> Result<Answer, Trouble> {
+        let (head, received) =
+            split_answer(answer).ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP header")))?;
+        let status = status_of(&head).ok_or_else(|| Trouble::passing(format!("GET {path}: no HTTP status")))?;
+        let mut announced_length = None;
+        for announced in field_values(&head, "content-length") {
+            let length =
+                announced.parse::<usize>().map_err(|_| Trouble::lasting(format!("GET {path}: bad Content-Length")))?;
+            announced_length = Some(length);
         }
-        if chunked {
+        let is_chunked = field_values(&head, "transfer-encoding").any(|value| value.eq_ignore_ascii_case("chunked"));
+        let retry_after = field_values(&head, "retry-after").last().map(str::to_string);
+        let mut body = received.to_vec();
+        if is_chunked {
             body = dechunk(&body)
                 .ok_or_else(|| Trouble::passing(format!("GET {path}: a chunked answer that does not parse")))?;
-        } else if let Some(n) = length {
-            if n != body.len() {
-                return Err(Trouble::passing(format!("GET {path}: {} bytes received, {n} announced", body.len())));
+        } else if let Some(announced) = announced_length {
+            if announced != body.len() {
+                let received_length = body.len();
+                return Err(Trouble::passing(format!(
+                    "GET {path}: {received_length} bytes received, {announced} announced"
+                )));
             }
         }
         if body.len() as u64 > self.max_response {
-            return Err(Trouble::lasting(format!(
-                "GET {path}: the answer is longer than {} bytes; refused",
-                self.max_response
-            )));
+            return Err(Trouble::lasting(too_long(path, self.max_response)));
         }
         Ok((status, body, retry_after))
     }
 
-    /// One request at `sock` through `curl`: [`Attempt::Unreached`] when curl could connect to no
+    /// One request at `address` through `curl`: [`Attempt::Unreached`] when curl could connect to no
     /// address ([`curl_unreached`]).
-    fn get_curl(&self, sock: SocketAddr, path: &str) -> Result<Answer, Trouble> {
-        let (exit, err, mut out) = self.run_curl(sock, path).map_err(Trouble::lasting)?;
+    fn get_curl(&self, address: SocketAddr, path: &str) -> Result<Answer, Trouble> {
+        let (exit, error_output, output) = self.run_curl(address, path).map_err(Trouble::lasting)?;
         if !exit.success() {
-            let code = exit.code().unwrap_or(-1);
-            if code == 63 {
-                return Err(Trouble::lasting(format!(
-                    "GET {path}: the answer is longer than {} bytes; refused",
-                    self.max_response
-                )));
-            }
-            let message = format!("GET {path}: curl failed ({code}): {}", err.lines().next().unwrap_or("").trim());
-            return Err(if curl_unreached(code, &err) {
-                Trouble::unreached(message)
-            } else if CURL_PASSING.contains(&code) {
-                Trouble::passing(message)
-            } else {
-                Trouble::lasting(message)
-            });
+            return Err(self.curl_failure(exit, &error_output, path));
         }
-        // The body, then the Retry-After header's value (empty without it; the format itself from a
-        // curl older than 7.84, which does not know it), then the status: two lines `-w` adds.
-        let no_status = || Trouble::lasting(format!("GET {path}: curl gave no status"));
-        let cut = out.iter().rposition(|b| *b == b'\n').ok_or_else(no_status)?;
-        let status: u16 =
-            std::str::from_utf8(&out[cut + 1..]).ok().and_then(|s| s.trim().parse().ok()).ok_or_else(no_status)?;
-        out.truncate(cut);
-        let mut retry_after = None;
-        if let Some(cut) = out.iter().rposition(|b| *b == b'\n') {
-            retry_after = std::str::from_utf8(&out[cut + 1..])
-                .ok()
-                .map(str::trim)
-                .filter(|v| !v.is_empty() && !v.contains('%'))
-                .map(str::to_string);
-            out.truncate(cut);
-        }
-        Ok((status, out, retry_after))
+        let (body, status, retry_after) =
+            split_curl_trailer(output).ok_or_else(|| Trouble::lasting(format!("GET {path}: curl gave no status")))?;
+        Ok((status, body, retry_after))
     }
 
-    /// Runs curl for one request: its exit, the start of its error output, and its output.
-    fn run_curl(&self, sock: SocketAddr, path: &str) -> Result<(ExitStatus, String, Vec<u8>), String> {
+    /// Why curl failed: an answer too long, a failure of reaching the server, one in passing, or one
+    /// that lasts.
+    fn curl_failure(&self, exit: ExitStatus, error_output: &str, path: &str) -> Trouble {
+        let code = exit.code().unwrap_or(NO_EXIT_CODE);
+        if code == CURL_FILE_TOO_LARGE {
+            return Trouble::lasting(too_long(path, self.max_response));
+        }
+        let first_error_line = error_output.lines().next().unwrap_or("").trim();
+        let message = format!("GET {path}: curl failed ({code}): {first_error_line}");
+        if curl_unreached(code, error_output) {
+            return Trouble::unreached(message);
+        }
+        if CURL_PASSING.contains(&code) {
+            return Trouble::passing(message);
+        }
+        Trouble::lasting(message)
+    }
+
+    /// The curl command of one request at `address`: no configuration file (`-q` first), no redirect,
+    /// no other protocol, bounded in time and size, and the address checked by `resolve_all` pinned
+    /// so that curl does not resolve the name again.
+    fn curl_command(&self, address: SocketAddr, path: &str) -> Command {
         let url = format!("{}://{}{path}", self.url.scheme(), self.url.host_header());
-        let mut cmd = Command::new("curl");
-        // -q first: no .curlrc. No redirect, no other protocol, bounded in time and size.
-        cmd.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", "10"])
-            .args(["--max-time", &self.request_timeout.as_secs_f64().to_string()])
-            .args(["--proto", if self.url.https { "=https" } else { "=http" }])
-            .args(["--max-filesize", &self.max_response.to_string()])
-            .args(["-A", "btc-migration-kit", "-o", "-", "-w", CURL_WRITE_OUT]);
-        if self.url.host.parse::<IpAddr>().is_err() && !self.url.host.starts_with('[') {
-            // The address checked by `resolve_all`, so curl does not resolve the name again.
-            let ip = match sock.ip() {
+        let protocol = if self.url.https { "=https" } else { "=http" };
+        let connect_timeout = CONNECT_TIMEOUT.as_secs().to_string();
+        let mut command = Command::new("curl");
+        command.args(["-q", "-sS", "--globoff", "--max-redirs", "0", "--connect-timeout", &connect_timeout]);
+        command.args(["--max-time", &self.request_timeout.as_secs_f64().to_string()]);
+        command.args(["--proto", protocol]);
+        command.args(["--max-filesize", &self.max_response.to_string()]);
+        command.args(["-A", "btc-migration-kit", "-o", "-", "-w", CURL_WRITE_OUT]);
+        let is_name = self.url.host.parse::<IpAddr>().is_err() && !self.url.host.starts_with('[');
+        if is_name {
+            let pinned_address = match address.ip() {
                 IpAddr::V4(v4) => v4.to_string(),
                 IpAddr::V6(v6) => format!("[{v6}]"),
             };
-            cmd.args(["--resolve", &format!("{}:{}:{ip}", self.url.host, self.url.port)]);
+            command.args(["--resolve", &format!("{}:{}:{pinned_address}", self.url.host, self.url.port)]);
         }
-        cmd.arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = cmd.spawn().map_err(|e| {
-            format!("an https:// address is read through curl, which could not be run: {e}; install curl or use a local http:// Esplora")
+        command.arg(&url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+    }
+
+    /// Runs curl for one request: its exit, the start of its error output, and its output.
+    fn run_curl(&self, address: SocketAddr, path: &str) -> Result<(ExitStatus, String, Vec<u8>), String> {
+        let mut child = self.curl_command(address, path).spawn().map_err(|error| {
+            format!("an https:// address is read through curl, which could not be run: {error}; install curl or use a local http:// Esplora")
         })?;
-        let mut out = Vec::new();
+        let mut output = Vec::new();
         let cap = self.max_response.saturating_add(CURL_TRAILER_MAX);
-        let read = child.stdout.take().ok_or("curl: no output")?.take(cap.saturating_add(1)).read_to_end(&mut out);
-        if let Err(e) = read {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("GET {path}: reading curl's output: {e}"));
+        let read = child.stdout.take().ok_or("curl: no output")?.take(cap.saturating_add(1)).read_to_end(&mut output);
+        if let Err(error) = read {
+            stop(&mut child);
+            return Err(format!("GET {path}: reading curl's output: {error}"));
         }
-        if out.len() as u64 > cap {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("GET {path}: the answer is longer than {} bytes; refused", self.max_response));
+        if output.len() as u64 > cap {
+            stop(&mut child);
+            return Err(too_long(path, self.max_response));
         }
-        let mut err = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            let _ = (&mut e).take(4096).read_to_string(&mut err);
+        let mut error_output = String::new();
+        if let Some(stderr) = child.stderr.take() {
+            // The error output only adds words to a failure the exit code already says: unreadable,
+            // it is left empty.
+            let _unread = stderr.take(CURL_ERROR_OUTPUT_BYTES).read_to_string(&mut error_output);
         }
-        let exit = child.wait().map_err(|e| format!("curl: {e}"))?;
-        Ok((exit, err, out))
+        let exit = child.wait().map_err(|error| format!("curl: {error}"))?;
+        Ok((exit, error_output, output))
     }
 
     fn get_json(&mut self, path: &str) -> Result<Value, String> {
@@ -696,23 +783,38 @@ impl Esplora {
     /// mempool.space answers this path, which it calls deprecated, with the status 203
     /// (Non-Authoritative Information) and the estimates in the body: a 203 is read here as a 200.
     /// Every other path still takes a 200 only.
+    ///
+    /// # Errors
+    ///
+    /// When the server cannot be read, refuses the request, or answers something other than an
+    /// object of targets.
     pub fn fee_estimates(&mut self) -> Result<Vec<(u32, f64)>, String> {
         const PATH: &str = "/fee-estimates";
         let body = match self.answer(PATH)? {
-            (200 | 203, body) => body,
+            (HTTP_OK | HTTP_NON_AUTHORITATIVE, body) => body,
             (status, body) => return Err(self.refusal(PATH, status, &body)),
         };
-        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {PATH}: not JSON"))?;
-        let map = v.as_object().ok_or("GET /fee-estimates: not an object of targets")?;
-        let mut out: Vec<(u32, f64)> = map
-            .iter()
-            .filter_map(|(k, r)| Some((k.parse::<u32>().ok()?, r.as_f64().filter(|r| r.is_finite() && *r > 0.0)?)))
-            .collect();
-        out.sort_by_key(|(target, _)| *target);
-        Ok(out)
+        let answer: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {PATH}: not JSON"))?;
+        let targets = answer.as_object().ok_or("GET /fee-estimates: not an object of targets")?;
+        let mut estimates: Vec<(u32, f64)> = Vec::new();
+        for (target_text, rate) in targets {
+            let Ok(target_blocks) = target_text.parse::<u32>() else {
+                continue;
+            };
+            let Some(rate_sat_per_vbyte) = rate.as_f64().filter(|rate| rate.is_finite() && *rate > 0.0) else {
+                continue;
+            };
+            estimates.push((target_blocks, rate_sat_per_vbyte));
+        }
+        estimates.sort_by_key(|(target_blocks, _)| *target_blocks);
+        Ok(estimates)
     }
 
     /// The hash of the block at `height` on the server's chain.
+    ///
+    /// # Errors
+    ///
+    /// When the server cannot be read or its answer is not a block hash.
     pub fn hash_at(&mut self, height: u32) -> Result<BlockHash, String> {
         let text = self.get_text(&format!("/block-height/{height}"))?;
         BlockHash::from_str(&text).map_err(|_| format!("block-height {height}: not a block hash"))
@@ -721,93 +823,95 @@ impl Esplora {
     /// The server's tip: its hash, then the height of the block of that hash. A server whose machines
     /// are not all at the same height may name a tip one of them has not seen yet: a 404 for that
     /// block is tried again as a refusal for load, up to [`MAX_RETRIES`] times ([`TIP_NOT_FOUND`]).
+    ///
+    /// # Errors
+    ///
+    /// When the server cannot be read, never finds the block it named, or describes another block.
     pub fn tip(&mut self) -> Result<ChainTip, String> {
-        let text = self.get_text("/blocks/tip/hash")?;
-        let hash = BlockHash::from_str(&text).map_err(|_| "tip: not a block hash")?;
+        let tip_text = self.get_text("/blocks/tip/hash")?;
+        let hash = BlockHash::from_str(&tip_text).map_err(|_| "tip: not a block hash")?;
         let path = format!("/block/{hash}");
-        let (mut wait, mut tries) = (self.retry_delay, 0);
-        let body = loop {
-            match self.answer(&path)? {
-                (200, body) => break body,
-                (404, _) if tries < MAX_RETRIES => {
+        let body = self.tip_block(&path, &hash)?;
+        let block: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
+        if block.get("id").and_then(Value::as_str) != Some(tip_text.as_str()) {
+            return Err("tip: the block the server describes is not the tip it named".to_string());
+        }
+        let height = block.get("height").and_then(Value::as_u64).ok_or("tip: no height")?;
+        let height = u32::try_from(height).map_err(|_| "tip: height out of range")?;
+        Ok(ChainTip { height, hash })
+    }
+
+    /// The description of the tip block `hash` at `path`, a 404 tried again as a refusal for load.
+    fn tip_block(&mut self, path: &str, hash: &BlockHash) -> Result<Vec<u8>, String> {
+        let mut wait = self.retry_delay;
+        let mut tries = 0;
+        loop {
+            match self.answer(path)? {
+                (HTTP_OK, body) => return Ok(body),
+                (HTTP_NOT_FOUND, _) if tries < MAX_RETRIES => {
                     tries += 1;
                     self.retries += 1;
                     std::thread::sleep(wait);
                     wait *= 2;
                 }
-                (404, _) => {
+                (HTTP_NOT_FOUND, _) => {
                     return Err(format!(
                         "the Esplora server named block {hash} {TIP_NOT_FOUND}, {} times (404): its machines are \
                          not all at the same height; run again",
                         MAX_RETRIES + 1
                     ))
                 }
-                (status, body) => return Err(self.refusal(&path, status, &body)),
+                (status, body) => return Err(self.refusal(path, status, &body)),
             }
-        };
-        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
-        if v.get("id").and_then(Value::as_str) != Some(text.as_str()) {
-            return Err("tip: the block the server describes is not the tip it named".to_string());
         }
-        let height = v.get("height").and_then(Value::as_u64).ok_or("tip: no height")?;
-        let height = u32::try_from(height).map_err(|_| "tip: height out of range")?;
-        Ok(ChainTip { height, hash })
     }
 
-    /// The transactions the server lists as waiting in its mempool for the script `s`
+    /// The transactions the server lists as waiting in its mempool for `script`
     /// (`/scripthash/<hash>/txs/mempool`): their txids. A server without that route (HTTP 404) says
     /// nothing of its mempool.
-    fn mempool(&mut self, s: &ScriptBuf) -> Result<Vec<Txid>, String> {
-        let path = format!("/scripthash/{}/txs/mempool", esplora_scripthash(s));
+    fn mempool(&mut self, script: &ScriptBuf) -> Result<Vec<Txid>, String> {
+        let path = format!("/scripthash/{}/txs/mempool", esplora_scripthash(script));
         let body = match self.answer(&path)? {
-            (200, body) => body,
-            (404, _) => return Ok(Vec::new()),
+            (HTTP_OK, body) => body,
+            (HTTP_NOT_FOUND, _) => return Ok(Vec::new()),
             (status, body) => return Err(self.refusal(&path, status, &body)),
         };
-        let v: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
-        let list = v.as_array().ok_or("mempool: not a list")?;
-        list.iter()
-            .map(|e| {
-                let txid = e.get("txid").and_then(Value::as_str).ok_or("mempool: an entry without txid")?;
-                Txid::from_str(txid).map_err(|_| "mempool: a bad txid".to_string())
-            })
-            .collect()
+        let answer: Value = serde_json::from_slice(&body).map_err(|_| format!("GET {path}: not JSON"))?;
+        let entries = answer.as_array().ok_or("mempool: not a list")?;
+        let mut txids = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let txid = entry.get("txid").and_then(Value::as_str).ok_or("mempool: an entry without txid")?;
+            txids.push(Txid::from_str(txid).map_err(|_| "mempool: a bad txid".to_string())?);
+        }
+        Ok(txids)
     }
 
-    fn history(&mut self, s: &ScriptBuf, tip_height: u32) -> Result<History, String> {
-        let sh = esplora_scripthash(s);
-        let mut h = History::default();
+    /// The confirmed history of `script` up to `tip_height`, page by page until an empty one; the
+    /// entries above that height or waiting in the mempool only counted.
+    fn history(&mut self, script: &ScriptBuf, tip_height: u32) -> Result<History, String> {
+        let script_hash = esplora_scripthash(script);
+        let mut history = History::default();
         let mut seen: BTreeSet<Txid> = BTreeSet::new();
-        let mut last: Option<Txid> = None;
+        let mut last_seen: Option<Txid> = None;
         loop {
-            let path = match last {
-                None => format!("/scripthash/{sh}/txs/chain"),
-                Some(t) => format!("/scripthash/{sh}/txs/chain/{t}"),
+            let path = match last_seen {
+                None => format!("/scripthash/{script_hash}/txs/chain"),
+                Some(last_txid) => format!("/scripthash/{script_hash}/txs/chain/{last_txid}"),
             };
             let page = self.get_json(&path)?;
-            let page = page.as_array().ok_or("history: not a list")?;
-            if page.is_empty() {
-                return Ok(h);
+            let entries = page.as_array().ok_or("history: not a list")?;
+            if entries.is_empty() {
+                return Ok(history);
             }
-            for e in page {
-                let txid = e.get("txid").and_then(Value::as_str).ok_or("history: an entry without txid")?;
-                let txid = Txid::from_str(txid).map_err(|_| "history: a bad txid")?;
+            for entry in entries {
+                let txid_text = entry.get("txid").and_then(Value::as_str).ok_or("history: an entry without txid")?;
+                let txid = Txid::from_str(txid_text).map_err(|_| "history: a bad txid")?;
                 if !seen.insert(txid) {
                     // A tip that moved shifts the pages; anything else is a server that loops.
                     return Err(format!("history: the server lists {txid} twice for one script; run again"));
                 }
-                let status = e.get("status").ok_or("history: an entry without status")?;
-                let confirmed = status.get("confirmed").and_then(Value::as_bool).ok_or("history: no confirmed flag")?;
-                let height = status.get("block_height").and_then(Value::as_u64);
-                match (confirmed, height) {
-                    (true, Some(height)) if height >= 1 && height <= u64::from(tip_height) => {
-                        h.confirmed.push((txid, height as u32))
-                    }
-                    (true, None) => return Err("history: a confirmed entry without block_height".to_string()),
-                    // In the mempool, or in a block above the tip read at the start.
-                    _ => h.unconfirmed += 1,
-                }
-                last = Some(txid);
+                record_history_entry(entry, txid, tip_height, &mut history)?;
+                last_seen = Some(txid);
             }
             if seen.len() > MAX_HISTORY {
                 return Err(format!(
@@ -816,6 +920,49 @@ impl Esplora {
             }
         }
     }
+}
+
+/// Stops a curl whose output is refused, then reaps it. A failure to kill means it already ended,
+/// and the wait only reaps it: neither changes the error the caller returns.
+fn stop(child: &mut Child) {
+    let _already_ended = child.kill();
+    let _reaped = child.wait();
+}
+
+/// The body, the status and the `Retry-After` value of curl's output: the body, then the two lines
+/// [`CURL_WRITE_OUT`] adds. `None` when no status ends it.
+fn split_curl_trailer(mut output: Vec<u8>) -> Option<(Vec<u8>, u16, Option<String>)> {
+    let status_line_start = output.iter().rposition(|byte| *byte == b'\n')?;
+    let status_text = std::str::from_utf8(&output[status_line_start + 1..]).ok()?;
+    let status: u16 = status_text.trim().parse().ok()?;
+    output.truncate(status_line_start);
+    let mut retry_after = None;
+    if let Some(retry_after_line_start) = output.iter().rposition(|byte| *byte == b'\n') {
+        let value = std::str::from_utf8(&output[retry_after_line_start + 1..]).ok().map(str::trim);
+        // Empty without the header; the format itself, `%` included, from a curl that does not know it.
+        let read_value = value.filter(|value| !value.is_empty() && !value.contains('%'));
+        retry_after = read_value.map(str::to_string);
+        output.truncate(retry_after_line_start);
+    }
+    Some((output, status, retry_after))
+}
+
+/// Records the entry `txid` of a history page in `history`: confirmed at a height up to
+/// `tip_height`, or counted as unconfirmed.
+fn record_history_entry(entry: &Value, txid: Txid, tip_height: u32, history: &mut History) -> Result<(), String> {
+    let status = entry.get("status").ok_or("history: an entry without status")?;
+    let is_confirmed = status.get("confirmed").and_then(Value::as_bool).ok_or("history: no confirmed flag")?;
+    let block_height = status.get("block_height").and_then(Value::as_u64);
+    match (is_confirmed, block_height) {
+        (true, Some(height)) if height >= 1 && height <= u64::from(tip_height) => {
+            let height = u32::try_from(height).map_err(|_| "history: a bad block_height")?;
+            history.confirmed.push((txid, height));
+        }
+        (true, None) => return Err("history: a confirmed entry without block_height".to_string()),
+        // In the mempool, or in a block above the tip read at the start.
+        _ => history.unconfirmed += 1,
+    }
+    Ok(())
 }
 
 /// The error of an answer other than 200: its status and the start of its body (400 bytes, room for
@@ -828,53 +975,80 @@ fn refusal(path: &str, status: u16, body: &[u8]) -> String {
 /// The wait a `Retry-After` value asks for, in seconds from now: a number of seconds, or an HTTP date
 /// (`Sun, 06 Nov 1994 08:49:37 GMT`, RFC 9110's IMF-fixdate), a date already past being no wait.
 /// None for anything else: the refusal is then taken as one without the header.
+#[must_use]
 pub fn retry_after_secs(value: &str) -> Option<u64> {
     let value = value.trim();
-    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+    if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        // Only digits: a number past u64 is a wait longer than any the client takes.
         return Some(value.parse::<u64>().unwrap_or(u64::MAX));
     }
-    let at = http_date(value)?;
+    let asked_time = http_date(value)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Some(at.saturating_sub(now))
+    Some(asked_time.saturating_sub(now))
 }
 
 /// The Unix time of an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`).
 fn http_date(value: &str) -> Option<u64> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let parts: Vec<&str> = value.split_whitespace().collect();
     let [weekday, day, month, year, time, "GMT"] = parts.as_slice() else { return None };
     if !weekday.ends_with(',') || day.len() != 2 || year.len() != 4 {
         return None;
     }
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let month = MONTHS.iter().position(|m| m == month)? as u64 + 1;
-    let (day, year): (u64, u64) = (day.parse().ok()?, year.parse().ok()?);
-    let hms: Vec<u64> = time.split(':').map(|x| x.parse().ok().filter(|_| x.len() == 2)).collect::<Option<_>>()?;
-    let [h, m, sec] = hms.as_slice() else { return None };
-    if !(1..=31).contains(&day) || year < 1970 || *h > 23 || *m > 59 || *sec > 60 {
+    let month_index = MONTHS.iter().position(|name| name == month)?;
+    let month = u64::try_from(month_index).ok()? + 1;
+    let day: u64 = day.parse().ok()?;
+    let year: u64 = year.parse().ok()?;
+    let (hours, minutes, seconds) = time_of_day(time)?;
+    if !(1..=31).contains(&day) || year < 1970 || hours > 23 || minutes > 59 || seconds > 60 {
         return None;
     }
-    // Days since 1970-01-01 of a date of the Gregorian calendar (H. Hinnant's days_from_civil).
-    let (y, mp) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
-    let (era, yoe) = (y / 400, y % 400);
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = (era * 146_097 + doe).checked_sub(719_468)?;
-    Some(days * 86_400 + h * 3_600 + m * 60 + sec)
+    let days = days_since_unix_epoch(year, month, day)?;
+    Some(days * SECONDS_PER_DAY + hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds)
 }
 
-/// "the server asks to wait N minutes", `secs` rounded up to whole minutes.
-fn wait_words(secs: u64) -> String {
-    match secs.div_ceil(60) {
+/// The hours, minutes and seconds of `hh:mm:ss`, two digits each.
+fn time_of_day(time: &str) -> Option<(u64, u64, u64)> {
+    let mut fields = Vec::with_capacity(3);
+    for field in time.split(':') {
+        if field.len() != 2 {
+            return None;
+        }
+        fields.push(field.parse::<u64>().ok()?);
+    }
+    let [hours, minutes, seconds] = fields.as_slice() else { return None };
+    Some((*hours, *minutes, *seconds))
+}
+
+/// Days since 1970-01-01 of a date of the Gregorian calendar, by H. Hinnant's `days_from_civil`: the
+/// year counted from March, so that the leap day ends it, in eras of 400 years.
+fn days_since_unix_epoch(year: u64, month: u64, day: u64) -> Option<u64> {
+    /// Days in an era of 400 Gregorian years.
+    const DAYS_PER_ERA: u64 = 146_097;
+    /// Days from 0000-03-01 to 1970-01-01.
+    const DAYS_TO_UNIX_EPOCH: u64 = 719_468;
+    let (march_year, month_from_march) = if month <= 2 { (year - 1, month + 9) } else { (year, month - 3) };
+    let era = march_year / 400;
+    let year_of_era = march_year % 400;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    (era * DAYS_PER_ERA + day_of_era).checked_sub(DAYS_TO_UNIX_EPOCH)
+}
+
+/// "the server asks to wait N minutes", `seconds` rounded up to whole minutes.
+fn wait_words(seconds: u64) -> String {
+    match seconds.div_ceil(SECONDS_PER_MINUTE) {
         1 => "the server asks to wait 1 minute".to_string(),
-        n => format!("the server asks to wait {n} minutes"),
+        minutes => format!("the server asks to wait {minutes} minutes"),
     }
 }
 
-/// Whether curl's exit `code` and error output `err` say that no connection could be made, so
-/// nothing reached the server: 7 (could not connect), or 28 (a timeout) during the connection. A
+/// Whether curl's exit `code` and error output `error_output` say that no connection could be made,
+/// so nothing reached the server: 7 (could not connect), or 28 (a timeout) during the connection. A
 /// timeout once connected, a TLS failure or any other failure is the server's, never tried elsewhere.
-pub fn curl_unreached(code: i32, err: &str) -> bool {
-    code == 7 || (code == 28 && err.contains("Failed to connect"))
+#[must_use]
+pub fn curl_unreached(code: i32, error_output: &str) -> bool {
+    code == CURL_COULD_NOT_CONNECT || (code == CURL_TIMED_OUT && error_output.contains("Failed to connect"))
 }
 
 /// The end of a chunk's size line and of its data (RFC 9112, section 7.1).
@@ -904,31 +1078,39 @@ fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// The server's Merkle proof of a transaction (`/tx/<txid>/merkle-proof`).
+struct MerkleProof {
+    /// The height the server gives.
+    height: u64,
+    /// The position of the transaction in its block.
+    position: u64,
+    /// The branch, in internal byte order.
+    branch: Vec<[u8; 32]>,
+}
+
 impl ScriptIndex for Esplora {
     fn histories(&mut self, scripts: &[&ScriptBuf], tip_height: u32) -> Result<Vec<History>, String> {
         self.progress.step("script histories", "read", scripts.len());
-        scripts
-            .iter()
-            .map(|s| {
-                let h = self.history(s, tip_height);
-                self.progress.advance(1);
-                h
-            })
-            .collect()
+        let mut histories = Vec::with_capacity(scripts.len());
+        for script in scripts {
+            let history = self.history(script, tip_height);
+            self.progress.advance(1);
+            histories.push(history?);
+        }
+        Ok(histories)
     }
 
     fn raw_transactions(&mut self, txids: &[&Txid]) -> Result<Vec<Vec<u8>>, String> {
         if !txids.is_empty() {
             self.progress.step("transactions", "read", txids.len());
         }
-        txids
-            .iter()
-            .map(|t| {
-                let raw = self.get(&format!("/tx/{t}/raw"));
-                self.progress.advance(1);
-                raw
-            })
-            .collect()
+        let mut raw_transactions = Vec::with_capacity(txids.len());
+        for txid in txids {
+            let raw = self.get(&format!("/tx/{txid}/raw"));
+            self.progress.advance(1);
+            raw_transactions.push(raw?);
+        }
+        Ok(raw_transactions)
     }
 
     fn progress(&self) -> Option<&Progress> {
@@ -956,13 +1138,14 @@ impl ScriptIndex for Esplora {
     }
 
     fn proves_inclusion(&mut self, txid: &Txid, height: u32, header: &bitcoin::block::Header) -> Result<bool, String> {
-        let (at, pos, branch) = self.merkle_proof(txid)?;
-        if at != u64::from(height) {
+        let proof = self.merkle_proof(txid)?;
+        if proof.height != u64::from(height) {
+            let proof_height = proof.height;
             return Err(format!(
-                "the server puts {txid} at height {height} in the history and at {at} in its Merkle proof"
+                "the server puts {txid} at height {height} in the history and at {proof_height} in its Merkle proof"
             ));
         }
-        Ok(branch_proves(txid, pos, &branch, header))
+        Ok(branch_proves(txid, proof.position, &proof.branch, header))
     }
 
     fn coinbase(&mut self, height: u32, header: &bitcoin::block::Header) -> Result<bitcoin::Transaction, String> {
@@ -971,8 +1154,10 @@ impl ScriptIndex for Esplora {
         let txid = Txid::from_str(&text).map_err(|_| format!("block {hash}: its first txid is not a txid"))?;
         let raw = self.get(&format!("/tx/{txid}/raw"))?;
         let first = work::first_transaction(&raw, &txid, height)?;
-        let (at, pos, branch) = self.merkle_proof(&txid)?;
-        if at != u64::from(height) || pos != 0 || !branch_proves(&txid, 0, &branch, header) {
+        let proof = self.merkle_proof(&txid)?;
+        let puts_it_first =
+            proof.height == u64::from(height) && proof.position == 0 && branch_proves(&txid, 0, &proof.branch, header);
+        if !puts_it_first {
             return Err(format!("the server's Merkle proof does not put {txid} first in the block at height {height}"));
         }
         Ok(first)
@@ -980,14 +1165,13 @@ impl ScriptIndex for Esplora {
 }
 
 impl Esplora {
-    /// The server's Merkle proof of `txid` (`/tx/<txid>/merkle-proof`): the height it gives, the
-    /// position in the block, and the branch in internal byte order.
-    fn merkle_proof(&mut self, txid: &Txid) -> Result<(u64, u64, Vec<[u8; 32]>), String> {
-        let v = self.get_json(&format!("/tx/{txid}/merkle-proof"))?;
-        let at = v.get("block_height").and_then(Value::as_u64).ok_or("merkle-proof: no block_height")?;
-        let pos = v.get("pos").and_then(Value::as_u64).ok_or("merkle-proof: no pos")?;
-        let branch = branch_of_answer(&v, "merkle-proof")?;
-        Ok((at, pos, branch))
+    /// The server's Merkle proof of `txid` (`/tx/<txid>/merkle-proof`).
+    fn merkle_proof(&mut self, txid: &Txid) -> Result<MerkleProof, String> {
+        let answer = self.get_json(&format!("/tx/{txid}/merkle-proof"))?;
+        let height = answer.get("block_height").and_then(Value::as_u64).ok_or("merkle-proof: no block_height")?;
+        let position = answer.get("pos").and_then(Value::as_u64).ok_or("merkle-proof: no pos")?;
+        let branch = branch_of_answer(&answer, "merkle-proof")?;
+        Ok(MerkleProof { height, position, branch })
     }
 }
 
@@ -1002,140 +1186,66 @@ pub struct EsploraOptions {
 }
 
 /// Writes the facts; returns a one-line summary.
-pub fn facts(parsed: &[ParsedDescriptor], o: &EsploraOptions) -> Result<(Value, String), String> {
-    let mut es = Esplora::new(&o.esplora, o.reach, o.transport)?;
-    facts_from(&mut es, parsed, o.network, o.gap_limit, o.neighbours)
+///
+/// # Errors
+///
+/// As [`facts_from`], and when the client cannot be made.
+pub fn facts(parsed: &[ParsedDescriptor], options: &EsploraOptions) -> Result<(Value, String), String> {
+    let mut client = Esplora::new(&options.esplora, options.reach, options.transport)?;
+    facts_from(&mut client, parsed, options.network, options.gap_limit, options.neighbours)
 }
 
 /// [`facts`] with a client already made (its bounds set by the caller).
+///
+/// # Errors
+///
+/// When the server cannot be read, is of another network, proves less than it lists, or its chain
+/// changes below the tip during the reading.
 pub fn facts_from(
-    es: &mut Esplora,
+    client: &mut Esplora,
     parsed: &[ParsedDescriptor],
     network: Network,
     gap_limit: u32,
     neighbours: bool,
 ) -> Result<(Value, String), String> {
-    es.start_reading();
-    let beat = es.progress.begin("esplora", "request");
-    let written = read_facts(es, parsed, network, gap_limit, neighbours);
-    drop(beat);
-    es.started = None;
+    client.start_reading();
+    let heartbeat = client.progress.begin("esplora", "request");
+    let written = read_facts(client, parsed, network, gap_limit, neighbours);
+    drop(heartbeat);
+    client.started = None;
     written
 }
 
 fn read_facts(
-    es: &mut Esplora,
+    client: &mut Esplora,
     parsed: &[ParsedDescriptor],
     network: Network,
     gap_limit: u32,
     neighbours: bool,
 ) -> Result<(Value, String), String> {
-    let genesis = es.hash_at(0)?;
-    if genesis != bitcoin::constants::genesis_block(network).block_hash() {
-        return Err(format!(
-            "the Esplora server's chain is not {}: its genesis block is {genesis}",
-            network_name(network)
-        ));
-    }
-    let tip = match es.at_height {
-        None => {
-            let tip = es.tip()?;
-            check_tip(&mut *es, network, &tip)?;
-            tip
-        }
-        Some(height) => {
-            let top = es.tip()?;
-            if height > top.height {
-                return Err(format!("block {height} is above the Esplora server's tip, block {}", top.height));
-            }
-            check_tip(&mut *es, network, &top)?;
-            let block = ChainTip { height, hash: es.hash_at(height)? };
-            check_past_block(&mut *es, network, &block)?;
-            block
-        }
-    };
-    let bound = es.max_prevout_fetches;
-    let found = scan_bounded(&mut *es, parsed, gap_limit, neighbours, tip.height, network, bound)?;
+    check_genesis(client, network)?;
+    let tip = reading_tip(client, network)?;
+    let prevout_limit = client.max_prevout_fetches;
+    let found = scan_bounded(&mut *client, parsed, gap_limit, neighbours, tip.height, network, prevout_limit)?;
     let left_out = found.left_out_words();
     if let Some(words) = &left_out {
-        es.progress.note(words);
+        client.progress.note(words);
     }
-    // Pages read at several moments. A block added on top shifts nothing: every entry above the
-    // first tip was left out, and pages follow the last txid seen. A chain that changed at or below
-    // the first tip (a reorganisation) may have, and fails the reading.
-    let tip_now = es.tip()?;
-    if tip_now != tip && !holds_block(&tip_now, &tip, |height| es.hash_at(height))? {
-        return Err(format!(
-            "the Esplora server's chain changed at or below block {} while it was read (a reorganisation); run again",
-            tip.height
-        ));
-    }
-    let server = es.url().to_string();
+    check_tip_still_holds(client, &tip)?;
+    let server = client.url().to_string();
     let provenance = Provenance {
         mode: "light",
         server_kind: "esplora",
         server: server.clone(),
         software: None,
-        remote: es.remote,
+        remote: client.remote,
         scripts_asked: (found.wallet_scripts + found.neighbour_scripts) as u64,
         neighbour_scripts_asked: found.neighbour_scripts as u64,
         merkle_proofs_checked: found.merkle_checked,
         unconfirmed_ignored: found.unconfirmed,
     };
-    let source = format!(
-        "light mode: Esplora server {server}{}, indexed by script, so the history is partial. \
-         {}{} wallet scripts asked{}; {} requests, {} bytes received{}; {} {} ignored{}. \
-         The server saw every script asked{}.{}",
-        if es.transport() == Transport::Curl { " (read through curl)" } else { "" },
-        match es.at_height {
-            Some(h) => format!("read as the chain stood at block {h}, below the server's tip; "),
-            None => String::new(),
-        },
-        found.wallet_scripts,
-        if neighbours {
-            format!(
-                ", and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history",
-                found.neighbour_scripts, found.neighbours_with_history
-            )
-        } else {
-            ", no neighbour scripts".to_string()
-        },
-        es.requests,
-        es.bytes_in,
-        if es.retries > 0 { format!(", {} tried again after a refusal for load", es.retries) } else { String::new() },
-        found.unconfirmed,
-        if es.at_height.is_some() {
-            "history entries above that block or unconfirmed"
-        } else {
-            "unconfirmed history entries"
-        },
-        match found.mempool_spends.len() {
-            0 => String::new(),
-            n => format!(
-                "; {n} unspent outputs already spent by a transaction waiting in the mempool, as the server says \
-                 (mempool_spends: named to the person, never counted)"
-            ),
-        },
-        if es.remote { ", and it is not on this machine: its operator can link them" } else { "" },
-        left_out.map(|w| format!(" {w}.")).unwrap_or_default()
-    );
-    let summary = format!(
-        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}",
-        tip.height,
-        tip.hash,
-        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
-        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
-        counted(found.transactions.len() as u64, "transaction", "transactions"),
-        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
-        counted(es.requests, "request", "requests"),
-        match found.left_out {
-            0 => String::new(),
-            n => format!(
-                "; {} (--max-prevout-fetches)",
-                counted(n as u64, "transaction left out", "transactions left out")
-            ),
-        }
-    );
+    let source = source_words(client, &found, &server, neighbours, left_out.as_deref());
+    let summary = summary_words(client, &found, &tip);
     let mut facts = json!({
         "format": "chain-facts/1",
         "network": network_name(network),
@@ -1150,4 +1260,115 @@ fn read_facts(
     // Only when the server lists one: facts without them are written as before.
     found.write_mempool(&mut facts);
     Ok((facts, summary))
+}
+
+/// Refuses a server whose genesis block is not the network's.
+fn check_genesis(client: &mut Esplora, network: Network) -> Result<(), String> {
+    let genesis = client.hash_at(0)?;
+    if genesis != bitcoin::constants::genesis_block(network).block_hash() {
+        return Err(format!(
+            "the Esplora server's chain is not {}: its genesis block is {genesis}",
+            network_name(network)
+        ));
+    }
+    Ok(())
+}
+
+/// The block the reading reads the chain at: the server's tip, or the block of
+/// [`Esplora::at_height`] below it, each checked.
+fn reading_tip(client: &mut Esplora, network: Network) -> Result<ChainTip, String> {
+    let Some(height) = client.at_height else {
+        let tip = client.tip()?;
+        check_tip(&mut *client, network, &tip)?;
+        return Ok(tip);
+    };
+    let server_tip = client.tip()?;
+    if height > server_tip.height {
+        return Err(format!("block {height} is above the Esplora server's tip, block {}", server_tip.height));
+    }
+    check_tip(&mut *client, network, &server_tip)?;
+    let block = ChainTip { height, hash: client.hash_at(height)? };
+    check_past_block(&mut *client, network, &block)?;
+    Ok(block)
+}
+
+/// Pages read at several moments. A block added on top shifts nothing: every entry above the first
+/// tip was left out, and pages follow the last txid seen. A chain that changed at or below the first
+/// tip (a reorganisation) may have, and fails the reading.
+fn check_tip_still_holds(client: &mut Esplora, tip: &ChainTip) -> Result<(), String> {
+    let tip_now = client.tip()?;
+    if tip_now != *tip && !holds_block(&tip_now, tip, |height| client.hash_at(height))? {
+        return Err(format!(
+            "the Esplora server's chain changed at or below block {} while it was read (a reorganisation); run again",
+            tip.height
+        ));
+    }
+    Ok(())
+}
+
+/// The facts' `source` text.
+fn source_words(client: &Esplora, found: &Scanned, server: &str, neighbours: bool, left_out: Option<&str>) -> String {
+    let transport_words = if client.transport() == Transport::Curl { " (read through curl)" } else { "" };
+    let past_block_words = match client.at_height {
+        Some(height) => format!("read as the chain stood at block {height}, below the server's tip; "),
+        None => String::new(),
+    };
+    let neighbour_words = if neighbours {
+        format!(
+            ", and {} neighbour scripts (other encodings and wrappers of their keys and scripts), {} with history",
+            found.neighbour_scripts, found.neighbours_with_history
+        )
+    } else {
+        ", no neighbour scripts".to_string()
+    };
+    let retry_words = if client.retries > 0 {
+        format!(", {} tried again after a refusal for load", client.retries)
+    } else {
+        String::new()
+    };
+    let ignored_words = if client.at_height.is_some() {
+        "history entries above that block or unconfirmed"
+    } else {
+        "unconfirmed history entries"
+    };
+    let mempool_words = match found.mempool_spends.len() {
+        0 => String::new(),
+        spend_count => format!(
+            "; {spend_count} unspent outputs already spent by a transaction waiting in the mempool, as the server says \
+             (mempool_spends: named to the person, never counted)"
+        ),
+    };
+    let remote_words = if client.remote { ", and it is not on this machine: its operator can link them" } else { "" };
+    let left_out_words = left_out.map(|words| format!(" {words}.")).unwrap_or_default();
+    let wallet_scripts = found.wallet_scripts;
+    let requests = client.requests;
+    let bytes_in = client.bytes_in;
+    let unconfirmed = found.unconfirmed;
+    format!(
+        "light mode: Esplora server {server}{transport_words}, indexed by script, so the history is partial. \
+         {past_block_words}{wallet_scripts} wallet scripts asked{neighbour_words}; {requests} requests, {bytes_in} bytes received{retry_words}; {unconfirmed} {ignored_words} ignored{mempool_words}. \
+         The server saw every script asked{remote_words}.{left_out_words}"
+    )
+}
+
+/// The one-line summary of the reading.
+fn summary_words(client: &Esplora, found: &Scanned, tip: &ChainTip) -> String {
+    let left_out_words = match found.left_out {
+        0 => String::new(),
+        left_out_count => format!(
+            "; {} (--max-prevout-fetches)",
+            counted(left_out_count as u64, "transaction left out", "transactions left out")
+        ),
+    };
+    format!(
+        "esplora: tip {} ({}); {}, {}, {} listed and checked by Merkle proof, {}; {}{}",
+        tip.height,
+        tip.hash,
+        counted(found.wallet_scripts as u64, "wallet script", "wallet scripts"),
+        counted(found.neighbour_scripts as u64, "neighbour script", "neighbour scripts"),
+        counted(found.transactions.len() as u64, "transaction", "transactions"),
+        counted(found.utxos.len() as u64, "unspent output", "unspent outputs"),
+        counted(client.requests, "request", "requests"),
+        left_out_words
+    )
 }
