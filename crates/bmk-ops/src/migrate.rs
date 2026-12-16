@@ -1373,24 +1373,34 @@ fn replacement_verdict(waiting: &[&Waiting], fee: u64, weight: Weight) -> String
 }
 
 /// The least rate, in tenths of a sat/vB, at which the plan pays at least `fee` for `weight`.
+///
+/// A rate whose fee is past what 64 bits hold counts as paying any fee, so the search always has an
+/// answer: at worst the first such rate.
 fn least_tenths(fee: u64, weight: Weight) -> u64 {
-    let pays = |tenths: u64| {
+    let fee_paid_at = |tenths: u64| {
         let rate = FeeRate::from_sat_per_kwu(SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(tenths));
         rate.fee_wu(weight).map_or(u64::MAX, Amount::to_sat)
     };
-    // A first guess from the fee per weight, then the least rate that pays it, either side of it.
-    let thousandths_of_sat_per_tenth = SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(weight.to_wu().max(1));
-    // In 128 bits: a fee near the most 64 bits hold still gives a guess near its rate, so that the
-    // two walks below stay short.
-    let guess = (u128::from(fee) * u128::from(WEIGHT_UNITS_PER_KWU)).div_ceil(u128::from(thousandths_of_sat_per_tenth));
-    let mut tenths = u64::try_from(guess).unwrap_or(u64::MAX).max(1);
-    while tenths > 1 && pays(tenths - 1) >= fee {
-        tenths -= 1;
+    least_value_that_holds(1, u64::MAX, |tenths| fee_paid_at(tenths) >= fee)
+}
+
+/// The least value of `lowest..=highest` at which `holds` is true, for a `holds` that is false up
+/// to some value and true from it on (the fee paid grows with the rate); `highest` when it holds
+/// nowhere below. Each step halves the range left, so the search asks `holds` at most 64 times
+/// whatever the bounds: walking one value at a time from a guess took 10^17 steps for a fee near
+/// the largest 64 bits hold, where the fee's computation runs past 64 bits for every rate near it.
+fn least_value_that_holds(lowest: u64, highest: u64, mut holds: impl FnMut(u64) -> bool) -> u64 {
+    let mut low = lowest;
+    let mut high = highest;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if holds(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
     }
-    while pays(tenths) < fee {
-        tenths += 1;
-    }
-    tenths
+    low
 }
 
 /// A rate in tenths of a sat/vB, as a person writes it.
@@ -2871,7 +2881,10 @@ mod tests {
     use bitcoin::Weight;
     use serde_json::json;
 
-    use super::{candidate_of, least_tenths, mempool_spends, replacement_minimum, Labels, MAX_BLOCK_VBYTES};
+    use super::{
+        candidate_of, least_tenths, least_value_that_holds, mempool_spends, replacement_minimum, Labels,
+        MAX_BLOCK_VBYTES,
+    };
 
     const OUTPOINT: &str = "0101010101010101010101010101010101010101010101010101010101010101:0";
     const TXID: &str = "0202020202020202020202020202020202020202020202020202020202020202";
@@ -2911,15 +2924,68 @@ mod tests {
         assert_eq!(replacement_minimum(&[(u64::MAX, 1)], 2), u64::MAX);
     }
 
+    /// The fee a rate of `tenths` tenths of a sat/vB pays for `weight`, computed apart from the code:
+    /// in 128 bits, rounded up, `u64::MAX` past what 64 bits hold (as the kit counts it).
+    fn fee_paid_in_128_bits(tenths: u64, weight: Weight) -> u64 {
+        let thousandths = u128::from(super::SAT_KWU_PER_TENTH_SAT_VB) * u128::from(tenths) * u128::from(weight.to_wu());
+        let rate_overflows = u128::from(super::SAT_KWU_PER_TENTH_SAT_VB) * u128::from(tenths) > u128::from(u64::MAX);
+        // bitcoin's fee_wu adds 999 before it divides, in 64 bits.
+        let fee_overflows = thousandths + 999 > u128::from(u64::MAX);
+        if rate_overflows || fee_overflows {
+            return u64::MAX;
+        }
+        u64::try_from(thousandths.div_ceil(1_000)).expect("below u64::MAX once checked")
+    }
+
     #[test]
     fn derived_the_least_rate_of_a_fee_near_the_largest_is_found_at_once_and_pays_it() {
         let weight = Weight::from_wu(600);
-        for fee in [1, 1_000, bitcoin::Amount::MAX_MONEY.to_sat(), u64::MAX / 2] {
+        for fee in [1, 1_000, bitcoin::Amount::MAX_MONEY.to_sat(), u64::MAX / 2, u64::MAX] {
             let tenths = least_tenths(fee, weight);
-            let rate = bitcoin::FeeRate::from_sat_per_kwu(super::SAT_KWU_PER_TENTH_SAT_VB.saturating_mul(tenths));
-            let paid = rate.fee_wu(weight).map_or(u64::MAX, bitcoin::Amount::to_sat);
+            let paid = fee_paid_in_128_bits(tenths, weight);
             assert!(paid >= fee, "{fee}: {tenths} tenths pay {paid}");
+            let paid_one_tenth_less = fee_paid_in_128_bits(tenths - 1, weight);
+            assert!(tenths == 1 || paid_one_tenth_less < fee, "{fee}: {tenths} tenths is not the least");
         }
+    }
+
+    #[test]
+    fn passing_the_search_asks_at_most_64_times_whatever_the_value_it_finds() {
+        for answer in [1, 2, 1_000, u64::MAX / 2, u64::MAX - 1, u64::MAX] {
+            let mut asked = 0_u32;
+            let found = least_value_that_holds(1, u64::MAX, |value| {
+                asked += 1;
+                value >= answer
+            });
+            assert_eq!(found, answer);
+            assert!(asked <= 64, "{answer}: asked {asked} times");
+        }
+    }
+
+    #[test]
+    fn breaking_a_condition_that_holds_nowhere_gives_the_highest_value_after_a_bounded_search() {
+        let mut asked = 0_u32;
+        let found = least_value_that_holds(1, u64::MAX, |_| {
+            asked += 1;
+            false
+        });
+        assert_eq!(found, u64::MAX);
+        assert!(asked <= 64, "asked {asked} times");
+    }
+
+    #[test]
+    fn neutral_ordinary_fees_get_the_rates_they_had() {
+        // 600 weight units are 150 vB: 1,000 sats ask 6.7 sat/vB (1,005 sats), 150 sats ask 1 sat/vB.
+        let weight = Weight::from_wu(600);
+        assert_eq!(least_tenths(1_000, weight), 67);
+        assert_eq!(least_tenths(150, weight), 10);
+        assert_eq!(least_tenths(1, weight), 1);
+    }
+
+    #[test]
+    fn inverse_a_condition_true_everywhere_gives_the_lowest_value() {
+        assert_eq!(least_value_that_holds(1, u64::MAX, |_| true), 1);
+        assert_eq!(least_value_that_holds(5, 5, |_| false), 5);
     }
 
     fn report_output(derivation_index: u64) -> serde_json::Value {
