@@ -802,9 +802,18 @@ fn breaking_a_changed_line_a_block_without_source_or_from_elsewhere_and_a_wrong_
     );
     let typed = "`cargo run -p bmk-x --example b` and `npm install @someone/wasm` and `node web/nope.mjs`\n";
     assert_eq!(command_problems("g", typed, &code).len(), 3, "{:?}", command_problems("g", typed, &code));
-    let toml =
-        "```toml\nbmk-sources = \"0.1\"\nbmk-ops = \"9.9\"\nbmk-core = { git = \"https://example.org/fork\" }\n```\n";
-    assert_eq!(command_problems("g", toml, &code).len(), 3, "{:?}", command_problems("g", toml, &code));
+    // bmk-sources at the kit's own version, so that its one fault is that it is not published.
+    let kit_version = workspace_version();
+    let kit_requirement = kit_version.rsplit_once('.').expect("a version X.Y.Z").0;
+    let toml_block = format!(
+        "```toml\n\
+         bmk-sources = \"{kit_requirement}\"\n\
+         bmk-ops = \"9.9\"\n\
+         bmk-core = {{ git = \"https://example.org/fork\" }}\n\
+         ```\n"
+    );
+    let toml_problems = command_problems("g", &toml_block, &code);
+    assert_eq!(toml_problems.len(), 3, "{toml_problems:?}");
 }
 
 #[test]
@@ -861,7 +870,15 @@ fn derived_the_examples_data_are_the_migration_vector_they_copy() {
     let pieces = example.split("concat!(").nth(1).expect("concat!").split(");").next().expect("end");
     let psbt: String = pieces.split('"').skip(1).step_by(2).collect();
     assert_eq!(psbt, case["psbts"][0]["base64"].as_str().expect("PSBT"));
-    // The version a guide asks for is the kit's.
-    assert!(guides().iter().any(|(_, t)| t.contains("bmk-ops = \"0.1\"")));
-    assert!(workspace_version().starts_with("0.1."));
+    // The version a guide asks for is the kit's: Cargo reads "0.y" as any 0.y.z, so a guide that
+    // names the kit's minor version takes every compatible release of it and no breaking one.
+    let kit_version = workspace_version();
+    let mut version_parts = kit_version.split('.');
+    let major_version = version_parts.next().expect("major version");
+    let minor_version = version_parts.next().expect("minor version");
+    let requirement_line = format!("bmk-ops = \"{major_version}.{minor_version}\"");
+    assert!(
+        guides().iter().any(|(_, guide_text)| guide_text.contains(&requirement_line)),
+        "no guide asks for {requirement_line}, the kit being {kit_version}"
+    );
 }

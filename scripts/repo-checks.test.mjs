@@ -131,7 +131,8 @@ test('NEUTRAL: other version numbers are not the kit\'s, and the notes of pocs/ 
 
 test('INVERSE: the version comes from [workspace.package], not from another section; a development version is stated as itself and not refused', () => {
     assert.equal(kitVersion('[package]\nversion = "9.9.9"\n\n[workspace.package]\nversion = "1.2.3"\nedition = "2021"\n\n[dependencies]\nx = { version = "4.5.6" }\n'), '1.2.3');
-    const dev = '0.2.0-dev';
+    // A version the kit never states, so that this example is never one the release check refuses.
+    const dev = '99.0.0-dev';
     const texts = Object.fromEntries(VERSION_STATED(dev).map(([f]) => [f, '']));
     texts['desktop/src-tauri/Cargo.toml'] = `[package]\nversion = "${dev}"\n`;
     texts['README.md'] = `Status: version ${dev}, built from source.`;

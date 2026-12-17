@@ -9,6 +9,7 @@ mod fix3_common;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bitcoin::consensus::encode::serialize_hex;
@@ -75,9 +76,14 @@ fn rpc_server(answer: impl Fn(&str) -> Value + Send + 'static) -> String {
     address
 }
 
-/// A cookie file for [`rpc_server`].
+/// A cookie file for [`rpc_server`], one per call: the tests run in parallel, and a file one test
+/// writes again while another reads it is read empty ("the RPC cookie file does not hold
+/// user:password", seen in the full pass of 0.2.0).
 fn cookie() -> std::path::PathBuf {
-    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("audit-src-cookie");
+    static NEXT_COOKIE_NUMBER: AtomicUsize = AtomicUsize::new(0);
+    let cookie_number = NEXT_COOKIE_NUMBER.fetch_add(1, Ordering::Relaxed);
+    let file_name = format!("audit-src-cookie-{}-{cookie_number}", std::process::id());
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(file_name);
     std::fs::write(&path, "__cookie__:secret\n").expect("cookie");
     path
 }
