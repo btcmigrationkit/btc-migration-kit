@@ -22,7 +22,7 @@
       "## Vì sao các mức quan trọng",
       "BIP 362 dựa trên hai thuật ngữ của [BIP 360](learn:bip-360-p2mr): lộ dài hạn, cho những khóa công khai nằm trên blockchain, và lộ ngắn hạn, cho những khóa chỉ xuất hiện trong lúc một lần chi tiêu chờ xác nhận. Một khóa đã có trên blockchain có thể bị nghiên cứu chừng nào coin còn nằm sau nó. Đó là lý do bộ công cụ liệt kê những đầu ra này trước tiên, và chuyển chúng sang [các địa chỉ cam kết mã băm như bc1q](learn:why-bc1q-not-bc1p). Bối cảnh nằm trong [điện toán lượng tử và khóa Bitcoin](learn:quantum-risk-bitcoin).",
       "## Mã nguồn mở, và có thể kiểm chứng",
-      "Bộ công cụ là mã nguồn mở, theo giấy phép MIT hoặc Apache-2.0, và [mã của nó nằm trên GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Nó đang ở phiên bản sớm, 0.1.5. Nó vượt qua mọi vectơ kiểm thử của BIP 362 và 145 vectơ của bản triển khai tham chiếu của BIP, và trang kiểm tra SHA-256 của mô-đun WebAssembly trước khi chạy. Trang web này được xây dựng từ cùng kho mã, và bất kỳ ai cũng có thể xây dựng lại rồi so sánh các tệp từng byte một."
+      "Bộ công cụ là mã nguồn mở, theo giấy phép MIT hoặc Apache-2.0, và [mã của nó nằm trên GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Nó đang ở phiên bản sớm, 0.2.0. Nó vượt qua mọi vectơ kiểm thử của BIP 362 và 145 vectơ của bản triển khai tham chiếu của BIP, và trang kiểm tra SHA-256 của mô-đun WebAssembly trước khi chạy. Trang web này được xây dựng từ cùng kho mã, và bất kỳ ai cũng có thể xây dựng lại rồi so sánh các tệp từng byte một."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet**: một ví chỉ theo dõi trong Bitcoin Core của bạn (25 trở lên), được quét lại từ một ngày bắt đầu do bạn đưa ra. Các script của bạn ở lại trên node của bạn, và lịch sử trước ngày bắt đầu không được thấy.",
       "- **utxos**: tập các đầu ra chưa chi tiêu của node, không có lịch sử, nên các đầu ra cam kết mã băm ra `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "Bộ công cụ đang ở phiên bản 0.1.5, và mã của nó ghi chú một giới hạn của chế độ full: mỗi truy vấn phát lại chuỗi đã lưu trong bộ nhớ, điều này hiện hợp với một chuỗi thử nghiệm hơn là chuỗi chính.",
+      "Bộ công cụ đang ở phiên bản 0.2.0, và mã của nó ghi chú một giới hạn của chế độ full: mỗi truy vấn phát lại chuỗi đã lưu trong bộ nhớ, điều này hiện hợp với một chuỗi thử nghiệm hơn là chuỗi chính.",
       "## Sau đó quét, ngoại tuyến",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",

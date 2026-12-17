@@ -20,7 +20,7 @@ licence, at your choice: [github.com/btcmigrationkit/btc-migration-kit](https://
 * [BIP 362 version, test vectors and tests](verification.md).
 * [Layout of the repository](layout.md).
 * [Publishing the library](../PUBLISHING.md): the crates on crates.io and the npm package.
-* [Release notes 0.1.5](../release-notes-0.1.5.md), [0.1.4](../release-notes-0.1.4.md), [0.1.3](../release-notes-0.1.3.md),
+* [Release notes 0.2.0](../release-notes-0.2.0.md), [0.1.5](../release-notes-0.1.5.md), [0.1.4](../release-notes-0.1.4.md), [0.1.3](../release-notes-0.1.3.md),
   [0.1.2](../release-notes-0.1.2.md), [0.1.1](../release-notes-0.1.1.md), [0.1.0](../release-notes-0.1.0.md).
 * [The threat model](../../THREAT-MODEL.md):
   what the kit defends, and what it does not.

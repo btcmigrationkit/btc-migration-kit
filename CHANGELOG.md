@@ -1,11 +1,18 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-17)
 
-### Changed (breaking for the library crates: the next release is 0.2.0)
+The audit of 2026-12-16, fixed: seven reports, one for each part of the kit (its core, its sources
+of facts, the plan, the PSBTs, the custodian mode and the local API, the outer surfaces, the check
+after the broadcast), and a cross-check with pq-exposure. Its 135 findings (1 High, 7 Medium, 54
+Low, 73 Informational) are all fixed, each with the test that shows it. Some public items of the library crates change, so this is
+0.2.0, not 0.1.6: the section below says what to change. Release notes:
+[docs/release-notes-0.2.0.md](docs/release-notes-0.2.0.md).
 
-* **`bmk-core`: a key's accepted encodings are a type, not a boolean** (external audit of
-  2026-12-16, BMK-CORE-11). `keys::key_x(bytes, forms)` and `EvidenceIndex::publish_key(bytes,
+### Changed (breaking for the library crates)
+
+* **`bmk-core`: a key's accepted encodings are a type, not a boolean** (audit of 2026-12-16,
+  BMK-CORE-11). `keys::key_x(bytes, forms)` and `EvidenceIndex::publish_key(bytes,
   forms, at)` take `keys::KeyForms::{Sec, SecOrXOnly}` where they took `allow_xonly: bool`: write
   `KeyForms::Sec` for `false` and `KeyForms::SecOrXOnly` for `true`. No level changes.
 * **`bmk-core`: `Disclosure::PublishedKey { x, encoding }` is `{ x_coordinate, encoding }`**
@@ -20,7 +27,8 @@
   a plan itself** (BMK-BCAST-01 to 05, 12, 13). `AfterCheck` gains `kind` (`CheckKind`),
   `transaction` (`TransactionRef`) and `outpoint`; `After` gains `spent_elsewhere`, `families` and
   `notes`, and `ok()` is false on an alert (`alert()`); `transactions_after` takes the version and
-  `CheckOptions` (the confirmations and the finalized transactions); `verify_versions` and
+  `CheckOptions` (the confirmations, the finalized transactions and the confirmed transactions of
+  the facts after, `ConfirmedTransaction`); `verify_versions` and
   `check_reports` are new, and `bmk_ops::migrate::after_versions` and the custodian's export read
   them. New plan warnings `FeeLargeShare` and `ShowsKeyOfKept` (the enum is `#[non_exhaustive]`).
 * **`bmk-ops`: `PlanFile` carries its `network`, typed** (BMK-BCAST-10), and `read_earlier` takes a
@@ -56,9 +64,45 @@
   transaction when the plan has several (BMK-BCAST-08); it says that the server's answer must be the
   txid printed, and posts with `curl -sS` (BMK-BCAST-09).
 
+### Security
+
+* **`bmk finalize` checks the signatures the kit's own PSBT carries** (BMK-PSBT-01, High). The PSBT
+  given with `--psbt`, or as the API's `psbt`, was taken as it was, and only the answers' signatures
+  were checked: a signer's answer given there by mistake, signed `SIGHASH_NONE`, gave a transaction
+  whose outputs anyone could change. Every signature now passes the same checks wherever it comes
+  from (sighash `ALL`, the descriptor's key), and the kit's PSBT is made again from the plan
+  (BMK-PSBT-21).
+* **The planner refuses what would give a wrong plan** (BMK-PLAN-01 to 03, Medium): output values
+  whose sum overflows or passes the 21 million bitcoin, the same output given twice, and a
+  destination that derives a script the plan spends or keeps.
+* **A server can no longer stop a reading by a panic** (BMK-SRC-01 and 02, Medium): the amounts of a
+  waiting transaction are summed with a check, and an Esplora chunk size at the end of the address
+  space is refused.
+* **The other findings, Low and Informational**, fixed in the same way: among them, a key's origin
+  checked against the key it describes (BMK-PLAN-08), a script given at two levels no longer split
+  between kept and moved (BMK-PLAN-05), the check after refusing a missing outpoint or tip
+  (BMK-PLAN-06), the UR and BBQr decoders refusing a part of another code (BMK-PSBT-08, 09), tip
+  heights read on 64 bits (BMK-SRC-03), a server's words bounded and cleaned before they reach the
+  terminal (BMK-SRC-04, 05), the RPC cookie wiped from memory (BMK-SRC-08), the index cache written
+  whole (BMK-SRC-13), and a panic made an error wherever a file's shape did not match
+  (BMK-PSBT-02, BMK-PLAN-09).
+
 ### Fixed
 
-* **The limits of the reading found by the cross-check with pq-exposure** (external audit of
+* **A migration whose new outputs were spent since is checked as arrived, not alerted.** Found when
+  the pictures of this release were taken again on the main network's migration of 2026-12-14: its
+  new output had been spent since, so the report after, which holds only unspent outputs, no longer
+  showed it, and the check said the planned output would not arrive and alerted that the old output
+  was spent by a transaction no version of the plan made, while the plan's own fee bump had spent
+  it. Given the facts after (`--facts-after`, the API's `facts_after`, which the window always
+  gives), the check finds the planned transaction among their confirmed transactions and counts its
+  outputs as arrived at its block, spent since; a transaction of the same inputs that pays other
+  outputs still raises the alert. Without the facts after, the check is as before
+  ([MIGRATING.md](docs/MIGRATING.md)).
+* **`bmk-facts light` sends each request to an Electrum server in one write, with `TCP_NODELAY`.**
+  The request and its line break went in two writes, and Nagle's algorithm could hold the line break
+  back for about 40 ms on Linux, which made the pacing between requests uneven.
+* **The limits of the reading found by the cross-check with pq-exposure** (audit of
   2026-12-16, BMK-PQX-01 to 04). `bmk-facts esplora` no longer refuses a script of more than 100,000
   transactions read at the tip: the server's counts of it go into the facts (`scripts[].spend_count`,
   which shows the key of a P2PKH, P2WPKH, P2SH or P2WSH script that was ever spent), its unspent
@@ -93,7 +137,7 @@
 * **The custodian window asks for the policy before the kit refuses** (BMK-CUST-11): with an audit log
   open, writing the PSBTs and finalizing wait for the policy, as the API now requires.
 
-* **External audit of 2026-12-16, outer surfaces and supply chain (BMK-SURF).** The window saves a
+* **Audit of 2026-12-16, outer surfaces and supply chain (BMK-SURF).** The window saves a
   plan, a PSBT, a transaction, an export or a PDF whole or not at all, as `bmk` writes them: a full
   disk or a window stopped mid-write leaves the file that was there. The address-check pages stop
   using the WebAssembly module after a trap (a panic aborts it) and say it failed, until the page is
@@ -103,7 +147,7 @@
   version reach them as variables), and the desktop CI installs its browser test modules by
   `npm ci` from a committed lock file.
 
-* **External audit of 2026-12-16, custodian mode and local API (BMK-CUST).** No writer of the audit
+* **Audit of 2026-12-16, custodian mode and local API (BMK-CUST).** No writer of the audit
   log (`bmk`, `bmk-custody`, `bmk-api`, the window) appends to a log whose last line lost its line
   break, which merged two entries and broke the chain for good. `bmk-custody` refuses an option its
   subcommand does not take, named by its position (a misspelt `--log` ran the check unlogged and

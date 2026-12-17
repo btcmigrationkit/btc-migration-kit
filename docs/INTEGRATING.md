@@ -93,7 +93,7 @@ nine go out. Depend on them by version:
 
 ```toml
 [dependencies]
-bmk-ops = "0.1"
+bmk-ops = "0.2"
 ```
 
 or on the repository at a commit you checked:

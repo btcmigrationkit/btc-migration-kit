@@ -22,7 +22,7 @@
       "## Pourquoi les niveaux comptent",
       "Le BIP 362 s'appuie sur deux notions du [BIP 360](learn:bip-360-p2mr) : l'exposition longue, pour les clés publiques posées sur la blockchain, et l'exposition courte, pour les clés qui n'apparaissent que le temps qu'une dépense attende sa confirmation. Une clé déjà sur la blockchain peut être étudiée aussi longtemps que des bitcoins restent derrière elle. C'est pourquoi le kit liste ces sorties en premier, et pourquoi il les déplace vers [des adresses engagées sur un hachage, comme bc1q](learn:why-bc1q-not-bc1p). Le contexte est dans [l'informatique quantique et les clés Bitcoin](learn:quantum-risk-bitcoin).",
       "## Open source, et vérifiable",
-      "Le kit est open source, sous licence MIT ou Apache-2.0, et [son code est sur GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Il en est à une version précoce, 0.1.5. Il passe tous les vecteurs de test du BIP 362 et les 145 vecteurs de l'implémentation de référence du BIP, et la page vérifie le SHA-256 de son module WebAssembly avant de l'exécuter. Ce site est construit à partir du même dépôt : chacun peut le reconstruire et comparer les fichiers octet par octet."
+      "Le kit est open source, sous licence MIT ou Apache-2.0, et [son code est sur GitHub](https://github.com/btcmigrationkit/btc-migration-kit). Il en est à une version précoce, 0.2.0. Il passe tous les vecteurs de test du BIP 362 et les 145 vecteurs de l'implémentation de référence du BIP, et la page vérifie le SHA-256 de son module WebAssembly avant de l'exécuter. Ce site est construit à partir du même dépôt : chacun peut le reconstruire et comparer les fichiers octet par octet."
     ]
   },
   "check-public-key-exposure": {
@@ -132,7 +132,7 @@
       "- **wallet** : un portefeuille en lecture seule de votre Bitcoin Core (25 ou plus récent), rescanné depuis une date de naissance que vous donnez. Vos scripts restent sur votre nœud, et l'historique antérieur à cette date n'est pas vu.",
       "- **utxos** : l'ensemble des sorties non dépensées du nœud, sans historique : les sorties engagées sur un hachage ressortent donc `UNDETERMINED`.",
       "$ bmk-facts full --rest http://127.0.0.1:8332 --index-dir index/ --network bitcoin --xpub zpub... --out facts.json",
-      "Le kit en est à la version 0.1.5, et son code note une limite du mode full : chaque requête rejoue en mémoire la chaîne stockée, ce qui convient pour l'instant mieux à une chaîne de test qu'à la chaîne principale.",
+      "Le kit en est à la version 0.2.0, et son code note une limite du mode full : chaque requête rejoue en mémoire la chaîne stockée, ce qui convient pour l'instant mieux à une chaîne de test qu'à la chaîne principale.",
       "## Puis classer, hors ligne",
       "$ bmk scan --network bitcoin --facts facts.json --xpub zpub... --out report.json",
       "$ bmk report-pdf --report report.json --out report.pdf",
