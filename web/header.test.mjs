@@ -41,7 +41,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, bipPath, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderBip, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
+import { HEADER_BUTTONS, SIGNING_POLICY, WEB_DIR, build, csp, bipPath, custodyPath, downloadPath, learnPath, pathOf, renderArticle, renderBip, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree, isPageFile } from './build.mjs';
 import { withoutAllowed } from './authors.mjs';
 import { DOCS, LATEST, RELEASE, SIGNATURES, SUMS, offeredFiles, releaseUrl } from './download.mjs';
 import { LEVELS, loadCensus } from './census.mjs';
@@ -77,7 +77,7 @@ function resolve(from, href) {
 
 /** Every page of the site: its file, its language and what it is. */
 function pages() {
-  return [...FILES.keys()].filter((n) => n.endsWith('.html')).sort().map((name) => {
+  return [...FILES.keys()].filter((n) => isPageFile(n)).sort().map((name) => {
     const html = FILES.get(name).toString('utf8');
     const lang = html.match(/<html lang="([a-z]{2})"/)[1];
     const kind = name === '404.html' ? 'notfound' : name === `${pathOf(lang)}index.html` ? 'home' : name === `${downloadPath(lang)}index.html` ? 'download' : name === `${custodyPath(lang)}index.html` ? 'custody' : name === `${bipPath(lang)}index.html` ? 'bip' : name === `${learnPath(lang)}index.html` ? 'learn' : 'article';

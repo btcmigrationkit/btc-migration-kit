@@ -197,6 +197,51 @@ export const bipUrl = (lang) => `${SITE}/${bipPath(lang)}`;
 /** From a page at `path` (a folder, '' for the root) back to the root, relatively. */
 const rootOf = (path) => '../'.repeat(path.split('/').filter(Boolean).length);
 
+/**
+ * The link from a page back to its language's home page, written from the root (`../fr/`, not `./`): the
+ * same file is also served at the address without the closing slash (see `bareAliasOf`), where `./` would
+ * lead to the English home page and `../fr/` still leads to the French one. The English home page, at the
+ * root, links to itself as `./`: an empty link would not read as one.
+ */
+export function homeLinkOf(lang, root) {
+  const homeFromRoot = `${root}${pathOf(lang)}`;
+  if (homeFromRoot === '') {
+    return './';
+  }
+  return homeFromRoot;
+}
+
+/**
+ * The file that serves a page's folder at its address without the closing slash: `fr/` gives `fr.html`,
+ * served by GitHub Pages at `/fr` with the page itself where the folder alone answers with a redirect to
+ * `/fr/`. A visitor who arrives from outside on `/fr` (a link typed or pasted without its slash) then
+ * reads the page at once: the redirect was what a browser's protection (Norton, on 2026-12-17) took as
+ * the mark of a malicious site. The root has no such address: null for it.
+ */
+export function bareAliasOf(path) {
+  const folder = path.replace(/\/+$/, '');
+  if (folder === '') {
+    return null;
+  }
+  return `${folder}.html`;
+}
+
+/** The name of the page GitHub Pages serves for an address it has no file for. */
+export const NOT_FOUND_PAGE = '404.html';
+const FOLDER_INDEX = 'index.html';
+
+/**
+ * Whether a file of the built site is a page of its own: a folder's index or the 404 page. The copy
+ * that serves a folder at its address without the slash (`bareAliasOf`) is not: it is that folder's
+ * page again, and a check of every page reads each page once.
+ */
+export function isPageFile(path) {
+  if (path === NOT_FOUND_PAGE || path === FOLDER_INDEX) {
+    return true;
+  }
+  return path.endsWith(`/${FOLDER_INDEX}`);
+}
+
 function lookup(dict, key) {
   const v = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), dict);
   if (typeof v !== 'string') throw new Error(`no text ${key}`);
@@ -512,7 +557,7 @@ export function renderPage(lang, template, wasmSha256, bip362, articles = ARTICL
     repo: REPO,
     signing_policy: SIGNING_POLICY,
     root,
-    home: './',
+    home: homeLinkOf(lang, root),
     alternates: alternatesOf(urlOf),
     langs_menu: languageMenu(lang, root, pathOf),
     og_locale: OG_LOCALE[lang],
@@ -554,7 +599,7 @@ function learnValues(lang, dict, path, pathIn, current, census) {
     repo: REPO,
     signing_policy: SIGNING_POLICY,
     root,
-    home: `${root}${pathOf(lang)}`,
+    home: homeLinkOf(lang, root),
     hub: `${root}${learnPath(lang)}`,
     download: `${root}${downloadPath(lang)}`,
     bip_page: `${root}${bipPath(lang)}`,
@@ -1248,6 +1293,10 @@ export function build(out, { census = loadCensus() } = {}) {
   const write = (path, html) => {
     mkdirSync(join(out, path), { recursive: true });
     writeFileSync(join(out, path, 'index.html'), html);
+    const bareAlias = bareAliasOf(path);
+    if (bareAlias !== null) {
+      writeFileSync(join(out, bareAlias), html);
+    }
   };
   for (const lang of LANGUAGES) {
     write(pathOf(lang), renderPage(lang, template, wasmSha256, bip362, ARTICLES, census));
@@ -1257,7 +1306,7 @@ export function build(out, { census = loadCensus() } = {}) {
     write(custodyPath(lang), renderCustody(lang, learnTemplate, census, facts));
     write(bipPath(lang), renderBip(lang, learnTemplate, census, sha256(readFileSync(join(out, 'pkg', 'page', 'bmk_wasm_bg.wasm')))));
   }
-  writeFileSync(join(out, '404.html'), renderNotFound(learnTemplate, census));
+  writeFileSync(join(out, NOT_FOUND_PAGE), renderNotFound(learnTemplate, census));
   for (const name of ASSETS) cpSync(join(WEB_DIR, name), join(out, name));
   for (const name of FONTS) cpSync(join(WEB_DIR, 'fonts', name), join(out, 'fonts', name));
   mkdirSync(join(out, VIDEO.dir), { recursive: true });

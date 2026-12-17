@@ -39,7 +39,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ARTICLES } from './learn.mjs';
-import { KIT_DIR, SITE, VIDEO, VIDEO_FILES, WEB_DIR, YOUTUBE_ID, YOUTUBE_ID_FORMAT, YOUTUBE_PLAYER, build, bipPath, csp, custodyPath, downloadPath, learnPath, pathOf, renderPage, sitemap, sitemapVideo, tree, urlOf, videoLd, videoUrl, youtubeOf } from './build.mjs';
+import { KIT_DIR, SITE, VIDEO, VIDEO_FILES, WEB_DIR, YOUTUBE_ID, YOUTUBE_ID_FORMAT, YOUTUBE_PLAYER, build, bipPath, csp, custodyPath, downloadPath, learnPath, pathOf, renderPage, sitemap, sitemapVideo, tree, urlOf, videoLd, videoUrl, youtubeOf, isPageFile } from './build.mjs';
 import { LANGUAGES, RTL, check, load } from './i18n/check.mjs';
 import { figures, loadCensus } from './census.mjs';
 import { LUCIDE } from './icons.js';
@@ -274,7 +274,7 @@ test('NEUTRAL: the other pages hold nothing of the video, and no built page hold
   assert.ok(!/video|youtube/i.test(withoutCsp(FILES.get('404.html').toString('utf8'))), '404');
   for (const lang of LANGUAGES) assert.ok(!/youtube/i.test(withoutCsp(FILES.get(`${downloadPath(lang)}index.html`).toString('utf8'))), lang);
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     const html = bytes.toString('utf8');
     assert.ok(!/<iframe/i.test(html), `${name}: no frame`);
     assert.ok(!/(?:src|poster|srcset)="[^"]*(youtube|ytimg|googlevideo)/i.test(html), `${name}: nothing loaded from YouTube`);

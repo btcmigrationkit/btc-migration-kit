@@ -122,7 +122,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, bipUrl, build, csp, custodyUrl, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf } from './build.mjs';
+import { KIT_DIR, ORGANIZATION, REPO, SIGNING_POLICY, SITE, WEB_DIR, bipUrl, build, csp, custodyUrl, downloadPath, downloadUrl, learnPath, learnUrl, pathOf, renderArticle, renderDownload, renderHub, renderPage, tree, urlOf, isPageFile } from './build.mjs';
 import { CONVENTION, DOCS, DOCS_ON_GITHUB, KEYS, LATEST, MINISIGN_COMMAND, PROGRAMS, RELEASE, SHOTS, SHOT_MAX_BYTES, SIGNATURES, SUMS, appFiles, checkShots, cliFiles, compareVersions, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands, webpSize } from './download.mjs';
 import { markSystem, systemOf } from './download.js';
 import { CENSUS_FILE, LEVELS, checkCensus, figures, labelOf, loadCensus } from './census.mjs';
@@ -749,7 +749,7 @@ test('NEUTRAL: the tool page is the same with or without the learn pages but for
     assert.deepEqual(ld.map((x) => x['@type']), ['WebApplication', 'FAQPage', 'Organization', 'WebSite', 'VideoObject'], lang);
   }
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html') || (!name.includes('learn/') && name !== '404.html')) continue;
+    if (!isPageFile(name) || (!name.includes('learn/') && name !== '404.html')) continue;
     const html = bytes.toString('utf8');
     const offers = html.match(/<script type="module" src="(?:\.\.\/)*lang-offer\.js"><\/script>/g) ?? [];
     assert.equal(offers.length, name === '404.html' ? 0 : 1, `${name}: the offer of the language`);
@@ -781,7 +781,7 @@ test('INVERSE: each learn page names the same page in every language, as its alt
 test('INVERSE: every link of the site leads to a file it holds and to an anchor of that page; every article is reached from its list and from another article; links out of the learn pages lead to GitHub, and from the header to the documentation, only', () => {
   const inbound = new Map(ARTICLES.map((x) => [x.slug, new Set()]));
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     const html = bytes.toString('utf8');
     for (const raw of attr(html, /<a [^>]*?href="([^"]+)"/g)) {
       const href = unescaped(raw);
@@ -863,7 +863,7 @@ test('DERIVED: the sitemap names every page in every language with its alternate
 test('DERIVED: in the text every page shows, BIP keeps its number on its line; the head, the attributes and the scripts keep the texts as written', () => {
   let joined = 0;
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     const html = bytes.toString('utf8');
     const at = html.indexOf('<body');
     const parts = html.slice(at).split(/(<script[\s\S]*?<\/script>|<[^>]+>)/);
@@ -970,7 +970,7 @@ test('PASSING: the download page is built in the sixteen languages, in its langu
 test('PASSING: every page leads to the download page from its menu and its footer, and the home page from its section on the move', () => {
   let pages = 0;
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     const html = bytes.toString('utf8');
     const lang = html.match(/<html lang="([a-z]{2})"/)[1];
     const want = `${downloadPath(lang)}index.html`;
@@ -1075,7 +1075,7 @@ test('NEUTRAL: the download page carries the site\'s CSP, unchanged, loads only 
   assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|localStorage|sessionStorage|document\.cookie|\.src\s*=/.test(FILES.get('lang-offer.js').toString('utf8')), 'lang-offer.js reaches nothing');
   // The pages that had no script still run none; only the download page loads download.js.
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     assert.equal(bytes.toString('utf8').includes('download.js'), /(^|\/)download\//.test(name), name);
   }
 });
@@ -1547,7 +1547,7 @@ test('PASSING: the home page, the download page and the list of articles link th
   }
   let pages = 0;
   for (const [name, bytes] of FILES) {
-    if (!name.endsWith('.html')) continue;
+    if (!isPageFile(name)) continue;
     const html = bytes.toString('utf8');
     assert.deepEqual(signingFaults(html, html.match(/<html lang="([a-z]{2})"/)[1]), [], name);
     pages += 1;

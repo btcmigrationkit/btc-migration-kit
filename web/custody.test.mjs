@@ -53,7 +53,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
-import { HEADER_BUTTONS, KIT_DIR, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, custodyUrl, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree } from './build.mjs';
+import { HEADER_BUTTONS, KIT_DIR, SIGNING_POLICY, WEB_DIR, build, csp, custodyPath, custodyUrl, downloadPath, learnPath, pathOf, renderArticle, renderCustody, renderDownload, renderHub, renderNotFound, renderPage, tree, isPageFile } from './build.mjs';
 import { ATTESTATION_COMMAND, AUDIT3, AUDITS, BIP362_REVIEW, CLAIMS, CONTACT, CUSTODY_SHOTS, LINKED_FILES, LINKS, MAILTO, MAINNET_MATRIX, MAINNET_PROOF, STEPS, TEAM, TESTNET4, audit3Sources, auditSources, checkLinks, ciTestFiles, claimFaults, kitFacts, linksToCheck, numbersIn, visibleText } from './custody.mjs';
 import { ALLOWED_NAMES, AUTHORS, authorsFaults, footerLine, withoutAllowed } from './authors.mjs';
 import { KEYS, LATEST, MINISIGN_COMMAND, RELEASE, SHOTS, SIGNATURES, SUMS, checkShots, linuxCommands, macosCommands, offeredFiles, releaseUrl, verifyCommands } from './download.mjs';
@@ -80,7 +80,7 @@ const downloadPage = (lang) => html(`${downloadPath(lang)}index.html`);
 const unescaped = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const escaped = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const has = (faults, wanted) => assert.ok(faults.some((f) => (wanted instanceof RegExp ? wanted.test(f) : f === wanted)), `${wanted}: ${faults.join(' | ')}`);
-const pages = () => [...FILES.keys()].filter((n) => n.endsWith('.html')).sort();
+const pages = () => [...FILES.keys()].filter((n) => isPageFile(n)).sort();
 /** The authors' first word alone, built here so that this file does not carry it. */
 const FIRST_WORD = ['Lo', 'cker'].join('');
 /** The sections of the page, in order: each by its id or its first class. */

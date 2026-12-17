@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build, pathOf, tree } from './build.mjs';
+import { build, pathOf, tree, isPageFile } from './build.mjs';
 import { FREE, FRENCH_SPACING, LANGUAGES, OG_DESCRIPTION_MAX, QUANTUM, TYPOGRAPHY_BANNED, check, load } from './i18n/check.mjs';
 
 const BRAND = 'BTC Migration Kit';
@@ -124,7 +124,7 @@ test('INVERSE: each home page og:description, unescaped, is its language meta.og
   }
   const homes = new Set(LANGUAGES.map((l) => join(pathOf(l), 'index.html')));
   for (const [path, bytes] of FILES) {
-    if (!path.endsWith('.html') || homes.has(path)) continue;
+    if (!isPageFile(path) || homes.has(path)) continue;
     const html = bytes.toString('utf8');
     for (const lang of LANGUAGES) assert.ok(!html.includes(`content="${og(lang).replace(/'/g, '&#39;')}"`), `${path} carries the ${lang} card text`);
   }

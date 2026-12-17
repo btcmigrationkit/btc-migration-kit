@@ -26,7 +26,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ALTERNATE_NAMES, GITHUB_ORG, ORGANIZATION, REPO, SAME_AS, SAME_AS_HOSTS, SITE, WEBSITE, WEB_DIR, build, checkBrandLd, csp, pathOf, tree } from './build.mjs';
+import { ALTERNATE_NAMES, GITHUB_ORG, ORGANIZATION, REPO, SAME_AS, SAME_AS_HOSTS, SITE, WEBSITE, WEB_DIR, build, checkBrandLd, csp, pathOf, tree, isPageFile } from './build.mjs';
 import { BRAND } from './learn.mjs';
 import { LANGUAGES, load } from './i18n/check.mjs';
 import { CLAIMS, TYPOGRAPHY } from '../scripts/repo-checks.mjs';
@@ -42,7 +42,7 @@ test.after(() => rmSync(join(DIST, '..'), { recursive: true, force: true }));
 
 const home = (lang) => FILES.get(join(pathOf(lang), 'index.html')).toString('utf8');
 const ldOf = (html) => [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)].flatMap((m) => [JSON.parse(m[1])].flat());
-const pages = () => [...FILES].filter(([p]) => p.endsWith('.html')).map(([p, b]) => [p, b.toString('utf8')]);
+const pages = () => [...FILES].filter(([p]) => isPageFile(p)).map(([p, b]) => [p, b.toString('utf8')]);
 const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 /** A good page's structured data, to be spoiled one way at a time. */
 const good = () => ldOf(home('en'));
