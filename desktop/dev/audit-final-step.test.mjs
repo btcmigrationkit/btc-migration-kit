@@ -111,3 +111,18 @@ test('DERIVED: below the confirmations needed, an output spent since reads "N of
   assert.equal(confirmationsText(confirmations, 7), '6 of 7');
   assert.equal(confirmationsText(arrivalConfirmations({ height: TIP_HEIGHT - 5 }, null, TIP_HEIGHT), 7), '6 of 7');
 });
+
+test('PASSING: across the versions of a plan (Raise the fee), each row carries the arrival of the version that counts', () => {
+  const newestVersion = { version: 0, index: 0 };
+  const firstVersion = { version: 1, index: 0 };
+  const raised = { value: { transactions: [{ outputs: [{ script_pubkey: 's1', value_sats: 17_218 }] }] }, addresses: { s1: 'new' }, sent: {} };
+  const first = { value: { transactions: [{ outputs: [{ script_pubkey: 's1', value_sats: 17_318 }] }] }, addresses: { s1: 'new' }, sent: {} };
+  const answer = { ok: true, alert: false, checks: [], levels: [], deposits_on_migrated_scripts: [], notes: [], spent_elsewhere: [],
+    transactions: [{ members: [newestVersion, firstVersion], counted: newestVersion, arrived: true, found: true, arrivals: [{ outpoint: '7f32af:0', confirmations: 387 }] }] };
+  const held = holdVersions([raised, first], answer);
+  assert.equal(held.rows.length, 1);
+  assert.equal(held.rows[0].o.value_sats, 17_218, 'the row is the output of the version that counts');
+  assert.deepEqual(held.rows[0].kitArrival, { outpoint: '7f32af:0', confirmations: 387 });
+  const withoutArrivals = holdVersions([raised, first], { ...answer, transactions: [{ ...answer.transactions[0], arrivals: undefined }] });
+  assert.equal(withoutArrivals.rows[0].kitArrival, null, 'an answer without arrivals gives none');
+});

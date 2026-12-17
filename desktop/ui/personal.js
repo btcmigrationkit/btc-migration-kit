@@ -1258,7 +1258,8 @@ export function holdVersions(versions, result) {
   return {
     result,
     plan: versionCountedForEvery(versions, families),
-    rows: families.flatMap((family) => (transactionOf(family.counted)?.outputs ?? []).map((o) => ({ o, addresses: versions[family.counted.version].addresses }))),
+    // Each row carries where the kit says it arrived: the report after no longer shows an output spent since.
+    rows: families.flatMap((family) => (transactionOf(family.counted)?.outputs ?? []).map((o, outputIndex) => ({ o, addresses: versions[family.counted.version].addresses, kitArrival: family.arrivals?.[outputIndex] ?? null }))),
     replaced: families.filter((family) => family.arrived && !same(family.counted, family.members[0])).length,
     // Each transaction not arrived in any version: its sendings, and the rate of each, which a replacement pays more than.
     waiting: families.filter((family) => !family.found).map((family) => {
@@ -1404,10 +1405,10 @@ function afterPage() {
   const need = p.after.min ?? Number(p.minConf);
   const tip = after.facts.tip.height;
   const shown = p.after.plan ?? p.plan;
-  const rows = p.after.rows ?? (shown?.value.transactions ?? []).flatMap((t, transactionIndex) => t.outputs.map((o, outputIndex) => ({ o, addresses: shown.addresses, transactionIndex, outputIndex })));
-  const found = rows.map(({ o, addresses, transactionIndex, outputIndex }) => ({ o, addresses, transactionIndex, outputIndex, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) }));
+  const rows = p.after.rows ?? (shown?.value.transactions ?? []).flatMap((t, transactionIndex) => t.outputs.map((o, outputIndex) => ({ o, addresses: shown.addresses, kitArrival: kitArrivalOf(a, transactionIndex, outputIndex) })));
+  const found = rows.map(({ o, addresses, kitArrival }) => ({ o, addresses, kitArrival: kitArrival ?? null, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) }));
   // An output waits when neither the report after shows it nor the kit found it arrived and spent since.
-  const isWaiting = (row) => !row.at && !kitArrivalOf(a, row.transactionIndex, row.outputIndex);
+  const isWaiting = (row) => !row.at && !row.kitArrival;
   const waiting = p.after.waiting ? p.after.waiting.length > 0 : found.some(isWaiting);
   // What waits was never sent through this window, read from a server: the rest of the plan, planned again.
   const restOnly = waiting && !fromFile && p.after.waiting?.length > 0 && p.after.waiting.every((w) => !w.txids?.length);
@@ -1429,10 +1430,10 @@ function afterPage() {
   for (const spent of a.spent_elsewhere ?? []) body.push(h('div', { 'data-banner': 'spent-elsewhere' }, banner('bad', 'Coins left by another transaction', `Transaction ${spent.transaction.index + 1}: ${spent.inputs.join(', ')} were spent by a transaction this plan did not make, and nothing pays its new addresses. Check who else can sign for these coins.`)));
   // What the check holds only as far as the server knows, and what it says of a transaction that waits.
   for (const note of a.notes ?? []) body.push(h('div', { 'data-banner': 'after-note' }, banner('info', 'Note', `${note.charAt(0).toUpperCase()}${note.slice(1)}`)));
-  const arrived = found.map(({ o, addresses, at, transactionIndex, outputIndex }) => {
+  const arrived = found.map(({ o, addresses, at, kitArrival: kitArrivalOfRow }) => {
     // An output spent since the migration is no longer in the report after: the kit's answer still
     // says where it arrived and how deep, from the confirmed transaction of the facts after.
-    const kitArrival = at ? null : kitArrivalOf(a, transactionIndex, outputIndex);
+    const kitArrival = at ? null : kitArrivalOfRow;
     const confirmations = arrivalConfirmations(at, kitArrival, tip);
     const hasArrived = Boolean(at || kitArrival);
     return h('tr', {},
