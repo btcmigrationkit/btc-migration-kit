@@ -289,7 +289,7 @@ Options:
       --min-confirmations <N>  The confirmations each planned output needs, from 1 to 10,000 [default: 6]
       --earlier-plan <PATH>    A plan this one was made again from (repeatable, newest first): the migration is then checked across its versions, each transaction counted in whichever version of it arrived
       --finalized <PATH>       A transaction `bmk finalize` wrote (repeatable): it fixes the txid of the planned transaction whose inputs it spends, which a transaction with a legacy input has no other way to know
-      --facts-after <PATH>     The chain facts the report after was computed from: the check then says, for a transaction still waiting, whether their server knows it in its mempool
+      --facts-after <PATH>     The chain facts the report after was computed from: the check then says, for a transaction still waiting, whether their server knows it in its mempool, and counts as arrived a planned transaction they show confirmed whose outputs were spent since
       --json                   Write the check as JSON on the standard output, as the local API answers it
   -h, --help                   Print help
 ```

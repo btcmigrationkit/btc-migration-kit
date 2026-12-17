@@ -542,7 +542,8 @@ pub(crate) struct AfterArgs {
     #[arg(long = "finalized", value_name = "PATH")]
     finalized: Vec<PathBuf>,
     /// The chain facts the report after was computed from: the check then says, for a transaction
-    /// still waiting, whether their server knows it in its mempool.
+    /// still waiting, whether their server knows it in its mempool, and counts as arrived a planned
+    /// transaction they show confirmed whose outputs were spent since.
     #[arg(long = "facts-after", value_name = "PATH")]
     facts_after: Option<PathBuf>,
     /// Write the check as JSON on the standard output, as the local API answers it.

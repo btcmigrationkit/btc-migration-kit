@@ -161,7 +161,7 @@ bmk after: the check after the migration, from the reports before and after it.
 | `min_confirmations` | no | integer | Default 6; from 1 to 10,000 (another number is an invalid parameter, -32602). |
 | `earlier_plans` | no | list of texts | The texts of the plans this one was made again from, newest first: the migration is then checked across its versions. Each transaction counts in whichever of its versions arrived; the outputs it spends must be gone, and those another version spends unless the newest plan keeps them; complete when each transaction arrived in one of its versions, confirmed enough, and nothing else moved. A version replaced by one that arrived is named, output by output (a planned output was replaced). |
 | `finalized` | no | list of texts | The transactions bmk finalize wrote, in hex: each fixes the txid of the planned transaction whose inputs it spends (a transaction with a legacy input has none before signing). |
-| `facts_after` | no | text | The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool. |
+| `facts_after` | no | text | The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool; a planned transaction they show confirmed counts as arrived at its block even once its outputs were spent since. |
 
 Result: an object with `ok`, `alert`, `checks`, `levels`, `deposits_on_migrated_scripts`, `spent_elsewhere`, `transactions`, `notes`.
 

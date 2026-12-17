@@ -12,7 +12,10 @@
 //!   shows the address's key, as the plan said before signing. A planned transaction whose spent
 //!   outputs are all gone while none of its own is at the tip read will not arrive (another
 //!   transaction spent them): its outputs say so ([`transactions_after`]), and when no version of the
-//!   plan made that transaction and nothing pays its addresses, it is an alert ([`SpentElsewhere`]);
+//!   plan made that transaction and nothing pays its addresses, it is an alert ([`SpentElsewhere`]).
+//!   The confirmed transactions of the facts after ([`ConfirmedTransaction`]) tell the two apart: a
+//!   planned transaction found confirmed there arrived at its block, even once the outputs it paid
+//!   were spent in turn and are no longer at the tip read;
 //! * **the versions**: a plan made again once a transaction was sent (a fee bump, or the rest of a
 //!   plan) is checked across its versions ([`verify_versions`]): the transactions of every version
 //!   that spend an output in common are one transaction made again, and whichever of them arrived
@@ -158,6 +161,9 @@ pub struct Family {
     pub arrived: bool,
     /// Whether every output of the counted version is among the outputs after, confirmed or not.
     pub found: bool,
+    /// Each output of the counted version, in its order: where it arrived and how deep, if it did,
+    /// read from the outputs after or, for one spent since, from the confirmed transaction given.
+    pub arrivals: Vec<Option<Arrival>>,
 }
 
 /// The verification.
@@ -203,14 +209,29 @@ pub struct CheckOptions<'a> {
     /// transaction whose inputs it spends, which a transaction with a legacy input has no other way
     /// to know before signing.
     pub finalized: &'a [Transaction],
+    /// The confirmed transactions of the facts the report after was computed from, if given: a
+    /// planned transaction found among them arrived at its block, even when the outputs it paid were
+    /// spent since and are no longer at the tip read.
+    pub confirmed: &'a [ConfirmedTransaction],
 }
 
 impl CheckOptions<'_> {
     /// The options of a check given the confirmations only.
     #[must_use]
     pub fn confirmations(min_confirmations: u64) -> CheckOptions<'static> {
-        CheckOptions { min_confirmations, finalized: &[] }
+        CheckOptions { min_confirmations, finalized: &[], confirmed: &[] }
     }
+}
+
+/// A transaction confirmed on the chain, as the facts the report after was computed from list it
+/// (`transactions[]` of `chain-facts/1`): the report after holds only the outputs unspent at its
+/// tip, the facts every confirmed transaction of the wallet's scripts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfirmedTransaction {
+    /// The transaction.
+    pub transaction: Transaction,
+    /// The height of the block that confirmed it.
+    pub height: u64,
 }
 
 /// The levels of a report, in the order the check lists them.
@@ -400,7 +421,8 @@ pub struct TransactionAfter {
     pub outputs: Vec<(String, u64)>,
     /// Each output it pays: where it was found after with its script and amount, if it was.
     pub arrivals: Vec<Option<Arrival>>,
-    /// Whether every output it pays is among the outputs after, by script and amount, confirmed or not.
+    /// Whether every output it pays is among the outputs after, by script and amount, confirmed or not,
+    /// or it is among the confirmed transactions given, its outputs spent since.
     pub found: bool,
     /// Whether every output it spends is gone while none of its own is at the tip read.
     pub spent_elsewhere: bool,
@@ -447,6 +469,83 @@ fn known_txid(transaction: &Value, inputs: &[String], finalized: &[Transaction])
         .map(|candidate| (candidate.compute_txid().to_string(), TxidSource::Finalized))
 }
 
+/// The confirmed transaction of the facts after that is the planned one: it spends exactly the
+/// planned inputs, in their order, and pays exactly the planned outputs, script and amount at each
+/// place; when the txid is known, it is that txid.
+fn confirmed_planned_transaction<'a>(
+    inputs: &[String],
+    planned: &[Value],
+    known_txid: Option<&str>,
+    confirmed: &'a [ConfirmedTransaction],
+) -> Option<&'a ConfirmedTransaction> {
+    if inputs.is_empty() {
+        return None;
+    }
+    confirmed.iter().find(|candidate| {
+        let spent: Vec<String> =
+            candidate.transaction.input.iter().map(|input| input.previous_output.to_string()).collect();
+        if spent != inputs {
+            return false;
+        }
+        if let Some(txid) = known_txid {
+            if candidate.transaction.compute_txid().to_string() != txid {
+                return false;
+            }
+        }
+        pays_every_planned_output(&candidate.transaction, planned)
+    })
+}
+
+/// Whether `transaction` pays exactly the planned outputs: as many, each with its script and amount
+/// at its place.
+fn pays_every_planned_output(transaction: &Transaction, planned: &[Value]) -> bool {
+    if transaction.output.len() != planned.len() {
+        return false;
+    }
+    transaction.output.iter().zip(planned).all(|(output, planned_output)| {
+        let script_hex = output.script_pubkey.to_hex_string();
+        let same_script = planned_output["script_pubkey"].as_str() == Some(script_hex.as_str());
+        let same_amount = planned_output["value_sats"].as_u64() == Some(output.value.to_sat());
+        same_script && same_amount
+    })
+}
+
+/// The confirmations of a transaction confirmed at `height`, at the tip of the report after.
+fn confirmations_at(height: u64, tip_after: u64) -> u64 {
+    if height == 0 || height > tip_after {
+        return 0;
+    }
+    tip_after - height + 1
+}
+
+/// The check that a planned output arrived, for one whose transaction is confirmed in the facts after
+/// while the output is no longer at the tip read: it arrived at that block and was spent since.
+fn spent_since_check(
+    outpoint: &str,
+    planned_output: &Value,
+    confirmed_planned: &ConfirmedTransaction,
+    tip_after: u64,
+    options: &CheckOptions,
+    reference: TransactionRef,
+) -> (AfterCheck, Arrival) {
+    let want_value = planned_output["value_sats"].as_u64().unwrap_or(0);
+    let confirmed = confirmations_at(confirmed_planned.height, tip_after);
+    let min_confirmations = options.min_confirmations;
+    let block = confirmed_planned.height;
+    let check = AfterCheck {
+        name: ARRIVED,
+        kind: CheckKind::Arrived,
+        ok: confirmed >= min_confirmations,
+        detail: format!(
+            "{outpoint}: {want_value} sats, arrived at block {block}, {confirmed} confirmation(s), \
+             {min_confirmations} asked; spent since, so no longer at the tip read"
+        ),
+        transaction: Some(reference),
+        outpoint: Some(outpoint.to_string()),
+    };
+    (check, Arrival { outpoint: outpoint.to_string(), confirmations: confirmed })
+}
+
 /// Where the txid of a planned transaction comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TxidSource {
@@ -454,6 +553,8 @@ enum TxidSource {
     Plan,
     /// The finalized transaction given fixed it.
     Finalized,
+    /// A confirmed transaction of the facts after that spends its inputs and pays its outputs.
+    Confirmed,
 }
 
 /// Where the planned outputs of a transaction stand after, each with the output found there: at
@@ -474,6 +575,9 @@ fn locate<'a>(
                 let shown = match source {
                     TxidSource::Plan => outpoint,
                     TxidSource::Finalized => format!("{outpoint} (the txid of the finalized transaction given)"),
+                    TxidSource::Confirmed => {
+                        format!("{outpoint} (the txid of the transaction confirmed in the facts after)")
+                    }
                 };
                 (shown, found)
             })
@@ -524,10 +628,7 @@ fn locate<'a>(
 /// The confirmations of `output` at the tip `tip_after`: none while unconfirmed or past the tip read.
 fn confirmations(output: Option<&Value>, tip_after: u64) -> u64 {
     let height = output.and_then(|found| found["height"].as_u64()).unwrap_or(0);
-    if height == 0 || height > tip_after {
-        return 0;
-    }
-    tip_after - height + 1
+    confirmations_at(height, tip_after)
 }
 
 /// Each planned transaction of `plan` (`migration-plan/1`), version `version` of a migration,
@@ -554,17 +655,37 @@ pub fn transactions_after(
         let gone: Vec<AfterCheck> =
             inputs.iter().map(|outpoint| gone_check(outpoint, reference, &outputs_after)).collect();
         let planned = list(&transaction["outputs"]);
-        let known = known_txid(transaction, &inputs, options.finalized);
+        let known_before = known_txid(transaction, &inputs, options.finalized);
+        let known_before_txid = known_before.as_ref().map(|(txid, _)| txid.as_str());
+        let confirmed_planned = confirmed_planned_transaction(&inputs, &planned, known_before_txid, options.confirmed);
+        let known = known_before.or_else(|| {
+            confirmed_planned.map(|found| (found.transaction.compute_txid().to_string(), TxidSource::Confirmed))
+        });
         let located = locate(known.as_ref(), &planned, &outputs_after);
         let none_at_the_tip = located.iter().all(|(_, found)| found.is_none());
-        let spent_elsewhere = !inputs.is_empty() && gone.iter().all(|check| check.ok) && none_at_the_tip;
+        let spent_elsewhere =
+            !inputs.is_empty() && gone.iter().all(|check| check.ok) && none_at_the_tip && confirmed_planned.is_none();
         let paid_in_place = planned.iter().any(|planned_output| {
             planned_output["script_pubkey"].is_string()
                 && outputs_after.values().any(|output| output["script_pubkey"] == planned_output["script_pubkey"])
         });
         let mut arrived = Vec::new();
         let mut arrivals = Vec::new();
-        for ((outpoint, found), planned_output) in located.iter().zip(&planned) {
+        for (vout, ((outpoint, found), planned_output)) in located.iter().zip(&planned).enumerate() {
+            if let (None, Some(confirmed_transaction)) = (found, confirmed_planned) {
+                let spent_outpoint = format!("{}:{vout}", confirmed_transaction.transaction.compute_txid());
+                let (check, arrival) = spent_since_check(
+                    &spent_outpoint,
+                    planned_output,
+                    confirmed_transaction,
+                    tip_after,
+                    options,
+                    reference,
+                );
+                arrived.push(check);
+                arrivals.push(Some(arrival));
+                continue;
+            }
             let want_value = planned_output["value_sats"].as_u64().unwrap_or(0);
             let confirmed = confirmations(*found, tip_after);
             let min_confirmations = options.min_confirmations;
@@ -587,12 +708,13 @@ pub fn transactions_after(
             });
             arrivals.push(found_outpoint.map(|outpoint| Arrival { outpoint, confirmations: confirmed }));
         }
-        let found = planned.iter().all(|planned_output| {
+        let found_at_the_tip = planned.iter().all(|planned_output| {
             outputs_after.values().any(|output| {
                 output["script_pubkey"] == planned_output["script_pubkey"]
                     && output["value_sats"] == planned_output["value_sats"]
             })
         });
+        let found = found_at_the_tip || confirmed_planned.is_some();
         let txid = known.map(|(txid, _)| txid);
         let outputs = located
             .into_iter()
@@ -953,6 +1075,7 @@ pub fn verify_versions(
             counted: transactions[counted].reference,
             arrived: all_arrived(&transactions[counted]),
             found: transactions[counted].found,
+            arrivals: transactions[counted].arrivals.clone(),
         });
     }
 

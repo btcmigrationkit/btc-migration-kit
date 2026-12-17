@@ -318,8 +318,11 @@ gives the transactions `bmk finalize` wrote: for a transaction with a legacy inp
 known only once signed, it fixes where its outputs must arrive; without it, they must be paid by one
 transaction at their planned places. `--facts-after` gives the facts the report after was read
 from: for a transaction still waiting, the check says whether the server knows it in its mempool,
-or knows none (broadcast it again, or through another server). `--json` writes the check as the
-local API answers it.
+or knows none (broadcast it again, or through another server); and a planned transaction they show
+confirmed counts as arrived at its block even once you spent its outputs, which the report after,
+holding only what is unspent, no longer shows. Give them when you check after spending the migrated
+coins: without them, the check cannot tell your own later spend from a transaction that took the
+old outputs elsewhere, and alerts. `--json` writes the check as the local API answers it.
 
 The exit code tells what to do: 0 complete; 7 not complete yet (a transaction waits for a block or
 for more confirmations: run the check again later); 8 an alert, to act on now (a payment to a

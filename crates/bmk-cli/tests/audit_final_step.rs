@@ -1,4 +1,4 @@
-//! External audit of 16/12/2026, its cross-crate step: the findings whose fix crossed the crates
+//! Audit of 16/12/2026, its cross-crate step: the findings whose fix crossed the crates
 //! (BMK-PSBT-21, BMK-PLAN-04 and 19, every BMK-BCAST finding), each proven through the command line,
 //! the local API and the custodian's export, in the five test classes. The cases are those of the
 //! migration vectors (`vectors/migration/migration-vectors-1.json`), regtest test keys only, their
@@ -1267,5 +1267,137 @@ mod one_implementation_each {
             window.contains("bmk_sources::server_text(text, SHORT_MAX_BYTES)"),
             "SRC: one rule for a server's words"
         );
+    }
+}
+
+// ---- A migration that arrived, its outputs spent since: the facts after show it confirmed ------
+//
+// Found while the pictures of 0.2.0 were taken again on the main network's migration M6: its new
+// output was spent after the migration, so the report after no longer held it, and the check said
+// the planned output would not arrive and alerted that the old output was spent by a transaction no
+// version of the plan made, while the plan's own replacement had spent it. The facts after list the
+// wallet's confirmed transactions (`transactions[]`): the planned transaction found there arrived.
+
+mod spent_since {
+    use super::*;
+
+    /// The height the migration vectors confirm the migration at, and the tip of their facts after.
+    const MIGRATION_HEIGHT: u64 = 305;
+    /// The value taken off the planned output to make another transaction of the same inputs.
+    const OTHER_TRANSACTION_SATS_LESS: u64 = 1_000;
+
+    /// The hex of wpkh-at-rest's finalized migration.
+    fn migration_hex(files: &CaseFiles) -> String {
+        files.case["finalized"][0]["hex"].as_str().expect("the finalized migration").to_string()
+    }
+
+    /// The migration with its first output paying less: the same inputs, another transaction.
+    fn other_transaction_hex(files: &CaseFiles) -> String {
+        let mut transaction: bitcoin::Transaction =
+            bitcoin::consensus::encode::deserialize_hex(&migration_hex(files)).expect("a transaction");
+        transaction.output[0].value -= bitcoin::Amount::from_sat(OTHER_TRANSACTION_SATS_LESS);
+        bitcoin::consensus::encode::serialize_hex(&transaction)
+    }
+
+    /// The facts after of wpkh-at-rest where `spender_hex` spent the planned inputs at block 305 and
+    /// the outputs of the migration were spent since: they are no longer unspent, and `spender_hex`
+    /// is listed among the confirmed transactions. Writes them and their report.
+    fn spent_since_after(files: &CaseFiles, spender_hex: &str, name: &str) {
+        let migration_txid = files.case["finalized"][0]["txid"].as_str().expect("txid").to_string();
+        let mut facts = files.read("facts-after.json");
+        facts["utxos"]
+            .as_array_mut()
+            .expect("utxos")
+            .retain(|utxo| !utxo["outpoint"].as_str().is_some_and(|outpoint| outpoint.starts_with(&migration_txid)));
+        let spender: bitcoin::Transaction =
+            bitcoin::consensus::encode::deserialize_hex(spender_hex).expect("a transaction");
+        let plan = files.read("plan.json");
+        let prevout_scripts: Vec<Value> = plan["transactions"][0]["inputs"]
+            .as_array()
+            .expect("inputs")
+            .iter()
+            .map(|input| input["script_pubkey"].clone())
+            .collect();
+        let listed = json!({
+            "txid": spender.compute_txid().to_string(),
+            "height": MIGRATION_HEIGHT,
+            "hex": spender_hex,
+            "prevout_scripts": prevout_scripts,
+        });
+        match facts["transactions"].as_array_mut() {
+            Some(transactions) => transactions.push(listed),
+            None => facts["transactions"] = json!([listed]),
+        }
+        files.write(&format!("facts-{name}.json"), &facts);
+        let mut scanned = files.descriptors();
+        scanned.push(files.destination());
+        let scan = files.scan(&format!("facts-{name}.json"), "regtest", &scanned, &format!("report-{name}.json"));
+        assert_eq!(code(&scan), 0, "{}", stderr(&scan));
+    }
+
+    fn facts_after_argument(files: &CaseFiles, name: &str) -> Vec<String> {
+        vec!["--facts-after".to_string(), files.path(&format!("facts-{name}.json"))]
+    }
+
+    #[test]
+    fn passing_a_migration_whose_outputs_were_spent_since_is_complete_with_the_facts_after() {
+        let files = CaseFiles::of("wpkh-at-rest", "spent-since-passing");
+        spent_since_after(&files, &migration_hex(&files), "spent");
+        let run = files.after("report-spent.json", &facts_after_argument(&files, "spent"));
+        let said = stderr(&run);
+        assert_eq!(code(&run), 0, "{said}");
+        assert!(!said.contains("ALERT"), "{said}");
+        assert!(said.contains("arrived at block 305, 6 confirmation(s), 6 asked; spent since"), "{said}");
+    }
+
+    #[test]
+    fn breaking_inputs_spent_by_another_confirmed_transaction_still_raise_the_alert() {
+        let files = CaseFiles::of("wpkh-at-rest", "spent-since-breaking");
+        spent_since_after(&files, &other_transaction_hex(&files), "other");
+        let run = files.after("report-other.json", &facts_after_argument(&files, "other"));
+        let said = stderr(&run);
+        assert_eq!(code(&run), 8, "{said}");
+        assert_eq!(lines_with(&said, "ALERT: tx-0: ").len(), 1, "{said}");
+        assert!(!said.contains("spent since"), "{said}");
+    }
+
+    #[test]
+    fn neutral_a_migration_whose_outputs_are_unspent_gives_the_same_checks_with_and_without_the_facts_after() {
+        let files = CaseFiles::of("wpkh-at-rest", "spent-since-neutral");
+        let without = files.after("report-after.json", &[]);
+        let with = files.after("report-after.json", &["--facts-after".to_string(), files.path("facts-after.json")]);
+        assert_eq!(code(&without), 0, "{}", stderr(&without));
+        assert_eq!(code(&with), 0, "{}", stderr(&with));
+        assert_eq!(stderr(&without), stderr(&with));
+    }
+
+    #[test]
+    fn inverse_the_local_api_given_the_facts_after_answers_complete_without_an_alert() {
+        let files = CaseFiles::of("wpkh-at-rest", "spent-since-inverse");
+        spent_since_after(&files, &migration_hex(&files), "spent");
+        let facts_text = std::fs::read_to_string(files.made.join("facts-spent.json")).expect("facts");
+        let answered = api_after(&files, "report-spent.json", json!({ "facts_after": facts_text })).expect("an answer");
+        assert_eq!(answered["ok"], true, "{answered}");
+        assert_eq!(answered["alert"], false, "{answered}");
+        assert_eq!(answered["spent_elsewhere"], json!([]), "{answered}");
+        // The window reads where the output arrived and how deep from the answer, the report after
+        // no longer holding it.
+        let migration_txid = files.case["finalized"][0]["txid"].as_str().expect("txid");
+        let arrival = &answered["transactions"][0]["arrivals"][0];
+        assert_eq!(arrival["outpoint"], format!("{migration_txid}:0"), "{answered}");
+        assert_eq!(arrival["confirmations"], 6, "{answered}");
+    }
+
+    #[test]
+    fn derived_the_confirmations_of_a_spent_migration_count_from_the_block_of_its_transaction() {
+        let files = CaseFiles::of("wpkh-at-rest", "spent-since-derived");
+        spent_since_after(&files, &migration_hex(&files), "spent");
+        let mut arguments = facts_after_argument(&files, "spent");
+        arguments.extend(["--min-confirmations".to_string(), "7".to_string()]);
+        let run = files.after("report-spent.json", &arguments);
+        let said = stderr(&run);
+        assert_eq!(code(&run), 7, "{said}");
+        assert!(!said.contains("ALERT"), "{said}");
+        assert!(said.contains("arrived at block 305, 6 confirmation(s), 7 asked; spent since"), "{said}");
     }
 }

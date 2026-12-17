@@ -1339,6 +1339,51 @@ export function checkElsewhere() {
   p.step = 'chain';
 }
 
+/** Where the kit's check after says output `outputIndex` of the newest plan's transaction
+ * `transactionIndex` arrived ({outpoint, confirmations}), when the version that counts is that
+ * transaction of the newest plan; null otherwise, or when the kit says it did not arrive. */
+export function kitArrivalOf(answer, transactionIndex, outputIndex) {
+  if (transactionIndex === undefined) {
+    return null;
+  }
+  const family = (answer.transactions ?? []).find((candidate) => candidate.counted?.version === 0 && candidate.counted?.index === transactionIndex);
+  if (!family) {
+    return null;
+  }
+  return family.arrivals?.[outputIndex] ?? null;
+}
+
+/** The confirmations of an arrived output: from its height in the report after, else as the kit counted them. */
+export function arrivalConfirmations(outputAfter, kitArrival, tipHeight) {
+  if (outputAfter) {
+    return outputAfter.height ? tipHeight - outputAfter.height + 1 : 0;
+  }
+  if (kitArrival) {
+    return kitArrival.confirmations;
+  }
+  return 0;
+}
+
+/** "N" once the confirmations needed are reached, else "N of M". */
+export function confirmationsText(confirmations, needed) {
+  if (confirmations >= needed) {
+    return `${confirmations}`;
+  }
+  return `${confirmations} of ${needed}`;
+}
+
+/** The level of an arrived output in the report after, or "Spent since" for one the kit found
+ * arrived and that is no longer there. */
+function levelNowCell(outputAfter, kitArrival) {
+  if (outputAfter) {
+    return h('span', { class: `tag ${levelTone(outputAfter.level)}` }, levelName(outputAfter.level));
+  }
+  if (kitArrival) {
+    return h('span', { class: 'muted', 'data-spent-since': '' }, 'Spent since');
+  }
+  return '';
+}
+
 function afterPage() {
   const fromFile = p.source?.kind === 'file';
   const body = [head('history', 'After', 'Once confirmed: the coins arrived at the new address, the old outputs are spent, nothing else moved.'), errorBanner(fromFile || !p.source ? undefined : checkElsewhere)];
@@ -1359,9 +1404,11 @@ function afterPage() {
   const need = p.after.min ?? Number(p.minConf);
   const tip = after.facts.tip.height;
   const shown = p.after.plan ?? p.plan;
-  const rows = p.after.rows ?? (shown?.value.transactions ?? []).flatMap((t) => t.outputs.map((o) => ({ o, addresses: shown.addresses })));
-  const found = rows.map(({ o, addresses }) => ({ o, addresses, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) }));
-  const waiting = p.after.waiting ? p.after.waiting.length > 0 : found.some((x) => !x.at);
+  const rows = p.after.rows ?? (shown?.value.transactions ?? []).flatMap((t, transactionIndex) => t.outputs.map((o, outputIndex) => ({ o, addresses: shown.addresses, transactionIndex, outputIndex })));
+  const found = rows.map(({ o, addresses, transactionIndex, outputIndex }) => ({ o, addresses, transactionIndex, outputIndex, at: after.outputs.find((x) => x.script_pubkey === o.script_pubkey && x.value_sats === o.value_sats) }));
+  // An output waits when neither the report after shows it nor the kit found it arrived and spent since.
+  const isWaiting = (row) => !row.at && !kitArrivalOf(a, row.transactionIndex, row.outputIndex);
+  const waiting = p.after.waiting ? p.after.waiting.length > 0 : found.some(isWaiting);
   // What waits was never sent through this window, read from a server: the rest of the plan, planned again.
   const restOnly = waiting && !fromFile && p.after.waiting?.length > 0 && p.after.waiting.every((w) => !w.txids?.length);
   const failed = a.checks.filter((x) => !x.ok);
@@ -1382,13 +1429,17 @@ function afterPage() {
   for (const spent of a.spent_elsewhere ?? []) body.push(h('div', { 'data-banner': 'spent-elsewhere' }, banner('bad', 'Coins left by another transaction', `Transaction ${spent.transaction.index + 1}: ${spent.inputs.join(', ')} were spent by a transaction this plan did not make, and nothing pays its new addresses. Check who else can sign for these coins.`)));
   // What the check holds only as far as the server knows, and what it says of a transaction that waits.
   for (const note of a.notes ?? []) body.push(h('div', { 'data-banner': 'after-note' }, banner('info', 'Note', `${note.charAt(0).toUpperCase()}${note.slice(1)}`)));
-  const arrived = found.map(({ o, addresses, at }) => {
-    const confirmations = at && at.height ? tip - at.height + 1 : 0;
+  const arrived = found.map(({ o, addresses, at, transactionIndex, outputIndex }) => {
+    // An output spent since the migration is no longer in the report after: the kit's answer still
+    // says where it arrived and how deep, from the confirmed transaction of the facts after.
+    const kitArrival = at ? null : kitArrivalOf(a, transactionIndex, outputIndex);
+    const confirmations = arrivalConfirmations(at, kitArrival, tip);
+    const hasArrived = Boolean(at || kitArrival);
     return h('tr', {},
       h('td', { class: 'mono' }, addresses?.[o.script_pubkey] ?? p.plan?.addresses?.[o.script_pubkey] ?? short(o.script_pubkey, 12)),
       h('td', { class: 'num' }, sats(o.value_sats)),
-      h('td', { class: 'num', 'data-confirmations': '' }, at ? (confirmations >= need ? `${confirmations}` : `${confirmations} of ${need}`) : 'not yet'),
-      h('td', {}, at ? h('span', { class: `tag ${levelTone(at.level)}` }, levelName(at.level)) : ''));
+      h('td', { class: 'num', 'data-confirmations': '' }, hasArrived ? confirmationsText(confirmations, need) : 'not yet'),
+      h('td', {}, levelNowCell(at, kitArrival)));
   });
   body.push(h('h2', {}, 'Arrival'), h('div', { class: 'card' }, h('table', { 'data-arrival': '' },
     h('thead', {}, h('tr', {}, h('th', {}, 'New address'), h('th', { class: 'num' }, 'Amount'), h('th', { class: 'num' }, 'Confirmations'), h('th', {}, 'Level now'))),

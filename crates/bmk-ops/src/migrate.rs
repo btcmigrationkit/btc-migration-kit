@@ -2673,13 +2673,24 @@ pub fn after_with(request: &AfterRequest) -> Result<bmk_plan::after::After, Fail
     check_same_network(request.plan, request.earlier)?;
     bmk_plan::after::check_reports(&request.plan.value, request.before, request.after)
         .map_err(|refusal| fail(EXIT_INPUT, refusal.to_string()))?;
-    let facts_waiting = match request.facts_after {
-        Some(facts) => Some(waiting_of_facts_after(facts, request.after)?),
+    let facts_after = match request.facts_after {
+        Some(facts_text) => Some(read_facts_after(facts_text, request.after)?),
         None => None,
     };
+    let facts_waiting = match &facts_after {
+        Some(facts) => Some(waiting_of_facts_after(facts)?),
+        None => None,
+    };
+    let confirmed = match &facts_after {
+        Some(facts) => confirmed_of_facts_after(facts)?,
+        None => Vec::new(),
+    };
     let earlier: Vec<&Value> = request.earlier.iter().map(|version| &version.value).collect();
-    let options =
-        bmk_plan::after::CheckOptions { min_confirmations: request.min_confirmations, finalized: request.finalized };
+    let options = bmk_plan::after::CheckOptions {
+        min_confirmations: request.min_confirmations,
+        finalized: request.finalized,
+        confirmed: &confirmed,
+    };
     let mut verdict =
         bmk_plan::after::verify_versions(&request.plan.value, &earlier, request.before, request.after, &options);
     if let Some((reads_mempool, spends)) = facts_waiting {
@@ -2688,17 +2699,37 @@ pub fn after_with(request: &AfterRequest) -> Result<bmk_plan::after::After, Fail
     Ok(verdict)
 }
 
-/// What the facts after (their text) say of the mempool: whether they read it, and the planned
-/// inputs a transaction waiting there spends. Refused when they are not the facts of the report
-/// after (the SHA-256 of their bytes, as the report records it).
-fn waiting_of_facts_after(facts_text: &str, after: &Value) -> Result<(bool, BTreeMap<String, Waiting>), Failure> {
+/// What the facts after ([`read_facts_after`]) say of the mempool: whether they read it, and the
+/// planned inputs a transaction waiting there spends.
+fn waiting_of_facts_after(facts: &Value) -> Result<(bool, BTreeMap<String, Waiting>), Failure> {
+    let reads = reads_mempool(facts) || facts.get("mempool_spends").is_some();
+    Ok((reads, mempool_spends(facts)?))
+}
+
+/// The facts after (their text) as a value, refused when they are not the facts the report after
+/// was computed from: its `facts.sha256` names the SHA-256 of their text.
+fn read_facts_after(facts_text: &str, after: &Value) -> Result<Value, Failure> {
     let facts_sha256 = sha256(facts_text.as_bytes()).to_lower_hex_string();
     if after["facts"]["sha256"].as_str() != Some(facts_sha256.as_str()) {
         return Err(fail(EXIT_FACTS, "facts after refused: the report after was not computed from them"));
     }
-    let facts = crate::json_text(facts_text, "facts after", EXIT_FACTS)?;
-    let reads = reads_mempool(&facts) || facts.get("mempool_spends").is_some();
-    Ok((reads, mempool_spends(&facts)?))
+    crate::json_text(facts_text, "facts after", EXIT_FACTS)
+}
+
+/// The confirmed transactions the facts after list (`transactions[]`), each with the height of its
+/// block: they show what spent a planned input even once the outputs it paid were spent in turn.
+/// An entry whose hex is not a transaction, or that has no height, is refused, named by its place.
+fn confirmed_of_facts_after(facts: &Value) -> Result<Vec<bmk_plan::after::ConfirmedTransaction>, Failure> {
+    let listed = facts["transactions"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut confirmed = Vec::with_capacity(listed.len());
+    for (position, entry) in listed.iter().enumerate() {
+        let refused = |why: &str| fail(EXIT_FACTS, format!("facts after refused: transactions[{position}] {why}"));
+        let hex = entry["hex"].as_str().ok_or_else(|| refused("has no hex"))?;
+        let transaction: Transaction = deserialize_hex(hex).map_err(|_| refused("is not a transaction"))?;
+        let height = entry["height"].as_u64().ok_or_else(|| refused("has no height"))?;
+        confirmed.push(bmk_plan::after::ConfirmedTransaction { transaction, height });
+    }
+    Ok(confirmed)
 }
 
 /// One note per transaction of the newest version that waits (its outputs not found, its inputs
@@ -2800,11 +2831,20 @@ pub fn after_json(verdict: &bmk_plan::after::After) -> Value {
         .iter()
         .map(|family| {
             let members: Vec<Value> = family.members.iter().map(reference_json).collect();
+            let arrivals: Vec<Value> = family
+                .arrivals
+                .iter()
+                .map(|arrival| match arrival {
+                    Some(found) => json!({ "outpoint": found.outpoint, "confirmations": found.confirmations }),
+                    None => Value::Null,
+                })
+                .collect();
             json!({
                 "members": members,
                 "counted": reference_json(&family.counted),
                 "arrived": family.arrived,
                 "found": family.found,
+                "arrivals": arrivals,
             })
         })
         .collect();

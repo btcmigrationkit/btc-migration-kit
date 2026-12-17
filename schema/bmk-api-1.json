@@ -519,7 +519,7 @@
           "schema": {
             "type": "string"
           },
-          "description": "The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool."
+          "description": "The text of the facts the report after was computed from: for a transaction still waiting, the answer notes whether their server knows it in its mempool; a planned transaction they show confirmed counts as arrived at its block even once its outputs were spent since."
         }
       ],
       "result": {
@@ -605,7 +605,7 @@
             },
             "transactions": {
               "type": "array",
-              "description": "Each planned transaction across the versions: its members ({version, index, name}, version 0 the newest plan), the one that counts, whether it arrived and whether its outputs are found.",
+              "description": "Each planned transaction across the versions: its members ({version, index, name}, version 0 the newest plan), the one that counts, whether it arrived, whether its outputs are found, and each output of the one that counts, in its order: where it arrived and its confirmations ({outpoint, confirmations}), or null.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -620,6 +620,9 @@
                   },
                   "found": {
                     "type": "boolean"
+                  },
+                  "arrivals": {
+                    "type": "array"
                   }
                 }
               }
