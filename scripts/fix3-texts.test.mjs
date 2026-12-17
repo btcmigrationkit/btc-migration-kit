@@ -114,7 +114,7 @@ test('BREAKING: the sentence of the audited SECURITY.md, and a release file said
 });
 
 /**
- * The bullets the external audit of 2026-12-16 added to what counts (BMK-SURF-12): the window, the local
+ * The bullets the audit of 2026-12-16 added to what counts (BMK-SURF-12): the window, the local
  * API, the custodian mode and the address-check page, which the policy audited here did not name. Each is
  * given by its opening words; they are expected in addition to the audited bullets (BMK-SURF-15).
  */

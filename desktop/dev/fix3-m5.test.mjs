@@ -117,7 +117,7 @@ const planCall = () => calls.filter(([name]) => name === 'plan').at(-1)?.[1];
 
 /**
  * The window's check after of `versions` (texts, newest first, each with the report it was made from)
- * and the kit's. Since the external audit's cross-crate step (BMK-BCAST-13) the window asks the kit once,
+ * and the kit's. Since the audit's cross-crate step (BMK-BCAST-13) the window asks the kit once,
  * with the earlier plans, and reads its answer: one rule, in Rust.
  */
 async function bothChecks(versions) {

@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16, custodian part (BMK-CUST), the findings of `bmk-api`: the report
+//! Audit of 2026-12-16, custodian part (BMK-CUST), the findings of `bmk-api`: the report
 //! is the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-04  a second server started on the address or the socket of a running one wrote a new

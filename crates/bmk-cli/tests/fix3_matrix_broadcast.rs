@@ -67,7 +67,7 @@ fn stderr(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
 
-// Since the external audit's cross-crate step: `-sS` shows curl's own error (BMK-BCAST-09), and the
+// Since the audit's cross-crate step: `-sS` shows curl's own error (BMK-BCAST-09), and the
 // file named is the one --out wrote (BMK-BCAST-08), here `tx.hex`.
 const COMMAND: &str = r#"curl -sS --data "$(cat tx.hex)" https://mempool.space/api/tx"#;
 

@@ -289,7 +289,7 @@ fn neutral_without_a_log_the_server_writes_no_file_whatever_is_called() {
 #[test]
 fn inverse_with_the_cookie_a_request_naming_another_origin_is_refused_without_any_grant_to_read_it() {
     // Audit 2 (verdict 17) left the cookie as the one barrier, and this test held that a request that
-    // names another origin was answered. The external audit of 2026-12-16 (BMK-CUST-05) added a second
+    // names another origin was answered. The audit of 2026-12-16 (BMK-CUST-05) added a second
     // one: a request that names an origin, or over TCP a Host that is no loopback name, is refused with
     // 403 even with the cookie (crates/bmk-api/tests/extaudit_api.rs). What a browser would need to
     // hand an answer to such a page is still never sent.

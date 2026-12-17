@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16 (BMK-PSBT-08 to 17): the transport's decoders held to the message
+//! Audit of 2026-12-16 (BMK-PSBT-08 to 17): the transport's decoders held to the message
 //! they have read, bounded before they decode, and written as a reader can follow.
 //!
 //!   PASSING   the same UR frame, or the same BBQr code, read twice gives its PSBT (08, 09);

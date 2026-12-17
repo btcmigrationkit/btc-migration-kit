@@ -145,7 +145,7 @@ struct LibraryIoException {
     apis: &'static [&'static str],
 }
 
-/// The library files allowed some I/O since the external audit of 2026-12-16:
+/// The library files allowed some I/O since the audit of 2026-12-16:
 /// - `bmk-inputs`' `files.rs`, the writer of a whole file that `bmk`, `bmk-custody`, `bmk-facts`
 ///   and the window share, in the lowest crate each of them depends on (BMK-SURF-16): the file
 ///   system only;

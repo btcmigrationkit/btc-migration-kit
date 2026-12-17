@@ -694,7 +694,7 @@ fn derived_the_esplora_script_hash_is_the_sha256_in_natural_order_and_the_electr
     assert_eq!(scripthash(&spk), esplora, "the fake server of these tests uses the same hash");
 }
 
-// ---- External audit of 2026-12-16, PQX (the cross-check with pq-exposure) ------------------------
+// ---- Audit of 2026-12-16, PQX (the cross-check with pq-exposure) ------------------------
 
 /// BMK-PQX-01: a script with more transactions than the reading takes was refused ("read it in full
 /// mode"). At the tip, the server's counts now stand for its history: a positive spend count shows

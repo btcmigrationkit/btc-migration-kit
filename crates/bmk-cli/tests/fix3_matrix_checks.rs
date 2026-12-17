@@ -212,7 +212,7 @@ fn derived_the_lines_printed_are_those_of_the_evaluation_and_the_texts_that_say_
     assert!(flat("docs/developers/migration.md").contains("every check is printed"));
 }
 
-/// BMK-CUST-16 (external audit of 2026-12-16): `bmk psbt` prints the quorum lines of
+/// BMK-CUST-16 (audit of 2026-12-16): `bmk psbt` prints the quorum lines of
 /// `bmk-custody check`, an approval by a key the policy does not list named in them; the plan's
 /// quorum still met by the approver it lists.
 #[test]
@@ -234,7 +234,7 @@ fn derived_an_approval_by_a_key_the_policy_does_not_list_is_named_in_the_quorum_
     );
 }
 
-/// BMK-CUST-14 (external audit of 2026-12-16): `bmk` reads the audit log up to the one limit of every
+/// BMK-CUST-14 (audit of 2026-12-16): `bmk` reads the audit log up to the one limit of every
 /// program of the kit (`bmk_custody::log::MAX_LOG_BYTES`, 64 MiB), no longer 256 MiB: a log one byte
 /// above it is refused, named, and nothing is appended. The log is a sparse file, cheap to make.
 #[test]

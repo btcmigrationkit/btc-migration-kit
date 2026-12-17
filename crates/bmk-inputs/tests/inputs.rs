@@ -692,7 +692,7 @@ mod own_forms {
         );
         // BIP 384 writes this vector `combo([01234567]xpub...)`: an origin of no step whose fingerprint
         // is not the key's own, which BIP 380 reads as another key and the kit refuses since the
-        // external audit of 2026-12-16 (BMK-PLAN-08). The key's scripts are the vector's.
+        // audit of 2026-12-16 (BMK-PLAN-08). The key's scripts are the vector's.
         let foreign_origin = parse_descriptor(&format!("combo([01234567]{VECTOR_XPUB})"), Network::Bitcoin, "d")
             .expect_err("an origin of another key");
         assert_eq!(foreign_origin.message, "its key origin names no step and another fingerprint than the key's own");

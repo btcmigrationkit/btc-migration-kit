@@ -1,4 +1,4 @@
-//! External audit of the outer surfaces (BMK-SURF-07): the window's commands read the page's
+//! Audit of the outer surfaces (BMK-SURF-07): the window's commands read the page's
 //! parameters by their kind. A text, a file's text or a script given as something else than a text
 //! was read as empty: a file the person opened was then left out of the wallet without a word, and
 //! a script that is not a text was answered as the empty script (no address) instead of refused.

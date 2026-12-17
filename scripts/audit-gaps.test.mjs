@@ -4,7 +4,7 @@
 // (crates/bmk-sources/tests/audit_gaps_journey.rs: the window's commands are the kit's, with its gap
 // limit and its previous transactions); these cases read the window's own code and texts, where its
 // choices are made. Each correction is named in its case; every case passes, and scripts/ci.sh runs
-// them in its step `repo` (since the external audit of 2026-12-16, BMK-SURF-03).
+// them in its step `repo` (since the audit of 2026-12-16, BMK-SURF-03).
 //
 //   PASSING   the window takes the previous transactions from the facts it read: no node, no file;
 //   BREAKING  the fee rate comes from the server's estimates, a constant only without them (fixed,
@@ -119,7 +119,7 @@ test('BREAKING: from a plain xpub, the window proposes as destination the script
     );
 });
 
-// Held since the external audit of 2026-12-16 (BMK-SURF-03), in the form the release has today. The
+// Held since the audit of 2026-12-16 (BMK-SURF-03), in the form the release has today. The
 // window carries no certificate of Apple or Microsoft yet (CODE-SIGNING-POLICY.md): until it does,
 // the guide still shows how to open it past Gatekeeper and SmartScreen, but only after the person
 // checked the sums and the maintainer's minisign signature of SHA256SUMS, which say who wrote them.

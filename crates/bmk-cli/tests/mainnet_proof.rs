@@ -399,7 +399,7 @@ fn neutral_the_published_vectors_are_those_the_audit_made_again_but_for_the_vers
     // The migration vectors with the version and the digests set aside by version_set_aside have the
     // SHA-256 below; so do this version's, every report naming this version, every digest the one of
     // its content and every plan the digest of its report. From the tag v0.1.2 (SHA-256
-    // 62641fec...19e16a8d0) to 0.1.5 the sum was 777d6739...521db9ec; the external audit of
+    // 62641fec...19e16a8d0) to 0.1.5 the sum was 777d6739...521db9ec; the audit of
     // 2026-12-16 made them again in 0a1f061, on purpose: fees on the virtual size rounded up
     // (BMK-PLAN-14), so other PSBTs, answers and txids; each line of the check after naming its
     // transaction and an alert exiting 8 (BMK-BCAST-05/06); the broadcast advice naming the file

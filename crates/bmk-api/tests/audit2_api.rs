@@ -149,7 +149,7 @@ fn passing_the_cookie_opens_the_api_and_any_other_header_does_not() {
     let credential = "__cookie__:00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
     let good = basic(credential);
     assert!(bmk_api::authorized(Some(&good), credential));
-    // The scheme is read in any case (RFC 7617, BMK-CUST-20 of the external audit of 2026-12-16).
+    // The scheme is read in any case (RFC 7617, BMK-CUST-20 of the audit of 2026-12-16).
     for scheme_in_another_case in [good.replace("Basic", "basic"), good.replace("Basic", "BASIC")] {
         assert!(bmk_api::authorized(Some(&scheme_in_another_case), credential), "{scheme_in_another_case}");
     }

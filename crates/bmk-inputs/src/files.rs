@@ -1,6 +1,6 @@
 //! How every program of the kit writes a file a person named (a report, a plan, a PSBT, a
 //! transaction, facts, a filter, an export, a PDF): whole or not at all. `bmk`, `bmk-custody`,
-//! `bmk-facts` and the window share this one implementation (external audit of 2026-12-16,
+//! `bmk-facts` and the window share this one implementation (audit of 2026-12-16,
 //! BMK-SURF-16): it lives in this crate, the lowest one each of them depends on, since `bmk-core`
 //! does no I/O at all.
 //!

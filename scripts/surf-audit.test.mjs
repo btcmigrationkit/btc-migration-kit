@@ -1,4 +1,4 @@
-// External audit of the outer surfaces and the supply chain, 2026-12-16 (component SURF): the checks
+// Audit of the outer surfaces and the supply chain, 2026-12-16 (component SURF): the checks
 // of its findings that read the repository's own texts and workflows (node --test
 // scripts/surf-audit.test.mjs, run by scripts/ci.sh in its step `repo`). Each block names its finding.
 //

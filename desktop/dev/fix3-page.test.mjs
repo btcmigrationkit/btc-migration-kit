@@ -36,7 +36,7 @@ const all = (nodes) => nodes.flat(Infinity).filter(Boolean).flatMap((n) => [n, .
 const textOf = (nodes) => nodes.flat(Infinity).filter(Boolean).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ');
 
 // ---- The kit's check after, as it answers it ---------------------------------------------------------
-// Since the external audit's cross-crate step (BMK-BCAST-13) the kit holds the versions of a plan
+// Since the audit's cross-crate step (BMK-BCAST-13) the kit holds the versions of a plan
 // itself (bmk-plan verify_versions) and the window reads its answer: `transactions` names each
 // transaction across the versions and the version that counts for it.
 const tx = (outpoint, script, sats) => ({ inputs: [{ outpoint }], outputs: [{ script_pubkey: script, value_sats: sats }] });

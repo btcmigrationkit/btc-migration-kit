@@ -34,7 +34,7 @@
 //!               never signed, and so the check after of any of the three says not complete; since
 //!               ee9ef91 the check after says that a transaction whose inputs another one spent will
 //!               not arrive, where the kit of the migration counted its outputs' confirmations, 0 of 6,
-//!               as if it waited; since 0a1f061 (the external audit of 2026-12-16) the first plan
+//!               as if it waited; since 0a1f061 (the audit of 2026-12-16) the first plan
 //!               checked alone alerts on the inputs the second plan's transaction spent, and the
 //!               check after answers more members, while since 30dd1ad finalize holds more checks;
 //!             * the window once more, on the code that became the release, as the proof of 0.1.2
@@ -472,7 +472,7 @@ fn after_at_this_version(mut answered: Value) -> (Value, usize) {
     (answered, changed)
 }
 
-/// The commit of the external audit of 2026-12-16 that checks the kit's own PSBT like an answer
+/// The commit of the audit of 2026-12-16 that checks the kit's own PSBT like an answer
 /// (BMK-PSBT-01 to 05): two checks more than the kit of the migration held, one for the whole
 /// transaction (the plan lists one input for each input of its transaction) and one for each input
 /// (the descriptor gives the script of the output spent).

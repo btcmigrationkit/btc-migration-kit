@@ -1,4 +1,4 @@
-//! External audit of the outer surfaces (BMK-SURF-01): the window's page holds no right of Tauri's
+//! Audit of the outer surfaces (BMK-SURF-01): the window's page holds no right of Tauri's
 //! core plugins. The page calls the window's own commands only (`COMMANDS`, through
 //! `__TAURI__.core.invoke`), which Tauri lets a page of the app's own origin reach without any
 //! capability; `core:default` gave it every core plugin command besides, among them

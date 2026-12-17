@@ -77,7 +77,7 @@
 #            --check) and the readiness for SignPath Foundation (scripts/signpath-readiness.test.mjs:
 #            the privacy policy against the code, the pipeline policy, the GitHub rulesets), the
 #            completeness audit of the window and its guide (scripts/audit-gaps.test.mjs) and the
-#            external audit's checks of the outer surfaces and the supply chain
+#            checks of the 2026-12-16 audit of the outer surfaces and the supply chain
 #            (scripts/surf-audit.test.mjs: every test file of the repository run by this script)
 set -u -o pipefail
 

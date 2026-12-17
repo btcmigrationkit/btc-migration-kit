@@ -295,7 +295,7 @@ fn header_usage(source: &str, tool: &str) -> (Vec<String>, Vec<String>) {
 fn passing_bmk_custody_help_exits_0_and_names_every_subcommand_and_option() {
     let (subs, options) = header_usage(include_str!("../src/bin/bmk-custody.rs"), "bmk-custody");
     assert_eq!(subs, ["pubkey", "approve", "check", "log-checkpoint", "log-verify", "export"]);
-    // Twelve since the external audit of 2026-12-16 gave export `--earlier-plan`, as `bmk after` takes it.
+    // Twelve since the audit of 2026-12-16 gave export `--earlier-plan`, as `bmk after` takes it.
     assert_eq!(options.len(), 12, "{options:?}");
     assert!(options.contains(&"--earlier-plan".to_string()), "{options:?}");
     let run =

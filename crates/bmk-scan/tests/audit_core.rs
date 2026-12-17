@@ -1,4 +1,4 @@
-//! External audit of 16/12/2026, part CORE (`bmk-scan`): one module per finding, each with the test
+//! Audit of 16/12/2026, part CORE (`bmk-scan`): one module per finding, each with the test
 //! that showed it and the five families around its fix, then the sound points the audit proved.
 
 use bitcoin::{Network, ScriptBuf};

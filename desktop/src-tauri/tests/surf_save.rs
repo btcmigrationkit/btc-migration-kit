@@ -1,4 +1,4 @@
-//! External audit of the outer surfaces (BMK-SURF-16): the window saves a file whole or not at all,
+//! Audit of the outer surfaces (BMK-SURF-16): the window saves a file whole or not at all,
 //! as `bmk` writes the same files. It wrote in place (`std::fs::write`): a full disk or a window
 //! stopped mid-write left a cut file where the person's file was.
 //!
@@ -8,7 +8,7 @@
 //! - INVERSE: a file made new gets the permissions of a plain write;
 //! - DERIVED: no file beside is left once saved, nor after a save refused.
 //!
-//! Since the external audit's cross-crate step the window saves through the writer every program of
+//! Since the audit's cross-crate step the window saves through the writer every program of
 //! the kit shares (`bmk_inputs::files::write_whole`): these cases hold it as the window calls it.
 
 use std::path::PathBuf;

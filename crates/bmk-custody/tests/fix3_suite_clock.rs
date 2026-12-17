@@ -254,7 +254,7 @@ fn breaking_an_approval_or_a_plan_that_writes_a_member_twice_is_refused_by_the_c
 fn breaking_an_argument_bmk_custody_cannot_use_is_named_by_its_position_never_repeated() {
     let phrase = "abandon ability able about above absent absorb abstract absurd abuse access accident";
     let option = format!("--{phrase}");
-    // Since the external audit of 2026-12-16 (BMK-CUST-02), an option the subcommand does not take is
+    // Since the audit of 2026-12-16 (BMK-CUST-02), an option the subcommand does not take is
     // refused before its value is looked for: the phrase as an option is an unknown one, and the two
     // other faults are shown on an option `check` takes.
     let unknown = "unknown option (argument 2 of the command line, not repeated here): bmk-custody check takes \

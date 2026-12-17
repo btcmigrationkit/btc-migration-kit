@@ -1,4 +1,4 @@
-//! External audit of 16/12/2026, part PQX (the kit's limits found by the cross-check with
+//! Audit of 16/12/2026, part PQX (the kit's limits found by the cross-check with
 //! pq-exposure's mainnet vectors): BMK-PQX-02 (a past block older than BIP 34) and BMK-PQX-03 (the
 //! other forms of a key hash or script hash given as `raw()`), five test classes each. BMK-PQX-01
 //! and BMK-PQX-04 are read against the fake Esplora server of `tests/esplora.rs` (modules

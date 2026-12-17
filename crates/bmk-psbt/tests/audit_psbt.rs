@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16 (BMK-PSBT): the PSBT reader held to BIP 174, 370 and 371, in the
+//! Audit of 2026-12-16 (BMK-PSBT): the PSBT reader held to BIP 174, 370 and 371, in the
 //! five classes.
 //!
 //!   PASSING   every valid vector of BIP 174 and BIP 371 reads, as version 0, and writes back to

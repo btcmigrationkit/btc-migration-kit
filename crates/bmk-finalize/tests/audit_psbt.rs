@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16 (BMK-PSBT): what `finalize` trusts, in the five classes.
+//! Audit of 2026-12-16 (BMK-PSBT): what `finalize` trusts, in the five classes.
 //!
 //!   PASSING   a valid signature of type `ALL` carried by the kit's own PSBT (the signed answer given
 //!             in its place) still finalizes, counted once; a Taproot key-path signature of type

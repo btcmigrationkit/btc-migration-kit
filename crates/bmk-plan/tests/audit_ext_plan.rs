@@ -626,7 +626,7 @@ fn derived_no_plan_under_the_weight_cap_reaches_the_sigop_cost_cap() {
     }
 }
 
-// ---- Cross-crate step of the external audit: BMK-PLAN-10, 11 and 14 ------------------------------
+// ---- Cross-crate step of the audit: BMK-PLAN-10, 11 and 14 ------------------------------
 
 /// BMK-PLAN-10: only the absolute cap bounded the fee; a fee above half of what a transaction moves
 /// is now named before signing (`Warning::FeeLargeShare`, `fee_large_share` in the plan's file).

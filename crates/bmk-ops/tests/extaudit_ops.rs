@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16, custodian part (BMK-CUST), the finding of `bmk-ops`: the report is
+//! Audit of 2026-12-16, custodian part (BMK-CUST), the finding of `bmk-ops`: the report is
 //! the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-06  a refusal repeated texts of a plan or a report it had not read as what they should

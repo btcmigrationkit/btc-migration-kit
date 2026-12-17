@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16, custodian part (BMK-CUST), the open findings of `bmk-custody`
+//! Audit of 2026-12-16, custodian part (BMK-CUST), the open findings of `bmk-custody`
 //! corrected in the single correction pass: the report is the audit's section `CUST.md`.
 //!
 //!   BMK-CUST-14  the three writers of the log read it up to different limits (and `bmk-api` up to

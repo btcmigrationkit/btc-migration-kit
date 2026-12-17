@@ -1,4 +1,4 @@
-//! External audit of 2026-12-16, custodian part (BMK-CUST), the open findings of `bmk-api` corrected
+//! Audit of 2026-12-16, custodian part (BMK-CUST), the open findings of `bmk-api` corrected
 //! in the single correction pass: the report is the audit's section `CUST.md`. The findings read
 //! inside the server's own functions (BMK-CUST-12 the body, 13 the socket, 19 the headers) are
 //! tested in `src/bin/bmk-api.rs`.

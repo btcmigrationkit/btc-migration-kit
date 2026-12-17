@@ -116,7 +116,7 @@ function planValue(rate = 2, lock = 300) {
 }
 /**
  * The chain data read after a sending, and the kit's check after of the plan against them: not complete
- * (the transaction neither arrived nor found), or complete. Since the external audit's cross-crate step
+ * (the transaction neither arrived nor found), or complete. Since the audit's cross-crate step
  * (BMK-BCAST-13) the kit's answer names each transaction's family across the versions of the plan
  * (`transactions`), which the window reads instead of working it out again: one plan here, one family.
  */
