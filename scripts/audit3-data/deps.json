@@ -1,6 +1,6 @@
 {
- "recorded": "2026-12-16",
- "commit": "efdbc248ce07d274b357e4b13cf8ca9f22f6e4fd",
+ "recorded": "2026-12-17",
+ "commit": "8a7f7fa0039ac65f890b125a5d2716907e49d6b0",
  "cargo_deny": "cargo-deny 0.22.3",
  "locks": {
   "workspace": {
@@ -15,7 +15,7 @@
     "ur v0.5.2 | MIT",
     "zmij v1.0.23 | MIT"
    ],
-   "lock_sha256": "d8481774714671e5bac10b21f4a8e4f85254a302f1aabf0187de19a6fc07b1ee",
+   "lock_sha256": "d2a6672917f4de4f1c53714a8db871d954ab8276f88a3d10eca57a881fdab289",
    "packages": 103,
    "local": [
     "bmk-api",
@@ -164,7 +164,7 @@
     "zerovec v0.11.9 | Unicode-3.0",
     "zmij v1.0.23 | MIT"
    ],
-   "lock_sha256": "a0d0ce41203e41d7dd78ea10780ca7d367454bccaef0ca314b8478ad6a4064c3",
+   "lock_sha256": "7682596727af3c85dcf696542f76d2c4cba2f7f11ef012cf67b5565ced72933a",
    "packages": 486,
    "local": [
     "bmk-api",
@@ -367,8 +367,8 @@
  },
  "advisory_db": [
   {
-   "head": "e6a4960f44887d97ef7978baf51dbfcb12c89ef2 2026-12-15T20:07:30+01:00",
-   "fetched": "2026-12-16T00:26:11.109Z"
+   "head": "79da0be5562ad9d0ef2455b2ec0144c376375db4 2026-12-17T06:23:43-07:00",
+   "fetched": "2026-12-17T13:25:37.677Z"
   }
  ]
 }

@@ -1,5 +1,5 @@
 {
- "recorded": "GitHub API, 2026-12-16",
+ "recorded": "GitHub API, 2026-12-17",
  "repository": {
   "visibility": "public",
   "default_branch": "main",
@@ -31,15 +31,15 @@
    "protected": false
   },
   {
-   "name": "lot/electrum-nodelay",
-   "protected": false
-  },
-  {
    "name": "main",
    "protected": true
   }
  ],
  "tags": [
+  {
+   "name": "v0.2.0",
+   "sha": "f2b8f10b599897df9a3fbd10b8b1884b4a45040c"
+  },
   {
    "name": "v0.1.5",
    "sha": "efdbc248ce07d274b357e4b13cf8ca9f22f6e4fd"
@@ -156,6 +156,24 @@
   "two_factor_requirement_enabled": true
  },
  "releases": [
+  {
+   "assets": [
+    "bmk-0.2.0-aarch64-apple-darwin.tar.gz",
+    "bmk-0.2.0-x86_64-apple-darwin.tar.gz",
+    "bmk-0.2.0-x86_64-pc-windows-msvc.zip",
+    "bmk-0.2.0-x86_64-unknown-linux-gnu.tar.gz",
+    "btc-migration-kit_0.2.0_linux_amd64.AppImage",
+    "btc-migration-kit_0.2.0_linux_amd64.deb",
+    "btc-migration-kit_0.2.0_macos_universal.dmg",
+    "btc-migration-kit_0.2.0_windows_x64-setup.exe",
+    "SHA256SUMS",
+    "SHA256SUMS.minisig",
+    "SHA256SUMS.minisig2"
+   ],
+   "draft": false,
+   "published_at": "2026-12-17T12:23:50Z",
+   "tag": "v0.2.0"
+  },
   {
    "assets": [
     "bmk-0.1.5-aarch64-apple-darwin.tar.gz",

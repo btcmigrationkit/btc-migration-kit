@@ -108,6 +108,30 @@ test('BREAKING: a crate whose file was changed, added, or packaged from another 
     assert.deepEqual(crateDifferences('bmk-core', swapped), ['the archive downloaded is not the one the registry lists']);
 });
 
+// What a crate's archive may leave out of its folder: its tests, and the configuration of the linter
+// (clippy.toml, since 0.2.0 in bmk-transport), which no build reads. Anything else left out is a source
+// the published crate lacks.
+const LINTER_CONFIGURATION = 'clippy.toml';
+function leftOutOfArchive(tree, publishedPaths) {
+    const leftOut = [];
+    for (const path of tree.keys()) {
+        const isPublished = publishedPaths.includes(path);
+        const isTest = path.startsWith('tests/');
+        const isLinterConfiguration = path === LINTER_CONFIGURATION;
+        if (!isPublished && !isTest && !isLinterConfiguration) {
+            leftOut.push(path);
+        }
+    }
+    return leftOut;
+}
+
+test('BREAKING: a source left out of an archive is caught; the tests and the linter configuration are not counted', () => {
+    const tree = new Map([['src/lib.rs', null], ['src/frames.rs', null], ['tests/frames.rs', null], [LINTER_CONFIGURATION, null]]);
+    assert.deepEqual(leftOutOfArchive(tree, ['src/lib.rs', 'src/frames.rs']), []);
+    assert.deepEqual(leftOutOfArchive(tree, ['src/lib.rs']), ['src/frames.rs']);
+    assert.deepEqual(leftOutOfArchive(new Map([['src/clippy.toml', null]]), []), ['src/clippy.toml'], 'only the folder\'s own linter configuration');
+});
+
 // Since 0.1.3 bmk-custody carries its build script, which writes the Windows version resource of
 // bmk-custody.exe and nothing for another target (crates/bmk-custody/windows-resource.rs,
 // crates/bmk-custody/tests/windows_resource.rs); the eight others have none.
@@ -116,8 +140,7 @@ test('NEUTRAL: an archive adds only what cargo writes, leaves out only the tests
     for (const [name, crate] of Object.entries(crates)) {
         const tree = tagTree(`crates/${name}`);
         const published = Object.keys(crate.files);
-        const leftOut = [...tree.keys()].filter((path) => !published.includes(path));
-        assert.deepEqual(leftOut.filter((path) => !path.startsWith('tests/')), [], `${name}: left out of the archive`);
+        assert.deepEqual(leftOutOfArchive(tree, published), [], `${name}: left out of the archive`);
         const written = published.filter((path) => !tree.has(path) && path !== 'Cargo.toml.orig');
         assert.deepEqual(written.filter((path) => !CARGO_WRITES.includes(path)), [], `${name}: written into the archive`);
         if (name === 'bmk-custody') {

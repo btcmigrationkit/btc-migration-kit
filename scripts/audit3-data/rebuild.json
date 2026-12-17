@@ -1,14 +1,14 @@
 {
- "recorded": "2026-12-16",
- "commit": "efdbc248ce07d274b357e4b13cf8ca9f22f6e4fd",
+ "recorded": "2026-12-17",
+ "commit": "f2b8f10b599897df9a3fbd10b8b1884b4a45040c",
  "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)",
  "command": "cargo build --locked --release --target aarch64-apple-darwin -p bmk-cli",
  "built_in": "a clone of the tag in a scratch folder (not the path of the release runner)",
  "program": "bmk",
  "rebuilt": {
-  "bytes": 7954928,
-  "sha256": "221d3439b9ec9c9845470de902406f1e802fb59d656e6f086afad05ec3e55d2b"
+  "bytes": 8135664,
+  "sha256": "419c88fab556e2be8ce739a68e5bff59eec6cc498dd0ebd79048a20be31684a4"
  },
- "released_sha256": "3b8fd3b4b11650a5ef3eeac3845561b00c466ea5bf123704bea09fc51c6c7609",
+ "released_sha256": "e01dc0d885fd1a12928492e449317c3eed6279c92c777c3b454bbbc031ecdf97",
  "same_bytes": false
 }

@@ -8,8 +8,8 @@
  "guide/install.md": {
   "url": "https://docs.btcmigrationkit.com/install.md",
   "status": 200,
-  "paragraphs": 45,
-  "held": 43
+  "paragraphs": 53,
+  "held": 51
  },
  "guide/find-your-public-data.md": {
   "url": "https://docs.btcmigrationkit.com/find-your-public-data.md",
@@ -68,8 +68,8 @@
  "command-line/migrating-your-outputs.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/migrating-your-outputs.md",
   "status": 200,
-  "paragraphs": 56,
-  "held": 54
+  "paragraphs": 58,
+  "held": 56
  },
  "command-line/custodian-mode.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/custodian-mode.md",
@@ -86,8 +86,8 @@
  "command-line/reference/bmk.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk.md",
   "status": 200,
-  "paragraphs": 64,
-  "held": 55
+  "paragraphs": 65,
+  "held": 56
  },
  "command-line/reference/bmk-facts.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-facts.md",
@@ -98,8 +98,8 @@
  "command-line/reference/bmk-custody.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-custody.md",
   "status": 200,
-  "paragraphs": 23,
-  "held": 22
+  "paragraphs": 24,
+  "held": 23
  },
  "command-line/reference/bmk-api.md": {
   "url": "https://docs.btcmigrationkit.com/command-line/reference/bmk-api.md",
@@ -122,8 +122,8 @@
  "developers/api.md": {
   "url": "https://docs.btcmigrationkit.com/developers/api.md",
   "status": 200,
-  "paragraphs": 52,
-  "held": 42
+  "paragraphs": 53,
+  "held": 43
  },
  "developers/api-stability.md": {
   "url": "https://docs.btcmigrationkit.com/developers/api-stability.md",
@@ -190,6 +190,12 @@
   "status": 200,
   "paragraphs": 76,
   "held": 71
+ },
+ "developers/release-notes-0.2.0.md": {
+  "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.2.0.md",
+  "status": 200,
+  "paragraphs": 13,
+  "held": 13
  },
  "developers/release-notes-0.1.5.md": {
   "url": "https://docs.btcmigrationkit.com/developers/releases/release-notes-0.1.5.md",
